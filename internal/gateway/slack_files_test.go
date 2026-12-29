@@ -133,7 +133,7 @@ func TestASlackFileIsSavedAsAChatUpload(t *testing.T) {
 	dir := strings.Split(homes.Puts[0], ":")[1]
 	dir = dir[:strings.LastIndex(dir, "/")]
 	if !strings.HasPrefix(sent.Text, "summarize this\n\n") ||
-		!strings.Contains(sent.Text, "- big.zip, sent by me: not saved.") ||
+		!strings.Contains(sent.Text, "- \"big.zip\", sent by me: not saved.") ||
 		!strings.HasSuffix(sent.Text, "Files in my home folder:\n- "+dir+"/report.pdf\n- "+dir+"/report.pdf.md") {
 		t.Fatalf("the chat got %q", sent.Text)
 	}

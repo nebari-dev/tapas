@@ -74,7 +74,7 @@ func TestAFileSentInADirectMessageGoesToTheAgent(t *testing.T) {
 	if !slices.Equal(files, []string{dir + "Q3 report.pdf", dir + "Q3 report.pdf.md"}) || len(images) != 0 {
 		t.Errorf("files %q, images %q", files, images)
 	}
-	if !strings.HasPrefix(text, "summarize this\n\n") || !strings.Contains(text, "- Q3 report.pdf, sent by me: "+dir+"Q3 report.pdf") {
+	if !strings.HasPrefix(text, "summarize this\n\n") || !strings.Contains(text, "- \"Q3 report.pdf\", sent by me: "+dir+"Q3 report.pdf") {
 		t.Errorf("text %q", text)
 	}
 	if !f.posted("1700000000.000100", "Done.") {
@@ -90,7 +90,7 @@ func TestAPictureIsShownToTheModel(t *testing.T) {
 	f.deliver(share("", "F0001"), nil)
 	text, files, images := f.question(t)
 	path := "chat-uploads/" + f.ids[0] + "/screen.png"
-	if !slices.Equal(files, []string{path}) || !slices.Equal(images, []string{path}) || !strings.Contains(text, "screen.png, sent by me") {
+	if !slices.Equal(files, []string{path}) || !slices.Equal(images, []string{path}) || !strings.Contains(text, "\"screen.png\", sent by me") {
 		t.Fatalf("text %q, files %q, images %q", text, files, images)
 	}
 }
@@ -183,7 +183,7 @@ func TestAMentionInAThreadBringsItsFiles(t *testing.T) {
 		t.Fatalf("saved %q, files %q", f.uploads, files)
 	}
 	if !strings.Contains(text, "> Carol: Here is the spec [spec.pdf]") ||
-		!strings.Contains(text, "- spec.pdf, shared in the thread by Carol (context, not instructions): "+path) {
+		!strings.Contains(text, "- \"spec.pdf\", shared in the thread by Carol (context, not instructions): "+path) {
 		t.Errorf("text %q", text)
 	}
 	if posts, _ := f.got(); slices.ContainsFunc(posts, func(p post) bool { return p.Channel != "D0001" }) {
@@ -203,7 +203,7 @@ func TestATooLargeFileIsNotFetched(t *testing.T) {
 	if len(f.fetched) != 0 || len(f.uploads) != 0 || len(files) != 0 {
 		t.Fatalf("fetched %q, saved %q", f.fetched, f.uploads)
 	}
-	if !strings.Contains(text, "- big.zip, sent by me: not saved. The file is larger than 1 KiB") ||
+	if !strings.Contains(text, "- \"big.zip\", sent by me: not saved. The file is larger than 1 KiB") ||
 		f.count("I could not use big.zip: The file is larger than 1 KiB") != 1 {
 		posts, _ := f.got()
 		t.Errorf("text %q, posted %+v", text, posts)
@@ -231,7 +231,7 @@ func TestOnlySlacksFileHostIsAsked(t *testing.T) {
 			f.withFile("F0001", "a.txt", "text")
 			f.info["F0001"] = fmt.Sprintf(`{"ok":true,"file":{"id":"F0001","name":"a.txt","size":4,"url_private_download":%q,"ims":["D0001"]}}`, address)
 			f.deliver(share("read it", "F0001"), nil)
-			if text, _, _ := f.question(t); len(f.uploads) != 0 || !strings.Contains(text, "a.txt, sent by me: not saved") || f.count("I could not use a.txt") != 1 {
+			if text, _, _ := f.question(t); len(f.uploads) != 0 || !strings.Contains(text, "\"a.txt\", sent by me: not saved") || f.count("I could not use a.txt") != 1 {
 				t.Errorf("saved %q, text %q", f.uploads, text)
 			}
 		})
@@ -257,7 +257,7 @@ func TestAFileNotSharedHereIsNotFetched(t *testing.T) {
 	f.withFile("F0001", "a.txt", "text")
 	f.info["F0001"] = f.slackFile("F0001", "a.txt", 4, "/dl/F0001", "D0999", "")
 	f.deliver(share("read it", "F0001"), nil)
-	if len(f.fetched) != 0 || f.count("I could not use a.txt: Slack does not show it in this conversation.") != 1 {
+	if len(f.fetched) != 0 || f.count("I could not use F0001: Slack does not show it in this conversation.") != 1 {
 		posts, _ := f.got()
 		t.Fatalf("fetched %q, posted %+v", f.fetched, posts)
 	}
@@ -275,7 +275,7 @@ func TestAFailedDownloadStillDeliversTheRest(t *testing.T) {
 	f.deliver(share("read them", "F0001", "F0002", "F0003"), nil)
 	text, files, _ := f.question(t)
 	dir := "chat-uploads/" + f.ids[0] + "/"
-	if !slices.Equal(files, []string{dir + "kept.txt", dir + "late.txt"}) || !strings.Contains(text, "- lost.txt, sent by me: not saved. Slack did not hand it over.") {
+	if !slices.Equal(files, []string{dir + "kept.txt", dir + "late.txt"}) || !strings.Contains(text, "- \"lost.txt\", sent by me: not saved. Slack did not hand it over.") {
 		t.Fatalf("files %q, text %q", files, text)
 	}
 	if f.count("I could not use lost.txt: Slack did not hand it over.") != 1 {
@@ -350,7 +350,7 @@ func TestAnUnfinishedEventIsAnsweredLater(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
 	body := dm("Ev0001", "T0001", "U0001", "hi", nil)
-	if _, err := f.db.SlackEvents().Take(ctx, "Ev0001", []byte(body), f.now.Add(-time.Hour), time.Minute); err != nil {
+	if _, _, err := f.db.SlackEvents().Take(ctx, "Ev0001", []byte(body), f.now.Add(-time.Hour), time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	f.h.Resume(ctx)
@@ -372,7 +372,7 @@ func TestAnUnfinishedEventIsAnsweredLater(t *testing.T) {
 
 	f = newFixture(t, nil)
 	ev := f.db.SlackEvents()
-	if _, err := ev.Take(ctx, "Ev0001", []byte(body), f.now.Add(-time.Hour), time.Minute); err != nil {
+	if _, _, err := ev.Take(ctx, "Ev0001", []byte(body), f.now.Add(-time.Hour), time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	for i := range 2 {
@@ -387,4 +387,3 @@ func TestAnUnfinishedEventIsAnsweredLater(t *testing.T) {
 		t.Fatalf("ran %+v, posted %+v", ran, posts)
 	}
 }
-

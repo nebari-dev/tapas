@@ -213,6 +213,16 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
+		// A call or a download failing is answered 503 first.
+		if f.failing[r.URL.Path] > 0 {
+			f.failing[r.URL.Path]--
+			if _, ok := f.downloads[r.URL.Path]; ok {
+				f.fetched = append(f.fetched, r.URL.Path+" "+r.Header.Get("Authorization"))
+			}
+			f.mu.Unlock()
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		if f.refusePosts != "" && r.URL.Path == "/chat.postMessage" && strings.HasPrefix(in.Text, f.refusePosts) {
 			f.mu.Unlock()
 			io.WriteString(w, `{"ok":false,"error":"fatal_error"}`)
@@ -259,12 +269,6 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 		}
 		if body, ok := f.downloads[r.URL.Path]; ok {
 			f.fetched = append(f.fetched, r.URL.Path+" "+r.Header.Get("Authorization"))
-			if f.failing[r.URL.Path] > 0 {
-				f.failing[r.URL.Path]--
-				f.mu.Unlock()
-				w.WriteHeader(http.StatusServiceUnavailable)
-				return
-			}
 			f.mu.Unlock()
 			io.WriteString(w, body)
 			return

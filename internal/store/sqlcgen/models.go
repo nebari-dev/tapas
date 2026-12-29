@@ -635,7 +635,9 @@ type SlackEvent struct {
 	TakenAt   dbtime.Time
 	Payload   string
 	HeldUntil dbtime.Time
+	Holder    string
 	Tries     int64
+	AskedAt   dbtime.NullTime
 	DoneAt    dbtime.NullTime
 }
 

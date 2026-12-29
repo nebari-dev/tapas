@@ -10,8 +10,10 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nebari-dev/javo/internal/authz"
+	"github.com/nebari-dev/javo/internal/chatbridge"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
@@ -67,7 +69,9 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *
 	chatLink := link(strings.TrimRight(h.c.PublicURL, "/")+"/chat/"+id, "Open in "+h.c.Product)
 	type card struct{ plan, ts string }
 	var cards []card
-	answer, err := h.c.Chat.Ask(pctx, id, h.question(ctx, pctx, m, id), func(plan string) { cards = append(cards, card{plan, h.propose(pctx, m, plan)}) })
+	q := h.question(ctx, pctx, m, id)
+	h.asked(ctx, m)
+	answer, err := h.c.Chat.Ask(pctx, id, q, func(plan string) { cards = append(cards, card{plan, h.propose(pctx, m, plan)}) })
 	// What follows is posted also when the work ran out of time.
 	ctx, pctx = context.WithoutCancel(ctx), context.WithoutCancel(pctx)
 	var notes []string
@@ -114,6 +118,16 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *
 		strings.Join(append([]string{"I have an answer but could not post it here. " + chatLink}, notes...), "\n\n"))
 }
 
+// filesIntro starts the lines on a message's files; fileRoom is the most
+// one file's line and its two paths in the chat's list of files take,
+// besides its transcript: a quoted name of Slack's (at most 255
+// characters, doubled when quoted) and two paths in the conversation's
+// uploads (chat.UploadsDir, its id, a name of at most 200 bytes).
+const (
+	filesIntro = "\n\nThe files with this message, saved in my home folder:\n"
+	fileRoom   = 2 << 10
+)
+
 // nothingToRead is said of a message with neither words nor files.
 const nothingToRead = "Your message had no words or files I could read. Tell me in words what you need."
 
@@ -137,7 +151,12 @@ func (h *Handler) question(ctx, pctx context.Context, m Message, id string) chat
 	if len(list) == 0 || err != nil {
 		return chat.Question{Text: text}
 	}
-	a := h.attach(ctx, pctx, keys.token, id, list)
+	// Transcripts get what the chat takes in one message (chatbridge.
+	// MaxMessage) less the text and the files' lines and paths, so it never
+	// refuses the message once its files are saved; at most as much as a
+	// thread.
+	room := min(maxThread, chatbridge.MaxMessage-utf8.RuneCountInString(text)-min(len(list), maxFiles)*fileRoom-utf8.RuneCountInString(filesIntro))
+	a := h.attach(ctx, pctx, keys.token, id, list, room)
 	if len(a.heard) > 0 {
 		h.reply(ctx, m, strings.Join(a.heard, "\n"))
 	}
@@ -151,7 +170,7 @@ func (h *Handler) question(ctx, pctx context.Context, m Message, id string) chat
 	if strings.TrimSpace(text) == "" {
 		text = "(No words: only the files below.)"
 	}
-	text += "\n\nThe files with this message, saved in my home folder:\n" + strings.Join(a.lines, "\n")
+	text += filesIntro + strings.Join(a.lines, "\n")
 	return chat.Question{Text: text, Files: a.files, Images: a.images}
 }
 

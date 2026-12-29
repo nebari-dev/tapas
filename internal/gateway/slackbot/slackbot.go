@@ -88,6 +88,9 @@ type Message struct {
 	from mention
 	// files are the files sent with it (files.go).
 	files []slackFile
+	// event is the id of the event it came in, and holder the token this
+	// gateway holds it by (slack_events).
+	event, holder string
 }
 
 // Config wires a Handler.
@@ -234,8 +237,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The event is kept until it is answered, so a gateway that stops
-	// before then leaves it to the next pass (Resume).
-	first, err := h.c.DB.SlackEvents().Take(r.Context(), env.EventID, body, h.c.Now(), holdFor)
+	// before then leaves it to the next pass (Resume). Only what is read of
+	// it is kept: not Slack's verification token or its authorizations.
+	kept, err := json.Marshal(env)
+	if err != nil {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	holder, first, err := h.c.DB.SlackEvents().Take(r.Context(), env.EventID, kept, h.c.Now(), holdFor)
 	if err != nil {
 		slog.Error("slack.event_record", "err", err)
 		// Slack retries a 5xx: the event is taken then.
@@ -246,7 +255,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	h.start(env.EventID, m, env.Event.User, func() { w.WriteHeader(http.StatusOK) })
+	m.event, m.holder = env.EventID, holder
+	h.start(m, env.Event.User, func() { w.WriteHeader(http.StatusOK) })
 }
 
 // How the events taken are kept: each is held for holdFor at a time while
@@ -259,44 +269,72 @@ const (
 	maxEventTries = 3
 )
 
-// start puts m, the event id from the Slack user user, in the line, calls
-// taken, and works on it as its turn comes, holding the event until it is
-// done. Its place is taken before taken is called (Slack answered), so a
-// conversation's messages run in the order they came.
-func (h *Handler) start(id string, m Message, user string, taken func()) {
+// What the sender of an event that was not finished is told.
+const (
+	triedTooOften = "I could not finish answering this message. Send it again."
+	askedBefore   = "I stopped while answering this message, so it may have been answered only in part. Look in the chat, or send it again."
+)
+
+// start puts m, from the Slack user user, in the line, calls taken, and
+// works on it as its turn comes, holding its event until it is done. Its
+// place is taken before taken is called (Slack answered), so a
+// conversation's messages run in the order they came. A hold that is lost
+// (another gateway took the event up) ends the work.
+func (h *Handler) start(m Message, user string, taken func()) {
 	place, ok := h.line.join(user, m.conversation())
 	taken()
 	h.wg.Go(func() {
 		if ok {
 			defer h.line.leave(place)
 		}
-		stop := h.hold(id)
-		h.handle(context.Background(), m, user, place)
-		stop()
-		if err := h.c.DB.SlackEvents().Done(context.Background(), id, h.c.Now()); err != nil {
-			slog.Error("slack.event_record", "err", err)
-		}
+		ctx, stop := h.hold(m)
+		defer stop()
+		h.handle(ctx, m, user, place)
+		h.done(m)
 	})
 }
 
-// hold keeps the event id this gateway's until the returned func is called.
-func (h *Handler) hold(id string) func() {
-	done := make(chan struct{})
+// hold keeps m's event this gateway's while the context it returns lasts:
+// until the func is called, or the hold is lost.
+func (h *Handler) hold(m Message) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		t := time.NewTicker(holdFor / 4)
 		defer t.Stop()
 		for {
 			select {
-			case <-done:
+			case <-ctx.Done():
 				return
 			case <-t.C:
-				if err := h.c.DB.SlackEvents().Hold(context.Background(), id, h.c.Now().Add(holdFor)); err != nil {
+				held, err := h.c.DB.SlackEvents().Hold(ctx, m.event, m.holder, h.c.Now().Add(holdFor))
+				if err != nil {
 					slog.Warn("slack.event_hold", "err", err)
+				} else if !held {
+					slog.Warn("slack.event_hold_lost")
+					cancel()
 				}
 			}
 		}
 	}()
-	return func() { close(done) }
+	return ctx, cancel
+}
+
+// asked records that m's question goes to the chat now, so a gateway that
+// takes the event up later does not ask it again.
+func (h *Handler) asked(ctx context.Context, m Message) {
+	if m.event == "" {
+		return
+	}
+	if err := h.c.DB.SlackEvents().Asked(ctx, m.event, m.holder, h.c.Now()); err != nil {
+		slog.Error("slack.event_record", "err", err)
+	}
+}
+
+// done records m's event as done.
+func (h *Handler) done(m Message) {
+	if err := h.c.DB.SlackEvents().Done(context.Background(), m.event, m.holder, h.c.Now()); err != nil {
+		slog.Error("slack.event_record", "err", err)
+	}
 }
 
 // Run takes up, every minute until ctx ends, the events a gateway took and
@@ -318,8 +356,8 @@ func (h *Handler) Run(ctx context.Context) {
 }
 
 // Resume takes up the events whose hold ran out before they were done, as
-// they were delivered; one tried too often is not run again: its sender is
-// asked to send it again.
+// they were delivered. One whose question went to the chat already, or one
+// tried too often, is not run again: its sender is told.
 func (h *Handler) Resume(ctx context.Context) {
 	evs, err := h.c.DB.SlackEvents().Claim(ctx, h.c.Now(), holdFor, maxTurns)
 	if err != nil {
@@ -331,30 +369,37 @@ func (h *Handler) Resume(ctx context.Context) {
 		if ok {
 			m, ok = h.message(env)
 		}
+		m.event, m.holder = ev.ID, ev.Holder
+		tell := ""
 		switch {
 		case !ok:
-			_ = h.c.DB.SlackEvents().Done(ctx, ev.ID, h.c.Now())
+			h.done(m)
+			continue
+		case ev.Asked:
+			tell = askedBefore
 		case ev.Tries > maxEventTries:
-			slog.Warn("slack.event_given_up", "tries", ev.Tries)
-			h.wg.Go(func() {
-				h.giveUp(context.Background(), m, env.Event.User)
-				_ = h.c.DB.SlackEvents().Done(context.Background(), ev.ID, h.c.Now())
-			})
+			tell = triedTooOften
 		default:
-			h.start(ev.ID, m, env.Event.User, func() {})
+			h.start(m, env.Event.User, func() {})
+			continue
 		}
+		slog.Warn("slack.event_not_run_again", "tries", ev.Tries, "asked", ev.Asked)
+		h.wg.Go(func() {
+			h.giveUp(context.Background(), m, env.Event.User, tell)
+			h.done(m)
+		})
 	}
 }
 
-// giveUp tells the Slack user user that m was not answered.
-func (h *Handler) giveUp(ctx context.Context, m Message, user string) {
+// giveUp tells the Slack user user why m is not answered.
+func (h *Handler) giveUp(ctx context.Context, m Message, user, why string) {
 	if m.from.channel != "" {
 		var ok bool
 		if m, ok = h.toDirect(ctx, m, user); !ok {
 			return
 		}
 	}
-	h.reply(ctx, m, "I could not finish answering this message. Send it again.")
+	h.reply(ctx, m, why)
 }
 
 // verified is the body of a request Slack signed; else it is answered, and

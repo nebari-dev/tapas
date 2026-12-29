@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/store/dbtime"
@@ -24,39 +25,53 @@ func (s *Store) SlackEvents() *SlackEvents { return &SlackEvents{s} }
 type SlackEvent struct {
 	ID      string
 	Payload []byte
+	// Holder is the claimer's token, for Hold, Asked and Done.
+	Holder string
 	// Tries counts this one.
 	Tries int
+	// Asked is set when a holder before sent its question to the chat.
+	Asked bool
 }
 
-// Take records the event id as taken at now, with its payload, held by the
-// caller for hold, and reports whether this caller is the first to take
-// it, on any replica. Ids older than SlackEventsKept are forgotten first.
-func (x *SlackEvents) Take(ctx context.Context, id string, payload []byte, now time.Time, hold time.Duration) (bool, error) {
+// Take records the event id as taken at now, with its payload, held for
+// hold by the caller, and reports whether this caller is the first to take
+// it, on any replica, with the token it holds it by. Ids older than
+// SlackEventsKept are forgotten first.
+func (x *SlackEvents) Take(ctx context.Context, id string, payload []byte, now time.Time, hold time.Duration) (string, bool, error) {
 	if _, err := x.s.q.SweepSlackEvents(ctx, dbtime.From(now.Add(-SlackEventsKept))); err != nil {
-		return false, err
+		return "", false, err
 	}
+	holder := rand.Text()
 	n, err := x.s.q.InsertSlackEvent(ctx, sqlcgen.InsertSlackEventParams{
-		EventID: id, TakenAt: dbtime.From(now), Payload: string(payload), HeldUntil: dbtime.From(now.Add(hold)),
+		EventID: id, TakenAt: dbtime.From(now), Payload: string(payload), HeldUntil: dbtime.From(now.Add(hold)), Holder: holder,
 	})
+	return holder, n == 1, err
+}
+
+// Hold keeps the event id, not done yet, holder's until until, and reports
+// whether holder still held it.
+func (x *SlackEvents) Hold(ctx context.Context, id, holder string, until time.Time) (bool, error) {
+	n, err := x.s.q.HoldSlackEvent(ctx, sqlcgen.HoldSlackEventParams{HeldUntil: dbtime.From(until), EventID: id, Holder: holder})
 	return n == 1, err
 }
 
-// Hold keeps the event id, not done yet, its taker's until until.
-func (x *SlackEvents) Hold(ctx context.Context, id string, until time.Time) error {
-	_, err := x.s.q.HoldSlackEvent(ctx, sqlcgen.HoldSlackEventParams{HeldUntil: dbtime.From(until), EventID: id})
+// Asked records that holder sent the event id's question to the chat at
+// now.
+func (x *SlackEvents) Asked(ctx context.Context, id, holder string, now time.Time) error {
+	_, err := x.s.q.AskSlackEvent(ctx, sqlcgen.AskSlackEventParams{AskedAt: dbtime.NullTime{Time: dbtime.From(now), Valid: true}, EventID: id, Holder: holder})
 	return err
 }
 
-// Done records the event id as done at now and forgets its payload. Its id
-// is still remembered.
-func (x *SlackEvents) Done(ctx context.Context, id string, now time.Time) error {
-	_, err := x.s.q.FinishSlackEvent(ctx, sqlcgen.FinishSlackEventParams{DoneAt: dbtime.NullTime{Time: dbtime.From(now), Valid: true}, EventID: id})
+// Done records the event id as done at now and forgets its payload, when
+// holder holds it. Its id is still remembered.
+func (x *SlackEvents) Done(ctx context.Context, id, holder string, now time.Time) error {
+	_, err := x.s.q.FinishSlackEvent(ctx, sqlcgen.FinishSlackEventParams{DoneAt: dbtime.NullTime{Time: dbtime.From(now), Valid: true}, EventID: id, Holder: holder})
 	return err
 }
 
 // Claim takes, for hold, at most limit events not done whose hold ran out
 // before now, oldest first. Each is claimed by one caller only, on any
-// replica.
+// replica, under a new holder token.
 func (x *SlackEvents) Claim(ctx context.Context, now time.Time, hold time.Duration, limit int) ([]SlackEvent, error) {
 	rows, err := x.s.q.UnheldSlackEvents(ctx, sqlcgen.UnheldSlackEventsParams{HeldUntil: dbtime.From(now), Limit: int32(limit)})
 	if err != nil {
@@ -64,14 +79,15 @@ func (x *SlackEvents) Claim(ctx context.Context, now time.Time, hold time.Durati
 	}
 	var out []SlackEvent
 	for _, r := range rows {
+		holder := rand.Text()
 		n, err := x.s.q.ClaimSlackEvent(ctx, sqlcgen.ClaimSlackEventParams{
-			HeldUntil: dbtime.From(now.Add(hold)), EventID: r.EventID, HeldUntil_2: r.HeldUntil,
+			HeldUntil: dbtime.From(now.Add(hold)), Holder: holder, EventID: r.EventID, HeldUntil_2: r.HeldUntil, Holder_2: r.Holder,
 		})
 		if err != nil {
 			return out, err
 		}
 		if n == 1 {
-			out = append(out, SlackEvent{ID: r.EventID, Payload: []byte(r.Payload), Tries: int(r.Tries) + 1})
+			out = append(out, SlackEvent{ID: r.EventID, Payload: []byte(r.Payload), Holder: holder, Tries: int(r.Tries) + 1, Asked: r.AskedAt.Valid})
 		}
 	}
 	return out, nil

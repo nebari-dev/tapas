@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -92,18 +93,23 @@ func (e *slackError) Error() string { return fmt.Sprintf("%s: %d %s", e.method, 
 // (retry) is asked again, maxTries times in all, unless ctx ends before.
 // The error never carries the token.
 func (c *client) call(ctx context.Context, token, method string, args, out any) error {
-	return c.retry(ctx, func() error { return c.once(ctx, token, method, args, out) })
+	return c.retry(ctx, !slices.Contains(posts, method), func() error { return c.once(ctx, token, method, args, out) })
 }
 
+// posts are the methods that add a message: one Slack did not answer, or
+// answered 5xx, may have been posted, so it is not sent again.
+var posts = []string{"chat.postMessage", "chat.postEphemeral"}
+
 // retry runs try until it succeeds or fails for good: a failure is for a
-// while when Slack did not answer, answered 5xx, or asked to slow down
-// (429), when it waits as long as told; else c.wait, doubled each time.
-func (c *client) retry(ctx context.Context, try func() error) error {
+// while when Slack asked to slow down (429), when it waits as long as
+// told, and, when again, when Slack did not answer or answered 5xx, when it
+// waits c.wait, doubled each time.
+func (c *client) retry(ctx context.Context, again bool, try func() error) error {
 	wait := c.wait
 	for n := 1; ; n++ {
 		err := try()
 		var failed *slackError
-		if !errors.As(err, &failed) || n == maxTries || failed.status != 0 && failed.status != http.StatusTooManyRequests && failed.status < 500 {
+		if !errors.As(err, &failed) || n == maxTries || failed.status != http.StatusTooManyRequests && (!again || failed.status != 0 && failed.status < 500) {
 			return err
 		}
 		pause := wait

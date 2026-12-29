@@ -11,19 +11,45 @@ import (
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 )
 
+const askSlackEvent = `-- name: AskSlackEvent :execrows
+UPDATE slack_events SET asked_at = $1 WHERE event_id = $2 AND holder = $3 AND done_at IS NULL
+`
+
+type AskSlackEventParams struct {
+	AskedAt dbtime.NullTime
+	EventID string
+	Holder  string
+}
+
+func (q *Queries) AskSlackEvent(ctx context.Context, arg AskSlackEventParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, askSlackEvent, arg.AskedAt, arg.EventID, arg.Holder)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const claimSlackEvent = `-- name: ClaimSlackEvent :execrows
-UPDATE slack_events SET held_until = $1, tries = tries + 1
-WHERE event_id = $2 AND held_until = $3 AND done_at IS NULL
+UPDATE slack_events SET held_until = $1, holder = $2, tries = tries + 1
+WHERE event_id = $3 AND held_until = $4 AND holder = $5 AND done_at IS NULL
 `
 
 type ClaimSlackEventParams struct {
 	HeldUntil   dbtime.Time
+	Holder      string
 	EventID     string
 	HeldUntil_2 dbtime.Time
+	Holder_2    string
 }
 
 func (q *Queries) ClaimSlackEvent(ctx context.Context, arg ClaimSlackEventParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, claimSlackEvent, arg.HeldUntil, arg.EventID, arg.HeldUntil_2)
+	result, err := q.db.ExecContext(ctx, claimSlackEvent,
+		arg.HeldUntil,
+		arg.Holder,
+		arg.EventID,
+		arg.HeldUntil_2,
+		arg.Holder_2,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -31,16 +57,17 @@ func (q *Queries) ClaimSlackEvent(ctx context.Context, arg ClaimSlackEventParams
 }
 
 const finishSlackEvent = `-- name: FinishSlackEvent :execrows
-UPDATE slack_events SET done_at = $1, payload = '' WHERE event_id = $2 AND done_at IS NULL
+UPDATE slack_events SET done_at = $1, payload = '' WHERE event_id = $2 AND holder = $3 AND done_at IS NULL
 `
 
 type FinishSlackEventParams struct {
 	DoneAt  dbtime.NullTime
 	EventID string
+	Holder  string
 }
 
 func (q *Queries) FinishSlackEvent(ctx context.Context, arg FinishSlackEventParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, finishSlackEvent, arg.DoneAt, arg.EventID)
+	result, err := q.db.ExecContext(ctx, finishSlackEvent, arg.DoneAt, arg.EventID, arg.Holder)
 	if err != nil {
 		return 0, err
 	}
@@ -48,16 +75,17 @@ func (q *Queries) FinishSlackEvent(ctx context.Context, arg FinishSlackEventPara
 }
 
 const holdSlackEvent = `-- name: HoldSlackEvent :execrows
-UPDATE slack_events SET held_until = $1 WHERE event_id = $2 AND done_at IS NULL
+UPDATE slack_events SET held_until = $1 WHERE event_id = $2 AND holder = $3 AND done_at IS NULL
 `
 
 type HoldSlackEventParams struct {
 	HeldUntil dbtime.Time
 	EventID   string
+	Holder    string
 }
 
 func (q *Queries) HoldSlackEvent(ctx context.Context, arg HoldSlackEventParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, holdSlackEvent, arg.HeldUntil, arg.EventID)
+	result, err := q.db.ExecContext(ctx, holdSlackEvent, arg.HeldUntil, arg.EventID, arg.Holder)
 	if err != nil {
 		return 0, err
 	}
@@ -65,7 +93,7 @@ func (q *Queries) HoldSlackEvent(ctx context.Context, arg HoldSlackEventParams) 
 }
 
 const insertSlackEvent = `-- name: InsertSlackEvent :execrows
-INSERT INTO slack_events (event_id, taken_at, payload, held_until) VALUES ($1, $2, $3, $4) ON CONFLICT (event_id) DO NOTHING
+INSERT INTO slack_events (event_id, taken_at, payload, held_until, holder) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (event_id) DO NOTHING
 `
 
 type InsertSlackEventParams struct {
@@ -73,6 +101,7 @@ type InsertSlackEventParams struct {
 	TakenAt   dbtime.Time
 	Payload   string
 	HeldUntil dbtime.Time
+	Holder    string
 }
 
 func (q *Queries) InsertSlackEvent(ctx context.Context, arg InsertSlackEventParams) (int64, error) {
@@ -81,6 +110,7 @@ func (q *Queries) InsertSlackEvent(ctx context.Context, arg InsertSlackEventPara
 		arg.TakenAt,
 		arg.Payload,
 		arg.HeldUntil,
+		arg.Holder,
 	)
 	if err != nil {
 		return 0, err
@@ -101,7 +131,7 @@ func (q *Queries) SweepSlackEvents(ctx context.Context, takenAt dbtime.Time) (in
 }
 
 const unheldSlackEvents = `-- name: UnheldSlackEvents :many
-SELECT event_id, payload, held_until, tries FROM slack_events
+SELECT event_id, payload, held_until, holder, tries, asked_at FROM slack_events
 WHERE done_at IS NULL AND held_until < $1 ORDER BY taken_at LIMIT $2
 `
 
@@ -114,7 +144,9 @@ type UnheldSlackEventsRow struct {
 	EventID   string
 	Payload   string
 	HeldUntil dbtime.Time
+	Holder    string
 	Tries     int64
+	AskedAt   dbtime.NullTime
 }
 
 func (q *Queries) UnheldSlackEvents(ctx context.Context, arg UnheldSlackEventsParams) ([]UnheldSlackEventsRow, error) {
@@ -130,7 +162,9 @@ func (q *Queries) UnheldSlackEvents(ctx context.Context, arg UnheldSlackEventsPa
 			&i.EventID,
 			&i.Payload,
 			&i.HeldUntil,
+			&i.Holder,
 			&i.Tries,
+			&i.AskedAt,
 		); err != nil {
 			return nil, err
 		}
