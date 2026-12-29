@@ -33,39 +33,24 @@ type Asker interface {
 // longer one is cut and links to the whole.
 const maxAnswer = 3000
 
-// working is the first reply, posted before the work starts.
-const working = "Working on it."
+// Notes posted before the answer, which replaces them: the work started, or
+// waits for an earlier message's.
+const (
+	working = "Working on it."
+	upNext  = "Up next: I am still on your earlier messages."
+)
 
 // replyTimeout bounds the last reply, posted also when the work ran out of
 // time.
 const replyTimeout = 30 * time.Second
 
-// begin marks a message of person's as being answered; false, with the
-// reply to post, when one of theirs already is, or too many are.
-func (h *Handler) begin(person string) (bool, string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	switch {
-	case h.busy[person]:
-		return false, "Still working on your last message. Send this one again once it is answered."
-	case len(h.busy) >= maxTurns:
-		return false, "Too many messages are being answered right now. Send yours again in a minute."
-	}
-	h.busy[person] = true
-	return true, ""
-}
-
-func (h *Handler) end(person string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	delete(h.busy, person)
-}
-
 // turn runs m, from the person m.Person whose connection to the Slack
 // connector c says who they are, in their own chat as them, and posts the
 // answer in m's thread. Nothing here decides a plan: a change the agent
 // proposes waits for the person in the browser, and the reply links to it.
-func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) {
+// note is the note posted for m so far; turn posts one when there is none,
+// and the caller takes it back.
+func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *string) {
 	pctx, err := h.c.Persons.PersonContext(ctx, m.Person)
 	switch {
 	case errors.Is(err, authn.ErrSignInAgain):
@@ -87,14 +72,10 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) {
 		h.reply(ctx, m, connectFirst(h.c.Product, h.c.PublicURL))
 		return
 	}
-	ok, busy := h.begin(m.Person)
-	if !ok {
-		h.reply(ctx, m, escape(busy))
-		return
+	if *note == "" {
+		*note = h.reply(ctx, m, working)
 	}
-	defer h.end(m.Person)
-	h.reply(ctx, m, working)
-	id := conversationID(m)
+	id := conversationID(m.Person, m)
 	chatLink := link(strings.TrimRight(h.c.PublicURL, "/")+"/chat/"+id, "Open this chat in "+h.c.Product)
 	answer, err := h.c.Chat.Ask(pctx, id, m.Text, func(plan string) {
 		h.reply(ctx, m, escape("A change waits for your approval in "+h.c.Product+": ")+approvalLink(h.c.PublicURL, plan))
@@ -147,11 +128,11 @@ func approvalLink(publicURL, plan string) string {
 	return link(strings.TrimRight(publicURL, "/")+"/approvals/"+plan, "Review the change")
 }
 
-// conversationID is the chat conversation of m's thread: the same for
+// conversationID is person's chat conversation of m's thread: the same for
 // every message of the thread, and bound to the person, so no one else's
 // message ever lands in it.
-func conversationID(m Message) string {
-	sum := sha256.Sum256([]byte("slack\x00" + m.Person + "\x00" + m.Channel + "\x00" + m.ThreadTS))
+func conversationID(person string, m Message) string {
+	sum := sha256.Sum256([]byte("slack\x00" + person + "\x00" + m.Channel + "\x00" + m.ThreadTS))
 	b := sum[:16]
 	b[6] = b[6]&0x0f | 0x80 // version 8: made by the caller (RFC 9562)
 	b[8] = b[8]&0x3f | 0x80 // the RFC 9562 variant

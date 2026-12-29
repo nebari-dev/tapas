@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,6 +49,8 @@ type fixture struct {
 	now   time.Time
 	mu    sync.Mutex
 	posts []post
+	// deleted are the posts taken back, as "ts-<n>" for the nth post.
+	deleted []string
 	// ran is what reached the chat: as whom, and the text.
 	ran []slackbot.Message
 	// ids are the conversations asked in.
@@ -109,16 +112,23 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 	f.write(f.secretFile, secret+"\n")
 	f.write(f.tokenFile, botToken+"\n")
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ Channel, Thread_TS, Text string }
+		var in struct{ Channel, Thread_TS, Text, TS string }
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		f.mu.Lock()
+		if r.URL.Path == "/chat.delete" {
+			f.deleted = append(f.deleted, in.TS)
+			f.mu.Unlock()
+			io.WriteString(w, `{"ok":true}`)
+			return
+		}
 		f.posts = append(f.posts, post{in.Channel, in.Thread_TS, in.Text, r.Header.Get("Authorization")})
+		ts := fmt.Sprintf("ts-%d", len(f.posts))
 		f.mu.Unlock()
 		if r.URL.Path != "/chat.postMessage" {
 			io.WriteString(w, `{"ok":false,"error":"unknown_method"}`)
 			return
 		}
-		io.WriteString(w, `{"ok":true}`)
+		fmt.Fprintf(w, `{"ok":true,"ts":%q}`, ts)
 	}))
 	t.Cleanup(api.Close)
 	var err error
@@ -222,6 +232,24 @@ func (f *fixture) got() ([]post, []slackbot.Message) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]post(nil), f.posts...), append([]slackbot.Message(nil), f.ran...)
+}
+
+// count is how many posts so far start with prefix.
+func (f *fixture) count(prefix string) int {
+	posts, _ := f.got()
+	n := 0
+	for _, p := range posts {
+		if strings.HasPrefix(p.Text, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+// posted reports whether a post starting with prefix is in thread.
+func (f *fixture) posted(thread, prefix string) bool {
+	posts, _ := f.got()
+	return slices.ContainsFunc(posts, func(p post) bool { return p.Thread == thread && strings.HasPrefix(p.Text, prefix) })
 }
 
 func (f *fixture) wantNothing(what string) {
@@ -373,6 +401,10 @@ func TestEachSlackAccountRunsAsItsOwnPerson(t *testing.T) {
 		if posts[i] != wantPosts[i] {
 			t.Errorf("post %d = %+v, want %+v", i, posts[i], wantPosts[i])
 		}
+	}
+	// The answer replaces the note that the work started.
+	if !slices.Equal(f.deleted, []string{"ts-1", "ts-3"}) {
+		t.Errorf("took back %v, want each \"Working on it.\"", f.deleted)
 	}
 	// A second message in alice's thread goes on in the same conversation.
 	f.deliver(dm("Ev0003", "T0001", "U0001", "and more", map[string]any{"ts": "1700000000.000200", "thread_ts": "1700000000.000100"}), nil)
@@ -589,36 +621,105 @@ func TestAChatThatCannotAnswerSaysWhy(t *testing.T) {
 	}
 }
 
-// One person's messages are answered one at a time: another message while
-// one is being answered is told so and runs nothing.
-func TestAPersonsMessagesRunOneAtATime(t *testing.T) {
+// in is the extra fields of a message in the thread that starts at ts.
+func in(ts string) map[string]any { return map[string]any{"ts": ts} }
+
+// Messages in different threads are answered at the same time, up to three
+// of one person's; the next waits and then runs by itself.
+func TestAPersonsThreadsRunAtTheSameTime(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
 	f.hold = make(chan struct{})
-	f.deliver(dm("Ev0001", "T0001", "U0001", "first", nil), map[string]string{"wait": "no"})
-	waitFor(t, func() bool { _, ran := f.got(); return len(ran) == 1 })
-	f.deliver(dm("Ev0002", "T0001", "U0001", "second", map[string]any{"ts": "1700000000.000200"}), map[string]string{"wait": "no"})
-	waitFor(t, func() bool { posts, _ := f.got(); return len(posts) == 2 })
+	noWait := map[string]string{"wait": "no"}
+	for i, ts := range []string{"1700000000.000100", "1700000000.000200", "1700000000.000300"} {
+		f.deliver(dm(fmt.Sprintf("Ev000%d", i+1), "T0001", "U0001", ts, in(ts)), noWait)
+		waitFor(t, func() bool { _, ran := f.got(); return len(ran) == i+1 })
+	}
+	f.deliver(dm("Ev0004", "T0001", "U0001", "fourth", in("1700000000.000400")), noWait)
+	waitFor(t, func() bool { return f.posted("1700000000.000400", "Up next") })
 	// bob is not held up by alice.
-	f.deliver(dm("Ev0003", "T0001", "U0002", "hello", nil), map[string]string{"wait": "no"})
-	waitFor(t, func() bool { _, ran := f.got(); return len(ran) == 2 })
+	f.deliver(dm("Ev0005", "T0001", "U0002", "hello", in("1700000000.000500")), noWait)
+	waitFor(t, func() bool { _, ran := f.got(); return len(ran) == 4 })
+	if _, ran := f.got(); ran[3].Person != f.bob {
+		t.Fatalf("ran %+v before one of alice's was answered", ran)
+	}
 	close(f.hold)
 	f.h.Wait()
-	posts, ran := f.got()
-	if len(ran) != 2 || ran[0].Text != "first" || ran[1].Person != f.bob {
+	if _, ran := f.got(); len(ran) != 5 || ran[4].Text != "fourth" {
+		t.Fatalf("ran %+v, want the fourth last", ran)
+	}
+	if !f.posted("1700000000.000400", "Done.") {
+		t.Error("the fourth message was not answered in its thread")
+	}
+}
+
+// Messages in one thread are one conversation, so they are answered one
+// after the other, in the order sent, and none has to be sent again.
+func TestAThreadsMessagesRunInOrder(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.hold = make(chan struct{})
+	noWait := map[string]string{"wait": "no"}
+	f.deliver(dm("Ev0001", "T0001", "U0001", "first", nil), noWait)
+	waitFor(t, func() bool { _, ran := f.got(); return len(ran) == 1 })
+	for i, text := range []string{"second", "third"} {
+		f.deliver(dm(fmt.Sprintf("Ev001%d", i), "T0001", "U0001", text, map[string]any{
+			"ts": fmt.Sprintf("1700000000.00020%d", i), "thread_ts": "1700000000.000100",
+		}), noWait)
+		waitFor(t, func() bool { return f.count("Up next") == i+1 })
+	}
+	if _, ran := f.got(); len(ran) != 1 {
+		t.Fatalf("ran %+v while the first was being answered", ran)
+	}
+	close(f.hold)
+	f.h.Wait()
+	_, ran := f.got()
+	if len(ran) != 3 || ran[1].Text != "second" || ran[2].Text != "third" {
 		t.Fatalf("ran %+v", ran)
 	}
-	busy := 0
-	for _, p := range posts {
-		if strings.HasPrefix(p.Text, "Still working on your last message") {
-			busy++
-			if p.Thread != "1700000000.000200" {
-				t.Errorf("busy reply in thread %s", p.Thread)
-			}
-		}
+}
+
+// A person who disconnects while a message of theirs waits is not run.
+func TestAWaitingMessageIsCheckedAgainBeforeItRuns(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.hold = make(chan struct{})
+	noWait := map[string]string{"wait": "no"}
+	f.deliver(dm("Ev0001", "T0001", "U0001", "first", nil), noWait)
+	waitFor(t, func() bool { _, ran := f.got(); return len(ran) == 1 })
+	f.deliver(dm("Ev0002", "T0001", "U0001", "second", map[string]any{"ts": "1700000000.000200", "thread_ts": "1700000000.000100"}), noWait)
+	waitFor(t, func() bool { return f.count("Up next") == 1 })
+	if err := f.db.ConnectorConnections().Delete(ctx, model.Actor{Person: f.alice}, f.conn.ID, f.alice, nil); err != nil {
+		t.Fatal(err)
 	}
-	if busy != 1 {
-		t.Fatalf("posted %+v, want one busy reply", posts)
+	close(f.hold)
+	f.h.Wait()
+	if _, ran := f.got(); len(ran) != 1 {
+		t.Fatalf("ran %+v after the person disconnected", ran)
+	}
+	if f.count("Connect your Slack account") != 1 {
+		t.Error("the sender was not told to connect")
+	}
+}
+
+// Only so many messages of one person wait; past that they are told.
+func TestTooManyWaitingMessagesAreRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.hold = make(chan struct{})
+	noWait := map[string]string{"wait": "no"}
+	f.deliver(dm("Ev0000", "T0001", "U0001", "first", nil), noWait)
+	waitFor(t, func() bool { _, ran := f.got(); return len(ran) == 1 })
+	for i := range 21 {
+		f.deliver(dm(fmt.Sprintf("Ev01%02d", i), "T0001", "U0001", "more", map[string]any{
+			"ts": fmt.Sprintf("1700000000.0003%02d", i), "thread_ts": "1700000000.000100",
+		}), noWait)
+	}
+	waitFor(t, func() bool { return f.count("Up next") == 20 && f.count("You have 20 messages waiting") == 1 })
+	close(f.hold)
+	f.h.Wait()
+	if _, ran := f.got(); len(ran) != 21 {
+		t.Fatalf("ran %d, want 21", len(ran))
 	}
 }
 

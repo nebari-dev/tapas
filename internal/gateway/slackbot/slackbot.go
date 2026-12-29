@@ -37,6 +37,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -67,9 +68,6 @@ const maxBody = 1 << 20
 // workTimeout bounds the work for one message after Slack was answered,
 // by default.
 const workTimeout = 15 * time.Minute
-
-// maxTurns is how many messages are answered at once, for everyone.
-const maxTurns = 32
 
 // Message is a direct message to the app.
 type Message struct {
@@ -123,10 +121,7 @@ type Handler struct {
 	api  *client
 	keys *secretFiles
 	wg   sync.WaitGroup
-
-	mu sync.Mutex
-	// busy are the people a message is being answered for now.
-	busy map[string]bool
+	line line
 }
 
 // New returns the Handler over c.
@@ -144,7 +139,7 @@ func New(c Config) *Handler {
 		c.WorkTimeout = workTimeout
 	}
 	return &Handler{
-		c: c, api: &client{base: c.SlackAPI, http: c.HTTP}, busy: map[string]bool{},
+		c: c, api: &client{base: c.SlackAPI, http: c.HTTP},
 		keys: &secretFiles{signingFile: c.SigningSecretFile, tokenFile: c.BotTokenFile, now: c.Now},
 	}
 }
@@ -254,9 +249,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.wg.Add(1)
 	go func() {
 		defer h.wg.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), h.c.WorkTimeout)
-		defer cancel()
-		h.handle(ctx, m, env.Event.User)
+		h.handle(context.Background(), m, env.Event.User)
 	}()
 }
 
@@ -324,22 +317,50 @@ func unescape(s string) string {
 }
 
 // handle finds who sent m, as the Slack user user, and runs what they
-// asked as them; anyone it does not find is told how to connect.
+// asked as them once its turn comes; anyone it does not find is told how
+// to connect. Who sent it is looked up again after a wait: they may have
+// disconnected meanwhile. WorkTimeout bounds the work, not the wait.
 func (h *Handler) handle(ctx context.Context, m Message, user string) {
+	_, person, ok := h.known(ctx, m, user)
+	if !ok {
+		return
+	}
+	place, ok := h.line.join(person, conversationID(person, m))
+	if !ok {
+		h.reply(ctx, m, escape(fmt.Sprintf("You have %d messages waiting already. Send this one again when some are answered.", maxWaiting)))
+		return
+	}
+	defer h.line.leave(place)
+	note := ""
+	select {
+	case <-place.start:
+	default:
+		note = h.reply(ctx, m, upNext)
+		<-place.start
+	}
+	ctx, cancel := context.WithTimeout(ctx, h.c.WorkTimeout)
+	defer cancel()
+	c, now, ok := h.known(ctx, m, user)
+	if ok && now == person {
+		m.Person = person
+		h.turn(ctx, c, m, &note)
+	}
+	h.unpost(ctx, m, note)
+}
+
+// known is the Slack connector and the person who sent m as the Slack user
+// user; false when there is none, who is told why.
+func (h *Handler) known(ctx context.Context, m Message, user string) (store.Connector, string, bool) {
 	c, person, err := h.sender(ctx, user)
 	switch {
 	case errors.Is(err, errUnmapped):
 		h.reply(ctx, m, connectFirst(h.c.Product, h.c.PublicURL))
-		return
 	case errors.Is(err, errAmbiguous):
 		h.reply(ctx, m, connectedTwice(h.c.Product, h.c.PublicURL))
-		return
 	case err != nil:
 		slog.Error("slack.sender", "err", err)
-		return
 	}
-	m.Person = person
-	h.turn(ctx, c, m)
+	return c, person, err == nil
 }
 
 var (
@@ -385,15 +406,32 @@ func slackSignIn(c store.Connector) bool {
 	return err == nil && u.Scheme == "https" && u.Host == "slack.com" && u.User == nil
 }
 
-// reply posts text in m's thread with the bot token as now read; a
-// failure is logged.
-func (h *Handler) reply(ctx context.Context, m Message, text string) {
+// reply posts text in m's thread with the bot token as now read, and
+// returns the post's id; a failure is logged, and has none.
+func (h *Handler) reply(ctx context.Context, m Message, text string) string {
 	keys, err := h.keys.load()
 	if err != nil {
 		slog.Warn("slack.reply_skipped", "channel", m.Channel, "reason", "no bot token")
+		return ""
+	}
+	ts, err := h.api.post(ctx, keys.token, m.Channel, m.ThreadTS, text)
+	if err != nil {
+		slog.Warn("slack.reply_failed", "channel", m.Channel, "err", err)
+	}
+	return ts
+}
+
+// unpost takes back the reply ts in m's channel, if there is one: a note
+// such as "Working on it." that the answer replaces. It runs also when the
+// work ran out of time.
+func (h *Handler) unpost(ctx context.Context, m Message, ts string) {
+	keys, err := h.keys.load()
+	if ts == "" || err != nil {
 		return
 	}
-	if err := h.api.post(ctx, keys.token, m.Channel, m.ThreadTS, text); err != nil {
-		slog.Warn("slack.reply_failed", "channel", m.Channel, "err", err)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyTimeout)
+	defer cancel()
+	if err := h.api.delete(ctx, keys.token, m.Channel, ts); err != nil {
+		slog.Warn("slack.unpost_failed", "channel", m.Channel, "err", err)
 	}
 }
