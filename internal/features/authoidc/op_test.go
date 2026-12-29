@@ -56,6 +56,7 @@ type op struct {
 	tokenScope    string               // the scope the code grant answers; "" leaves it out
 	refreshStatus int                  // when set, the refresh grant answers this status
 	refreshError  string               // OAuth error code in that answer
+	refreshReason string               // the error_description of a refused refresh
 	refreshDelay  time.Duration        // the refresh grant stalls this long
 	refreshGroups []string             // groups in refreshed ID tokens; nil means no id_token
 	refreshRoles  []string             // a "roles" claim in refreshed ID tokens
@@ -303,7 +304,7 @@ func (o *op) token(w http.ResponseWriter, r *http.Request) {
 		o.refreshes++
 		o.refreshAuth = append(o.refreshAuth, refreshRequest{form: cloneForm(r.PostForm), authorization: r.Header.Get("Authorization")})
 		status, code, delay, groups, roles := o.refreshStatus, o.refreshError, o.refreshDelay, o.refreshGroups, o.refreshRoles
-		redirect := o.refreshRedirect
+		redirect, reason := o.refreshRedirect, o.refreshReason
 		o.mu.Unlock()
 		if redirect != 0 {
 			http.Redirect(w, r, opIssuer+"/landing", redirect)
@@ -315,6 +316,10 @@ func (o *op) token(w http.ResponseWriter, r *http.Request) {
 			case <-r.Context().Done():
 				return
 			}
+		}
+		if status != 0 && reason != "" {
+			writeJSON(w, status, map[string]string{"error": code, "error_description": reason})
+			return
 		}
 		if status != 0 {
 			o.writeError(w, status, code)

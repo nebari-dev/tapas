@@ -20,7 +20,26 @@ import (
 // working on for the rest of groupsMaxAge.
 func TestTokensStopWhenTheProviderRevokesTheirOwner(t *testing.T) {
 	t.Parallel()
-	f := apitest.New(t, apitest.Options{Extra: []authprovider.Provider{apitest.StubProvider{Err: authprovider.ErrRevoked}}})
+	if got := tokenAfter(t, authprovider.ErrRevoked); got != http.StatusUnauthorized {
+		t.Fatalf("token after the provider revoked its owner: %d", got)
+	}
+}
+
+// A sign-in that only ran out ends the browser session. What acts for the
+// person without a browser (their API tokens, Slack) goes on for
+// groupsMaxAge, as when they never opened the browser again.
+func TestTokensOutliveASignInThatRanOut(t *testing.T) {
+	t.Parallel()
+	if got := tokenAfter(t, authprovider.ErrExpired); got != http.StatusOK {
+		t.Fatalf("token after its owner's sign-in ran out: %d", got)
+	}
+}
+
+// tokenAfter is what bob's API token gets once his browser session was
+// revalidated with the answer err, which ends that session.
+func tokenAfter(t *testing.T, answer error) int {
+	t.Helper()
+	f := apitest.New(t, apitest.Options{Extra: []authprovider.Provider{apitest.StubProvider{Err: answer}}})
 	ctx := context.Background()
 	p, err := f.People.Ensure(ctx, store.Claims{Issuer: apitest.TestIssuer, Subject: "sub-bob", Username: "bob", Email: "bob@example.com"})
 	if err != nil {
@@ -38,9 +57,7 @@ func TestTokensStopWhenTheProviderRevokesTheirOwner(t *testing.T) {
 		t.Fatalf("token before: %d %s", w.Code, w.Body)
 	}
 	if w := f.Do("GET", "/api/me", "", f.Cookie(sid)); w.Code != http.StatusUnauthorized {
-		t.Fatalf("revoked session: %d", w.Code)
+		t.Fatalf("ended session: %d", w.Code)
 	}
-	if w := f.Bearer("GET", "/api/me", "", text, nil); w.Code != http.StatusUnauthorized {
-		t.Fatalf("token after the provider revoked its owner: %d %s", w.Code, w.Body)
-	}
+	return f.Bearer("GET", "/api/me", "", text, nil).Code
 }
