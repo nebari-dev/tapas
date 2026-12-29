@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
@@ -28,10 +27,6 @@ type Persons interface {
 type Asker interface {
 	Ask(ctx context.Context, id, text string, onPlan func(id string)) (chat.Answer, error)
 }
-
-// maxAnswer is the most of an answer posted in Slack, in characters; a
-// longer one is cut and links to the whole.
-const maxAnswer = 3000
 
 // Notes posted before the answer, which replaces them: the work started, or
 // waits for an earlier message's.
@@ -76,9 +71,9 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *
 		*note = h.reply(ctx, m, working)
 	}
 	id := conversationID(m.Person, m)
-	chatLink := link(strings.TrimRight(h.c.PublicURL, "/")+"/chat/"+id, "Open this chat in "+h.c.Product)
+	chatLink := link(strings.TrimRight(h.c.PublicURL, "/")+"/chat/"+id, "Open in "+h.c.Product)
 	answer, err := h.c.Chat.Ask(pctx, id, m.Text, func(plan string) {
-		h.reply(ctx, m, escape("A change waits for your approval in "+h.c.Product+": ")+approvalLink(h.c.PublicURL, plan))
+		h.reply(ctx, m, "A change waits for your approval: "+approvalLink(h.c.PublicURL, plan))
 	})
 	// The last reply is posted also when the work ran out of time.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyTimeout)
@@ -95,33 +90,15 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *
 	case err != nil:
 		slog.Warn("slack.turn_failed", "person", m.Person, "err", err)
 	}
-	h.reply(rctx, m, h.answerText(answer, err != nil, chatLink))
-}
-
-// answerText is the reply that carries answer: its text, cut to maxAnswer,
-// whether it did not finish, the plans it waits on, and the link to the
-// chat.
-func (h *Handler) answerText(a chat.Answer, unfinished bool, chatLink string) string {
-	text := a.Text
+	text := answer.Text
 	if text == "" {
 		text = "(No text in the answer.)"
 	}
-	var b strings.Builder
-	if utf8.RuneCountInString(text) > maxAnswer {
-		b.WriteString(escape(string([]rune(text)[:maxAnswer]) + "…"))
-		b.WriteString("\n\nThe answer is longer. ")
-	} else {
-		b.WriteString(escape(text))
-		b.WriteString("\n\n")
+	var notes []string
+	if err != nil {
+		notes = append(notes, "The answer did not finish.")
 	}
-	if unfinished {
-		b.WriteString("(The answer did not finish.)\n\n")
-	}
-	for _, plan := range a.Plans {
-		b.WriteString(escape("Waiting for your approval: ") + approvalLink(h.c.PublicURL, plan) + "\n")
-	}
-	b.WriteString(chatLink)
-	return b.String()
+	h.post(rctx, m, answerMessage(text, notes, []string{chatLink}))
 }
 
 func approvalLink(publicURL, plan string) string {

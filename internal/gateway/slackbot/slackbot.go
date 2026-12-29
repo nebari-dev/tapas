@@ -95,7 +95,8 @@ type Config struct {
 	Connector string
 	// PublicURL is where people open Tapas (mcp.publicURL).
 	PublicURL string
-	// Product is the name people know Tapas by (branding.name).
+	// Product is the name people know Tapas by, in one word
+	// (branding.Branding.ShortName).
 	Product string
 	DB      *store.Store
 	// Roles binds groups to roles, for whether the sender may use the
@@ -409,12 +410,16 @@ func slackSignIn(c store.Connector) bool {
 // reply posts text in m's thread with the bot token as now read, and
 // returns the post's id; a failure is logged, and has none.
 func (h *Handler) reply(ctx context.Context, m Message, text string) string {
+	return h.post(ctx, m, message{text: text})
+}
+
+func (h *Handler) post(ctx context.Context, m Message, what message) string {
 	keys, err := h.keys.load()
 	if err != nil {
 		slog.Warn("slack.reply_skipped", "channel", m.Channel, "reason", "no bot token")
 		return ""
 	}
-	ts, err := h.api.post(ctx, keys.token, m.Channel, m.ThreadTS, text)
+	ts, err := h.api.post(ctx, keys.token, m.Channel, m.ThreadTS, what)
 	if err != nil {
 		slog.Warn("slack.reply_failed", "channel", m.Channel, "err", err)
 	}

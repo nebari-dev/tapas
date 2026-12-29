@@ -41,6 +41,13 @@ var ctx = context.Background()
 // post is one chat.postMessage the fake Slack got.
 type post struct{ Channel, Thread, Text, Auth string }
 
+// blocks is what Slack shows of a post that has blocks: Markdown is its
+// markdown block and Notes its context and section texts.
+type blocks struct {
+	Markdown string
+	Notes    []string
+}
+
 type fixture struct {
 	t     *testing.T
 	db    *store.Store
@@ -49,6 +56,10 @@ type fixture struct {
 	now   time.Time
 	mu    sync.Mutex
 	posts []post
+	// shown are the posts' blocks, by index into posts.
+	shown map[int]blocks
+	// noBlocks has Slack refuse every post with blocks.
+	noBlocks bool
 	// deleted are the posts taken back, as "ts-<n>" for the nth post.
 	deleted []string
 	// ran is what reached the chat: as whom, and the text.
@@ -107,12 +118,19 @@ func (c fakeChat) Ask(ctx context.Context, id, text string, onPlan func(string))
 // as U0001 and bob as U0002.
 func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 	t.Helper()
-	f := &fixture{t: t, db: storetest.New(t), now: time.Now()}
+	f := &fixture{t: t, db: storetest.New(t), now: time.Now(), shown: map[int]blocks{}}
 	f.secretFile, f.tokenFile = filepath.Join(t.TempDir(), "signing-secret"), filepath.Join(t.TempDir(), "bot-token")
 	f.write(f.secretFile, secret+"\n")
 	f.write(f.tokenFile, botToken+"\n")
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ Channel, Thread_TS, Text, TS string }
+		var in struct {
+			Channel, Thread_TS, Text, TS string
+			Blocks                       []struct {
+				Type     string
+				Text     json.RawMessage
+				Elements []struct{ Text string }
+			}
+		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		f.mu.Lock()
 		if r.URL.Path == "/chat.delete" {
@@ -120,6 +138,27 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 			f.mu.Unlock()
 			io.WriteString(w, `{"ok":true}`)
 			return
+		}
+		if f.noBlocks && len(in.Blocks) > 0 {
+			f.mu.Unlock()
+			io.WriteString(w, `{"ok":false,"error":"invalid_blocks"}`)
+			return
+		}
+		if len(in.Blocks) > 0 {
+			var b blocks
+			for _, x := range in.Blocks {
+				switch x.Type {
+				case "markdown":
+					_ = json.Unmarshal(x.Text, &b.Markdown)
+				case "section":
+					var o struct{ Text string }
+					_ = json.Unmarshal(x.Text, &o)
+					b.Notes = append(b.Notes, o.Text)
+				case "context":
+					b.Notes = append(b.Notes, x.Elements[0].Text)
+				}
+			}
+			f.shown[len(f.posts)] = b
 		}
 		f.posts = append(f.posts, post{in.Channel, in.Thread_TS, in.Text, r.Header.Get("Authorization")})
 		ts := fmt.Sprintf("ts-%d", len(f.posts))
@@ -390,9 +429,9 @@ func TestEachSlackAccountRunsAsItsOwnPerson(t *testing.T) {
 	}
 	wantPosts := []post{
 		{"D0001", "1700000000.000100", "Working on it.", "Bearer " + botToken},
-		{"D0001", "1700000000.000100", "Done.\n\n<" + publicURL + "/chat/" + f.ids[0] + "|Open this chat in PowerShift>", "Bearer " + botToken},
+		{"D0001", "1700000000.000100", "Done.\n\n<" + publicURL + "/chat/" + f.ids[0] + "|Open in PowerShift>", "Bearer " + botToken},
 		{"D0001", "1700000000.000050", "Working on it.", "Bearer " + botToken},
-		{"D0001", "1700000000.000050", "Done.\n\n<" + publicURL + "/chat/" + f.ids[1] + "|Open this chat in PowerShift>", "Bearer " + botToken},
+		{"D0001", "1700000000.000050", "Done.\n\n<" + publicURL + "/chat/" + f.ids[1] + "|Open in PowerShift>", "Bearer " + botToken},
 	}
 	if len(posts) != len(wantPosts) {
 		t.Fatalf("posted %+v", posts)
@@ -579,33 +618,67 @@ func TestAPersonWhoMayNotActNowRunsNothing(t *testing.T) {
 	}
 }
 
+// An answer is shown as the Markdown it is written in, with the link to the
+// chat as a note under it. The text beside it, for notifications, has
+// neither Markdown's marks nor Slack's markup.
+func TestTheAnswerIsShownAsMarkdown(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	answer := "**Shipped**\n- `api` for <!channel> & [docs](https://docs.example)\n\n## Next\n| a | b |\n|---|---|\n| 1 | 2 |"
+	f.answer = chat.Answer{Text: answer}
+	f.deliver(dm("Ev0001", "T0001", "U0001", "what shipped?", nil), nil)
+	posts, _ := f.got()
+	link := "<" + publicURL + "/chat/" + f.ids[0] + "|Open in PowerShift>"
+	if len(posts) != 2 || f.shown[1].Markdown != answer || !slices.Equal(f.shown[1].Notes, []string{link}) {
+		t.Fatalf("posted %+v showing %+v", posts, f.shown[1])
+	}
+	if last := posts[1].Text; !strings.HasPrefix(last, "Shipped\n- api for &lt;!channel&gt; &amp; ") || !strings.HasSuffix(last, link) {
+		t.Errorf("notification text = %q", last)
+	}
+}
+
+// An answer Slack will not show as Markdown is posted as plain text.
+func TestAnAnswerSlackCannotShowIsPostedAsText(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.noBlocks, f.answer = true, chat.Answer{Text: "**Done**"}
+	f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil)
+	if !f.posted("1700000000.000100", "Done\n\n<") {
+		posts, _ := f.got()
+		t.Fatalf("posted %+v", posts)
+	}
+}
+
+// A long answer is cut at the end of a line, a code block it cuts through
+// is closed, and the reply says where the rest is.
+func TestALongAnswerIsCutCleanly(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.answer = chat.Answer{Text: "```\n" + strings.Repeat("0123456789\n", 2000) + "```"}
+	f.deliver(dm("Ev0001", "T0001", "U0001", "logs", nil), nil)
+	b := f.shown[1]
+	if n := len(b.Markdown); n < 8000 || n > 11000 || !strings.HasSuffix(b.Markdown, "0123456789\n```") {
+		t.Errorf("cut to %d: ...%q", n, b.Markdown[max(0, n-40):])
+	}
+	if len(b.Notes) != 2 || b.Notes[0] != "The answer is longer: open it to read the rest." {
+		t.Errorf("notes = %q", b.Notes)
+	}
+}
+
 // A change the agent proposes is a link to approve it in the browser, as
-// soon as it is proposed and again with the answer. The answer is plain
-// text in Slack, and a long one is cut with a link to the whole.
-func TestTheAnswerLinksToItsApprovalsAndIsPlainText(t *testing.T) {
+// soon as it is proposed; the answer does not repeat it.
+func TestAProposedChangeIsLinkedOnce(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
 	f.plans = []string{"p-1"}
-	f.answer = chat.Answer{Text: "Ping <!channel> & " + strings.Repeat("x", 4000), Plans: []string{"p-1"}}
+	f.answer = chat.Answer{Text: "Waiting for you.", Plans: []string{"p-1"}}
 	f.deliver(dm("Ev0001", "T0001", "U0001", "stop sales", nil), nil)
 	posts, _ := f.got()
-	if len(posts) != 3 {
+	if len(posts) != 3 || posts[1].Text != "A change waits for your approval: <"+publicURL+"/approvals/p-1|Review the change>" {
 		t.Fatalf("posted %+v", posts)
 	}
-	approve := "<" + publicURL + "/approvals/p-1|Review the change>"
-	if posts[1].Text != "A change waits for your approval in PowerShift: "+approve {
-		t.Errorf("plan post = %q", posts[1].Text)
-	}
-	last := posts[2].Text
-	if !strings.HasPrefix(last, "Ping &lt;!channel&gt; &amp; xxx") || strings.Contains(last, "<!channel>") ||
-		!strings.Contains(last, "…\n\nThe answer is longer. Waiting for your approval: "+approve+"\n<"+publicURL+"/chat/") || len(last) > 3500 {
-		t.Errorf("answer post = %.200q ... (%d bytes)", last, len(last))
-	}
-	f.plans, f.answer = nil, chat.Answer{Text: "Hi <!here> <@U0002>"}
-	f.deliver(dm("Ev0002", "T0001", "U0001", "hi", nil), nil)
-	posts, _ = f.got()
-	if last := posts[len(posts)-1].Text; !strings.HasPrefix(last, "Hi &lt;!here&gt; &lt;@U0002&gt;\n\n<") {
-		t.Errorf("short answer post = %q", last)
+	if strings.Contains(posts[2].Text, "/approvals/") {
+		t.Errorf("the answer repeats the change: %q", posts[2].Text)
 	}
 }
 
@@ -734,7 +807,7 @@ func TestAnAnswerThatRunsOutOfTimeIsStillReported(t *testing.T) {
 	f.answer = chat.Answer{Text: "Half an answer"}
 	f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil)
 	posts, _ := f.got()
-	if len(posts) != 2 || !strings.HasPrefix(posts[1].Text, "Half an answer\n\n(The answer did not finish.)\n\n<"+publicURL+"/chat/") {
+	if len(posts) != 2 || !strings.HasPrefix(posts[1].Text, "Half an answer\n\nThe answer did not finish.\n\n<"+publicURL+"/chat/") {
 		t.Fatalf("posted %+v", posts)
 	}
 }

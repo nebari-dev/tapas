@@ -573,7 +573,7 @@ func NewServer(cfg Config) *Server {
 	wf.Register(api)
 
 	slack := cfg.Slack
-	slack.DB, slack.PublicURL, slack.Product = cfg.Store, cfg.MCP.PublicURL, cfg.Branding.Name()
+	slack.DB, slack.PublicURL, slack.Product = cfg.Store, cfg.MCP.PublicURL, cfg.Branding.ShortName()
 	// A sender's message runs as them, as a personal token of theirs does,
 	// in their own chat: the browser's path.
 	slack.Roles, slack.Persons, slack.Chat = cfg.Roles, a, chatAPI

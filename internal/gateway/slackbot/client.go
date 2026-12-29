@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 )
@@ -16,14 +18,26 @@ type client struct {
 	http *http.Client
 }
 
-// post posts text in the thread thread of channel (chat.postMessage) with
-// the bot token token, and returns the message's ts.
-func (c *client) post(ctx context.Context, token, channel, thread, text string) (string, error) {
-	return c.call(ctx, token, "chat.postMessage", map[string]any{
-		"channel": channel, "thread_ts": thread, "text": text,
-		// Links are not unfurled: a reply's links are Tapas's own pages.
+// post posts m in the thread thread of channel (chat.postMessage) with the
+// bot token token, and returns the message's ts. A message whose blocks
+// Slack refuses is posted as its text alone, so an answer is never lost.
+func (c *client) post(ctx context.Context, token, channel, thread string, m message) (string, error) {
+	args := map[string]any{
+		"channel": channel, "thread_ts": thread, "text": m.text,
+		// Links are not unfurled: that would fetch pages an answer names.
 		"unfurl_links": false, "unfurl_media": false,
-	})
+	}
+	if len(m.blocks) > 0 {
+		args["blocks"] = m.blocks
+	}
+	ts, err := c.call(ctx, token, "chat.postMessage", args)
+	var refused *slackError
+	if len(m.blocks) > 0 && errors.As(err, &refused) && (strings.HasPrefix(refused.code, "invalid_blocks") || strings.HasSuffix(refused.code, "too_long")) {
+		slog.Warn("slack.blocks_refused", "channel", channel, "err", err)
+		delete(args, "blocks")
+		return c.call(ctx, token, "chat.postMessage", args)
+	}
+	return ts, err
 }
 
 // delete takes back the app's own message ts in channel (chat.delete).
@@ -31,6 +45,15 @@ func (c *client) delete(ctx context.Context, token, channel, ts string) error {
 	_, err := c.call(ctx, token, "chat.delete", map[string]any{"channel": channel, "ts": ts})
 	return err
 }
+
+// slackError is Slack's answer that a call failed.
+type slackError struct {
+	method string
+	status int
+	code   string
+}
+
+func (e *slackError) Error() string { return fmt.Sprintf("%s: %d %s", e.method, e.status, e.code) }
 
 // call asks Slack's method with args and returns the ts it answers. The
 // error never carries the token.
@@ -56,7 +79,7 @@ func (c *client) call(ctx context.Context, token, method string, args map[string
 		TS    string `json:"ts"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out); err != nil || !out.OK {
-		return "", fmt.Errorf("%s: %d %s", method, resp.StatusCode, out.Error)
+		return "", &slackError{method, resp.StatusCode, out.Error}
 	}
 	return out.TS, nil
 }
