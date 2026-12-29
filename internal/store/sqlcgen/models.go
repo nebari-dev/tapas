@@ -642,6 +642,15 @@ type SlackEvent struct {
 	Progress  string
 }
 
+type SlackQuestion struct {
+	QuestionID string
+	Channel    string
+	Ts         string
+	HeldUntil  dbtime.Time
+	Tries      int64
+	Ended      int64
+}
+
 type StorageSetting struct {
 	Key       string
 	Value     string

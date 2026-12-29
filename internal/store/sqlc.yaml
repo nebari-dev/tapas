@@ -124,6 +124,8 @@ sql:
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: NullTime}
           - column: "slack_events.asked_at"
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: NullTime}
+          - column: "slack_questions.held_until"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
           - column: "gap_reports.created_at"
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
           - column: "gap_report_files.created_at"

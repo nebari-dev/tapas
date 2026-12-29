@@ -129,6 +129,9 @@ type Config struct {
 	// Plans decides the changes a person approves or denies on a card; nil
 	// links to them instead.
 	Plans Plans
+	// Questions are what workflows ask people, sent to them as cards; nil
+	// sends none.
+	Questions Questions
 	// SlackAPI is Slack's Web API; "" is https://slack.com/api.
 	SlackAPI string
 	// HTTP reaches Slack; nil is a client of its own.
@@ -371,11 +374,13 @@ func (h *Handler) done(m Message) {
 
 // Run takes up, at once and every resumeEvery until ctx ends, the events a
 // gateway took and did not finish: one stopped while it worked on them.
-// Then it hands on the events this gateway works on, and returns.
+// Then it hands on the events this gateway works on, and returns. Beside
+// that it keeps the cards of workflows' questions up to date (ShowQuestions).
 func (h *Handler) Run(ctx context.Context) {
 	if !h.c.Enabled || h.c.DB == nil {
 		return
 	}
+	h.wg.Go(func() { h.showQuestions(ctx) })
 	h.Resume(ctx)
 	t := time.NewTicker(resumeEvery)
 	defer t.Stop()

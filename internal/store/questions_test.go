@@ -54,14 +54,14 @@ func TestAQuestionIsAskedAnsweredOnceAndAudited(t *testing.T) {
 	if mine, _ := db.Questions().Open(ctx, "carol"); len(mine) != 0 {
 		t.Errorf("carol sees %+v", mine)
 	}
-	got, err := db.Questions().Close(ctx, model.Actor{Person: "bob"}, q.ID, "bob", model.QuestionAnswered, "Yes")
+	got, err := db.Questions().Close(ctx, model.Actor{Person: "bob"}, q.ID, "bob", model.QuestionAnswered, "Yes", "")
 	if err != nil || got.State != model.QuestionAnswered || got.Answer != "Yes" || got.AnsweredAt.IsZero() || got.WokeRun != "" {
 		t.Fatalf("answered %+v, %v", got, err)
 	}
-	if _, err := db.Questions().Close(ctx, model.Actor{Person: "bob"}, q.ID, "bob", model.QuestionDeclined, ""); !errors.Is(err, store.ErrConflict) {
+	if _, err := db.Questions().Close(ctx, model.Actor{Person: "bob"}, q.ID, "bob", model.QuestionDeclined, "", ""); !errors.Is(err, store.ErrConflict) {
 		t.Errorf("a second answer: %v, want ErrConflict", err)
 	}
-	if _, err := db.Questions().Close(ctx, model.Actor{Person: "carol"}, q.ID, "carol", model.QuestionAnswered, "No"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := db.Questions().Close(ctx, model.Actor{Person: "carol"}, q.ID, "carol", model.QuestionAnswered, "No", ""); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("someone else's answer: %v, want ErrNotFound", err)
 	}
 	events, err := db.Audit().List(ctx, 50)
@@ -95,7 +95,7 @@ func TestAnAnswerWakesACopyWithTheAnswerTrigger(t *testing.T) {
 		db := storetest.New(t)
 		job := questionJob(t, db, on)
 		q := ask(t, db, job, "bob", time.Time{})
-		got, err := db.Questions().Close(ctx, model.Actor{Person: "bob"}, q.ID, "bob", model.QuestionDeclined, "")
+		got, err := db.Questions().Close(ctx, model.Actor{Person: "bob"}, q.ID, "bob", model.QuestionDeclined, "", "")
 		if err != nil {
 			t.Fatal(err)
 		}

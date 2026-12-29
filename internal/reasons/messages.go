@@ -1363,7 +1363,7 @@ var messages = map[MessageCode]string{
 
 	MsgRunTokenOnly:          "Only a workflow's run calls this, through the helper beside it (http://127.0.0.1:7690). No person's token can.",
 	MsgRunNotOfJob:           "The run named is not a run of this workflow.",
-	MsgQuestionsSessionOnly:  "Questions asked of you are read and answered in your browser only. No API token can, not even your own.",
+	MsgQuestionsSessionOnly:  "Questions asked of you are read and answered by you only, in your browser or on their card in Slack. No API token can, not even your own.",
 	MsgQuestionPersonUnknown: "Nobody who may use this platform has that username. Ask by their username, or ask \"owner\".",
 	MsgQuestionPersonTwice:   "That name is more than one person's. Ask by their username.",
 	MsgQuestionInvalid:       "This question cannot be asked: %s.",

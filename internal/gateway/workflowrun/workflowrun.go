@@ -4,7 +4,9 @@
 //   - a run asks one person on the platform a question in plain words
 //     (POST /api/run/questions) and reads how it ended
 //     (GET /api/run/questions/{id}); the person sees it on their Activity
-//     page and answers or declines it (/api/questions, browser only);
+//     page and answers or declines it (/api/questions, browser only), or
+//     answers it on a card in Slack (package slackbot, by Question and
+//     Answer);
 //   - a run reads what started it and when its job last ran (GET /api/run).
 //
 // The /api/run routes take only a job's run token (token.ScopeConnectors),
@@ -442,19 +444,44 @@ func (a *API) answer(ctx context.Context, in *answerInput) (*personQuestionOutpu
 	if err := model.ValidAnswer(in.Body.Answer); err != nil {
 		return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgAnswerInvalid, model.MaxAnswer))
 	}
-	return a.close(ctx, in.ID, model.QuestionAnswered, in.Body.Answer)
+	return a.close(ctx, in.ID, model.QuestionAnswered, in.Body.Answer, "")
+}
+
+// Question is the question id as the person in ctx reads it, when it was
+// asked of them. As the routes, it takes no API token.
+func (a *API) Question(ctx context.Context, id string) (PersonQuestion, error) {
+	person, q, err := a.mine(ctx, id)
+	if err != nil {
+		return PersonQuestion{}, err
+	}
+	views, err := a.views(ctx, person, []model.Question{q})
+	if err != nil {
+		return PersonQuestion{}, err
+	}
+	return views[0], nil
+}
+
+// Answer answers the question id as the person in ctx, by the same checks as
+// the browser; from is where they did, for the audit. The caller has made
+// sure that it is the person who answers, not an agent of theirs.
+func (a *API) Answer(ctx context.Context, id, answer, from string) error {
+	if err := model.ValidAnswer(answer); err != nil {
+		return problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgAnswerInvalid, model.MaxAnswer))
+	}
+	_, err := a.close(ctx, id, model.QuestionAnswered, answer, from)
+	return err
 }
 
 func (a *API) decline(ctx context.Context, in *questionIDInput) (*personQuestionOutput, error) {
-	return a.close(ctx, in.ID, model.QuestionDeclined, "")
+	return a.close(ctx, in.ID, model.QuestionDeclined, "", "")
 }
 
-func (a *API) close(ctx context.Context, id, state, answer string) (*personQuestionOutput, error) {
+func (a *API) close(ctx context.Context, id, state, answer, from string) (*personQuestionOutput, error) {
 	person, _, err := a.mine(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	q, err := a.DB.Questions().Close(ctx, authn.Actor(ctx), id, person, state, answer)
+	q, err := a.DB.Questions().Close(ctx, authn.Actor(ctx), id, person, state, answer, from)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgQuestionNotFound))
