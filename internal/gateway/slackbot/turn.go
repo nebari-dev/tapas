@@ -56,7 +56,7 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *
 	id := conversationID(m.Person, m)
 	chatLink := link(strings.TrimRight(h.c.PublicURL, "/")+"/chat/"+id, "Open in "+h.c.Product)
 	cards := map[string]string{}
-	answer, err := h.c.Chat.Ask(pctx, id, m.Text, func(plan string) { cards[plan] = h.propose(pctx, m, plan) })
+	answer, err := h.c.Chat.Ask(pctx, id, h.withThread(ctx, m), func(plan string) { cards[plan] = h.propose(pctx, m, plan) })
 	// The last reply is posted also when the work ran out of time.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyTimeout)
 	defer cancel()

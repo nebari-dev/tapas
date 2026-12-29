@@ -1,6 +1,7 @@
 // Package slackbot receives the Slack app's events (POST /slack/events): a
-// person's direct message to the app becomes a request of theirs, answered
-// in the message's thread.
+// person's direct message to the app, or their mention of it in a channel,
+// becomes a request of theirs, answered in a thread of their direct
+// messages, never in the channel: the answer is made with their access.
 //
 // Who sent a message is only ever decided from data Tapas verified itself:
 // every request must carry Slack's v0 signature over its raw body, made
@@ -10,14 +11,13 @@
 // they connected; package oauth). Never an email, a display name or
 // anything a message says. Anyone else gets only a link to connect their
 // account. Events of another workspace, of a bot (this app's own replies
-// included), edits and deletions, and anything that is not a direct
-// message to the app are ignored, as is an event id seen before (a retry
+// included), edits and deletions, and anything else are ignored, as is an event id seen before (a retry
 // or a replay).
 //
 // The message then runs as that person, exactly as one they type in the
 // browser's chat: in their own chat app, with the groups of their last
 // sign-in and never an admin's roles. A change the agent proposes becomes
-// a plan they approve in the browser; nothing in Slack approves.
+// a plan they decide in the browser or with a card's buttons (decide.go).
 //
 // The endpoint sits outside /api, so no session, origin or token check
 // applies: the signature is the credential. It answers Slack at once and
@@ -78,6 +78,9 @@ type Message struct {
 	Channel, ThreadTS string
 	// Text is the message as the person wrote it, Slack's escapes undone.
 	Text string
+	// from is where in a channel it was sent; Channel and ThreadTS are then
+	// the person's direct messages with the app (mention.go).
+	from mention
 }
 
 // Config wires a Handler.
@@ -301,28 +304,35 @@ func signed(key []byte, ts string, sig, body []byte) bool {
 	return hmac.Equal(sig, mac.Sum(nil))
 }
 
-// message is the direct message env carries, when it is one to take: a
-// new message a person (not a bot) of the app's workspace sent to the app
-// in a direct message.
+// message is the message env carries, when it is one to take: a new one a
+// person (not a bot) of the app's workspace sent to the app in a direct
+// message, or one in a channel that mentions it.
 func (h *Handler) message(env envelope) (Message, bool) {
 	e := env.Event
+	direct := e.Type == "message" && e.ChannelType == "im" && channelPattern.MatchString(e.Channel)
+	inChannel := e.Type == "app_mention" && roomPattern.MatchString(e.Channel)
 	switch {
 	case env.Type != "event_callback", env.TeamID != h.c.TeamID, !eventIDPattern.MatchString(env.EventID):
 		return Message{}, false
-	case e.Type != "message", e.ChannelType != "im", e.Subtype != "", e.BotID != "", e.AppID != "":
+	case !direct && !inChannel, e.Subtype != "", e.BotID != "", e.AppID != "":
 		return Message{}, false
 	case e.Team != "" && e.Team != h.c.TeamID, e.UserTeam != "" && e.UserTeam != h.c.TeamID:
 		return Message{}, false
-	case !userPattern.MatchString(e.User), !channelPattern.MatchString(e.Channel), !tsPattern.MatchString(e.TS):
+	case !userPattern.MatchString(e.User), !tsPattern.MatchString(e.TS), e.ThreadTS != "" && !tsPattern.MatchString(e.ThreadTS):
 		return Message{}, false
-	case e.ThreadTS != "" && !tsPattern.MatchString(e.ThreadTS), strings.TrimSpace(e.Text) == "":
-		return Message{}, false
+	}
+	if inChannel {
+		text := strings.TrimSpace(unescape(leadingMention.ReplaceAllString(e.Text, "")))
+		if text == "" && e.ThreadTS != "" {
+			text = emptyMention
+		}
+		return Message{Text: text, from: mention{e.Channel, e.TS, e.ThreadTS}}, text != ""
 	}
 	thread := e.TS
 	if e.ThreadTS != "" {
 		thread = e.ThreadTS
 	}
-	return Message{Channel: e.Channel, ThreadTS: thread, Text: unescape(e.Text)}, true
+	return Message{Channel: e.Channel, ThreadTS: thread, Text: unescape(e.Text)}, strings.TrimSpace(e.Text) != ""
 }
 
 // unescape undoes the three escapes Slack puts in a message's text.
@@ -335,6 +345,12 @@ func unescape(s string) string {
 // to connect. Who sent it is looked up again after a wait: they may have
 // disconnected meanwhile. WorkTimeout bounds the work, not the wait.
 func (h *Handler) handle(ctx context.Context, m Message, user string) {
+	if m.from.channel != "" {
+		var ok bool
+		if m, ok = h.toDirect(ctx, m, user); !ok {
+			return
+		}
+	}
 	_, person, ok := h.known(ctx, m, user)
 	if !ok {
 		return
