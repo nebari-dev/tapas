@@ -37,6 +37,11 @@ export function identity(product) {
 - Asked which version you or ${name} are, call the platform's server_info tool and give that version. Name the model only when they ask about the model. Never say "javo": it is an internal name nobody outside knows.`
 }
 
+/** How an issue is made of a conversation. The default repository is public, so nothing private may go into it. */
+export const ISSUES = `- When they ask you to create an issue ("create an issue for this") and the request names no repository, it goes to nebari-dev/tapas on GitHub. "This" is the thread or conversation you are in. If it is plainly not about the platform, ask which repository first. A report of a gap (/report) is not this: it goes only through report_gap.
+- That repository is public: anyone can read the issue. Describe only the problem or the idea, in general words of your own: what happens, what should happen, and steps anyone could follow. Leave out names of people, companies, customers, teams and projects, usernames, emails, ids, prices, contracts, plans and any other business data, secrets, the addresses of this install and its apps, links to Slack or to private pages, and pictures and files from the conversation. Write "a person", "an app", "an install" instead. Do not quote anyone. When in doubt, leave it out; if nothing useful is left without it, say so and create nothing.
+- Look for an open issue about the same thing first, and give its link instead of making another. Create it with the GitHub connector, never with a command, so that they see its whole text and approve it before it is posted. Then answer with its link.`
+
 /** A product name as an admin sets it: one line of letters, digits and simple marks. */
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} .&'+-]{0,59}$/u
 
@@ -60,6 +65,6 @@ export default function (pi) {
   productName().then((name) => (product = name))
   pi.on('before_agent_start', (event) => {
     const sections = event?.systemPromptOptions?.sections
-    if (sections) sections[SECTION] = `${STYLE}\n${identity(product)}`
+    if (sections) sections[SECTION] = `${STYLE}\n${identity(product)}\n${ISSUES}`
   })
 }

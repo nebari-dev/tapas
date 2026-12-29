@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import extension, { SECTION, STYLE, identity, productName } from './chat-style.mjs'
+import extension, { ISSUES, SECTION, STYLE, identity, productName } from './chat-style.mjs'
 
 // pi's extension API, as far as the extension uses it: the handlers it
 // registers, by event.
@@ -23,7 +23,7 @@ test("adds the chat's instructions to pi's system prompt as a section of their o
   extension(pi)
   const e = event()
   const returned = pi.handlers.before_agent_start(e)
-  assert.equal(e.systemPromptOptions.sections[SECTION], `${STYLE}\n${identity('')}`)
+  assert.equal(e.systemPromptOptions.sections[SECTION], `${STYLE}\n${identity('')}\n${ISSUES}`)
   // Nothing is returned: a returned systemPrompt would replace pi's whole prompt.
   assert.equal(returned, undefined)
 })
@@ -88,4 +88,23 @@ test("reads the install's short name, and goes on without it when it cannot", as
   assert.equal(await productName(env, answers({}, false)), '')
   assert.equal(await productName(env, async () => { throw new Error('no network') }), '')
   assert.equal(await productName({}, answers({ name: 'Hub' })), '')
+})
+
+// The Tapas repository is public: what must hold of an issue made from a
+// conversation, in whatever words.
+test("sends an issue to the Tapas repository by default, with nobody's data in it", () => {
+  for (const [what, re] of [
+    ['the default repository', /names no repository[^.]*nebari-dev\/tapas/i],
+    ['that it is public', /public/i],
+    ['the thread as its source', /thread/i],
+    ['asking when it is about something else', /not about the platform[^.]*ask/i],
+    ['no names', /names of people, companies, customers/i],
+    ['no business data', /prices, contracts, plans/i],
+    ['no links into private places', /links?[^.]*Slack/i],
+    ['no quotes', /do not quote/i],
+    ['leaving out what is in doubt', /in doubt, leave it out/i],
+    ['the GitHub connector, whose write the person approves', /GitHub connector[^.]*approve/i],
+  ]) {
+    assert.match(ISSUES, re, `the instructions do not ask for ${what}`)
+  }
 })
