@@ -141,52 +141,78 @@ func (a *API) upload(ctx context.Context, in *uploadInput) (*uploadOutput, error
 	if err := a.refuse(ctx); err != nil {
 		return nil, err
 	}
-	ns, err := a.home(ctx)
-	if err != nil {
-		return nil, err
-	}
-	limit := a.uploadLimit()
-	tooLarge := problem.New(http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgChatUploadTooLarge, byteSize(limit)))
-	switch {
-	case in.length < 0:
-		return nil, problem.New(http.StatusLengthRequired, reasons.Msg(reasons.MsgChatUploadNoLength))
-	case in.length > limit:
-		return nil, tooLarge
-	}
-	who := authn.User(ctx)
-	ctx = files.WithNamespace(ctx, ns)
-	if a.full(ctx, ns, who.ID, in.length) {
-		return nil, problem.New(http.StatusInsufficientStorage, reasons.Msg(reasons.MsgChatUploadHomeFull))
-	}
 	if a.UploadReadTimeout > 0 {
 		// Where the connection cannot say (a test recorder), nothing changes.
 		_ = in.conn.SetReadDeadline(time.Now().Add(a.UploadReadTimeout))
 	}
-	dir := UploadsDir + "/" + in.ID
-	name := safeName(in.Name)
-	got, err := a.Homes.Put(ctx, who.ID, dir, name, in.body, limit)
+	out, err := a.save(ctx, in.ID, in.Name, in.length, in.body)
+	if err != nil {
+		return nil, err
+	}
+	return &uploadOutput{Status: http.StatusCreated, Body: out}, nil
+}
+
+// Upload saves body, size bytes, as a new file called name in the uploads
+// of the caller's conversation id, as PUT .../uploads does: the same
+// checks, limits, audit and reading of a document's text. body is not
+// read when the file is refused before it is written (too large, or no
+// room in the home).
+func (a *API) Upload(ctx context.Context, id, name string, size int64, body io.Reader) (ChatUpload, error) {
+	if err := a.refuse(ctx); err != nil {
+		return ChatUpload{}, err
+	}
+	if !chatbridge.ValidID(id) {
+		return ChatUpload{}, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgChatNotFound))
+	}
+	return a.save(ctx, id, name, size, body)
+}
+
+// save writes body, length bytes (-1 when unknown, which is refused), as a
+// file called rawName in the uploads of conversation id in the caller's
+// home, and reads its text when it is a document.
+func (a *API) save(ctx context.Context, id, rawName string, length int64, body io.Reader) (ChatUpload, error) {
+	ns, err := a.home(ctx)
+	if err != nil {
+		return ChatUpload{}, err
+	}
+	limit := a.uploadLimit()
+	tooLarge := problem.New(http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgChatUploadTooLarge, byteSize(limit)))
+	switch {
+	case length < 0:
+		return ChatUpload{}, problem.New(http.StatusLengthRequired, reasons.Msg(reasons.MsgChatUploadNoLength))
+	case length > limit:
+		return ChatUpload{}, tooLarge
+	}
+	who := authn.User(ctx)
+	ctx = files.WithNamespace(ctx, ns)
+	if a.full(ctx, ns, who.ID, length) {
+		return ChatUpload{}, problem.New(http.StatusInsufficientStorage, reasons.Msg(reasons.MsgChatUploadHomeFull))
+	}
+	dir := UploadsDir + "/" + id
+	name := safeName(rawName)
+	got, err := a.Homes.Put(ctx, who.ID, dir, name, body, limit)
 	switch {
 	case errors.Is(err, files.ErrTooLarge):
-		return nil, tooLarge
+		return ChatUpload{}, tooLarge
 	case errors.Is(err, files.ErrNoSpace):
-		return nil, problem.New(http.StatusInsufficientStorage, reasons.Msg(reasons.MsgChatUploadHomeFull))
+		return ChatUpload{}, problem.New(http.StatusInsufficientStorage, reasons.Msg(reasons.MsgChatUploadHomeFull))
 	case errors.Is(err, files.ErrNotFound):
-		return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgChatUploadFolderBad))
+		return ChatUpload{}, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgChatUploadFolderBad))
 	case errors.Is(err, files.ErrExists):
-		return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgFileExists))
+		return ChatUpload{}, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgFileExists))
 	case errors.Is(err, files.ErrHomeStarting), errors.Is(err, files.ErrHomeBusy), errors.Is(err, files.ErrHomeConflict):
-		return nil, storage.HomeError(err, who.ID, "", "", reasons.MsgFolderNotFound, reasons.MsgServerError)
+		return ChatUpload{}, storage.HomeError(err, who.ID, "", "", reasons.MsgFolderNotFound, reasons.MsgServerError)
 	case err != nil:
 		// The home's words may name the file: they are left out.
-		a.Log.Error("save a chat upload", "user", who.ID, "conversation", in.ID, "err", redact(err, name))
-		return nil, problem.New(http.StatusInternalServerError, reasons.Msg(reasons.MsgServerError))
+		a.Log.Error("save a chat upload", "user", who.ID, "conversation", id, "err", redact(err, name))
+		return ChatUpload{}, problem.New(http.StatusInternalServerError, reasons.Msg(reasons.MsgServerError))
 	}
-	a.audit(ctx, in.ID, ns, in.length)
-	out := ChatUpload{Path: dir + "/" + got, Name: got, Size: in.length}
+	a.audit(ctx, id, ns, length)
+	out := ChatUpload{Path: dir + "/" + got, Name: got, Size: length}
 	if chatbridge.Extractable(got) {
 		a.readText(ctx, &out)
 	}
-	return &uploadOutput{Status: http.StatusCreated, Body: out}, nil
+	return out, nil
 }
 
 // readText has the caller's chat app read the text of upload u and save it
@@ -365,6 +391,10 @@ func checkFiles(list []string) error {
 // the chat app checks the bytes.
 var imageExts = []string{".png", ".jpg", ".jpeg", ".gif", ".webp"}
 
+// IsImage reports whether the file p is one a message may show the model,
+// by its name.
+func IsImage(p string) bool { return slices.Contains(imageExts, strings.ToLower(path.Ext(p))) }
+
 // checkImages refuses images that are not among the message's files, or not
 // images by their name.
 func checkImages(list, images []string) error {
@@ -372,7 +402,7 @@ func checkImages(list, images []string) error {
 		return problem.FieldError("images", reasons.MsgChatImageInvalid)
 	}
 	for i, p := range images {
-		if !slices.Contains(list, p) || !slices.Contains(imageExts, strings.ToLower(path.Ext(p))) {
+		if !slices.Contains(list, p) || !IsImage(p) {
 			return problem.FieldError(fmt.Sprintf("images[%d]", i), reasons.MsgChatImageInvalid)
 		}
 	}

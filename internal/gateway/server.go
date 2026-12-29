@@ -383,6 +383,8 @@ type Server struct {
 	https bool
 	// refreshes is the sign-in's keeper in person mode; nil otherwise.
 	refreshes *refreshingKeeper
+	// slack answers the Slack app's events.
+	slack *slackbot.Handler
 }
 
 // NewServer builds the gateway with the API, health check and UI.
@@ -666,7 +668,7 @@ func NewServer(cfg Config) *Server {
 		}
 		bodies.ServeHTTP(w, r)
 	})
-	srv := &Server{API: api, mux: mux, handler: handler, exp: cfg.Exposure, uiHost: cfg.URLs.UIHost, internalHost: cfg.InternalHost, https: cfg.URLs.URLScheme() == "https", ui: ui, refreshes: refreshes,
+	srv := &Server{API: api, mux: mux, handler: handler, exp: cfg.Exposure, uiHost: cfg.URLs.UIHost, internalHost: cfg.InternalHost, https: cfg.URLs.URLScheme() == "https", ui: ui, refreshes: refreshes, slack: bot,
 		old: newOldAppAddresses(cfg.URLs, cfg.Exposure)}
 	return srv
 }
@@ -707,6 +709,11 @@ const appsPath = "/u/"
 
 // Handle mounts h at pattern (http.ServeMux syntax).
 func (s *Server) Handle(pattern string, h http.Handler) { s.mux.Handle(pattern, h) }
+
+// RunSlack takes up, until ctx ends, the Slack events a gateway took and
+// did not finish answering (it stopped meanwhile). With Slack off it
+// returns at once.
+func (s *Server) RunSlack(ctx context.Context) { s.slack.Run(ctx) }
 
 // Apps mounts the app proxy. When apps have their own host it answers every
 // request for that host and none for the UI's; otherwise it serves /u/ on the
