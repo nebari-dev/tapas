@@ -63,15 +63,15 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *
 		h.reply(ctx, m, nothingToRead)
 		return
 	}
-	doing := &status{}
+	id := conversationID(m.Person, m)
+	chatLink := link(strings.TrimRight(h.c.PublicURL, "/")+"/chat/"+id, "Open in "+h.c.Product)
+	doing := &status{chat: chatLink}
 	if first := doing.note(0, 0); *note == "" {
 		*note = h.post(ctx, m, first)
 	} else {
 		h.update(ctx, m, *note, first)
 	}
 	stop := h.follow(m, *note, doing)
-	id := conversationID(m.Person, m)
-	chatLink := link(strings.TrimRight(h.c.PublicURL, "/")+"/chat/"+id, "Open in "+h.c.Product)
 	type card struct{ plan, ts string }
 	var cards []card
 	q := h.question(ctx, pctx, m, id)

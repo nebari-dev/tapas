@@ -11,7 +11,8 @@ import (
 )
 
 // While the agent works, the note says what it is doing, in plain words and
-// never the command, and is gone once the answer is posted.
+// never the command, with a link to the chat it does it in, and is gone once
+// the answer is posted.
 func TestTheNoteSaysWhatIsHappening(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -30,7 +31,7 @@ func TestTheNoteSaysWhatIsHappening(t *testing.T) {
 		// A quick step stays in view once it is over: the last three, a
 		// repeated one once.
 		"what it did": {[]chat.Step{{Tool: "ls"}, {}, {Tool: "bash"}, {}, {Tool: "mcp__tapas__slack__a"}, {Tool: "mcp__tapas__slack__a"}, {}, {Tool: "mcp__tapas__slack__b"}, {}, {Tool: "write"}, {Tool: "write", File: "a.html"}, {}},
-			[]string{"• Running a command\n• Using Slack (2 times)\n• Writing a.html", "Now: Thinking"}},
+			[]string{"• Running a command", "• Using Slack (2 times)", "• Writing a.html", "Now: Thinking"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -38,17 +39,21 @@ func TestTheNoteSaysWhatIsHappening(t *testing.T) {
 			f.steps, f.hold = tc.steps, make(chan struct{})
 			f.deliver(dm("Ev0001", "T0001", "U0001", "draw it", nil), map[string]string{"wait": "no"})
 			// The first changes may come before the steps do.
+			var want []string
 			f.eventually(func() bool {
 				n := len(f.changed)
-				return n > 2 && len(f.changed[n-1].Notes) > 0 && slices.Equal(f.changed[n-1].Notes[1:], tc.want)
+				if len(f.ids) > 0 {
+					want = append(slices.Clone(tc.want), "<"+publicURL+"/chat/"+f.ids[0]+"|Open in PowerShift>")
+				}
+				return n > 2 && len(f.changed[n-1].Notes) > 0 && slices.Equal(f.changed[n-1].Notes[1:], want)
 			})
 			close(f.hold)
 			f.h.Wait()
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			last := f.changed[len(f.changed)-1]
-			if !strings.HasSuffix(last.Notes[0], ": *Working on it*") || !slices.Equal(last.Notes[1:], tc.want) {
-				t.Errorf("the note says %q, want %q", last.Notes, tc.want)
+			if !strings.HasSuffix(last.Notes[0], ": *Working on it*") || !slices.Equal(last.Notes[1:], want) {
+				t.Errorf("the note says %q, want %q", last.Notes, want)
 			}
 			if !slices.Equal(f.deleted, []string{"ts-1"}) {
 				t.Errorf("took back %v", f.deleted)
