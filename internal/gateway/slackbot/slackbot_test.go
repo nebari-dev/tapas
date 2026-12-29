@@ -125,6 +125,13 @@ type fixture struct {
 	// hold, when set, keeps every answer back until it is closed or the
 	// work's time runs out.
 	hold chan struct{}
+	// rejoined are the questions whose answers were read again; late and
+	// lateErr are what that gives.
+	rejoined []string
+	late     chat.Answer
+	lateErr  error
+	// config is the handler's, for another one over the same store.
+	config slackbot.Config
 	// secretFile and tokenFile hold the signing secret and the bot token.
 	secretFile, tokenFile string
 }
@@ -164,6 +171,18 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 		case <-ctx.Done():
 			return answer, ctx.Err()
 		}
+	}
+	return answer, err
+}
+
+// Rejoin reads the answer to a question asked before.
+func (c fakeChat) Rejoin(_ context.Context, _, question string, w chat.Watch) (chat.Answer, error) {
+	c.f.mu.Lock()
+	c.f.rejoined = append(c.f.rejoined, question)
+	answer, err, plans := c.f.late, c.f.lateErr, c.f.plans
+	c.f.mu.Unlock()
+	for _, plan := range plans {
+		w.Plan(plan)
 	}
 	return answer, err
 }
@@ -391,7 +410,7 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 	if change != nil {
 		change(&c)
 	}
-	f.h = slackbot.New(c)
+	f.config, f.h = c, slackbot.New(c)
 	return f
 }
 
@@ -1230,7 +1249,7 @@ func TestALongThreadKeepsItsNewestMessages(t *testing.T) {
 	_, ran := f.got()
 	if len(ran) != 1 || !strings.Contains(ran[0].Text, "message 1599 ") || strings.Contains(ran[0].Text, "message 0 ") ||
 		!strings.Contains(ran[0].Text, "(earlier messages left out)") {
-		t.Fatalf("ran %.300q", ran)
+		t.Fatalf("ran %.300v", ran)
 	}
 }
 

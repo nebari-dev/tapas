@@ -196,6 +196,44 @@ func TestMintBeforeDiscoveryIsUnavailable(t *testing.T) {
 	}
 }
 
+// ConfirmOffline says who the person is now, and tells a person who is gone
+// from a token that is no good any more.
+func TestConfirmOffline(t *testing.T) {
+	refuse := func(reason string) func(*op) {
+		return func(o *op) {
+			o.refreshStatus, o.refreshError, o.refreshReason = http.StatusBadRequest, "invalid_grant", reason
+		}
+	}
+	for name, tc := range map[string]struct {
+		setup func(*op)
+		want  error
+	}{
+		"vouched for":     {func(o *op) { o.refreshGroups = []string{"/org/ml"} }, nil},
+		"disabled":        {refuse("User disabled"), authprovider.ErrRevoked},
+		"session ended":   {refuse("Offline session not active"), authprovider.ErrExpired},
+		"no reason given": {refuse(""), authprovider.ErrExpired},
+		"no groups":       {func(*op) {}, authprovider.ErrUnavailable},
+		"down": {func(o *op) {
+			o.refreshStatus, o.refreshError = http.StatusServiceUnavailable, "temporarily_unavailable"
+		}, authprovider.ErrUnavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, offline := mintFixture(t, 2*time.Second)
+			f.op.set(func() { tc.setup(f.op) })
+			c, keep, err := f.p.ConfirmOffline(context.Background(), offline)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("err %v, want %v", err, tc.want)
+			}
+			if tc.want == nil && (c.Subject != "u-alice" || !slices.Equal(c.Groups, []string{"/org/ml"}) || keep == "") {
+				t.Errorf("claims %+v, a token to keep: %v", c, keep != "")
+			}
+			if strings.Contains(fmt.Sprint(err), offline) {
+				t.Error("the error holds the token")
+			}
+		})
+	}
+}
+
 func TestMintFailures(t *testing.T) {
 	otherKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {

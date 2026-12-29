@@ -31,6 +31,9 @@ type SlackEvent struct {
 	Tries int
 	// Asked is set when a holder before sent its question to the chat.
 	Asked bool
+	// Progress is what a holder before kept of its work (Keep), nil when
+	// it kept nothing.
+	Progress []byte
 }
 
 // Take records the event id as taken at now, with its payload, held for
@@ -62,7 +65,21 @@ func (x *SlackEvents) Asked(ctx context.Context, id, holder string, now time.Tim
 	return err
 }
 
-// Done records the event id as done at now and forgets its payload, when
+// Keep replaces what is kept of how far holder's work on the event id came,
+// for whoever claims it next.
+func (x *SlackEvents) Keep(ctx context.Context, id, holder string, progress []byte) error {
+	_, err := x.s.q.KeepSlackEvent(ctx, sqlcgen.KeepSlackEventParams{Progress: string(progress), EventID: id, Holder: holder})
+	return err
+}
+
+// Release gives up holder's hold of the event id, not done yet, so that it
+// is claimed at once. The try it gives up does not count.
+func (x *SlackEvents) Release(ctx context.Context, id, holder string) error {
+	_, err := x.s.q.ReleaseSlackEvent(ctx, sqlcgen.ReleaseSlackEventParams{HeldUntil: dbtime.From(time.UnixMilli(0)), EventID: id, Holder: holder})
+	return err
+}
+
+// Done records the event id as done at now and forgets its payload and progress, when
 // holder holds it. Its id is still remembered.
 func (x *SlackEvents) Done(ctx context.Context, id, holder string, now time.Time) error {
 	_, err := x.s.q.FinishSlackEvent(ctx, sqlcgen.FinishSlackEventParams{DoneAt: dbtime.NullTime{Time: dbtime.From(now), Valid: true}, EventID: id, Holder: holder})
@@ -87,7 +104,11 @@ func (x *SlackEvents) Claim(ctx context.Context, now time.Time, hold time.Durati
 			return out, err
 		}
 		if n == 1 {
-			out = append(out, SlackEvent{ID: r.EventID, Payload: []byte(r.Payload), Holder: holder, Tries: int(r.Tries) + 1, Asked: r.AskedAt.Valid})
+			ev := SlackEvent{ID: r.EventID, Payload: []byte(r.Payload), Holder: holder, Tries: int(r.Tries) + 1, Asked: r.AskedAt.Valid}
+			if r.Progress != "" {
+				ev.Progress = []byte(r.Progress)
+			}
+			out = append(out, ev)
 		}
 	}
 	return out, nil

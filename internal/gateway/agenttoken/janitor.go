@@ -20,8 +20,8 @@ const JanitorFirst = 2 * time.Minute
 var gateway = model.Actor{System: model.SystemGateway}
 
 // Sweep ends at the provider and deletes the waiting revocations, whatever
-// their age (Q87, Q95, Q96), and the live rows collected more than MaxAge
-// ago (Q75). For each, a value that does not open is deleted without a
+// their age (Q87, Q95, Q96), and the live rows whose token the provider last
+// took more than MaxAge ago (Q75). For each, a value that does not open is deleted without a
 // call; otherwise the token is sent to RevokeOffline first, and
 // authprovider.ErrUnavailable (a refusal among them, Q102) keeps the row
 // with one slog.Warn and no audit row, for the next run (Q79). A live row
@@ -72,8 +72,8 @@ func (b *Broker) Sweep(ctx context.Context) (int, error) {
 	return n, nil
 }
 
-// RunJanitor calls Sweep once first after it starts and then every
-// interval until ctx is done (Q106), as session.DBStore.RunJanitor does
+// RunJanitor calls ConfirmAll and Sweep once first after it starts and then
+// every interval until ctx is done (Q106), as session.DBStore.RunJanitor does
 // with its interval. Every gateway replica with the switch on runs it, with
 // JanitorFirst and JanitorEvery; the deletes are idempotent across
 // replicas. A failed sweep is one slog.Error. A nil broker returns at once.
@@ -82,6 +82,9 @@ func (b *Broker) RunJanitor(ctx context.Context, first, every time.Duration) {
 		return
 	}
 	sweep := func() {
+		if err := b.ConfirmAll(ctx); err != nil {
+			slog.Error("confirm the people of agent tokens", "err", err)
+		}
 		if _, err := b.Sweep(ctx); err != nil {
 			slog.Error("sweep agent tokens", "err", err)
 		}

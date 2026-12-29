@@ -389,7 +389,17 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	if err != nil {
 		return err
 	}
-	go srv.RunSlack(ctx)
+	// Slack's messages under way are handed on before the gateway ends.
+	slackCtx, stopSlack := context.WithCancel(ctx)
+	slackEnded := make(chan struct{})
+	go func() {
+		defer close(slackEnded)
+		srv.RunSlack(slackCtx)
+	}()
+	defer func() {
+		stopSlack()
+		<-slackEnded
+	}()
 	srv.Apps(proxy.New(proxy.Config{
 		Store: db, Sessions: sessions, Activity: used,
 		Exposure: exp, Roles: platform.Roles, URLs: platform.URLs, Sharing: platform.Sharing, Revalidator: revalidator,

@@ -165,8 +165,8 @@ func (o *OfflineTokens) List(ctx context.Context) ([]OfflineToken, error) {
 	return offlineTokens(o.s.q.ListOfflineTokens(ctx))
 }
 
-// Expired returns the live rows collected before a time, for the janitor
-// (Q75).
+// Expired returns the live rows whose token the provider last took before a
+// time (updated_at: collected, or rotated since), for the janitor (Q75).
 func (o *OfflineTokens) Expired(ctx context.Context, before time.Time) ([]OfflineToken, error) {
 	return offlineTokens(o.s.q.ExpiredOfflineTokens(ctx, dbtime.From(before)))
 }

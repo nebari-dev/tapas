@@ -28,7 +28,8 @@ var (
 	ErrServiceNotListed = errors.New("service not listed for agent tokens")
 	// ErrSignInAgain means the person has no usable stored token: none was
 	// collected, it does not open, the provider refused it, it was revoked
-	// while a token was minted, or it is older than MaxAge.
+	// while a token was minted, or the provider
+	// last took it more than MaxAge ago.
 	ErrSignInAgain = errors.New("sign in to Tapas again")
 	// ErrUnavailable means no token can be handed out now and the stored
 	// token is kept: the provider could not be asked, refused the exchange,
@@ -119,7 +120,8 @@ type Config struct {
 	Rows     *store.OfflineTokens
 	Key      tink.AEAD
 	Minter   authprovider.OfflineMinter
-	MaxAge   time.Duration    // api.tokens.groupsMaxAge: how long after collection a stored token is used (Q75)
+	MaxAge   time.Duration    // api.tokens.groupsMaxAge: how long after the provider last took it a stored token is used (Q75)
+	People   People           // records what ConfirmAll hears; nil confirms no one
 	Now      func() time.Time // nil means time.Now
 }
 
@@ -131,6 +133,7 @@ type Broker struct {
 	vault    vault
 	minter   authprovider.OfflineMinter
 	maxAge   time.Duration
+	people   People
 	now      func() time.Time
 	cache    cache
 	// leaseFor is LeaseFor; a test shortens it.
@@ -163,6 +166,7 @@ func New(c Config) (*Broker, error) {
 		vault:    vault{key: c.Key},
 		minter:   c.Minter,
 		maxAge:   c.MaxAge,
+		people:   c.People,
 		now:      c.Now,
 		leaseFor: LeaseFor,
 	}
@@ -241,7 +245,7 @@ func (b *Broker) Status(ctx context.Context, person string) (Status, error) {
 	case err != nil:
 		return Status{}, fmt.Errorf("agenttoken: read the stored token: %w", err)
 	}
-	if b.now().Sub(row.CollectedAt) <= b.maxAge {
+	if b.now().Sub(row.UpdatedAt) <= b.maxAge {
 		s.Active, s.Since = true, row.CollectedAt
 	}
 	return s, nil
@@ -454,7 +458,7 @@ func (b *Broker) read(ctx context.Context, person string) (store.OfflineToken, s
 	if err != nil {
 		return store.OfflineToken{}, "", fmt.Errorf("agenttoken: read the stored token: %w", err)
 	}
-	if b.now().Sub(row.CollectedAt) > b.maxAge {
+	if b.now().Sub(row.UpdatedAt) > b.maxAge {
 		b.cache.drop(person)
 		return store.OfflineToken{}, "", ErrSignInAgain
 	}

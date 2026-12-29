@@ -46,6 +46,10 @@ type status struct {
 	// tool is the tool that runs, and using what the note calls it.
 	tool, using string
 	done        []doneStep
+	// chat links to the chat, shown once the agent has begun: until then
+	// there may be no chat to open.
+	chat  string
+	begun bool
 }
 
 // doneStep is a finished step, times in a row.
@@ -57,6 +61,7 @@ type doneStep struct {
 func (s *status) set(step chat.Step, words string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.begun = true
 	if step.Said != "" {
 		s.said = short(step.Said)
 		return
@@ -91,22 +96,25 @@ func (s *status) note(n int, took time.Duration) message {
 		head += " · " + strconv.Itoa(m) + " min"
 	}
 	blocks := []any{map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": head}}}
-	var done []string
+	// A line each: Slack shows a line break in one as a space.
+	lines := []string{s.said}
 	for _, d := range s.done {
 		line := "• " + d.words
 		if d.times > 1 {
 			line += fmt.Sprintf(" (%d times)", d.times)
 		}
-		done = append(done, line)
+		lines = append(lines, line)
 	}
-	now := s.doing
-	if now != "" {
-		now = "Now: " + now
+	if s.doing != "" {
+		lines = append(lines, "Now: "+s.doing)
 	}
-	for _, text := range []string{s.said, strings.Join(done, "\n"), now} {
+	for _, text := range lines {
 		if text != "" {
 			blocks = append(blocks, footnote(plain(text)))
 		}
+	}
+	if s.begun {
+		blocks = append(blocks, footnote(map[string]any{"type": "mrkdwn", "text": s.chat}))
 	}
 	return message{text: working, blocks: blocks}
 }

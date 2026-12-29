@@ -1,0 +1,151 @@
+package chat_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/chat"
+	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
+	"github.com/nebari-dev/javo/internal/store"
+	"github.com/nebari-dev/javo/internal/store/storetest"
+	"github.com/nebari-dev/javo/internal/workload"
+)
+
+const conv = "0197b5a0-0000-8000-8000-000000000001"
+
+// rejoinFixture is a chat whose app answers a conversation's messages with
+// each of histories in turn, the last for good, and its stream with each of
+// streams, "" being that nothing is written now.
+func rejoinFixture(t *testing.T, histories, streams []string) (*chat.API, context.Context) {
+	t.Helper()
+	next := func(from *[]string) string {
+		if len(*from) == 0 {
+			return ""
+		}
+		s := (*from)[0]
+		if len(*from) > 1 {
+			*from = (*from)[1:]
+		}
+		return s
+	}
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/stream") {
+			s := next(&streams)
+			if s == "" {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			io.WriteString(w, s)
+			return
+		}
+		switch s := next(&histories); s {
+		case "down":
+			w.WriteHeader(http.StatusBadGateway)
+		case "none":
+			w.WriteHeader(http.StatusNotFound)
+			io.WriteString(w, `{"code":"not-found","error":"x"}`)
+		default:
+			io.WriteString(w, s)
+		}
+	}))
+	t.Cleanup(app.Close)
+	db := storetest.New(t)
+	people := db.People(store.IDRange{First: 100000, Last: 199999})
+	p, err := people.Ensure(context.Background(), store.Claims{Issuer: "https://idp.example", Subject: "u-alice", Username: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice, err := (&authn.Authenticator{People: people, GroupsMaxAge: 24 * time.Hour}).PersonContext(context.Background(), p.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := gatewaytest.Template("chat", chat.Kind)
+	tpl.Spec.Port = 7681
+	chatApp := gatewaytest.App(p.Name, "chat")
+	chatApp.Template, chatApp.Status.Phase = "chat", "Running"
+	gatewaytest.Seed(t, db, []any{tpl, chatApp})
+	return &chat.API{
+		DB: db, Log: slog.Default(), Client: app.Client(),
+		Addr: func(context.Context, workload.Ref, int32) (string, error) {
+			return strings.TrimPrefix(app.URL, "http://"), nil
+		},
+	}, alice
+}
+
+func user(text string) string {
+	return fmt.Sprintf(`{"id":"m","role":"user","parts":[{"type":"text","text":%q}]}`, text)
+}
+
+func reply(parts ...string) string {
+	return `{"id":"m","role":"assistant","parts":[` + strings.Join(parts, ",") + `]}`
+}
+
+func said(text string) string { return fmt.Sprintf(`{"type":"text","text":%q}`, text) }
+
+func used(state string) string {
+	return `{"type":"dynamic-tool","toolCallId":"c1","toolName":"stop","input":{},"state":"` + state + `","toolMetadata":{"tapas":{"kind":"approval","planId":"p1"}}}`
+}
+
+func history(replying bool, msgs ...string) string {
+	return fmt.Sprintf(`{"id":%q,"replying":%v,"messages":[%s]}`, conv, replying, strings.Join(msgs, ","))
+}
+
+const following = "data: {\"type\":\"text-start\"}\n\ndata: {\"type\":\"text-delta\",\"delta\":\"Live.\"}\n\n"
+
+// A reply whose reader went away is read all the same: followed while it is
+// written, or from the conversation once it ended, however the app comes
+// and goes meanwhile. What was never asked, or was cut off, is told apart.
+func TestRejoinReadsAReplyLeftBehind(t *testing.T) {
+	t.Parallel()
+	q := chat.Question{Text: "stop sales", Files: []string{"a.txt"}}
+	asked := user("stop sales\n\nFiles in my home folder:\n- a.txt")
+	done := history(false, user("hi"), reply(said("Hello.")), asked, reply(said("Let me look."), used("output-available"), said("Stopped.")))
+	for name, c := range map[string]struct {
+		histories, streams []string
+		question           string
+		want               string
+		err                error
+	}{
+		"ended":                {[]string{done}, nil, q.Digest(), "Stopped.", nil},
+		"still written":        {[]string{history(true, asked)}, []string{following + "data: {\"type\":\"finish\"}\n\n"}, q.Digest(), "Live.", nil},
+		"ends as we come":      {[]string{history(true, asked), done}, []string{""}, q.Digest(), "Stopped.", nil},
+		"breaks off, ended":    {[]string{history(true, asked), done}, []string{following}, q.Digest(), "Stopped.", nil},
+		"app away for a while": {[]string{"down", done}, nil, q.Digest(), "Stopped.", nil},
+		"asked more since":     {[]string{history(true, asked, reply(said("Stopped.")), user("more"))}, nil, q.Digest(), "Stopped.", nil},
+		"the last, unnamed":    {[]string{done}, nil, "", "Stopped.", nil},
+		"never asked":          {[]string{history(false, user("hi"), reply(said("Hello.")))}, nil, q.Digest(), "", chat.ErrNotAsked},
+		"no conversation":      {[]string{"none"}, nil, q.Digest(), "", chat.ErrNotAsked},
+		"cut off in a step":    {[]string{history(false, asked, reply(said(strings.Repeat("Found. ", 40)), used("input-available")))}, nil, q.Digest(), strings.TrimSpace(strings.Repeat("Found. ", 40)), chat.ErrReplyBroken},
+		"cut off after a step": {[]string{history(false, asked, reply(used("output-available")))}, nil, q.Digest(), "", chat.ErrReplyBroken},
+		"no reply":             {[]string{history(false, asked)}, nil, q.Digest(), "", chat.ErrReplyBroken},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a, alice := rejoinFixture(t, c.histories, c.streams)
+			got, err := a.Rejoin(alice, conv, c.question, chat.Watch{})
+			if got.Text != c.want || !errors.Is(err, c.err) {
+				t.Fatalf("got %q, %v; want %q, %v", got.Text, err, c.want, c.err)
+			}
+		})
+	}
+}
+
+// The changes a reply waits on are announced also when it is read back.
+func TestRejoinAnnouncesPlans(t *testing.T) {
+	t.Parallel()
+	a, alice := rejoinFixture(t, []string{history(false, user("stop"), reply(used("output-available"), said("Approve it.")))}, nil)
+	var plans []string
+	if _, err := a.Rejoin(alice, conv, "", chat.Watch{Plan: func(id string) { plans = append(plans, id) }}); err != nil || len(plans) != 1 || plans[0] != "p1" {
+		t.Fatalf("announced %v, %v", plans, err)
+	}
+}

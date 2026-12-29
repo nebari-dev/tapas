@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -30,7 +31,66 @@ const (
 	maxTokenAnswer = 1 << 20
 )
 
-var _ authprovider.OfflineMinter = (*Provider)(nil)
+var (
+	_ authprovider.OfflineMinter    = (*Provider)(nil)
+	_ authprovider.OfflineConfirmer = (*Provider)(nil)
+)
+
+// gone are the descriptions with which Keycloak refuses a refresh because of
+// the person (TokenManager.validateToken), not of the token.
+var gone = []string{"User disabled", "Unknown user"}
+
+// ConfirmOffline is authprovider.OfflineConfirmer. The claims are read as a
+// session's revalidation reads them: from a refreshed ID token, or else from
+// UserInfo; neither is ErrUnavailable.
+func (p *Provider) ConfirmOffline(ctx context.Context, offline string) (identity.Claims, string, error) {
+	d := p.discovery()
+	if d == nil {
+		return identity.Claims{}, "", fmt.Errorf("%w: discovery has not succeeded", authprovider.ErrUnavailable)
+	}
+	tok, err := p.refreshOffline(ctx, d, offline)
+	var re *oauth2.RetrieveError
+	switch {
+	case errors.As(err, &re) && re.ErrorCode == "invalid_grant" && slices.Contains(gone, re.ErrorDescription):
+		return identity.Claims{}, "", authprovider.ErrRevoked
+	case errors.As(err, &re) && re.ErrorCode == "invalid_grant":
+		return identity.Claims{}, "", authprovider.ErrExpired
+	case err != nil:
+		return identity.Claims{}, "", fmt.Errorf("%w: refresh: %s", authprovider.ErrUnavailable, errText(err))
+	}
+	ctx = oidc.ClientContext(ctx, p.client)
+	if rawID, _ := tok.Extra("id_token").(string); rawID != "" {
+		if c, ok := p.claimsFrom(ctx, d, rawID); ok {
+			return c, tok.RefreshToken, nil
+		}
+	}
+	if c, ok := p.userInfoClaims(ctx, d, tok); ok {
+		return c, tok.RefreshToken, nil
+	}
+	return identity.Claims{}, tok.RefreshToken, fmt.Errorf("%w: the refresh confirmed no groups", authprovider.ErrUnavailable)
+}
+
+// refreshOffline asks for fresh tokens with the offline token, once. The
+// error is oauth2's: it may hold the answer's body, so it is never returned
+// or logged as it is.
+func (p *Provider) refreshOffline(ctx context.Context, d *discovered, offline string) (*oauth2.Token, error) {
+	// One attempt: with the auth style left to detect, oauth2 sends a failed
+	// refresh again with the secret in the form (internal/token.go:216-246),
+	// which doubles a timeout and can present a token Keycloak already
+	// rotated. A confidential client authenticates in the header, as exchange
+	// and RevokeOffline do; a public client sends its id in the form
+	// (internal/token.go:187-191). p.oauth builds a new Config per call, so
+	// this changes no other caller.
+	conf := p.oauth(d, "")
+	conf.Endpoint.AuthStyle = oauth2.AuthStyleInParams
+	if conf.ClientSecret != "" {
+		conf.Endpoint.AuthStyle = oauth2.AuthStyleInHeader
+	}
+	// The refresh follows no redirect: a 307 or 308 would re-post the offline
+	// token to wherever it points. A 3xx comes back as a RetrieveError with
+	// no invalid_grant, so it is ErrUnavailable for the callers.
+	return conf.TokenSource(oidc.ClientContext(ctx, p.noRedirectClient()), &oauth2.Token{RefreshToken: offline}).Token()
+}
 
 // Mint refreshes with the offline token, exchanges the fresh access token for
 // one whose requested audience is audience and requested scope is scope (sent
@@ -47,23 +107,7 @@ func (p *Provider) Mint(ctx context.Context, offline, audience, scope string) (a
 	if d == nil {
 		return authprovider.Minted{}, fmt.Errorf("%w: discovery has not succeeded", authprovider.ErrUnavailable)
 	}
-	// One attempt: with the auth style left to detect, oauth2 sends a failed
-	// refresh again with the secret in the form (internal/token.go:216-246),
-	// which doubles a timeout and can present a token Keycloak already
-	// rotated. A confidential client authenticates in the header, as exchange
-	// and RevokeOffline do; a public client sends its id in the form
-	// (internal/token.go:187-191). p.oauth builds a new Config per call, so
-	// this changes no other caller.
-	conf := p.oauth(d, "")
-	conf.Endpoint.AuthStyle = oauth2.AuthStyleInParams
-	if conf.ClientSecret != "" {
-		conf.Endpoint.AuthStyle = oauth2.AuthStyleInHeader
-	}
-	// The refresh follows no redirect: a 307 or 308 would re-post the offline
-	// token to wherever it points. A 3xx comes back as a RetrieveError with
-	// no invalid_grant, so it is ErrUnavailable below.
-	rctx := oidc.ClientContext(ctx, p.noRedirectClient())
-	tok, err := conf.TokenSource(rctx, &oauth2.Token{RefreshToken: offline}).Token()
+	tok, err := p.refreshOffline(ctx, d, offline)
 	ctx = oidc.ClientContext(ctx, p.client)
 	if err != nil {
 		var re *oauth2.RetrieveError
