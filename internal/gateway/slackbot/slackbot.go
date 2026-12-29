@@ -18,6 +18,11 @@
 // browser's chat: in their own chat app, with the groups of their last
 // sign-in and never an admin's roles. A change the agent proposes becomes
 // a plan they decide in the browser or with a card's buttons (decide.go).
+// The files sent with it, or shared in the thread it was asked in, are
+// saved in their home as the browser's uploads are (files.go).
+//
+// An event taken is kept in the database until it is answered, so one a
+// gateway was working on when it stopped is taken up again (Run).
 //
 // The endpoint sits outside /api, so no session, origin or token check
 // applies: the signature is the credential. It answers Slack at once and
@@ -81,6 +86,8 @@ type Message struct {
 	// from is where in a channel it was sent; Channel and ThreadTS are then
 	// the person's direct messages with the app (mention.go).
 	from mention
+	// files are the files sent with it (files.go).
+	files []slackFile
 }
 
 // Config wires a Handler.
@@ -120,6 +127,12 @@ type Config struct {
 	Now func() time.Time
 	// WorkTimeout bounds the work for one message; zero is 15 minutes.
 	WorkTimeout time.Duration
+	// TranscriptWait is how long Slack's transcript of a file is waited
+	// for while Slack makes it; zero is a minute.
+	TranscriptWait time.Duration
+	// RetryWait is the first wait before a call to Slack that failed for
+	// a while is tried again, doubled each time; zero is a second.
+	RetryWait time.Duration
 }
 
 // Handler serves Route.
@@ -145,8 +158,14 @@ func New(c Config) *Handler {
 	if c.WorkTimeout == 0 {
 		c.WorkTimeout = workTimeout
 	}
+	if c.TranscriptWait == 0 {
+		c.TranscriptWait = transcriptWait
+	}
+	if c.RetryWait == 0 {
+		c.RetryWait = time.Second
+	}
 	return &Handler{
-		c: c, api: &client{base: c.SlackAPI, http: c.HTTP},
+		c: c, api: &client{base: c.SlackAPI, http: c.HTTP, wait: c.RetryWait},
 		keys: &secretFiles{signingFile: c.SigningSecretFile, tokenFile: c.BotTokenFile, now: c.Now},
 	}
 }
@@ -165,19 +184,25 @@ type envelope struct {
 }
 
 type event struct {
-	Type        string `json:"type"`
-	Subtype     string `json:"subtype"`
-	ChannelType string `json:"channel_type"`
-	Channel     string `json:"channel"`
-	User        string `json:"user"`
-	BotID       string `json:"bot_id"`
-	AppID       string `json:"app_id"`
-	Team        string `json:"team"`
-	UserTeam    string `json:"user_team"`
-	Text        string `json:"text"`
-	TS          string `json:"ts"`
-	ThreadTS    string `json:"thread_ts"`
+	Type        string      `json:"type"`
+	Subtype     string      `json:"subtype"`
+	ChannelType string      `json:"channel_type"`
+	Channel     string      `json:"channel"`
+	User        string      `json:"user"`
+	BotID       string      `json:"bot_id"`
+	AppID       string      `json:"app_id"`
+	Team        string      `json:"team"`
+	UserTeam    string      `json:"user_team"`
+	Text        string      `json:"text"`
+	TS          string      `json:"ts"`
+	ThreadTS    string      `json:"thread_ts"`
+	Files       []slackFile `json:"files"`
 }
+
+// written are the subtypes of the messages a person writes: a plain one,
+// one with files (a voice clip is one), a reply also sent to the channel,
+// and /me. The others are Slack's own, bots', edits and deletions.
+var written = []string{"", "file_share", "thread_broadcast", "me_message"}
 
 var (
 	userPattern    = regexp.MustCompile(`^[UW][A-Z0-9]{2,30}$`)
@@ -208,7 +233,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	first, err := h.c.DB.SlackEvents().First(r.Context(), env.EventID, h.c.Now())
+	// The event is kept until it is answered, so a gateway that stops
+	// before then leaves it to the next pass (Resume).
+	first, err := h.c.DB.SlackEvents().Take(r.Context(), env.EventID, body, h.c.Now(), holdFor)
 	if err != nil {
 		slog.Error("slack.event_record", "err", err)
 		// Slack retries a 5xx: the event is taken then.
@@ -219,16 +246,115 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	// Its place is taken before Slack is answered, so a conversation's
-	// messages run in the order they came.
-	place, ok := h.line.join(env.Event.User, m.conversation())
-	w.WriteHeader(http.StatusOK)
+	h.start(env.EventID, m, env.Event.User, func() { w.WriteHeader(http.StatusOK) })
+}
+
+// How the events taken are kept: each is held for holdFor at a time while
+// its gateway works on it, renewed every holdFor/4; Run looks every
+// resumeEvery for one whose hold ran out, and gives up on one tried
+// maxEventTries times, which the sender is told.
+const (
+	holdFor       = 2 * time.Minute
+	resumeEvery   = time.Minute
+	maxEventTries = 3
+)
+
+// start puts m, the event id from the Slack user user, in the line, calls
+// taken, and works on it as its turn comes, holding the event until it is
+// done. Its place is taken before taken is called (Slack answered), so a
+// conversation's messages run in the order they came.
+func (h *Handler) start(id string, m Message, user string, taken func()) {
+	place, ok := h.line.join(user, m.conversation())
+	taken()
 	h.wg.Go(func() {
 		if ok {
 			defer h.line.leave(place)
 		}
-		h.handle(context.Background(), m, env.Event.User, place)
+		stop := h.hold(id)
+		h.handle(context.Background(), m, user, place)
+		stop()
+		if err := h.c.DB.SlackEvents().Done(context.Background(), id, h.c.Now()); err != nil {
+			slog.Error("slack.event_record", "err", err)
+		}
 	})
+}
+
+// hold keeps the event id this gateway's until the returned func is called.
+func (h *Handler) hold(id string) func() {
+	done := make(chan struct{})
+	go func() {
+		t := time.NewTicker(holdFor / 4)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+				if err := h.c.DB.SlackEvents().Hold(context.Background(), id, h.c.Now().Add(holdFor)); err != nil {
+					slog.Warn("slack.event_hold", "err", err)
+				}
+			}
+		}
+	}()
+	return func() { close(done) }
+}
+
+// Run takes up, every minute until ctx ends, the events a gateway took and
+// did not finish: one stopped while it worked on them.
+func (h *Handler) Run(ctx context.Context) {
+	if !h.c.Enabled || h.c.DB == nil {
+		return
+	}
+	t := time.NewTicker(resumeEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			h.Resume(ctx)
+		}
+	}
+}
+
+// Resume takes up the events whose hold ran out before they were done, as
+// they were delivered; one tried too often is not run again: its sender is
+// asked to send it again.
+func (h *Handler) Resume(ctx context.Context) {
+	evs, err := h.c.DB.SlackEvents().Claim(ctx, h.c.Now(), holdFor, maxTurns)
+	if err != nil {
+		slog.Error("slack.event_record", "err", err)
+	}
+	for _, ev := range evs {
+		var env envelope
+		m, ok := Message{}, json.Unmarshal(ev.Payload, &env) == nil && env.EventID == ev.ID
+		if ok {
+			m, ok = h.message(env)
+		}
+		switch {
+		case !ok:
+			_ = h.c.DB.SlackEvents().Done(ctx, ev.ID, h.c.Now())
+		case ev.Tries > maxEventTries:
+			slog.Warn("slack.event_given_up", "tries", ev.Tries)
+			h.wg.Go(func() {
+				h.giveUp(context.Background(), m, env.Event.User)
+				_ = h.c.DB.SlackEvents().Done(context.Background(), ev.ID, h.c.Now())
+			})
+		default:
+			h.start(ev.ID, m, env.Event.User, func() {})
+		}
+	}
+}
+
+// giveUp tells the Slack user user that m was not answered.
+func (h *Handler) giveUp(ctx context.Context, m Message, user string) {
+	if m.from.channel != "" {
+		var ok bool
+		if m, ok = h.toDirect(ctx, m, user); !ok {
+			return
+		}
+	}
+	h.reply(ctx, m, "I could not finish answering this message. Send it again.")
 }
 
 // verified is the body of a request Slack signed; else it is answered, and
@@ -319,25 +445,31 @@ func (h *Handler) message(env envelope) (Message, bool) {
 	switch {
 	case env.Type != "event_callback", env.TeamID != h.c.TeamID, !eventIDPattern.MatchString(env.EventID):
 		return Message{}, false
-	case !direct && !inChannel, e.Subtype != "", e.BotID != "", e.AppID != "":
+	case !direct && !inChannel, !slices.Contains(written, e.Subtype), e.BotID != "", e.AppID != "":
 		return Message{}, false
 	case e.Team != "" && e.Team != h.c.TeamID, e.UserTeam != "" && e.UserTeam != h.c.TeamID:
 		return Message{}, false
 	case !userPattern.MatchString(e.User), !tsPattern.MatchString(e.TS), e.ThreadTS != "" && !tsPattern.MatchString(e.ThreadTS):
 		return Message{}, false
 	}
+	// Every message a person writes is taken, even one with nothing to
+	// read: they are told so (turn).
 	if inChannel {
 		text := strings.TrimSpace(unescape(leadingMention.ReplaceAllString(e.Text, "")))
-		if text == "" && e.ThreadTS != "" {
+		if text == "" && e.ThreadTS != "" && len(e.Files) == 0 {
 			text = emptyMention
 		}
-		return Message{Text: text, from: mention{e.Channel, e.TS, e.ThreadTS}}, text != ""
+		return Message{Text: text, from: mention{e.Channel, e.TS, e.ThreadTS}, files: e.Files}, true
 	}
 	thread := e.TS
 	if e.ThreadTS != "" {
 		thread = e.ThreadTS
 	}
-	return Message{Channel: e.Channel, ThreadTS: thread, Text: unescape(e.Text)}, strings.TrimSpace(e.Text) != ""
+	text := unescape(e.Text)
+	if strings.TrimSpace(text) == "" {
+		text = ""
+	}
+	return Message{Channel: e.Channel, ThreadTS: thread, Text: text, files: e.Files}, true
 }
 
 // unescape undoes the three escapes Slack puts in a message's text.

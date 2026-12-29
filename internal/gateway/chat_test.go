@@ -16,6 +16,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/activity"
 	"github.com/nebari-dev/javo/internal/auth/token"
+	"github.com/nebari-dev/javo/internal/chatbridge"
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/gateway/apps"
@@ -60,6 +61,9 @@ type fakeBridge struct {
 	// onMessage, when set, runs when a message arrives, before its answer,
 	// and its result is the answer's stream.
 	onMessage func(body string) string
+	// textOnly refuses a message with images, as a chat app whose model
+	// takes text only does.
+	textOnly bool
 }
 
 func newFakeBridge(t *testing.T, owner string) *fakeBridge {
@@ -74,6 +78,12 @@ func newFakeBridge(t *testing.T, owner string) *fakeBridge {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(b.status)
 			fmt.Fprintf(w, `{"code":%q,"error":"x"}`, b.code)
+			return
+		}
+		if b.textOnly && strings.Contains(string(body), `"images":`) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			fmt.Fprintf(w, `{"code":%q,"error":"x"}`, chatbridge.CodeNoImages)
 			return
 		}
 		switch {

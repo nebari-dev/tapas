@@ -26,6 +26,9 @@ const maxTries = 5
 type client struct {
 	base string
 	http *http.Client
+	// wait is the first wait before a call that failed for a while is tried
+	// again; each next wait is twice the one before.
+	wait time.Duration
 }
 
 // post posts m in the thread thread of channel, or in channel itself when
@@ -85,23 +88,36 @@ func (e *slackError) Error() string { return fmt.Sprintf("%s: %d %s", e.method, 
 
 // call asks Slack's method with args and decodes its answer into out,
 // unless that is nil. Slack takes url.Values from the methods that read and
-// JSON (a map) from those that write. When Slack asks to slow down, it
-// waits as long as told and asks again, maxTries times in all, unless ctx
-// ends before. The error never carries the token.
+// JSON (a map) from those that write. A call that failed for a while
+// (retry) is asked again, maxTries times in all, unless ctx ends before.
+// The error never carries the token.
 func (c *client) call(ctx context.Context, token, method string, args, out any) error {
-	for try := 1; ; try++ {
-		err := c.once(ctx, token, method, args, out)
-		var limited *slackError
-		if !errors.As(err, &limited) || limited.status != http.StatusTooManyRequests || try == maxTries {
+	return c.retry(ctx, func() error { return c.once(ctx, token, method, args, out) })
+}
+
+// retry runs try until it succeeds or fails for good: a failure is for a
+// while when Slack did not answer, answered 5xx, or asked to slow down
+// (429), when it waits as long as told; else c.wait, doubled each time.
+func (c *client) retry(ctx context.Context, try func() error) error {
+	wait := c.wait
+	for n := 1; ; n++ {
+		err := try()
+		var failed *slackError
+		if !errors.As(err, &failed) || n == maxTries || failed.status != 0 && failed.status != http.StatusTooManyRequests && failed.status < 500 {
 			return err
 		}
-		if end, ok := ctx.Deadline(); ok && time.Until(end) < limited.after {
+		pause := wait
+		if failed.status == http.StatusTooManyRequests {
+			pause = failed.after
+		}
+		wait *= 2
+		if end, ok := ctx.Deadline(); ok && time.Until(end) < pause {
 			return err
 		}
 		select {
 		case <-ctx.Done():
 			return err
-		case <-time.After(limited.after):
+		case <-time.After(pause):
 		}
 	}
 }
@@ -126,12 +142,12 @@ func (c *client) once(ctx context.Context, token, method string, args, out any) 
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("%s: no answer", method)
+		return &slackError{method: method, code: "no answer"}
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAPIAnswer))
 	if err != nil {
-		return fmt.Errorf("%s: no answer", method)
+		return &slackError{method: method, code: "no answer"}
 	}
 	var state struct {
 		OK    bool   `json:"ok"`

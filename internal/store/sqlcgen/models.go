@@ -631,8 +631,12 @@ type SharedFolder struct {
 }
 
 type SlackEvent struct {
-	EventID string
-	TakenAt dbtime.Time
+	EventID   string
+	TakenAt   dbtime.Time
+	Payload   string
+	HeldUntil dbtime.Time
+	Tries     int64
+	DoneAt    dbtime.NullTime
 }
 
 type StorageSetting struct {

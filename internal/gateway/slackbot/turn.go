@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"strings"
 	"time"
@@ -23,9 +24,11 @@ type Persons interface {
 	PersonContext(ctx context.Context, name string) (context.Context, error)
 }
 
-// Asker runs a message in the caller's own chat; *chat.API is one.
+// Asker runs a message in the caller's own chat, and saves the files that
+// go with it in their home; *chat.API is one.
 type Asker interface {
-	Ask(ctx context.Context, id, text string, onPlan func(id string)) (chat.Answer, error)
+	Ask(ctx context.Context, id string, q chat.Question, onPlan func(id string)) (chat.Answer, error)
+	Upload(ctx context.Context, id, name string, size int64, body io.Reader) (chat.ChatUpload, error)
 }
 
 // Notes posted before the answer, which replaces them: the work started, or
@@ -53,6 +56,10 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *
 	if !ok {
 		return
 	}
+	if m.Text == "" && len(m.files) == 0 {
+		h.reply(ctx, m, nothingToRead)
+		return
+	}
 	if *note == "" {
 		*note = h.reply(ctx, m, working)
 	}
@@ -60,10 +67,13 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *
 	chatLink := link(strings.TrimRight(h.c.PublicURL, "/")+"/chat/"+id, "Open in "+h.c.Product)
 	type card struct{ plan, ts string }
 	var cards []card
-	answer, err := h.c.Chat.Ask(pctx, id, h.withThread(ctx, m), func(plan string) { cards = append(cards, card{plan, h.propose(pctx, m, plan)}) })
+	answer, err := h.c.Chat.Ask(pctx, id, h.question(ctx, pctx, m, id), func(plan string) { cards = append(cards, card{plan, h.propose(pctx, m, plan)}) })
 	// What follows is posted also when the work ran out of time.
 	ctx, pctx = context.WithoutCancel(ctx), context.WithoutCancel(pctx)
 	var notes []string
+	if answer.ImagesByPath {
+		notes = append(notes, "The model cannot see images, so it opened them as files.")
+	}
 	for _, c := range cards {
 		// A change decided in the browser meanwhile has no buttons any more;
 		// one whose card could not be posted is named with the answer.
@@ -102,6 +112,47 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *
 	}
 	say(answerMessage(text, notes, []string{chatLink}),
 		strings.Join(append([]string{"I have an answer but could not post it here. " + chatLink}, notes...), "\n\n"))
+}
+
+// nothingToRead is said of a message with neither words nor files.
+const nothingToRead = "Your message had no words or files I could read. Tell me in words what you need."
+
+// question is what m asks the chat, in the conversation id of the person
+// whose context is pctx: its words, the thread it was asked in, and every
+// file sent with it or shared in that thread, saved in their home as the
+// browser's uploads are. What Slack heard in the sender's own files, and
+// any file that could not be used, they are told.
+func (h *Handler) question(ctx, pctx context.Context, m Message, id string) chat.Question {
+	text, shared := h.withThread(ctx, m)
+	where := m.Channel
+	if m.from.channel != "" {
+		where = m.from.channel
+	}
+	var list []found
+	for _, f := range m.files {
+		list = append(list, found{file: f, channel: where})
+	}
+	list = append(list, shared...)
+	keys, err := h.keys.load()
+	if len(list) == 0 || err != nil {
+		return chat.Question{Text: text}
+	}
+	a := h.attach(ctx, pctx, keys.token, id, list)
+	if len(a.heard) > 0 {
+		h.reply(ctx, m, strings.Join(a.heard, "\n"))
+	}
+	if len(a.failed) > 0 {
+		lines := make([]string, len(a.failed))
+		for i, f := range a.failed {
+			lines[i] = escape("I could not use " + f)
+		}
+		h.reply(ctx, m, strings.Join(lines, "\n"))
+	}
+	if strings.TrimSpace(text) == "" {
+		text = "(No words: only the files below.)"
+	}
+	text += "\n\nThe files with this message, saved in my home folder:\n" + strings.Join(a.lines, "\n")
+	return chat.Question{Text: text, Files: a.files, Images: a.images}
 }
 
 // as is the context of m's person, when they may act now; else they are

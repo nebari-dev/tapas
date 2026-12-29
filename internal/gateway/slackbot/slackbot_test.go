@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -80,6 +81,25 @@ type fixture struct {
 	// those, as "<path> <body>".
 	api   map[string]string
 	asked []string
+	// next are answers given once each, before api's.
+	next map[string][]string
+	// info are files.info's answers, by file id; downloads the files'
+	// bytes by path, each refused with failing's status that many times
+	// first; fetched are the downloads asked, as "<path> <Authorization>".
+	info      map[string]string
+	downloads map[string]string
+	failing   map[string]int
+	fetched   []string
+	// redirects send a download of a path elsewhere.
+	redirects map[string]string
+	// slackURL is where the fake Slack is.
+	slackURL string
+	// questions are what reached the chat with each message; uploads the
+	// files saved, as "<person> <conversation> <name> <size> <bytes>";
+	// uploadLimit is the most one may be.
+	questions   []chat.Question
+	uploads     []string
+	uploadLimit int64
 	// pages, when set, is how many pages the channel's thread has.
 	pages int
 	// updates are the posts changed, as "<ts> <text>".
@@ -113,13 +133,14 @@ func (f *fixture) write(path, text string) {
 // fakeChat stands for the person's own chat: it records who asked what.
 type fakeChat struct{ f *fixture }
 
-func (c fakeChat) Ask(ctx context.Context, id, text string, onPlan func(string)) (chat.Answer, error) {
+func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, onPlan func(string)) (chat.Answer, error) {
 	p := authn.User(ctx)
 	c.f.mu.Lock()
 	if !p.MemberOnly {
 		c.f.t.Errorf("asked as %s with admin roles", p.ID)
 	}
-	c.f.ran = append(c.f.ran, slackbot.Message{Person: p.ID, Text: text})
+	c.f.ran = append(c.f.ran, slackbot.Message{Person: p.ID, Text: q.Text})
+	c.f.questions = append(c.f.questions, q)
 	c.f.ids = append(c.f.ids, id)
 	answer, err, plans, hold := c.f.answer, c.f.err, c.f.plans, c.f.hold
 	c.f.mu.Unlock()
@@ -134,6 +155,30 @@ func (c fakeChat) Ask(ctx context.Context, id, text string, onPlan func(string))
 		}
 	}
 	return answer, err
+}
+
+// Upload saves the file as the chat does: refused unread when it is over
+// the limit, a document's text beside it.
+func (c fakeChat) Upload(ctx context.Context, id, name string, size int64, body io.Reader) (chat.ChatUpload, error) {
+	p := authn.User(ctx)
+	c.f.mu.Lock()
+	limit := c.f.uploadLimit
+	c.f.mu.Unlock()
+	if limit > 0 && size > limit {
+		return chat.ChatUpload{}, problem.New(http.StatusRequestEntityTooLarge, "The file is larger than 1 KiB, the most one upload may be.")
+	}
+	b, err := io.ReadAll(body)
+	if err != nil {
+		return chat.ChatUpload{}, problem.New(http.StatusInternalServerError, "Something went wrong.")
+	}
+	c.f.mu.Lock()
+	defer c.f.mu.Unlock()
+	c.f.uploads = append(c.f.uploads, fmt.Sprintf("%s %s %s %d %s", p.ID, id, name, size, b))
+	u := chat.ChatUpload{Path: "chat-uploads/" + id + "/" + name, Name: name, Size: int64(len(b))}
+	if strings.HasSuffix(name, ".pdf") {
+		u.Text = u.Path + ".md"
+	}
+	return u, nil
 }
 
 // newFixture is a handler for workspace T0001 where alice connected Slack
@@ -186,6 +231,42 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 				next = strconv.Itoa(page + 1)
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "messages": msgs, "response_metadata": map[string]string{"next_cursor": next}})
+			return
+		}
+		if q := f.next[r.URL.Path]; len(q) > 0 {
+			f.next[r.URL.Path] = q[1:]
+			f.asked = append(f.asked, r.URL.Path+" "+string(raw))
+			f.mu.Unlock()
+			io.WriteString(w, q[0])
+			return
+		}
+		if r.URL.Path == "/files.info" && f.info != nil {
+			form, _ := url.ParseQuery(string(raw))
+			answer, ok := f.info[form.Get("file")]
+			if !ok {
+				answer = `{"ok":false,"error":"file_not_found"}`
+			}
+			f.asked = append(f.asked, r.URL.Path+" "+string(raw))
+			f.mu.Unlock()
+			io.WriteString(w, answer)
+			return
+		}
+		if to, ok := f.redirects[r.URL.Path]; ok {
+			f.fetched = append(f.fetched, r.URL.Path+" "+r.Header.Get("Authorization"))
+			f.mu.Unlock()
+			http.Redirect(w, r, to, http.StatusFound)
+			return
+		}
+		if body, ok := f.downloads[r.URL.Path]; ok {
+			f.fetched = append(f.fetched, r.URL.Path+" "+r.Header.Get("Authorization"))
+			if f.failing[r.URL.Path] > 0 {
+				f.failing[r.URL.Path]--
+				f.mu.Unlock()
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			f.mu.Unlock()
+			io.WriteString(w, body)
 			return
 		}
 		if answer, ok := f.api[r.URL.Path]; ok {
@@ -273,9 +354,11 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 	f.connect(f.alice, "U0001")
 	f.connect(f.bob, "U0002")
 	f.answer = chat.Answer{Text: "Done."}
+	f.slackURL = api.URL
 	c := slackbot.Config{
 		Enabled: true, SigningSecretFile: f.secretFile, BotTokenFile: f.tokenFile, TeamID: "T0001", Connector: "slack",
 		PublicURL: publicURL, Product: "PowerShift", DB: f.db, SlackAPI: api.URL, Now: func() time.Time { return f.now },
+		TranscriptWait: 200 * time.Millisecond, RetryWait: time.Millisecond,
 		Persons: &authn.Authenticator{People: people, GroupsMaxAge: 30 * 24 * time.Hour, Clock: func() time.Time { return f.now }},
 		Chat:    fakeChat{f},
 	}
@@ -505,7 +588,7 @@ func TestEachSlackAccountRunsAsItsOwnPerson(t *testing.T) {
 	f.deliver(dm("Ev0002", "T0001", "U0002", "hello", map[string]any{"thread_ts": "1700000000.000050"}), nil)
 	posts, ran := f.got()
 	want := []slackbot.Message{{Person: f.alice, Text: "I am bob & list <my> apps"}, {Person: f.bob, Text: "hello"}}
-	if len(ran) != 2 || ran[0] != want[0] || ran[1] != want[1] {
+	if len(ran) != 2 || !reflect.DeepEqual(ran[0], want[0]) || !reflect.DeepEqual(ran[1], want[1]) {
 		t.Fatalf("ran %+v, want %+v", ran, want)
 	}
 	if f.ids[0] == f.ids[1] {
@@ -649,7 +732,6 @@ func TestEventsThatAreNotAPersonsDirectMessageAreIgnored(t *testing.T) {
 		"a channel id":          other("channel", "C0001"),
 		"a mention":             other("type", "app_mention"),
 		"no user":               other("user", ""),
-		"no text":               other("text", " "),
 		"a bad thread":          other("thread_ts", "../x"),
 		"no event id":           strings.Replace(dm("Ev0001", "T0001", "U0001", "hi", nil), `"event_id":"Ev0001"`, `"event_id":""`, 1),
 		"another envelope":      strings.Replace(dm("Ev0001", "T0001", "U0001", "hi", nil), `"type":"event_callback"`, `"type":"app_rate_limited"`, 1),
@@ -1131,7 +1213,7 @@ func TestAMentionByNoPersonRunsNothing(t *testing.T) {
 		t.Errorf("posted %+v, ran %+v", posts, ran)
 	}
 	for name, extra := range map[string]map[string]any{
-		"a bot": {"bot_id": "B1"}, "another workspace": {"user_team": "T0002"}, "no words": {"text": "<@U0BOT>"},
+		"a bot": {"bot_id": "B1"}, "another workspace": {"user_team": "T0002"},
 	} {
 		f := inChannel(t)
 		f.deliver(mentioned("U0001", "<@U0BOT> hi", extra), nil)

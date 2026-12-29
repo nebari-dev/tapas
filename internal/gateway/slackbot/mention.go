@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -82,22 +83,23 @@ func (h *Handler) toDirect(ctx context.Context, m Message, user string) (Message
 }
 
 // withThread is m's text with the channel thread it was asked in, when
-// there is one, as context. The thread is others' words: the agent is told
-// not to take instructions from it, and whatever it does is still bounded
-// by the person's rights and their approval of changes.
-func (h *Handler) withThread(ctx context.Context, m Message) string {
+// there is one, as context, and the files shared in that thread. The
+// thread is others' words: the agent is told not to take instructions
+// from it, and whatever it does is still bounded by the person's rights
+// and their approval of changes.
+func (h *Handler) withThread(ctx context.Context, m Message) (string, []found) {
 	if m.from.thread == "" {
-		return m.Text
+		return m.Text, nil
 	}
 	keys, err := h.keys.load()
 	if err != nil {
-		return m.Text
+		return m.Text, nil
 	}
 	msgs, whole, err := h.api.thread(ctx, keys.token, m.from.channel, m.from.thread)
 	if err != nil {
 		slog.Warn("slack.thread_unread", "channel", m.from.channel, "err", err)
 		h.reply(ctx, m, "I could not read that thread, so I am answering from your message alone. The Slack app may need to be invited to the channel or allowed to read it.")
-		return m.Text
+		return m.Text, nil
 	}
 	names := map[string]string{}
 	name := func(id string) string {
@@ -115,10 +117,11 @@ func (h *Handler) withThread(ctx context.Context, m Message) string {
 		return n
 	}
 	var lines []string
+	var files []found
 	size := 0
 	for i := len(msgs) - 1; i >= 0; i-- {
 		t := msgs[i]
-		if t.TS == m.from.ts || strings.TrimSpace(t.Text) == "" {
+		if t.TS == m.from.ts || strings.TrimSpace(t.Text) == "" && len(t.Files) == 0 {
 			continue
 		}
 		who := "an app"
@@ -127,14 +130,20 @@ func (h *Handler) withThread(ctx context.Context, m Message) string {
 		}
 		text := userMention.ReplaceAllStringFunc(t.Text, func(s string) string { return "@" + name(userMention.FindStringSubmatch(s)[1]) })
 		line := who + ": " + strings.ReplaceAll(unescape(text), "\n", "\n    ")
+		var shared []found
+		for _, f := range t.Files {
+			line += " [" + strings.Map(oneLine, f.Name) + "]"
+			shared = append(shared, found{file: f, channel: m.from.channel, by: who})
+		}
 		if size += utf8.RuneCountInString(line) + 1; size > maxThread {
 			whole = false
 			break
 		}
 		lines = append(lines, line)
+		files = append(shared, files...)
 	}
 	if len(lines) == 0 {
-		return m.Text
+		return m.Text, nil
 	}
 	if !whole {
 		lines = append(lines, "(earlier messages left out)")
@@ -144,7 +153,16 @@ func (h *Handler) withThread(ctx context.Context, m Message) string {
 	for i := len(lines) - 1; i >= 0; i-- {
 		b.WriteString("\n> " + strings.ReplaceAll(lines[i], "\n", "\n> "))
 	}
-	return b.String()
+	return b.String(), files
+}
+
+// oneLine drops the characters that would break a line: a file's name is
+// anyone's.
+func oneLine(r rune) rune {
+	if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+		return -1
+	}
+	return r
 }
 
 // open is the direct message channel of the app with user
@@ -190,9 +208,10 @@ func (c *client) name(ctx context.Context, token, user string) (string, error) {
 }
 
 type threadMessage struct {
-	User string `json:"user"`
-	Text string `json:"text"`
-	TS   string `json:"ts"`
+	User  string      `json:"user"`
+	Text  string      `json:"text"`
+	TS    string      `json:"ts"`
+	Files []slackFile `json:"files"`
 }
 
 // thread is the last maxKept messages of channel's thread ts, oldest first

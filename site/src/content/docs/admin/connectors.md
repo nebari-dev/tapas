@@ -62,15 +62,67 @@ Optional, off by default. A person sends a direct message to your Slack app and 
 
 A person can also mention the app in a channel it was invited to. Their agent reads the thread they asked in, and answers in their direct messages: the answer is made with their access, so it is never posted in the channel, where only they see a note.
 
+A message may carry files of any kind: a PDF, a document, a spreadsheet, a picture, a voice clip. Each is saved in the sender's home, in the conversation's uploads, exactly as a file attached in the browser's chat (the same size limit, `chat.uploadBytes`, and the home's quota), and their agent gets it by its path, with the text of a PDF, DOCX or XLSX beside it, and a picture shown to a model that takes images. For a voice or video clip, Slack's own transcript, when Slack made one, goes with it as text, marked as transcribed; the sender is shown what Slack heard. A mention in a thread also brings the files shared earlier in that thread, marked as others' context. Only files Slack says are shared in the direct message or channel the app was called in are fetched, and only from Slack's own file host (`https://files.slack.com`) with the bot token; a file that cannot be used (too large, not shared there, Slack refusing it) is named in one reply with why, and the rest of the message still goes.
+
+Each message is answered at least once: Slack is answered at once and the message is kept in the database until its answer is posted, so a message a gateway was working on when it stopped is taken up by a gateway within about three minutes. One that fails three times is answered with a request to send it again.
+
 Who sent a message is only ever the person whose Slack connection was made with that Slack account: the workspace and user ids Slack's token endpoint gave Tapas when they connected, never an email, a name or the message itself. Anyone else gets a link to **Connected accounts** and nothing more. Only a Slack connector whose people sign in at Slack's own token endpoint (`https://slack.com/...`, as the catalogue's does) counts. Disconnecting ends it. Up to three threads of one person are answered at the same time; more, and later messages of one thread, wait their turn. A person who connected Slack before this was turned on connects again once.
 
 1. Add the Slack connector (above) and have people connect.
-2. In the same Slack app (api.slack.com, your app):
-   - **OAuth & Permissions**: add the **bot token scopes** `chat:write`, `im:history` and `im:write`, and for mentions in channels `app_mentions:read`, `channels:history`, `groups:history` (private channels) and `users:read` (names in a thread), then **Install to Workspace** again. Copy the **Bot User OAuth Token** (`xoxb-`).
-   - **Basic Information**: copy the **Signing Secret**.
-   - **App Home**: turn on the **Messages tab** and tick **Allow users to send Slash commands and messages from the messages tab**.
-   - **Event Subscriptions**: turn it on, set the **Request URL** to `https://<tapas host>/slack/events` (Slack checks it; the check passes once Slack is on and the Secret below exists), and under **Subscribe to bot events** add `message.im`, and `app_mention` for channels.
-   - **Interactivity & Shortcuts**: turn it on and set the **Request URL** to `https://<tapas host>/slack/interactions`, for the buttons.
+2. In the same Slack app (api.slack.com, your app), open **App Manifest**, paste the manifest below with your host in place of `tapas.example.org`, save, and **Install to Workspace** again. It holds every scope the app uses, so a later Tapas release does not need another install:
+   - `app_mentions:read`: a mention in a channel; `im:history`: a direct message, and its thread.
+   - `channels:history`, `groups:history`, `mpim:history`: the thread a mention is in (public channel, private channel, group direct message).
+   - `chat:write`: the replies, notes and cards; `im:write`: opening a direct message to answer a mention.
+   - `files:read`: a file sent or shared (what it is, where it is shared, Slack's transcript, its bytes).
+   - `users:read`: the names of the people in a thread.
+
+   The app never posts files of its own (an answer links to the chat instead), so it has no `files:write`. The user scopes are the Slack connector's, for its tools.
+
+   ```yaml
+   display_information:
+     name: Tapas
+   features:
+     app_home:
+       messages_tab_enabled: true
+       messages_tab_read_only_enabled: false
+     bot_user:
+       display_name: Tapas
+       always_online: true
+   oauth_config:
+     redirect_urls:
+       - https://tapas.example.org/settings/connections/callback/slack
+     scopes:
+       user:
+         - search:read.public
+         - channels:read
+         - channels:history
+         - users:read
+         - chat:write
+       bot:
+         - app_mentions:read
+         - channels:history
+         - chat:write
+         - files:read
+         - groups:history
+         - im:history
+         - im:write
+         - mpim:history
+         - users:read
+   settings:
+     event_subscriptions:
+       request_url: https://tapas.example.org/slack/events
+       bot_events:
+         - app_mention
+         - message.im
+     interactivity:
+       is_enabled: true
+       request_url: https://tapas.example.org/slack/interactions
+     org_deploy_enabled: false
+     socket_mode_enabled: false
+     token_rotation_enabled: false
+   ```
+
+   Slack checks the events address when you save; the check passes once Slack is on and the Secret below exists, so you may save again then. Then copy the **Bot User OAuth Token** (`xoxb-`, **OAuth & Permissions**) and the **Signing Secret** (**Basic Information**).
 3. Turn it on, naming the Secret that will hold both secrets. The Secret need not exist yet, so this can go in your GitOps repository first:
 
 ```yaml

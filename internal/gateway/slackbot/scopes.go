@@ -1,0 +1,39 @@
+package slackbot
+
+// BotScopes are the Slack app's bot token scopes: all that the app needs,
+// so it is installed once. They are listed, with the same names, in the
+// admin guide's app manifest (site/src/content/docs/admin/connectors.md)
+// and in the Slack connector's setup text (internal/connectors/catalog);
+// TestTheScopesAreCompleteAndDocumented checks both, and that every Web API
+// method the code calls has its scope here. The app posts no files of its
+// own (answers link to the chat), so it has no files:write.
+var BotScopes = []string{
+	"app_mentions:read", // the app_mention event: a mention in a channel
+	"channels:history",  // a public channel's thread (conversations.replies)
+	"chat:write",        // replies, notes and cards: post, update, delete
+	"files:read",        // a file sent or shared: files.info and its download
+	"groups:history",    // a private channel's thread
+	"im:history",        // the message.im event, and a direct message's thread
+	"im:write",          // opening a direct message for a mention's answer
+	"mpim:history",      // a group direct message's thread
+	"users:read",        // the names of the people in a thread
+}
+
+// methodScopes are, for each Web API method the app calls, the scopes it
+// needs: any one of them, by the kind of conversation. chat.getPermalink
+// needs none.
+var methodScopes = map[string][]string{
+	"chat.postMessage":      {"chat:write"},
+	"chat.update":           {"chat:write"},
+	"chat.delete":           {"chat:write"},
+	"chat.postEphemeral":    {"chat:write"},
+	"chat.getPermalink":     {},
+	"conversations.open":    {"im:write"},
+	"conversations.replies": {"channels:history", "groups:history", "im:history", "mpim:history"},
+	"users.info":            {"users:read"},
+	"files.info":            {"files:read"},
+}
+
+// eventScopes are the scopes the app needs for what is not a method call:
+// the events it subscribes to, and downloading a file.
+var eventScopes = []string{"app_mentions:read", "im:history", "files:read"}
