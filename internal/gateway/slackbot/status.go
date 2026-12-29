@@ -2,6 +2,7 @@ package slackbot
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"path"
 	"regexp"
@@ -14,18 +15,43 @@ import (
 )
 
 // statusEvery is how often the note of a running answer is brought up to
-// date, by default: Slack takes about 50 edits a minute of the whole app.
-const statusEvery = 8 * time.Second
+// date, by default.
+const statusEvery = 5 * time.Second
+
+// maxEdits is how many edits a minute all notes together make at
+// statusEvery: Slack takes about 50 of the whole app.
+const maxEdits = 45
+
+// everyTick is at which ticks a note is edited while running notes are:
+// every one, every second one and so on, to keep to maxEdits.
+func everyTick(running int64) int64 {
+	perMinute := running * int64(time.Minute/statusEvery)
+	return max(1, (perMinute+maxEdits-1)/maxEdits)
+}
 
 // hourglass are the two emoji the note turns over between, so it moves.
 var hourglass = [2]string{":hourglass_flowing_sand:", ":hourglass:"}
 
+// maxDone is how many finished steps a note shows.
+const maxDone = 3
+
 // status is what the note of a running answer says: how long it has taken,
-// what the agent last said it is about, and what it is doing, in words for
-// anyone and never a command.
+// what the agent last said it is about, the last steps it finished and what
+// it is doing now, in words for anyone and never a command. Most steps are
+// over before the note is next edited, so without the finished ones it would
+// nearly always say that the agent thinks.
 type status struct {
 	mu          sync.Mutex
 	said, doing string
+	// tool is the tool that runs, and using what the note calls it.
+	tool, using string
+	done        []doneStep
+}
+
+// doneStep is a finished step, times in a row.
+type doneStep struct {
+	words string
+	times int
 }
 
 func (s *status) set(step chat.Step, words string) {
@@ -36,20 +62,56 @@ func (s *status) set(step chat.Step, words string) {
 		return
 	}
 	s.doing = words
+	if step.Waiting {
+		return
+	}
+	// The same tool again is the same call, now with what it was given.
+	if s.tool != "" && s.tool != step.Tool {
+		s.finish(s.using)
+	}
+	s.tool, s.using = step.Tool, words
+}
+
+// finish adds a finished step to those shown.
+func (s *status) finish(words string) {
+	if n := len(s.done); n > 0 && s.done[n-1].words == words {
+		s.done[n-1].times++
+		return
+	}
+	s.done = append(s.done, doneStep{words, 1})
+	s.done = s.done[max(0, len(s.done)-maxDone):]
+}
+
+// tookWords is how long an answer has taken.
+func tookWords(d time.Duration) string {
+	n := int(d.Seconds())
+	if n < 60 {
+		return strconv.Itoa(n) + " s"
+	}
+	return fmt.Sprintf("%d min %d s", n/60, n%60)
 }
 
 // note is what the note shows at its nth change, after took.
 func (s *status) note(n int, took time.Duration) message {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	head := hourglass[n%2] + " *Working on it*"
-	if m := int(took.Minutes()); m > 0 {
-		head += " · " + strconv.Itoa(m) + " min"
-	}
+	head := hourglass[n%2] + " *Working on it* · " + tookWords(took)
 	blocks := []any{map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": head}}}
-	for _, line := range []string{s.said, s.doing} {
-		if line != "" {
-			blocks = append(blocks, footnote(plain(line)))
+	var done []string
+	for _, d := range s.done {
+		line := "• " + d.words
+		if d.times > 1 {
+			line += fmt.Sprintf(" (%d times)", d.times)
+		}
+		done = append(done, line)
+	}
+	now := s.doing
+	if now != "" {
+		now = "Now: " + now
+	}
+	for _, text := range []string{s.said, strings.Join(done, "\n"), now} {
+		if text != "" {
+			blocks = append(blocks, footnote(plain(text)))
 		}
 	}
 	return message{text: working, blocks: blocks}
@@ -65,15 +127,22 @@ func (h *Handler) follow(m Message, ts string, s *status) (stop func()) {
 	end, ended := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(ended)
+		h.notes.Add(1)
+		defer h.notes.Add(-1)
 		start := time.Now()
 		tick := time.NewTicker(h.c.StatusEvery)
 		defer tick.Stop()
-		for n := 1; ; n++ {
+		n := 0
+		for ticks := int64(1); ; ticks++ {
 			select {
 			case <-end:
 				return
 			case <-tick.C:
 			}
+			if ticks%everyTick(h.notes.Load()) != 0 {
+				continue
+			}
+			n++
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			// Tried once: the next change says it all again.
 			if err := h.api.once(ctx, keys.token, "chat.update", updateArgs(m.Channel, ts, s.note(n, time.Since(start))), nil); err != nil {

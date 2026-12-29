@@ -52,6 +52,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/config"
@@ -150,6 +151,8 @@ type Handler struct {
 	keys *secretFiles
 	wg   sync.WaitGroup
 	line line
+	// notes is how many notes are kept up to date now (follow).
+	notes atomic.Int64
 }
 
 // New returns the Handler over c.
