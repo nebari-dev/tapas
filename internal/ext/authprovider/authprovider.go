@@ -168,6 +168,18 @@ type OfflineMinter interface {
 	RevokeOffline(ctx context.Context, offline string) error
 }
 
+// OfflineConfirmer is implemented by an OfflineMinter that can also say who
+// the person of an offline token is now.
+type OfflineConfirmer interface {
+	// ConfirmOffline refreshes with offline and returns the person's claims
+	// as the provider has them now, and the offline token to keep, set
+	// whenever the refresh succeeded. Errors: ErrRevoked (the provider says
+	// the person is disabled or gone), ErrExpired (any other invalid_grant:
+	// only the token is no good), ErrUnavailable. No error text carries a
+	// response body or a token.
+	ConfirmOffline(ctx context.Context, offline string) (identity.Claims, string, error)
+}
+
 // AccessToken is an access token a provider issued for one of Tapas's
 // resources (the MCP endpoint), as AccessVerifier read it.
 type AccessToken struct {

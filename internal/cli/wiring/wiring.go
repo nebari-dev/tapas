@@ -128,7 +128,7 @@ func AuthProviders(p config.Platform, users local.Users, link *authlocal.Link) *
 // nil when the switch is off. It seals with key, the sessions key, mints
 // through the registered provider that is an authprovider.OfflineMinter
 // (OfflineMinter), uses a stored token for api.tokens.groupsMaxAge after
-// its collection (Q75), and lists each service with its minTokenScope
+// the provider last took it (Q75), and lists each service with its minTokenScope
 // (Q77). With the switch on it fails, naming the setting and printing no
 // value, when there is no sessions key, auth.oidc is absent, the client
 // secret file cannot be read or is empty, or no provider can mint
@@ -162,6 +162,7 @@ func AgentTokenBroker(p config.Platform, db *store.Store, key tink.AEAD, provide
 		Key:      key,
 		Minter:   minter,
 		MaxAge:   p.API.Tokens.GroupsMaxAge.Duration,
+		People:   db.People(store.IDRange{}),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("agentTokens.enabled: %w", err)

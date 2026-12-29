@@ -35,7 +35,7 @@ DELETE FROM person_offline_tokens WHERE person = $1 RETURNING *;
 SELECT * FROM person_offline_tokens ORDER BY person;
 
 -- name: ExpiredOfflineTokens :many
-SELECT * FROM person_offline_tokens WHERE collected_at < $1 ORDER BY person;
+SELECT * FROM person_offline_tokens WHERE updated_at < $1 ORDER BY person;
 
 -- name: InsertOfflineRevocation :exec
 INSERT INTO person_offline_revocations (id, gen, person, sealed, requested_at) VALUES ($1, $2, $3, $4, $5);

@@ -65,7 +65,7 @@ Turn the switch on only once every gateway replica runs this release. A replica 
 
 These steps match Keycloak 26. Tapas's client is the one in [Sign-in and roles](/admin/sign-in/#keycloak), here called `javo`. The service is Frames, with the audience client `frames`.
 
-1. **Realm settings, Sessions.** Set **Offline Session Idle** to 7 days, so a token that a later sign-in replaced ends within the window that already limits agents. Turn on **Offline Session Max limited** and set **Offline Session Max** (30 days, for example). The max is required: Keycloak's default has no maximum, and the max is a second limit on a stored token's life that does not depend on Tapas running. Tapas cannot check it for you.
+1. **Realm settings, Sessions.** Set **Offline Session Idle** to 7 days, so a token that a later sign-in replaced ends within the window that already limits agents. Turn on **Offline Session Max limited** and set **Offline Session Max** (30 days, for example). The max is how long someone can go without signing in to a browser. Without it they never have to, as long as Tapas asks about them at least once in the idle time; then disable people in Keycloak when they leave, as closing their account at an identity provider behind Keycloak does not end a stored token. Tapas cannot check either setting for you.
 2. **Tapas's client, `javo`, Capability config.** Turn on **Standard token exchange**. Keep **Client authentication** on.
 3. **`javo`, Client scopes.** Check that `offline_access` is listed as **Optional**, not **Default**. If it is Default, every sign-in is refused; see [Sign-in and roles](/admin/sign-in/#upgrading-take-offline_access-out-of-sign-in).
 4. **Clients, Create client, `frames`.** Client ID `frames`, **Client authentication** on, and every flow off (Standard flow, Direct access grants, Implicit, Service accounts, device grant). This client is only an audience name. Frames' `OIDC_MCP_AUDIENCE` is set to the same `frames`.
@@ -115,7 +115,7 @@ The next time an agent asks for a token for them, Keycloak answers `invalid_gran
 
 ### Tokens that expire
 
-A stored token is ended at Keycloak and deleted `config.api.tokens.groupsMaxAge` (7 days by default) after the person's last sign-in. That is the same limit that pauses the agent's own Tapas token, and a broker refresh does not reconfirm the person. Raising `groupsMaxAge` lengthens both. The Offline Session Max from step 1 is a limit of its own: it holds even when no gateway is running.
+A stored token is ended at Keycloak and deleted `config.api.tokens.groupsMaxAge` (7 days by default) after Keycloak last accepted it. Every hour the gateway asks Keycloak about each person with a stored token, so agents, API tokens and Slack go on, with the groups the person has now, without the person opening Tapas in a browser. When Keycloak answers that the person is disabled, all of it stops within the hour. The Offline Session Max from step 1 is a limit of its own: when it ends the stored token, the person has `groupsMaxAge` left to sign in again.
 
 Each gateway replica runs a clean-up two minutes after it starts and then every hour. It also sends again every revocation that Keycloak could not take.
 

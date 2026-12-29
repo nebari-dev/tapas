@@ -99,11 +99,11 @@ func (q *Queries) DeleteOfflineTokenRev(ctx context.Context, arg DeleteOfflineTo
 }
 
 const expiredOfflineTokens = `-- name: ExpiredOfflineTokens :many
-SELECT person, sealed, rev, gen, collected_at, updated_at, refreshing_until FROM person_offline_tokens WHERE collected_at < $1 ORDER BY person
+SELECT person, sealed, rev, gen, collected_at, updated_at, refreshing_until FROM person_offline_tokens WHERE updated_at < $1 ORDER BY person
 `
 
-func (q *Queries) ExpiredOfflineTokens(ctx context.Context, collectedAt dbtime.Time) ([]PersonOfflineToken, error) {
-	rows, err := q.db.QueryContext(ctx, expiredOfflineTokens, collectedAt)
+func (q *Queries) ExpiredOfflineTokens(ctx context.Context, updatedAt dbtime.Time) ([]PersonOfflineToken, error) {
+	rows, err := q.db.QueryContext(ctx, expiredOfflineTokens, updatedAt)
 	if err != nil {
 		return nil, err
 	}

@@ -454,8 +454,8 @@ func TestOfflineTokensDelete(t *testing.T) {
 	}
 }
 
-// List answers every live row, and Expired only those collected before the
-// time given.
+// List answers every live row, and Expired only those whose token the provider last
+// took before the time given.
 func TestOfflineTokensListAndExpired(t *testing.T) {
 	t.Parallel()
 	s := storetest.New(t)
@@ -463,7 +463,7 @@ func TestOfflineTokensListAndExpired(t *testing.T) {
 	for _, p := range []string{"alice", "bob", "carol"} {
 		putToken(t, s, p, "v1."+p)
 	}
-	storetest.Exec(t, s, "UPDATE person_offline_tokens SET collected_at = ? WHERE person = ?", old.UnixMilli(), "bob")
+	storetest.Exec(t, s, "UPDATE person_offline_tokens SET updated_at = ? WHERE person = ?", old.UnixMilli(), "bob")
 	// A waiting row is not a live token: neither List nor Expired answers it.
 	if _, _, err := s.OfflineTokens().Block(ctx, admin, "carol"); err != nil {
 		t.Fatal(err)
@@ -482,13 +482,13 @@ func TestOfflineTokensListAndExpired(t *testing.T) {
 	}{
 		{name: "List answers every live row", call: func() ([]store.OfflineToken, error) { return s.OfflineTokens().List(ctx) },
 			want: []string{"alice", "bob"}},
-		{name: "Expired answers rows collected before the time", call: func() ([]store.OfflineToken, error) {
+		{name: "Expired answers rows last taken before the time", call: func() ([]store.OfflineToken, error) {
 			return s.OfflineTokens().Expired(ctx, time.Now().Add(-24*time.Hour))
 		}, want: []string{"bob"}},
-		{name: "Expired before the oldest collection answers none", call: func() ([]store.OfflineToken, error) {
+		{name: "Expired before the oldest row answers none", call: func() ([]store.OfflineToken, error) {
 			return s.OfflineTokens().Expired(ctx, old.Add(-time.Hour))
 		}},
-		{name: "Expired at the oldest collection answers none: before is strict", call: func() ([]store.OfflineToken, error) {
+		{name: "Expired at the oldest row answers none: before is strict", call: func() ([]store.OfflineToken, error) {
 			return s.OfflineTokens().Expired(ctx, time.UnixMilli(old.UnixMilli()))
 		}},
 	}
