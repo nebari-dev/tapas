@@ -37,7 +37,11 @@ func TestTheNoteSaysWhatIsHappening(t *testing.T) {
 			f := newFixture(t, func(c *slackbot.Config) { c.StatusEvery = 5 * time.Millisecond })
 			f.steps, f.hold = tc.steps, make(chan struct{})
 			f.deliver(dm("Ev0001", "T0001", "U0001", "draw it", nil), map[string]string{"wait": "no"})
-			f.eventually(func() bool { return len(f.changed) > 2 })
+			// The first changes may come before the steps do.
+			f.eventually(func() bool {
+				n := len(f.changed)
+				return n > 2 && len(f.changed[n-1].Notes) > 0 && slices.Equal(f.changed[n-1].Notes[1:], tc.want)
+			})
 			close(f.hold)
 			f.h.Wait()
 			f.mu.Lock()

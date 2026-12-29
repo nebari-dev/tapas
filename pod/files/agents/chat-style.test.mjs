@@ -52,6 +52,7 @@ test('asks for no narration, a short answer that leads with the result, and the 
     ['the result first', /start with the result/i],
     ["the app's link as the API gave it", /link exactly as the API gave it/i],
     ["the app's link last, on a line of its own", /end with[^.]*link[^.]*on a line of its own/i],
+    ['a link that opens the file they asked for', /\/files\/view\?path=/],
     ['a limit on the length', /at most three sentences/i],
     ['no recap', /recap/i],
     ['that a Slack thread is this conversation', /thread with the platform's Slack app is one conversation/i],

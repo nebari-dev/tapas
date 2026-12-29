@@ -103,7 +103,7 @@ func (c *client) call(ctx context.Context, token, method string, args, out any) 
 
 // posts are the methods that add a message: one Slack did not answer, or
 // answered 5xx, may have been posted, so it is not sent again.
-var posts = []string{"chat.postMessage", "chat.postEphemeral"}
+var posts = []string{"chat.postMessage", "chat.postEphemeral", "files.completeUploadExternal"}
 
 // retry runs try until it succeeds or fails for good: a failure is for a
 // while when Slack asked to slow down (429), when it waits as long as

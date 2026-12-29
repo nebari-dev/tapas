@@ -53,10 +53,12 @@ const maxNameBytes = 200
 // composer has always sent, and what pi reads.
 const filesHeading = "\n\nFiles in my home folder:\n"
 
-// Homes writes a person's uploads into their home and deletes a
+// Homes opens a file of a person's home, writes their uploads into it and
+// deletes a
 // conversation's; files.Lister, through the gateway's listing cache,
 // implements it.
 type Homes interface {
+	Open(ctx context.Context, userID, path string) (io.ReadCloser, files.FileInfo, error)
 	Put(ctx context.Context, userID, dir, name string, body io.Reader, limit int64) (string, error)
 	RemoveFolder(ctx context.Context, userID, path string) error
 }
@@ -167,6 +169,25 @@ func (a *API) Upload(ctx context.Context, id, name string, size int64, body io.R
 	return a.save(ctx, id, name, size, body)
 }
 
+// OpenFile opens the file rel of the caller's home, as GET /api/files/raw
+// does, and says its size. The read is audited.
+func (a *API) OpenFile(ctx context.Context, rel string) (io.ReadCloser, int64, error) {
+	ns, err := a.home(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	user := authn.User(ctx).ID
+	body, info, err := a.Homes.Open(files.WithNamespace(ctx, ns), user, rel)
+	if errors.Is(err, files.ErrTooLarge) {
+		return nil, 0, problem.New(http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgOutputTooLarge))
+	}
+	if err != nil {
+		return nil, 0, storage.HomeError(err, user, "open home file", rel, reasons.MsgFileNotFound, reasons.MsgServerError)
+	}
+	a.audit(ctx, "file.read", "", ns, info.Size)
+	return body, info.Size, nil
+}
+
 // save writes body, length bytes (-1 when unknown, which is refused), as a
 // file called rawName in the uploads of conversation id in the caller's
 // home, and reads its text when it is a document.
@@ -207,7 +228,7 @@ func (a *API) save(ctx context.Context, id, rawName string, length int64, body i
 		a.Log.Error("save a chat upload", "user", who.ID, "conversation", id, "err", redact(err, name))
 		return ChatUpload{}, problem.New(http.StatusInternalServerError, reasons.Msg(reasons.MsgServerError))
 	}
-	a.audit(ctx, id, ns, length)
+	a.audit(ctx, "file.upload", id, ns, length)
 	out := ChatUpload{Path: dir + "/" + got, Name: got, Size: length}
 	if chatbridge.Extractable(got) {
 		a.readText(ctx, &out)
@@ -281,15 +302,15 @@ func (a *API) full(ctx context.Context, ns, owner string, size int64) bool {
 
 // audit records the upload of size bytes to a conversation: the file's name
 // and its folder are not recorded, the conversation's ID is.
-func (a *API) audit(ctx context.Context, conversation, ns string, size int64) {
+func (a *API) audit(ctx context.Context, action, conversation, ns string, size int64) {
 	who, via := store.ActorStrings(authn.Actor(ctx))
 	detail, _ := json.Marshal(map[string]int64{"bytes": size})
 	err := a.DB.Audit().Append(ctx, store.AuditEvent{
-		Actor: who, Via: via, Action: "file.upload", ObjectKind: "file", ObjectID: conversation,
+		Actor: who, Via: via, Action: action, ObjectKind: "file", ObjectID: conversation,
 		ObjectNamespace: ns, ObjectOwner: who, Allowed: true, Detail: detail,
 	})
 	if err != nil {
-		a.Log.Error("audit a chat upload", "user", who, "err", err)
+		a.Log.Error("audit a chat file", "action", action, "user", who, "err", err)
 	}
 }
 
