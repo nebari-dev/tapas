@@ -40,6 +40,13 @@ func (c *client) post(ctx context.Context, token, channel, thread string, m mess
 	return ts, err
 }
 
+// update has the app's own message ts in channel say text instead of all it
+// said (chat.update).
+func (c *client) update(ctx context.Context, token, channel, ts, text string) error {
+	_, err := c.call(ctx, token, "chat.update", map[string]any{"channel": channel, "ts": ts, "text": text, "blocks": []any{}})
+	return err
+}
+
 // delete takes back the app's own message ts in channel (chat.delete).
 func (c *client) delete(ctx context.Context, token, channel, ts string) error {
 	_, err := c.call(ctx, token, "chat.delete", map[string]any{"channel": channel, "ts": ts})

@@ -42,29 +42,12 @@ const replyTimeout = 30 * time.Second
 // turn runs m, from the person m.Person whose connection to the Slack
 // connector c says who they are, in their own chat as them, and posts the
 // answer in m's thread. Nothing here decides a plan: a change the agent
-// proposes waits for the person in the browser, and the reply links to it.
+// proposes waits for the person, on a card (decide.go) or in the browser.
 // note is the note posted for m so far; turn posts one when there is none,
 // and the caller takes it back.
 func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *string) {
-	pctx, err := h.c.Persons.PersonContext(ctx, m.Person)
-	switch {
-	case errors.Is(err, authn.ErrSignInAgain):
-		h.reply(ctx, m, escape("Sign in to "+h.c.Product+" again, then send your message again: ")+link(h.c.PublicURL, h.c.Product))
-		return
-	case errors.Is(err, store.ErrNotFound):
-		h.reply(ctx, m, connectFirst(h.c.Product, h.c.PublicURL))
-		return
-	case err != nil:
-		slog.Error("slack.person", "err", err)
-		return
-	}
-	// The connection stands for the person only while they may use the
-	// connector it was made with.
-	p := authn.User(pctx)
-	if !authz.Decide(p, authz.RolesOf(p, h.c.Roles), authz.ActUseConnector, authz.Object{
-		Connector: &authz.ConnectorAsk{Enabled: c.Enabled, Groups: c.AllowedGroups},
-	}).Allowed {
-		h.reply(ctx, m, connectFirst(h.c.Product, h.c.PublicURL))
+	pctx, ok := h.as(ctx, c, m)
+	if !ok {
 		return
 	}
 	if *note == "" {
@@ -72,12 +55,17 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *
 	}
 	id := conversationID(m.Person, m)
 	chatLink := link(strings.TrimRight(h.c.PublicURL, "/")+"/chat/"+id, "Open in "+h.c.Product)
-	answer, err := h.c.Chat.Ask(pctx, id, m.Text, func(plan string) {
-		h.reply(ctx, m, "A change waits for your approval: "+approvalLink(h.c.PublicURL, plan))
-	})
+	cards := map[string]string{}
+	answer, err := h.c.Chat.Ask(pctx, id, m.Text, func(plan string) { cards[plan] = h.propose(pctx, m, plan) })
 	// The last reply is posted also when the work ran out of time.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyTimeout)
 	defer cancel()
+	// A change decided in the browser meanwhile has no buttons any more.
+	for plan, ts := range cards {
+		if ts != "" {
+			h.settle(context.WithoutCancel(pctx), m, plan, ts)
+		}
+	}
 	var d *problem.Details
 	switch {
 	case errors.As(err, &d):
@@ -101,8 +89,30 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *
 	h.post(rctx, m, answerMessage(text, notes, []string{chatLink}))
 }
 
-func approvalLink(publicURL, plan string) string {
-	return link(strings.TrimRight(publicURL, "/")+"/approvals/"+plan, "Review the change")
+// as is the context of m's person, when they may act now; else they are
+// told what to do first, and false. The connection to c stands for the
+// person only while they may use c.
+func (h *Handler) as(ctx context.Context, c store.Connector, m Message) (context.Context, bool) {
+	pctx, err := h.c.Persons.PersonContext(ctx, m.Person)
+	switch {
+	case errors.Is(err, authn.ErrSignInAgain):
+		h.reply(ctx, m, escape("Sign in to "+h.c.Product+" again, then send your message again: ")+link(h.c.PublicURL, h.c.Product))
+		return nil, false
+	case errors.Is(err, store.ErrNotFound):
+		h.reply(ctx, m, connectFirst(h.c.Product, h.c.PublicURL))
+		return nil, false
+	case err != nil:
+		slog.Error("slack.person", "err", err)
+		return nil, false
+	}
+	p := authn.User(pctx)
+	if !authz.Decide(p, authz.RolesOf(p, h.c.Roles), authz.ActUseConnector, authz.Object{
+		Connector: &authz.ConnectorAsk{Enabled: c.Enabled, Groups: c.AllowedGroups},
+	}).Allowed {
+		h.reply(ctx, m, connectFirst(h.c.Product, h.c.PublicURL))
+		return nil, false
+	}
+	return pctx, true
 }
 
 // conversationID is person's chat conversation of m's thread: the same for

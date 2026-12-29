@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,11 +22,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/slackbot"
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/plans"
 	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/store/storetest"
 )
@@ -46,6 +49,10 @@ type post struct{ Channel, Thread, Text, Auth string }
 type blocks struct {
 	Markdown string
 	Notes    []string
+	// Buttons are "<label> <action> <value>"; Confirms, whether one asks
+	// again before it acts.
+	Buttons  []string
+	Confirms bool
 }
 
 type fixture struct {
@@ -62,6 +69,8 @@ type fixture struct {
 	noBlocks bool
 	// deleted are the posts taken back, as "ts-<n>" for the nth post.
 	deleted []string
+	// updates are the posts changed, as "<ts> <text>".
+	updates []string
 	// ran is what reached the chat: as whom, and the text.
 	ran []slackbot.Message
 	// ids are the conversations asked in.
@@ -128,13 +137,24 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 			Blocks                       []struct {
 				Type     string
 				Text     json.RawMessage
-				Elements []struct{ Text string }
+				Elements []struct {
+					Text      json.RawMessage
+					Action_ID string
+					Value     string
+					Confirm   any
+				}
 			}
 		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		f.mu.Lock()
 		if r.URL.Path == "/chat.delete" {
 			f.deleted = append(f.deleted, in.TS)
+			f.mu.Unlock()
+			io.WriteString(w, `{"ok":true}`)
+			return
+		}
+		if r.URL.Path == "/chat.update" {
+			f.updates = append(f.updates, in.TS+" "+in.Text)
 			f.mu.Unlock()
 			io.WriteString(w, `{"ok":true}`)
 			return
@@ -155,7 +175,16 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 					_ = json.Unmarshal(x.Text, &o)
 					b.Notes = append(b.Notes, o.Text)
 				case "context":
-					b.Notes = append(b.Notes, x.Elements[0].Text)
+					var note string
+					_ = json.Unmarshal(x.Elements[0].Text, &note)
+					b.Notes = append(b.Notes, note)
+				case "actions":
+					for _, e := range x.Elements {
+						var o struct{ Text string }
+						_ = json.Unmarshal(e.Text, &o)
+						b.Buttons = append(b.Buttons, o.Text+" "+e.Action_ID+" "+e.Value)
+						b.Confirms = b.Confirms || e.Confirm != nil
+					}
 				}
 			}
 			f.shown[len(f.posts)] = b
@@ -231,9 +260,13 @@ func sign(key, ts, body string) string {
 // time, unless headers says otherwise, and waits for the work it started.
 func (f *fixture) deliver(body string, headers map[string]string) *httptest.ResponseRecorder {
 	f.t.Helper()
+	return f.send(slackbot.Route, f.h.ServeHTTP, body, headers)
+}
+
+func (f *fixture) send(route string, to http.HandlerFunc, body string, headers map[string]string) *httptest.ResponseRecorder {
+	f.t.Helper()
 	ts := strconv.FormatInt(f.now.Unix(), 10)
-	r := httptest.NewRequest(http.MethodPost, slackbot.Route, strings.NewReader(body))
-	r.Header.Set("Content-Type", "application/json")
+	r := httptest.NewRequest(http.MethodPost, route, strings.NewReader(body))
 	r.Header.Set("X-Slack-Request-Timestamp", ts)
 	r.Header.Set("X-Slack-Signature", sign(secret, ts, body))
 	for k, v := range headers {
@@ -244,7 +277,7 @@ func (f *fixture) deliver(body string, headers map[string]string) *httptest.Resp
 		}
 	}
 	w := httptest.NewRecorder()
-	f.h.ServeHTTP(w, r)
+	to(w, r)
 	if headers["wait"] != "no" {
 		f.h.Wait()
 	}
@@ -665,20 +698,202 @@ func TestALongAnswerIsCutCleanly(t *testing.T) {
 	}
 }
 
-// A change the agent proposes is a link to approve it in the browser, as
-// soon as it is proposed; the answer does not repeat it.
-func TestAProposedChangeIsLinkedOnce(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, nil)
-	f.plans = []string{"p-1"}
-	f.answer = chat.Answer{Text: "Waiting for you.", Plans: []string{"p-1"}}
-	f.deliver(dm("Ev0001", "T0001", "U0001", "stop sales", nil), nil)
-	posts, _ := f.got()
-	if len(posts) != 3 || posts[1].Text != "A change waits for your approval: <"+publicURL+"/approvals/p-1|Review the change>" {
-		t.Fatalf("posted %+v", posts)
+// fakePlans are the plans people decide: plan p-1 is alice's.
+type fakePlans struct {
+	f    *fixture
+	plan plans.Plan
+	// decided is who decided, and how, for each decision made.
+	decided []string
+	err     error
+}
+
+func (p *fakePlans) Plan(ctx context.Context, id string) (plans.Plan, error) {
+	p.f.mu.Lock()
+	defer p.f.mu.Unlock()
+	if id != p.plan.ID || authn.User(ctx).ID != p.plan.Owner {
+		return plans.Plan{}, problem.New(http.StatusNotFound, "There is no such change.")
 	}
-	if strings.Contains(posts[2].Text, "/approvals/") {
-		t.Errorf("the answer repeats the change: %q", posts[2].Text)
+	return p.plan, nil
+}
+
+func (p *fakePlans) DecidePlan(ctx context.Context, id string, approve bool, from string) (plans.Plan, error) {
+	if got, err := p.Plan(ctx, id); err != nil {
+		return got, err
+	}
+	p.f.mu.Lock()
+	defer p.f.mu.Unlock()
+	if p.plan.State != plans.Pending {
+		return p.plan, problem.New(http.StatusConflict, "This change was already decided.")
+	}
+	p.decided = append(p.decided, fmt.Sprintf("%s %t %s", authn.User(ctx).ID, approve, from))
+	switch {
+	case p.err != nil:
+		p.plan.State, p.plan.Error = plans.Failed, p.err.Error()
+		return p.plan, p.err
+	case approve:
+		p.plan.State = plans.Applied
+	default:
+		p.plan.State = plans.Rejected
+	}
+	return p.plan, nil
+}
+
+// withPlan is a fixture whose chat proposes pl as alice's plan p-1.
+func withPlan(t *testing.T, pl actions.Planned) (*fixture, *fakePlans) {
+	t.Helper()
+	fp := &fakePlans{}
+	f := newFixture(t, func(c *slackbot.Config) { c.Plans = fp })
+	fp.f, fp.plan = f, plans.Plan{ID: "p-1", Owner: f.alice, State: plans.Pending, Planned: pl}
+	f.plans, f.answer = []string{"p-1"}, chat.Answer{Text: "Waiting for you.", Plans: []string{"p-1"}}
+	return f, fp
+}
+
+func restart() actions.Planned {
+	return actions.Planned{Proposal: actions.Proposal{Action: actions.Restart, Target: "videos"}, TargetName: "Videos",
+		Summary: "Restart Videos", Changes: []actions.Change{{Field: "state", From: "Running", To: "Restarted"}}}
+}
+
+// click is Slack's request for a button pressed by user of team.
+func click(team, user, action, plan string) string {
+	b, _ := json.Marshal(map[string]any{
+		"type": "block_actions", "team": map[string]any{"id": team}, "user": map[string]any{"id": user, "team_id": team},
+		"channel": map[string]any{"id": "D0001"}, "message": map[string]any{"ts": "ts-2", "thread_ts": "1700000000.000100"},
+		"actions": []any{map[string]any{"action_id": action, "value": plan, "type": "button"}},
+	})
+	return "payload=" + url.QueryEscape(string(b))
+}
+
+func (f *fixture) press(body string, headers map[string]string) *httptest.ResponseRecorder {
+	f.t.Helper()
+	return f.send(slackbot.InteractionsRoute, f.h.Interactions, body, headers)
+}
+
+// A change that a card shows whole is approved or denied with its buttons,
+// as the person, and the card then says what became of it.
+func TestAProposedChangeIsDecidedWithButtons(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		action, decided, card string
+		err                   error
+	}{
+		"approve": {action: slackbot.ApproveAction, decided: "true slack", card: "Approved: Restart Videos"},
+		"deny":    {action: slackbot.DenyAction, decided: "false slack", card: "Denied: Restart Videos"},
+		"failed": {action: slackbot.ApproveAction, decided: "true slack", card: "Approved, but it failed: Restart Videos\nThe app is gone.",
+			err: problem.New(http.StatusNotFound, "The app is gone.")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, fp := withPlan(t, restart())
+			fp.err = tc.err
+			f.deliver(dm("Ev0001", "T0001", "U0001", "restart videos", nil), nil)
+			posts, _ := f.got()
+			card := f.shown[1]
+			if len(posts) != 3 || !slices.Equal(card.Buttons, []string{"Approve plan_approve p-1", "Deny plan_deny p-1"}) ||
+				!slices.Contains(card.Notes, "state: Running → Restarted") {
+				t.Fatalf("posted %+v with card %+v", posts, card)
+			}
+			if w := f.press(click("T0001", "U0001", tc.action, "p-1"), nil); w.Code != http.StatusOK || w.Body.Len() != 0 {
+				t.Fatalf("answered %d %s", w.Code, w.Body)
+			}
+			if want := []string{f.alice + " " + tc.decided}; !slices.Equal(fp.decided, want) {
+				t.Errorf("decided %v, want %v", fp.decided, want)
+			}
+			if got := f.updates[len(f.updates)-1]; got != "ts-2 "+tc.card {
+				t.Errorf("card became %q", got)
+			}
+			// Pressed again, nothing more is decided.
+			f.press(click("T0001", "U0001", slackbot.ApproveAction, "p-1"), nil)
+			if len(fp.decided) != 1 {
+				t.Errorf("decided %v", fp.decided)
+			}
+		})
+	}
+}
+
+// Only the plan's own person, in a request Slack signed, decides it.
+func TestABadButtonPressDecidesNothing(t *testing.T) {
+	t.Parallel()
+	good := click("T0001", "U0001", slackbot.ApproveAction, "p-1")
+	for name, tc := range map[string]struct {
+		body    string
+		headers map[string]string
+		code    int
+	}{
+		"unsigned":         {good, map[string]string{"X-Slack-Signature": ""}, http.StatusUnauthorized},
+		"signed otherwise": {good, map[string]string{"X-Slack-Signature": "v0=" + strings.Repeat("0", 64)}, http.StatusUnauthorized},
+		"old":              {good, map[string]string{"X-Slack-Request-Timestamp": "1"}, http.StatusUnauthorized},
+		"another person":   {click("T0001", "U0002", slackbot.ApproveAction, "p-1"), nil, http.StatusOK},
+		"nobody's account": {click("T0001", "U0009", slackbot.ApproveAction, "p-1"), nil, http.StatusOK},
+		"another team":     {click("T0002", "U0001", slackbot.ApproveAction, "p-1"), nil, http.StatusOK},
+		"another button":   {click("T0001", "U0001", "other", "p-1"), nil, http.StatusOK},
+		"another plan":     {click("T0001", "U0001", slackbot.ApproveAction, "p-2"), nil, http.StatusOK},
+		"not a payload":    {"payload=x", nil, http.StatusOK},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, fp := withPlan(t, restart())
+			if w := f.press(tc.body, tc.headers); w.Code != tc.code {
+				t.Errorf("answered %d, want %d", w.Code, tc.code)
+			}
+			if len(fp.decided) != 0 {
+				t.Errorf("decided %v", fp.decided)
+			}
+		})
+	}
+}
+
+// A change its card cannot show whole can be denied, but is approved only
+// where all of it is shown, whatever a press says.
+func TestAChangeTheCardCannotShowIsNotApprovedInSlack(t *testing.T) {
+	t.Parallel()
+	long, hidden, kind, job := restart(), restart(), restart(), restart()
+	long.Changes[0].To = strings.Repeat("x", 4000)
+	hidden.Changes[0].To = "ok\u202e"
+	kind.Action = actions.CreateApp
+	job.Job = &actions.JobPlan{}
+	for name, pl := range map[string]actions.Planned{"long": long, "hidden characters": hidden, "a new app": kind, "a job": job} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, fp := withPlan(t, pl)
+			f.deliver(dm("Ev0001", "T0001", "U0001", "do it", nil), nil)
+			if card := f.shown[1]; !slices.Equal(card.Buttons, []string{"Deny plan_deny p-1"}) ||
+				!slices.Contains(card.Notes, "<"+publicURL+"/approvals/p-1|Review it in PowerShift to approve it>") {
+				t.Errorf("card %+v", card)
+			}
+			f.press(click("T0001", "U0001", slackbot.ApproveAction, "p-1"), nil)
+			if len(fp.decided) != 0 {
+				t.Errorf("decided %v", fp.decided)
+			}
+		})
+	}
+}
+
+// A change that cannot be undone asks once more before it is approved.
+func TestApprovingADestructiveChangeAsksAgain(t *testing.T) {
+	t.Parallel()
+	pl := restart()
+	pl.Action, pl.Destructive, pl.Summary = actions.Delete, true, "Delete Videos"
+	f, _ := withPlan(t, pl)
+	f.deliver(dm("Ev0001", "T0001", "U0001", "delete videos", nil), nil)
+	if card := f.shown[1]; !card.Confirms {
+		t.Errorf("card %+v asks nothing", card)
+	}
+}
+
+// A change decided in the browser while the answer waits is shown decided.
+func TestAChangeDecidedElsewhereUpdatesItsCard(t *testing.T) {
+	t.Parallel()
+	f, fp := withPlan(t, restart())
+	f.hold = make(chan struct{})
+	f.deliver(dm("Ev0001", "T0001", "U0001", "restart videos", nil), map[string]string{"wait": "no"})
+	waitFor(t, func() bool { return f.count("Restart Videos") == 1 })
+	f.mu.Lock()
+	fp.plan.State = plans.Applied
+	f.mu.Unlock()
+	close(f.hold)
+	f.h.Wait()
+	if !slices.Equal(f.updates, []string{"ts-2 Approved: Restart Videos"}) {
+		t.Errorf("updates %v", f.updates)
 	}
 }
 

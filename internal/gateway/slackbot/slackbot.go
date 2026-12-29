@@ -106,6 +106,9 @@ type Config struct {
 	// it in their own chat. Both are required when Enabled.
 	Persons Persons
 	Chat    Asker
+	// Plans decides the changes a person approves or denies on a card; nil
+	// links to them instead.
+	Plans Plans
 	// SlackAPI is Slack's Web API; "" is https://slack.com/api.
 	SlackAPI string
 	// HTTP reaches Slack; nil is a client of its own.
@@ -180,45 +183,11 @@ var (
 	eventIDPattern = regexp.MustCompile(`^Ev[A-Za-z0-9]{2,40}$`)
 )
 
-// ServeHTTP checks the request's signature before it reads anything else,
-// then answers url_verification, or takes a direct message and answers
-// 200 before doing its work. Without the app's secrets it answers 503.
+// ServeHTTP answers url_verification, or takes a direct message and answers
+// 200 before doing its work.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !h.c.Enabled || h.c.SigningSecretFile == "" || h.c.BotTokenFile == "" || h.c.Persons == nil || h.c.Chat == nil {
-		problem.Write(w, http.StatusNotFound, reasons.Msg(reasons.MsgNoSuchAddress))
-		return
-	}
-	// The headers are checked before the body is read, so a request that
-	// cannot be Slack's costs no read and no HMAC.
-	ts, sig, ok := h.fresh(r.Header)
+	body, ok := h.verified(w, r)
 	if !ok {
-		problem.Write(w, http.StatusUnauthorized, reasons.Msg(reasons.MsgWebhookSignature))
-		return
-	}
-	// Read once for this request: a reload meanwhile does not change the
-	// secret it is checked against.
-	keys, err := h.keys.load()
-	if err != nil {
-		// Slack retries a 5xx, by when the Secret may be there.
-		problem.Write(w, http.StatusServiceUnavailable, reasons.Msg(reasons.MsgServerError))
-		return
-	}
-	if r.ContentLength > maxBody {
-		problem.Write(w, http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgWebhookTooLarge))
-		return
-	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
-	var tooBig *http.MaxBytesError
-	switch {
-	case errors.As(err, &tooBig):
-		problem.Write(w, http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgWebhookTooLarge))
-		return
-	case err != nil:
-		problem.Write(w, http.StatusBadRequest, reasons.Msg(reasons.MsgWebhookSignature))
-		return
-	}
-	if !signed(keys.signing, ts, sig, body) {
-		problem.Write(w, http.StatusUnauthorized, reasons.Msg(reasons.MsgWebhookSignature))
 		return
 	}
 	var env envelope
@@ -252,6 +221,50 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer h.wg.Done()
 		h.handle(context.Background(), m, env.Event.User)
 	}()
+}
+
+// verified is the body of a request Slack signed; else it is answered, and
+// false. The signature is checked before anything else is read. Without the
+// app's secrets the answer is 503.
+func (h *Handler) verified(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	if !h.c.Enabled || h.c.SigningSecretFile == "" || h.c.BotTokenFile == "" || h.c.Persons == nil || h.c.Chat == nil {
+		problem.Write(w, http.StatusNotFound, reasons.Msg(reasons.MsgNoSuchAddress))
+		return nil, false
+	}
+	// The headers are checked before the body is read, so a request that
+	// cannot be Slack's costs no read and no HMAC.
+	ts, sig, ok := h.fresh(r.Header)
+	if !ok {
+		problem.Write(w, http.StatusUnauthorized, reasons.Msg(reasons.MsgWebhookSignature))
+		return nil, false
+	}
+	// Read once for this request: a reload meanwhile does not change the
+	// secret it is checked against.
+	keys, err := h.keys.load()
+	if err != nil {
+		// Slack retries a 5xx, by when the Secret may be there.
+		problem.Write(w, http.StatusServiceUnavailable, reasons.Msg(reasons.MsgServerError))
+		return nil, false
+	}
+	if r.ContentLength > maxBody {
+		problem.Write(w, http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgWebhookTooLarge))
+		return nil, false
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooBig):
+		problem.Write(w, http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgWebhookTooLarge))
+		return nil, false
+	case err != nil:
+		problem.Write(w, http.StatusBadRequest, reasons.Msg(reasons.MsgWebhookSignature))
+		return nil, false
+	}
+	if !signed(keys.signing, ts, sig, body) {
+		problem.Write(w, http.StatusUnauthorized, reasons.Msg(reasons.MsgWebhookSignature))
+		return nil, false
+	}
+	return body, true
 }
 
 // fresh is the request's timestamp and v0 signature, when it has both and
@@ -424,6 +437,19 @@ func (h *Handler) post(ctx context.Context, m Message, what message) string {
 		slog.Warn("slack.reply_failed", "channel", m.Channel, "err", err)
 	}
 	return ts
+}
+
+// update replaces the reply ts in m's channel with text, blocks and all.
+func (h *Handler) update(ctx context.Context, m Message, ts, text string) {
+	keys, err := h.keys.load()
+	if ts == "" || err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyTimeout)
+	defer cancel()
+	if err := h.api.update(ctx, keys.token, m.Channel, ts, text); err != nil {
+		slog.Warn("slack.update_failed", "channel", m.Channel, "err", err)
+	}
 }
 
 // unpost takes back the reply ts in m's channel, if there is one: a note

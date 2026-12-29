@@ -3,6 +3,7 @@ package apps
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 
@@ -132,23 +133,7 @@ func (a *plansAPI) register(api huma.API) {
 		Summary: "Approve and make a proposed change (browser session only)", Tags: tag, Security: authn.SessionOnly,
 		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity},
 	}, func(ctx context.Context, in *planIDInput) (*planOutput, error) {
-		if err := authn.NoTokens(ctx); err != nil {
-			return nil, err
-		}
-		u := authn.User(ctx)
-		cur, err := a.plans.Get(ctx, u.ID, in.ID)
-		if err != nil {
-			return nil, planError(cur, err)
-		}
-		act, ok := a.ws.actions.Get(cur.Planned.Action)
-		if !ok {
-			return nil, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgActionNotAllowed))
-		}
-		p, err := a.plans.Approve(ctx, authn.Actor(ctx), u.ID, in.ID, a.audit(ctx, cur.Planned.Proposal), act.Apply)
-		if err != nil {
-			return nil, planError(p, err)
-		}
-		return &planOutput{Body: p}, nil
+		return a.decided(ctx, in.ID, true)
 	})
 
 	huma.Register(api, huma.Operation{
@@ -156,20 +141,68 @@ func (a *plansAPI) register(api huma.API) {
 		Summary: "Turn down a proposed change (browser session only)", Tags: tag, Security: authn.SessionOnly,
 		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict},
 	}, func(ctx context.Context, in *planIDInput) (*planOutput, error) {
-		if err := authn.NoTokens(ctx); err != nil {
-			return nil, err
-		}
-		u := authn.User(ctx)
-		cur, err := a.plans.Get(ctx, u.ID, in.ID)
-		if err != nil {
-			return nil, planError(cur, err)
-		}
-		p, err := a.plans.Reject(ctx, authn.Actor(ctx), u.ID, in.ID, a.audit(ctx, cur.Planned.Proposal))
-		if err != nil {
-			return nil, planError(p, err)
-		}
-		return &planOutput{Body: p}, nil
+		return a.decided(ctx, in.ID, false)
 	})
+}
+
+// decided answers a decision of plan id made in the browser.
+func (a *plansAPI) decided(ctx context.Context, id string, approve bool) (*planOutput, error) {
+	p, err := a.decide(ctx, id, approve, "")
+	if err != nil {
+		return nil, err
+	}
+	return &planOutput{Body: p}, nil
+}
+
+// decide approves, and so makes, or turns down the plan id of the person in
+// ctx, who is never a token's. from names where they decided when that was
+// not the browser, and goes on the audit row as decided_in.
+func (a *plansAPI) decide(ctx context.Context, id string, approve bool, from string) (plans.Plan, error) {
+	if err := authn.NoTokens(ctx); err != nil {
+		return plans.Plan{}, err
+	}
+	u := authn.User(ctx)
+	p, err := a.plans.Get(ctx, u.ID, id)
+	if err != nil {
+		return p, planError(p, err)
+	}
+	au := a.audit(ctx, p.Planned.Proposal)
+	if from != "" {
+		au.Detail = maps.Clone(au.Detail)
+		if au.Detail == nil {
+			au.Detail = map[string]string{}
+		}
+		au.Detail["decided_in"] = from
+	}
+	if approve {
+		act, ok := a.ws.actions.Get(p.Planned.Action)
+		if !ok {
+			return p, problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgActionNotAllowed))
+		}
+		p, err = a.plans.Approve(ctx, authn.Actor(ctx), u.ID, id, au, act.Apply)
+	} else {
+		p, err = a.plans.Reject(ctx, authn.Actor(ctx), u.ID, id, au)
+	}
+	if err != nil {
+		return p, planError(p, err)
+	}
+	return p, nil
+}
+
+// Plan is the plan id of the person in ctx, for the Slack app's cards.
+func (s *Workspaces) Plan(ctx context.Context, id string) (plans.Plan, error) {
+	p, err := s.plans.plans.Get(ctx, authn.User(ctx).ID, id)
+	if err != nil {
+		return p, planError(p, err)
+	}
+	return p, nil
+}
+
+// DecidePlan decides the plan id of the person in ctx as the plans routes
+// do, for a decision made in from, such as slack. The plan it answers with
+// an error is the plan as it is now, when there is one.
+func (s *Workspaces) DecidePlan(ctx context.Context, id string, approve bool, from string) (plans.Plan, error) {
+	return s.plans.decide(ctx, id, approve, from)
 }
 
 // otherProposalBytes bounds the params of any proposal but create-app: the

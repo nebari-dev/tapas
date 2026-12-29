@@ -576,8 +576,10 @@ func NewServer(cfg Config) *Server {
 	slack.DB, slack.PublicURL, slack.Product = cfg.Store, cfg.MCP.PublicURL, cfg.Branding.ShortName()
 	// A sender's message runs as them, as a personal token of theirs does,
 	// in their own chat: the browser's path.
-	slack.Roles, slack.Persons, slack.Chat = cfg.Roles, a, chatAPI
-	mux.Handle("POST "+slackbot.Route, slackbot.New(slack))
+	slack.Roles, slack.Persons, slack.Chat, slack.Plans = cfg.Roles, a, chatAPI, ws
+	bot := slackbot.New(slack)
+	mux.Handle("POST "+slackbot.Route, bot)
+	mux.HandleFunc("POST "+slackbot.InteractionsRoute, bot.Interactions)
 	if cfg.CodeHosts != nil {
 		mux.Handle("POST "+hooks.Route, &hooks.Receiver{
 			DB: cfg.Store, Hosts: cfg.CodeHosts, Trusted: cfg.TrustedProxies, Limiter: ratelimit.NewBuckets(), Now: now,

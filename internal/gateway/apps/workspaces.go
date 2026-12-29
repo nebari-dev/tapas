@@ -170,6 +170,8 @@ type Workspaces struct {
 	policy netprobe.Reader
 	// images governs apps on userImage templates (see gateway.Config.ContainerImages).
 	images config.ContainerImagesCfg
+	// plans is the plans routes, once registered.
+	plans *plansAPI
 	// tokens are revoked with the app they were made for.
 	tokens *token.DBStore
 	// nebi gets an app's Nebi token from idToken (the request's session)
@@ -1074,6 +1076,7 @@ func (s *Workspaces) Register(api huma.API) {
 	s.registerNewFolders(api)
 	s.registerDiagnosis(api)
 	pa := &plansAPI{ws: s, plans: c.Plans}
+	s.plans = pa
 	pa.register(api)
 	(&aiAPI{ws: s, svc: c.AI, features: c.AIFeatures, plans: pa, includeOwners: c.AIIncludeOwners, limit: ratelimit.NewBuckets()}).register(api)
 	s.registerLogs(api)
