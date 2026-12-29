@@ -5,14 +5,16 @@ import { type LinkSafetyConfig, Streamdown } from 'streamdown'
 import { Step, StepContent, StepHeader, StepLive, StepLiveSlot } from '@/components/ai-elements/step'
 import { Work, WorkContent, WorkHeader } from '@/components/ai-elements/work'
 import { type MarkState, WaveMark } from '@/components/WaveMark'
+import { ASK_TOOL } from './QuestionCard'
 import { type GroupKind, STATE_SAID, WAITING, WORKING, groupKind, thinkingTitle, thinkingTopic, workSummary, workedFor } from './steps'
 import { type Live, StepGroup, StepIcon, ToolStep, streamsOutput, useToolLive, waits } from './ToolCall'
 
 /** A part of a reply that is work behind it: pi's reasoning, or a tool call. */
 export type StepPart = ReasoningUIPart | DynamicToolUIPart
 
-export function isStep(p: { type: string }): p is StepPart {
-  return p.type === 'reasoning' || p.type === 'dynamic-tool'
+/** Whether a part is work; a question to the person is not: it is part of the answer. */
+export function isStep(p: { type: string; toolName?: string }): p is StepPart {
+  return p.type === 'reasoning' || (p.type === 'dynamic-tool' && p.toolName !== ASK_TOOL)
 }
 
 /** What a reply's block holds: its steps, and what pi said to the person between them. */
