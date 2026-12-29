@@ -104,6 +104,8 @@ type fixture struct {
 	pages int
 	// updates are the posts changed, as "<ts> <text>".
 	updates []string
+	// changed are the blocks of each of updates.
+	changed []blocks
 	// ran is what reached the chat: as whom, and the text.
 	ran []slackbot.Message
 	// ids are the conversations asked in.
@@ -112,6 +114,8 @@ type fixture struct {
 	answer chat.Answer
 	err    error
 	plans  []string
+	// steps are what the agent does before it answers.
+	steps []chat.Step
 	// alice and bob are the people's names.
 	alice, bob string
 	// hold, when set, keeps every answer back until it is closed or the
@@ -133,7 +137,7 @@ func (f *fixture) write(path, text string) {
 // fakeChat stands for the person's own chat: it records who asked what.
 type fakeChat struct{ f *fixture }
 
-func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, onPlan func(string)) (chat.Answer, error) {
+func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Watch) (chat.Answer, error) {
 	p := authn.User(ctx)
 	c.f.mu.Lock()
 	if !p.MemberOnly {
@@ -145,7 +149,10 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, onPlan fu
 	answer, err, plans, hold := c.f.answer, c.f.err, c.f.plans, c.f.hold
 	c.f.mu.Unlock()
 	for _, plan := range plans {
-		onPlan(plan)
+		w.Plan(plan)
+	}
+	for _, s := range c.f.steps {
+		w.Step(s)
 	}
 	if hold != nil {
 		select {
@@ -285,7 +292,34 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 			io.WriteString(w, `{"ok":true}`)
 			return
 		}
+		var b blocks
+		for _, x := range in.Blocks {
+			switch x.Type {
+			case "markdown":
+				_ = json.Unmarshal(x.Text, &b.Markdown)
+			case "section":
+				var o struct{ Text string }
+				_ = json.Unmarshal(x.Text, &o)
+				b.Notes = append(b.Notes, o.Text)
+			case "context":
+				var note string
+				_ = json.Unmarshal(x.Elements[0].Text, &note)
+				b.Notes = append(b.Notes, note)
+			case "actions":
+				for _, e := range x.Elements {
+					var o struct{ Text string }
+					_ = json.Unmarshal(e.Text, &o)
+					b.Buttons = append(b.Buttons, o.Text+" "+e.Action_ID)
+					if b.Values == nil {
+						b.Values = map[string]string{}
+					}
+					b.Values[e.Action_ID] = e.Value
+					b.Confirms = b.Confirms || e.Confirm != nil
+				}
+			}
+		}
 		if r.URL.Path == "/chat.update" {
+			f.changed = append(f.changed, b)
 			f.updates = append(f.updates, in.TS+" "+in.Text)
 			f.mu.Unlock()
 			io.WriteString(w, `{"ok":true}`)
@@ -297,32 +331,6 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 			return
 		}
 		if len(in.Blocks) > 0 {
-			var b blocks
-			for _, x := range in.Blocks {
-				switch x.Type {
-				case "markdown":
-					_ = json.Unmarshal(x.Text, &b.Markdown)
-				case "section":
-					var o struct{ Text string }
-					_ = json.Unmarshal(x.Text, &o)
-					b.Notes = append(b.Notes, o.Text)
-				case "context":
-					var note string
-					_ = json.Unmarshal(x.Elements[0].Text, &note)
-					b.Notes = append(b.Notes, note)
-				case "actions":
-					for _, e := range x.Elements {
-						var o struct{ Text string }
-						_ = json.Unmarshal(e.Text, &o)
-						b.Buttons = append(b.Buttons, o.Text+" "+e.Action_ID)
-						if b.Values == nil {
-							b.Values = map[string]string{}
-						}
-						b.Values[e.Action_ID] = e.Value
-						b.Confirms = b.Confirms || e.Confirm != nil
-					}
-				}
-			}
 			f.shown[len(f.posts)] = b
 		}
 		f.posts = append(f.posts, post{in.Channel, in.Thread_TS, in.Text, r.Header.Get("Authorization")})
@@ -442,6 +450,22 @@ func (f *fixture) got() ([]post, []slackbot.Message) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]post(nil), f.posts...), append([]slackbot.Message(nil), f.ran...)
+}
+
+// eventually waits up to five seconds for ok, asked with f locked.
+func (f *fixture) eventually(ok func() bool) {
+	f.t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		f.mu.Lock()
+		done := ok()
+		f.mu.Unlock()
+		if done {
+			return
+		}
+		if time.Now().After(deadline) {
+			f.t.Fatal("it did not happen in five seconds")
+		}
+	}
 }
 
 // count is how many posts so far start with prefix.
