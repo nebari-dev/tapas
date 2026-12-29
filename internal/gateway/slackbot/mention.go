@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -205,6 +206,24 @@ func (c *client) name(ctx context.Context, token, user string) (string, error) {
 		}
 	}
 	return "", err
+}
+
+// zone is the time zone user's Slack is set to (users.info), nil when it
+// cannot be told.
+func (c *client) zone(ctx context.Context, token, user string) *time.Location {
+	var out struct {
+		User struct {
+			TZ string `json:"tz"`
+		} `json:"user"`
+	}
+	if err := c.call(ctx, token, "users.info", url.Values{"user": {user}}, &out); err != nil || out.User.TZ == "" || out.User.TZ == "Local" {
+		return nil
+	}
+	loc, err := time.LoadLocation(out.User.TZ)
+	if err != nil {
+		return nil
+	}
+	return loc
 }
 
 type threadMessage struct {

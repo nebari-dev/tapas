@@ -62,26 +62,32 @@ function here(o: Option): string {
   const start = new Date(o.start!)
   const day = start.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
   const time = (at: Date) => at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-  return `${day}, ${time(start)}${o.end ? ` to ${time(new Date(o.end))}` : ''}`
+  return `${day}, ${time(start)}${o.end ? ` to ${time(new Date(o.end))}` : ''} ${zoneName(start)}`
 }
 
 const shownOf = (o: Option) => (o.start ? here(o) : answerOf(o))
 
+/** What a time zone is called at a time, such as EST, or its distance from GMT. English names a zone only where it is used, so each is asked. */
+function zoneName(at: Date, zone?: string): string {
+  const names = ['en-US', 'en-GB', 'en-IN', 'en-AU', 'en-ZA', 'en-NZ'].map((l) => new Intl.DateTimeFormat(l, { timeZone: zone, timeZoneName: 'short' }).formatToParts(at).find((p) => p.type === 'timeZoneName')?.value ?? '')
+  return names.find((n) => !/^GMT[+-]/.test(n)) ?? names[0]
+}
+
 /** What a time is for the others it is for: those whose clocks agree together, those for whom it is outside work hours (8:00 to 18:00 on a weekday) first. */
-export function zonesOf(people: Person[], o: Option): { city: string; time: string; names: string; off: boolean }[] {
+export function zonesOf(people: Person[], o: Option): { time: string; names: string; off: boolean }[] {
   if (!o.start) return []
   const start = new Date(o.start)
   const length = o.end ? (Date.parse(o.end) - start.getTime()) / 60_000 : 0
-  const zones = new Map<string, { city: string; time: string; names: string[]; off: boolean }>()
+  const zones = new Map<string, { time: string; names: string[]; off: boolean }>()
   for (const p of people) {
     try {
       const at = clock(start, p.zone, { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
       const [day, hour, minute] = [at('weekday'), Number(at('hour')), at('minute')]
-      const time = `${day} ${hour % 12 || 12}:${minute} ${hour < 12 ? 'AM' : 'PM'}`
+      const clockTime = `${day} ${hour % 12 || 12}:${minute} ${hour < 12 ? 'AM' : 'PM'}`
       const from = hour * 60 + Number(minute)
-      const zone = zones.get(time) ?? { city: p.zone.split('/').at(-1)!.replaceAll('_', ' '), time, names: [], off: day === 'Sat' || day === 'Sun' || from < 8 * 60 || from + length > 18 * 60 }
+      const zone = zones.get(clockTime) ?? { time: `${clockTime} ${zoneName(start, p.zone)}`, names: [], off: day === 'Sat' || day === 'Sun' || from < 8 * 60 || from + length > 18 * 60 }
       zone.names.push(p.name)
-      zones.set(time, zone)
+      zones.set(clockTime, zone)
     } catch {
       // Not a time zone this browser knows.
     }
@@ -98,7 +104,7 @@ function Detail({ option, people }: { option: Option; people: Person[] }) {
       {option.detail && <span>{option.detail}</span>}
       {zones.map((z) => (
         <span key={z.time}>
-          {z.city} {z.time} ({z.names}){z.off && ', outside work hours'}
+          {z.time} ({z.names}){z.off && ', outside work hours'}
         </span>
       ))}
     </span>
@@ -217,7 +223,6 @@ export function QuestionCard({ part, open, onAnswer }: { part: DynamicToolUIPart
         </div>
       )}
       {live && !quick && <Form question={question} onAnswer={answer} />}
-      {live && question.fields.some((f) => f.options?.some((o) => o.start)) && <p className="muted small">Times are in your time zone.</p>}
     </Card>
   )
 }

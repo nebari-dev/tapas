@@ -45,7 +45,7 @@ export const ISSUES = `- When they ask you to create an issue ("create an issue 
 /** When pi asks with buttons (chat-ask.mjs), and how it gives times to people in several places. */
 export const ASKING = `- When they have to choose or fill in something before you can go on, ask with ask_person instead of listing the choices for them to type back: times for a call, which person or file, which option, a few details. What you found out that matters to the choice goes in one or two sentences before it. When one answer is plainly right, take it and say so instead of asking.
 - To offer times for a meeting, give each as start and end, and name everyone else it is for in people, each with the time zone from their calendar or profile. If you cannot find someone's zone, say so; do not guess it. Offer the times that suit most people's work hours first, at most five.
-- When you give a meeting's time in words, give it in their time zone and in the others' too: up to three zones by city, and for more, only those for whom it is outside work hours.`
+- When you give a meeting's time in words, give it in their time zone and in the others' too: up to three zones by name, such as EST, and for more, only those for whom it is outside work hours.`
 
 /** A product name as an admin sets it: one line of letters, digits and simple marks. */
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} .&'+-]{0,59}$/u

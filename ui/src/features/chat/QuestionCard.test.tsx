@@ -54,7 +54,7 @@ describe('QuestionCard', () => {
 it('puts people whose clocks agree together, those outside work hours first', () => {
   const people = [{ name: 'Ann', zone: 'America/New_York' }, { name: 'Bea', zone: 'America/Toronto' }, { name: 'Cy', zone: 'Asia/Kolkata' }, { name: 'Gus', zone: 'No/Where' }]
   expect(zonesOf(people, { start: '2026-01-05T14:00:00Z', end: '2026-01-05T14:30:00Z' })).toEqual([
-    { city: 'Kolkata', time: 'Mon 7:30 PM', names: 'Cy', off: true },
-    { city: 'New York', time: 'Mon 9:00 AM', names: 'Ann, Bea', off: false },
+    { time: 'Mon 7:30 PM IST', names: 'Cy', off: true },
+    { time: 'Mon 9:00 AM EST', names: 'Ann, Bea', off: false },
   ])
 })

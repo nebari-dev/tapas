@@ -143,7 +143,7 @@ func TestATimeIsShownInEveryonesZone(t *testing.T) {
 	}
 	for _, want := range []string{
 		"<!date^1767621600^{date_long}|Mon 5 Jan 2026>", "<!date^1767621600^{time}|14:00 UTC>", "<!date^1767623400^{time}|14:30 UTC>",
-		"Kolkata Mon 7:30 PM (Cy), outside work hours", "New York Mon 9:00 AM (Ann, Bea)", "and 2 more time zones",
+		"Mon 7:30 PM IST (Cy), outside work hours", "Mon 9:00 AM EST (Ann, Bea)", "and 2 more time zones",
 	} {
 		if !strings.Contains(shown, want) {
 			t.Errorf("no %q in\n%s", want, shown)
@@ -228,10 +228,41 @@ func TestAFormsOptionsFitSlack(t *testing.T) {
 			t.Errorf("%d characters: %+v", n, o)
 		}
 	}
-	if got := radio.Options[0].Text.Text; got != "<!date^1767621600^{date_long} {time}|5 Jan 14:00 UTC> (1 h 30 min)" {
+	if got := radio.Options[0].Text.Text; got != "<!date^1767621600^{date_long} {time}|5 Jan 14:00 UTC> your time (90 min)" {
 		t.Errorf("shown as %q", got)
 	}
-	if raw := f.raw[len(f.raw)-1]; !strings.Contains(raw, "Kolkata Mon 7:30 PM (Cy), outside work hours") {
+	if raw := f.raw[len(f.raw)-1]; !strings.Contains(raw, "Mon 7:30 PM IST (Cy), outside work hours") {
 		t.Errorf("no zones in %s", raw)
+	}
+}
+
+// Where Slack says which zone the person is in, their own time names it, as
+// the others' do.
+func TestTheReadersOwnZoneIsNamed(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.api = map[string]string{"/users.info": `{"ok":true,"user":{"name":"alice","tz":"Europe/London"}}`}
+	ask := func(event, fields string) string {
+		var q chat.Asked
+		if err := json.Unmarshal([]byte(`{"question":"When?","people":[{"name":"Ann","zone":"America/New_York"},{"name":"Bo","zone":"Asia/Dubai"}],"fields":[`+fields+`]}`), &q); err != nil {
+			t.Fatal(err)
+		}
+		f.answer = chat.Answer{Question: &q}
+		f.deliver(dm(event, "T0001", "U0001", "ask me", nil), nil)
+		return f.raw[len(f.raw)-1]
+	}
+	// In July, so London is an hour from UTC.
+	slot := `{"name":"s","label":"Time","kind":"choice","options":[{"start":"2027-07-05T15:30:00Z","end":"2027-07-05T16:00:00Z"}]}`
+	raw := ask("Ev0001", slot)
+	if want := `*Monday 5 July* 4:30 PM to 5:00 PM BST (you)\nMon 7:30 PM GMT+4 (Bo), outside work hours\nMon 11:30 AM EDT (Ann)`; !strings.Contains(raw, want) {
+		t.Errorf("no %q in %s", want, raw)
+	}
+	if raw = ask("Ev0002", slot+`,{"name":"n","label":"Note","kind":"text"}`); !strings.Contains(raw, `"Monday 5 July 4:30 PM BST (30 min)"`) {
+		t.Errorf("the form shows %s", raw)
+	}
+	for _, a := range f.asked {
+		if a != "/users.info user=U0001" {
+			t.Errorf("asked %q", a)
+		}
 	}
 }

@@ -78,6 +78,8 @@ const workTimeout = 15 * time.Minute
 type Message struct {
 	// Person is the name of the Tapas person who sent it, once known.
 	Person string
+	// user is their Slack account.
+	user string
 	// Channel is the direct message channel and ThreadTS the thread the
 	// answer goes in: the message's own, or the thread it was sent in.
 	Channel, ThreadTS string
@@ -570,7 +572,7 @@ func (h *Handler) handle(ctx context.Context, m Message, user string, place *pla
 	}
 	ctx, cancel := context.WithTimeout(ctx, h.c.WorkTimeout)
 	defer cancel()
-	m.Person = person
+	m.Person, m.user = person, user
 	h.turn(ctx, c, m, &note)
 	h.unpost(ctx, m, note)
 }
