@@ -40,19 +40,31 @@ type slackFake struct {
 	srv   *httptest.Server
 	mu    sync.Mutex
 	posts []string
+	// buttons are the values of the buttons posted, by action.
+	buttons map[string]string
 }
 
 func newSlackFake(t *testing.T) *slackFake {
-	s := &slackFake{}
+	s := &slackFake{buttons: map[string]string{}}
 	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ Text string }
+		var in struct {
+			Text   string
+			Blocks []struct {
+				Elements []struct{ Action_ID, Value string }
+			}
+		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		if strings.HasSuffix(r.URL.Path, "/chat.postMessage") {
 			s.mu.Lock()
 			s.posts = append(s.posts, in.Text)
+			for _, b := range in.Blocks {
+				for _, e := range b.Elements {
+					s.buttons[e.Action_ID] = e.Value
+				}
+			}
 			s.mu.Unlock()
 		}
-		io.WriteString(w, `{"ok":true}`)
+		io.WriteString(w, `{"ok":true,"ts":"1700000000.000200"}`)
 	}))
 	t.Cleanup(s.srv.Close)
 	return s
@@ -87,13 +99,13 @@ func slackDM(t *testing.T, f *apitest.Fixture, eventID, user, text string) {
 	slackSend(t, f, slackbot.Route, string(body))
 }
 
-// slackPress delivers Slack user user's press of the button action of plan.
-func slackPress(t *testing.T, f *apitest.Fixture, user, action, plan string) {
+// slackPress delivers Slack user user's press of the button action with value.
+func slackPress(t *testing.T, f *apitest.Fixture, user, action, value string) {
 	t.Helper()
 	b, _ := json.Marshal(map[string]any{
 		"type": "block_actions", "team": map[string]any{"id": "T0001"}, "user": map[string]any{"id": user, "team_id": "T0001"},
-		"channel": map[string]any{"id": "D0001"}, "message": map[string]any{"ts": "1700000000.000200", "thread_ts": "1700000000.000100"},
-		"actions": []any{map[string]any{"action_id": action, "value": plan}},
+		"channel": map[string]any{"id": "D0001"}, "message": map[string]any{"ts": "1700000000.000200", "thread_ts": "1700000000.000100", "user": "U0BOT"},
+		"actions": []any{map[string]any{"action_id": action, "value": value}},
 	})
 	slackSend(t, f, slackbot.InteractionsRoute, "payload="+url.QueryEscape(string(b)))
 }
@@ -210,11 +222,11 @@ func TestASlackMessageRunsAsItsSenderAndItsChangesWaitForApproval(t *testing.T) 
 		t.Fatalf("posted %q", posts)
 	}
 	// Bob pressing alice's button does nothing; alice's own press stops the app.
-	slackPress(t, f, "U0002", slackbot.ApproveAction, plan.PlanID)
+	slackPress(t, f, "U0002", slackbot.ApproveAction, slack.buttons[slackbot.ApproveAction])
 	if posts := slack.waitPosts(t, 4); f.GetWorkspace(alice, "sales").Paused || strings.Contains(posts[3], "Approved") {
 		t.Fatalf("bob approved alice's plan: %q", posts)
 	}
-	slackPress(t, f, "U0001", slackbot.ApproveAction, plan.PlanID)
+	slackPress(t, f, "U0001", slackbot.ApproveAction, slack.buttons[slackbot.ApproveAction])
 	for deadline := time.Now().Add(5 * time.Second); !f.GetWorkspace(alice, "sales").Paused; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("alice's approval in Slack did not stop the app")

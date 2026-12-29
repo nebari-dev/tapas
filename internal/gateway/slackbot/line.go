@@ -47,11 +47,12 @@ func (l *line) join(person, conversation string) (*place, bool) {
 	return p, true
 }
 
-// leave ends p's turn and starts those it held up.
+// leave ends p's turn, or its wait, and starts those it held up.
 func (l *line) leave(p *place) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.running = slices.DeleteFunc(l.running, func(o *place) bool { return o == p })
+	is := func(o *place) bool { return o == p }
+	l.running, l.waiting = slices.DeleteFunc(l.running, is), slices.DeleteFunc(l.waiting, is)
 	l.advance()
 }
 

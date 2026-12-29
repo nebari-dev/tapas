@@ -215,15 +215,20 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		problem.Write(w, http.StatusInternalServerError, reasons.Msg(reasons.MsgServerError))
 		return
 	}
-	w.WriteHeader(http.StatusOK)
 	if !first {
+		w.WriteHeader(http.StatusOK)
 		return
 	}
-	h.wg.Add(1)
-	go func() {
-		defer h.wg.Done()
-		h.handle(context.Background(), m, env.Event.User)
-	}()
+	// Its place is taken before Slack is answered, so a conversation's
+	// messages run in the order they came.
+	place, ok := h.line.join(env.Event.User, m.conversation())
+	w.WriteHeader(http.StatusOK)
+	h.wg.Go(func() {
+		if ok {
+			defer h.line.leave(place)
+		}
+		h.handle(context.Background(), m, env.Event.User, place)
+	})
 }
 
 // verified is the body of a request Slack signed; else it is answered, and
@@ -340,41 +345,50 @@ func unescape(s string) string {
 	return strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&").Replace(s)
 }
 
+// conversation is what m is part of, for the order messages run in: a
+// thread of a direct message. A mention starts its own.
+func (m Message) conversation() string {
+	if m.from.channel != "" {
+		return m.from.channel + "/" + m.from.ts
+	}
+	return m.Channel + "/" + m.ThreadTS
+}
+
 // handle finds who sent m, as the Slack user user, and runs what they
-// asked as them once its turn comes; anyone it does not find is told how
-// to connect. Who sent it is looked up again after a wait: they may have
-// disconnected meanwhile. WorkTimeout bounds the work, not the wait.
-func (h *Handler) handle(ctx context.Context, m Message, user string) {
+// asked as them once its turn comes (place; nil when too many of theirs
+// wait); anyone it does not find is told how to connect. Who sent it is
+// looked up again after a wait: they may have disconnected meanwhile.
+// WorkTimeout bounds the work, not the wait.
+func (h *Handler) handle(ctx context.Context, m Message, user string, place *place) {
 	if m.from.channel != "" {
 		var ok bool
 		if m, ok = h.toDirect(ctx, m, user); !ok {
 			return
 		}
 	}
-	_, person, ok := h.known(ctx, m, user)
+	c, person, ok := h.known(ctx, m, user)
 	if !ok {
 		return
 	}
-	place, ok := h.line.join(person, conversationID(person, m))
-	if !ok {
+	if place == nil {
 		h.reply(ctx, m, escape(fmt.Sprintf("You have %d messages waiting already. Send this one again when some are answered.", maxWaiting)))
 		return
 	}
-	defer h.line.leave(place)
 	note := ""
 	select {
 	case <-place.start:
 	default:
 		note = h.reply(ctx, m, upNext)
 		<-place.start
+		if c, person, ok = h.known(ctx, m, user); !ok {
+			h.unpost(ctx, m, note)
+			return
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, h.c.WorkTimeout)
 	defer cancel()
-	c, now, ok := h.known(ctx, m, user)
-	if ok && now == person {
-		m.Person = person
-		h.turn(ctx, c, m, &note)
-	}
+	m.Person = person
+	h.turn(ctx, c, m, &note)
 	h.unpost(ctx, m, note)
 }
 
@@ -389,6 +403,7 @@ func (h *Handler) known(ctx context.Context, m Message, user string) (store.Conn
 		h.reply(ctx, m, connectedTwice(h.c.Product, h.c.PublicURL))
 	case err != nil:
 		slog.Error("slack.sender", "err", err)
+		h.reply(ctx, m, wentWrong)
 	}
 	return c, person, err == nil
 }
@@ -455,15 +470,15 @@ func (h *Handler) post(ctx context.Context, m Message, what message) string {
 	return ts
 }
 
-// update replaces the reply ts in m's channel with text, blocks and all.
-func (h *Handler) update(ctx context.Context, m Message, ts, text string) {
+// update has the reply ts in m's channel show what instead, blocks and all.
+func (h *Handler) update(ctx context.Context, m Message, ts string, what message) {
 	keys, err := h.keys.load()
 	if ts == "" || err != nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyTimeout)
 	defer cancel()
-	if err := h.api.update(ctx, keys.token, m.Channel, ts, text); err != nil {
+	if err := h.api.update(ctx, keys.token, m.Channel, ts, what); err != nil {
 		slog.Warn("slack.update_failed", "channel", m.Channel, "err", err)
 	}
 }

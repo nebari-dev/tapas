@@ -33,6 +33,8 @@ type Asker interface {
 const (
 	working = "Working on it."
 	upNext  = "Up next: I am still on your earlier messages."
+	// wentWrong is said for an error of the gateway's own.
+	wentWrong = "Something went wrong. Try again in a minute."
 )
 
 // replyTimeout bounds the last reply, posted also when the work ran out of
@@ -44,7 +46,8 @@ const replyTimeout = 30 * time.Second
 // answer in m's thread. Nothing here decides a plan: a change the agent
 // proposes waits for the person, on a card (decide.go) or in the browser.
 // note is the note posted for m so far; turn posts one when there is none,
-// and the caller takes it back.
+// and the caller takes it back, unless turn has it stand for an answer that
+// could not be posted and leaves note "".
 func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *string) {
 	pctx, ok := h.as(ctx, c, m)
 	if !ok {
@@ -55,38 +58,50 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *
 	}
 	id := conversationID(m.Person, m)
 	chatLink := link(strings.TrimRight(h.c.PublicURL, "/")+"/chat/"+id, "Open in "+h.c.Product)
-	cards := map[string]string{}
-	answer, err := h.c.Chat.Ask(pctx, id, h.withThread(ctx, m), func(plan string) { cards[plan] = h.propose(pctx, m, plan) })
-	// The last reply is posted also when the work ran out of time.
-	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyTimeout)
-	defer cancel()
-	// A change decided in the browser meanwhile has no buttons any more.
-	for plan, ts := range cards {
-		if ts != "" {
-			h.settle(context.WithoutCancel(pctx), m, plan, ts)
+	type card struct{ plan, ts string }
+	var cards []card
+	answer, err := h.c.Chat.Ask(pctx, id, h.withThread(ctx, m), func(plan string) { cards = append(cards, card{plan, h.propose(pctx, m, plan)}) })
+	// What follows is posted also when the work ran out of time.
+	ctx, pctx = context.WithoutCancel(ctx), context.WithoutCancel(pctx)
+	var notes []string
+	for _, c := range cards {
+		// A change decided in the browser meanwhile has no buttons any more;
+		// one whose card could not be posted is named with the answer.
+		if !h.settle(pctx, m, c.plan, c.ts) && c.ts == "" {
+			notes = append(notes, h.waits(c.plan))
 		}
+	}
+	rctx, cancel := context.WithTimeout(ctx, replyTimeout)
+	defer cancel()
+	say := func(what message, instead string) {
+		if h.post(rctx, m, what) == "" {
+			h.update(ctx, m, *note, message{text: instead})
+			*note = ""
+		}
+	}
+	failed := func(why string) {
+		text := strings.Join(append([]string{escape(why) + " " + chatLink}, notes...), "\n\n")
+		say(message{text: text}, text)
 	}
 	var d *problem.Details
 	switch {
 	case errors.As(err, &d):
-		h.reply(rctx, m, escape(d.Error()+" ")+chatLink)
+		failed(d.Error())
 		return
 	case err != nil && answer.Text == "":
 		slog.Warn("slack.turn_failed", "person", m.Person, "err", err)
-		h.reply(rctx, m, escape("The answer did not finish. ")+chatLink)
+		failed("The answer did not finish.")
 		return
 	case err != nil:
 		slog.Warn("slack.turn_failed", "person", m.Person, "err", err)
+		notes = append(notes, "The answer did not finish.")
 	}
 	text := answer.Text
 	if text == "" {
 		text = "(No text in the answer.)"
 	}
-	var notes []string
-	if err != nil {
-		notes = append(notes, "The answer did not finish.")
-	}
-	h.post(rctx, m, answerMessage(text, notes, []string{chatLink}))
+	say(answerMessage(text, notes, []string{chatLink}),
+		strings.Join(append([]string{"I have an answer but could not post it here. " + chatLink}, notes...), "\n\n"))
 }
 
 // as is the context of m's person, when they may act now; else they are
@@ -103,6 +118,7 @@ func (h *Handler) as(ctx context.Context, c store.Connector, m Message) (context
 		return nil, false
 	case err != nil:
 		slog.Error("slack.person", "err", err)
+		h.reply(ctx, m, wentWrong)
 		return nil, false
 	}
 	p := authn.User(pctx)

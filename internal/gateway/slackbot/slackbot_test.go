@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -49,9 +50,11 @@ type post struct{ Channel, Thread, Text, Auth string }
 type blocks struct {
 	Markdown string
 	Notes    []string
-	// Buttons are "<label> <action> <value>"; Confirms, whether one asks
+	// Buttons are "<label> <action>"; Confirms, whether one asks
 	// again before it acts.
+	// Values are the buttons' values by action.
 	Buttons  []string
+	Values   map[string]string
 	Confirms bool
 }
 
@@ -65,6 +68,10 @@ type fixture struct {
 	posts []post
 	// shown are the posts' blocks, by index into posts.
 	shown map[int]blocks
+	// limited is how many calls Slack asks to send again later; refusePosts
+	// refuses posts that start with it.
+	limited     int
+	refusePosts string
 	// noBlocks has Slack refuse every post with blocks.
 	noBlocks bool
 	// deleted are the posts taken back, as "ts-<n>" for the nth post.
@@ -73,6 +80,8 @@ type fixture struct {
 	// those, as "<path> <body>".
 	api   map[string]string
 	asked []string
+	// pages, when set, is how many pages the channel's thread has.
+	pages int
 	// updates are the posts changed, as "<ts> <text>".
 	updates []string
 	// ran is what reached the chat: as whom, and the text.
@@ -152,6 +161,33 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &in)
 		f.mu.Lock()
+		if f.limited > 0 {
+			f.limited--
+			f.mu.Unlock()
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		if f.refusePosts != "" && r.URL.Path == "/chat.postMessage" && strings.HasPrefix(in.Text, f.refusePosts) {
+			f.mu.Unlock()
+			io.WriteString(w, `{"ok":false,"error":"fatal_error"}`)
+			return
+		}
+		if r.URL.Path == "/conversations.replies" && f.pages > 0 {
+			f.mu.Unlock()
+			form, _ := url.ParseQuery(string(raw))
+			page, _ := strconv.Atoi(form.Get("cursor"))
+			var msgs []map[string]string
+			for i := range 200 {
+				msgs = append(msgs, map[string]string{"user": "U0003", "ts": "1.1", "text": fmt.Sprintf("message %d %s", page*200+i, strings.Repeat("x", 100))})
+			}
+			next := ""
+			if page+1 < f.pages {
+				next = strconv.Itoa(page + 1)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "messages": msgs, "response_metadata": map[string]string{"next_cursor": next}})
+			return
+		}
 		if answer, ok := f.api[r.URL.Path]; ok {
 			f.asked = append(f.asked, r.URL.Path+" "+string(raw))
 			f.mu.Unlock()
@@ -193,7 +229,11 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 					for _, e := range x.Elements {
 						var o struct{ Text string }
 						_ = json.Unmarshal(e.Text, &o)
-						b.Buttons = append(b.Buttons, o.Text+" "+e.Action_ID+" "+e.Value)
+						b.Buttons = append(b.Buttons, o.Text+" "+e.Action_ID)
+						if b.Values == nil {
+							b.Values = map[string]string{}
+						}
+						b.Values[e.Action_ID] = e.Value
 						b.Confirms = b.Confirms || e.Confirm != nil
 					}
 				}
@@ -716,6 +756,8 @@ type fakePlans struct {
 	// decided is who decided, and how, for each decision made.
 	decided []string
 	err     error
+	// refuse fails a decision before it is made.
+	refuse error
 }
 
 func (p *fakePlans) Plan(ctx context.Context, id string) (plans.Plan, error) {
@@ -735,6 +777,9 @@ func (p *fakePlans) DecidePlan(ctx context.Context, id string, approve bool, fro
 	defer p.f.mu.Unlock()
 	if p.plan.State != plans.Pending {
 		return p.plan, problem.New(http.StatusConflict, "This change was already decided.")
+	}
+	if p.refuse != nil {
+		return p.plan, p.refuse
 	}
 	p.decided = append(p.decided, fmt.Sprintf("%s %t %s", authn.User(ctx).ID, approve, from))
 	switch {
@@ -764,11 +809,20 @@ func restart() actions.Planned {
 		Summary: "Restart Videos", Changes: []actions.Change{{Field: "state", From: "Running", To: "Restarted"}}}
 }
 
-// click is Slack's request for a button pressed by user of team.
+// card is alice's plan p-1 posted as a card in her thread, and what its
+// buttons carry.
+func (f *fixture) card() map[string]string {
+	f.t.Helper()
+	f.deliver(dm("Ev0001", "T0001", "U0001", "do it", nil), nil)
+	return f.shown[1].Values
+}
+
+// click is Slack's request for a button of the app's own message pressed by
+// user of team.
 func click(team, user, action, plan string) string {
 	b, _ := json.Marshal(map[string]any{
 		"type": "block_actions", "team": map[string]any{"id": team}, "user": map[string]any{"id": user, "team_id": team},
-		"channel": map[string]any{"id": "D0001"}, "message": map[string]any{"ts": "ts-2", "thread_ts": "1700000000.000100"},
+		"channel": map[string]any{"id": "D0001"}, "message": map[string]any{"ts": "ts-2", "thread_ts": "1700000000.000100", "user": "U0BOT"},
 		"actions": []any{map[string]any{"action_id": action, "value": plan, "type": "button"}},
 	})
 	return "payload=" + url.QueryEscape(string(b))
@@ -799,11 +853,11 @@ func TestAProposedChangeIsDecidedWithButtons(t *testing.T) {
 			f.deliver(dm("Ev0001", "T0001", "U0001", "restart videos", nil), nil)
 			posts, _ := f.got()
 			card := f.shown[1]
-			if len(posts) != 3 || !slices.Equal(card.Buttons, []string{"Approve plan_approve p-1", "Deny plan_deny p-1"}) ||
+			if len(posts) != 3 || !slices.Equal(card.Buttons, []string{"Approve plan_approve", "Deny plan_deny"}) ||
 				!slices.Contains(card.Notes, "state: Running → Restarted") {
 				t.Fatalf("posted %+v with card %+v", posts, card)
 			}
-			if w := f.press(click("T0001", "U0001", tc.action, "p-1"), nil); w.Code != http.StatusOK || w.Body.Len() != 0 {
+			if w := f.press(click("T0001", "U0001", tc.action, card.Values[tc.action]), nil); w.Code != http.StatusOK || w.Body.Len() != 0 {
 				t.Fatalf("answered %d %s", w.Code, w.Body)
 			}
 			if want := []string{f.alice + " " + tc.decided}; !slices.Equal(fp.decided, want) {
@@ -813,7 +867,7 @@ func TestAProposedChangeIsDecidedWithButtons(t *testing.T) {
 				t.Errorf("card became %q", got)
 			}
 			// Pressed again, nothing more is decided.
-			f.press(click("T0001", "U0001", slackbot.ApproveAction, "p-1"), nil)
+			f.press(click("T0001", "U0001", slackbot.ApproveAction, card.Values[slackbot.ApproveAction]), nil)
 			if len(fp.decided) != 1 {
 				t.Errorf("decided %v", fp.decided)
 			}
@@ -821,35 +875,104 @@ func TestAProposedChangeIsDecidedWithButtons(t *testing.T) {
 	}
 }
 
-// Only the plan's own person, in a request Slack signed, decides it.
+// Only the plan's own person, pressing the app's own card in a request
+// Slack signed, decides it. An agent that posts in Slack as the person may
+// know the plan's id, but cannot make a button that decides it.
 func TestABadButtonPressDecidesNothing(t *testing.T) {
 	t.Parallel()
-	good := click("T0001", "U0001", slackbot.ApproveAction, "p-1")
 	for name, tc := range map[string]struct {
-		body    string
+		body    func(approve, deny string) string
 		headers map[string]string
 		code    int
 	}{
-		"unsigned":         {good, map[string]string{"X-Slack-Signature": ""}, http.StatusUnauthorized},
-		"signed otherwise": {good, map[string]string{"X-Slack-Signature": "v0=" + strings.Repeat("0", 64)}, http.StatusUnauthorized},
-		"old":              {good, map[string]string{"X-Slack-Request-Timestamp": "1"}, http.StatusUnauthorized},
-		"another person":   {click("T0001", "U0002", slackbot.ApproveAction, "p-1"), nil, http.StatusOK},
-		"nobody's account": {click("T0001", "U0009", slackbot.ApproveAction, "p-1"), nil, http.StatusOK},
-		"another team":     {click("T0002", "U0001", slackbot.ApproveAction, "p-1"), nil, http.StatusOK},
-		"another button":   {click("T0001", "U0001", "other", "p-1"), nil, http.StatusOK},
-		"another plan":     {click("T0001", "U0001", slackbot.ApproveAction, "p-2"), nil, http.StatusOK},
-		"not a payload":    {"payload=x", nil, http.StatusOK},
+		"unsigned":         {nil, map[string]string{"X-Slack-Signature": ""}, http.StatusUnauthorized},
+		"signed otherwise": {nil, map[string]string{"X-Slack-Signature": "v0=" + strings.Repeat("0", 64)}, http.StatusUnauthorized},
+		"old":              {nil, map[string]string{"X-Slack-Request-Timestamp": "1"}, http.StatusUnauthorized},
+		"another person":   {func(a, _ string) string { return click("T0001", "U0002", slackbot.ApproveAction, a) }, nil, http.StatusOK},
+		"nobody's account": {func(a, _ string) string { return click("T0001", "U0009", slackbot.ApproveAction, a) }, nil, http.StatusOK},
+		"another team":     {func(a, _ string) string { return click("T0002", "U0001", slackbot.ApproveAction, a) }, nil, http.StatusOK},
+		"another button":   {func(a, _ string) string { return click("T0001", "U0001", "other", a) }, nil, http.StatusOK},
+		"a made up value":  {func(_, _ string) string { return click("T0001", "U0001", slackbot.ApproveAction, "p-1") }, nil, http.StatusOK},
+		"deny's value":     {func(_, d string) string { return click("T0001", "U0001", slackbot.ApproveAction, d) }, nil, http.StatusOK},
+		"another channel": {func(a, _ string) string {
+			return strings.Replace(click("T0001", "U0001", slackbot.ApproveAction, a), "D0001", "D0002", 1)
+		}, nil, http.StatusOK},
+		"a message of the person's": {func(a, _ string) string {
+			return strings.Replace(click("T0001", "U0001", slackbot.ApproveAction, a), "U0BOT", "U0001", 1)
+		}, nil, http.StatusOK},
+		"not a payload": {func(_, _ string) string { return "payload=x" }, nil, http.StatusOK},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f, fp := withPlan(t, restart())
-			if w := f.press(tc.body, tc.headers); w.Code != tc.code {
+			v := f.card()
+			body := click("T0001", "U0001", slackbot.ApproveAction, v[slackbot.ApproveAction])
+			if tc.body != nil {
+				body = tc.body(v[slackbot.ApproveAction], v[slackbot.DenyAction])
+			}
+			if w := f.press(body, tc.headers); w.Code != tc.code {
 				t.Errorf("answered %d, want %d", w.Code, tc.code)
 			}
 			if len(fp.decided) != 0 {
 				t.Errorf("decided %v", fp.decided)
 			}
 		})
+	}
+}
+
+// The card says who asked for the change and what it does to people using
+// the app, as the browser does.
+func TestTheCardSaysWhoAskedAndWhatHappens(t *testing.T) {
+	t.Parallel()
+	f, fp := withPlan(t, restart())
+	fp.plan.RequestedBy = plans.Requester{App: "pi", AppName: "Sales agent"}
+	f.card()
+	for _, want := range []string{"Asked by your app Sales agent", "The app is offline for a moment."} {
+		if !slices.Contains(f.shown[1].Notes, want) {
+			t.Errorf("card %q does not say %q", f.shown[1].Notes, want)
+		}
+	}
+}
+
+// A decision that could not be made leaves the change to decide.
+func TestAFailedDecisionKeepsTheButtons(t *testing.T) {
+	t.Parallel()
+	f, fp := withPlan(t, restart())
+	v := f.card()
+	fp.refuse = errors.New("database is locked")
+	f.press(click("T0001", "U0001", slackbot.ApproveAction, v[slackbot.ApproveAction]), nil)
+	if f.count("Something went wrong") != 1 || !strings.HasPrefix(f.updates[len(f.updates)-1], "ts-2 Restart Videos: ") {
+		t.Errorf("updates %v", f.updates)
+	}
+}
+
+// Slack asking to slow down delays a reply, and loses none.
+func TestARateLimitedReplyIsSentAgain(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.limited = 2
+	f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil)
+	if f.count("Working on it.") != 1 || f.count("Done.") != 1 {
+		posts, _ := f.got()
+		t.Fatalf("posted %+v", posts)
+	}
+}
+
+// An answer or a card that cannot be posted is not passed over in silence.
+func TestWhatCannotBePostedIsSaid(t *testing.T) {
+	t.Parallel()
+	f, _ := withPlan(t, restart())
+	f.refusePosts = "Restart Videos"
+	f.deliver(dm("Ev0001", "T0001", "U0001", "restart videos", nil), nil)
+	if last := f.shown[1].Notes; !slices.Contains(last, "A change waits for your approval: <"+publicURL+"/approvals/p-1|Review the change>") {
+		t.Errorf("answer's notes %q do not name the change", last)
+	}
+
+	f = newFixture(t, nil)
+	f.refusePosts = "Done."
+	f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil)
+	if len(f.updates) != 1 || !strings.HasPrefix(f.updates[0], "ts-1 I have an answer but could not post it here. <"+publicURL+"/chat/") || len(f.deleted) != 0 {
+		t.Errorf("updates %v, deleted %v", f.updates, f.deleted)
 	}
 }
 
@@ -862,16 +985,18 @@ func TestAChangeTheCardCannotShowIsNotApprovedInSlack(t *testing.T) {
 	hidden.Changes[0].To = "ok\u202e"
 	kind.Action = actions.CreateApp
 	job.Job = &actions.JobPlan{}
-	for name, pl := range map[string]actions.Planned{"long": long, "hidden characters": hidden, "a new app": kind, "a job": job} {
+	blank, name := restart(), restart()
+	blank.Changes[0].To, name.TargetName = "ok\u3164", "Vi\u202edeos"
+	for name, pl := range map[string]actions.Planned{"long": long, "hidden characters": hidden, "a new app": kind, "a job": job, "blank letters": blank, "hidden in the name": name} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f, fp := withPlan(t, pl)
 			f.deliver(dm("Ev0001", "T0001", "U0001", "do it", nil), nil)
-			if card := f.shown[1]; !slices.Equal(card.Buttons, []string{"Deny plan_deny p-1"}) ||
+			if card := f.shown[1]; !slices.Equal(card.Buttons, []string{"Deny plan_deny"}) ||
 				!slices.Contains(card.Notes, "<"+publicURL+"/approvals/p-1|Review it in PowerShift to approve it>") {
 				t.Errorf("card %+v", card)
 			}
-			f.press(click("T0001", "U0001", slackbot.ApproveAction, "p-1"), nil)
+			f.press(click("T0001", "U0001", slackbot.ApproveAction, f.shown[1].Values[slackbot.DenyAction]), nil)
 			if len(fp.decided) != 0 {
 				t.Errorf("decided %v", fp.decided)
 			}
@@ -968,6 +1093,20 @@ func TestAMentionOutsideAThreadHasNoContext(t *testing.T) {
 	f.deliver(mentioned("U0001", "<@U0BOT>: list my apps", nil), nil)
 	if _, ran := f.got(); len(ran) != 1 || ran[0].Text != "list my apps" {
 		t.Fatalf("ran %+v", ran)
+	}
+}
+
+// Of a long thread the agent gets the newest messages, and is told that
+// earlier ones are left out.
+func TestALongThreadKeepsItsNewestMessages(t *testing.T) {
+	t.Parallel()
+	f := inChannel(t)
+	f.pages = 8 // of 200 messages
+	f.deliver(mentioned("U0001", "<@U0BOT> why?", map[string]any{"thread_ts": "1700000000.000010"}), nil)
+	_, ran := f.got()
+	if len(ran) != 1 || !strings.Contains(ran[0].Text, "message 1599 ") || strings.Contains(ran[0].Text, "message 0 ") ||
+		!strings.Contains(ran[0].Text, "(earlier messages left out)") {
+		t.Fatalf("ran %.300q", ran)
 	}
 }
 

@@ -10,12 +10,17 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // maxAPIAnswer is the most read of an answer of Slack's: a page of a long
 // thread, with all Slack says of each message.
 const maxAPIAnswer = 8 << 20
+
+// maxTries is how often a call Slack asks to slow down is tried.
+const maxTries = 5
 
 // client posts to Slack's Web API with the bot token.
 type client struct {
@@ -24,9 +29,9 @@ type client struct {
 }
 
 // post posts m in the thread thread of channel, or in channel itself when
-// that is "" (chat.postMessage), with the
-// bot token token, and returns the message's ts. A message whose blocks
-// Slack refuses is posted as its text alone, so an answer is never lost.
+// that is "" (chat.postMessage), with the bot token token, and returns the
+// message's ts. A message whose blocks Slack refuses is posted as its text
+// alone, so an answer is not lost.
 func (c *client) post(ctx context.Context, token, channel, thread string, m message) (string, error) {
 	args := map[string]any{
 		"channel": channel, "text": m.text,
@@ -52,10 +57,14 @@ func (c *client) post(ctx context.Context, token, channel, thread string, m mess
 	return out.TS, err
 }
 
-// update has the app's own message ts in channel say text instead of all it
-// said (chat.update).
-func (c *client) update(ctx context.Context, token, channel, ts, text string) error {
-	return c.call(ctx, token, "chat.update", map[string]any{"channel": channel, "ts": ts, "text": text, "blocks": []any{}}, nil)
+// update has the app's own message ts in channel show m instead of all it
+// showed (chat.update).
+func (c *client) update(ctx context.Context, token, channel, ts string, m message) error {
+	blocks := m.blocks
+	if blocks == nil {
+		blocks = []any{}
+	}
+	return c.call(ctx, token, "chat.update", map[string]any{"channel": channel, "ts": ts, "text": m.text, "blocks": blocks}, nil)
 }
 
 // delete takes back the app's own message ts in channel (chat.delete).
@@ -63,19 +72,42 @@ func (c *client) delete(ctx context.Context, token, channel, ts string) error {
 	return c.call(ctx, token, "chat.delete", map[string]any{"channel": channel, "ts": ts}, nil)
 }
 
-// slackError is Slack's answer that a call failed.
+// slackError is Slack's answer that a call failed; after is how long to wait
+// before the next, when it asks for that (status 429).
 type slackError struct {
 	method string
 	status int
 	code   string
+	after  time.Duration
 }
 
 func (e *slackError) Error() string { return fmt.Sprintf("%s: %d %s", e.method, e.status, e.code) }
 
 // call asks Slack's method with args and decodes its answer into out,
 // unless that is nil. Slack takes url.Values from the methods that read and
-// JSON (a map) from those that write. The error never carries the token.
+// JSON (a map) from those that write. When Slack asks to slow down, it
+// waits as long as told and asks again, maxTries times in all, unless ctx
+// ends before. The error never carries the token.
 func (c *client) call(ctx context.Context, token, method string, args, out any) error {
+	for try := 1; ; try++ {
+		err := c.once(ctx, token, method, args, out)
+		var limited *slackError
+		if !errors.As(err, &limited) || limited.status != http.StatusTooManyRequests || try == maxTries {
+			return err
+		}
+		if end, ok := ctx.Deadline(); ok && time.Until(end) < limited.after {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(limited.after):
+		}
+	}
+}
+
+// once is one try of call.
+func (c *client) once(ctx context.Context, token, method string, args, out any) error {
 	var body []byte
 	kind := "application/json; charset=utf-8"
 	if form, ok := args.(url.Values); ok {
@@ -106,12 +138,22 @@ func (c *client) call(ctx context.Context, token, method string, args, out any) 
 		Error string `json:"error"`
 	}
 	if err := json.Unmarshal(raw, &state); err != nil || !state.OK {
-		return &slackError{method, resp.StatusCode, state.Error}
+		return &slackError{method, resp.StatusCode, state.Error, retryAfter(resp.Header)}
 	}
 	if out == nil {
 		return nil
 	}
 	return json.Unmarshal(raw, out)
+}
+
+// retryAfter is the wait h asks for, one second when it does not say and
+// at most a minute.
+func retryAfter(h http.Header) time.Duration {
+	n, err := strconv.Atoi(h.Get("Retry-After"))
+	if err != nil || n < 0 {
+		return time.Second
+	}
+	return min(time.Duration(n)*time.Second, time.Minute)
 }
 
 // escape makes s plain text in a Slack message: Slack reads &, < and > as
