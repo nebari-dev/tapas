@@ -54,6 +54,8 @@ test('asks for no narration, a short answer that leads with the result, and the 
     ["the app's link last, on a line of its own", /end with[^.]*link[^.]*on a line of its own/i],
     ['a limit on the length', /at most three sentences/i],
     ['no recap', /recap/i],
+    ['that a Slack thread is this conversation', /thread with the platform's Slack app is one conversation/i],
+    ["the platform's name kept to itself", /say "the platform" for what your tools and guide call Tapas/i],
     ['the truth about a failure', /do not say it worked when it did not/i],
   ]) {
     assert.match(STYLE, re, `the instructions do not ask for ${what}`)
