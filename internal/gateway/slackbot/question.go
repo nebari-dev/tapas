@@ -98,11 +98,36 @@ func answerOf(o chat.AskedOption) string {
 	return s + " UTC"
 }
 
-// shownOf is o in Slack's markup. Slack shows a time in the zone of whoever
-// reads it.
-func shownOf(o chat.AskedOption) string {
+// zoneName is what t's time zone is called then, such as EST, or its
+// distance from GMT where it has no name.
+func zoneName(t time.Time) string {
+	name, offset := t.Zone()
+	if !strings.HasPrefix(name, "+") && !strings.HasPrefix(name, "-") {
+		return name
+	}
+	sign := "+"
+	if offset < 0 {
+		sign, offset = "-", -offset
+	}
+	name = "GMT" + sign + strconv.Itoa(offset/3600)
+	if m := offset / 60 % 60; m > 0 {
+		name += fmt.Sprintf(":%02d", m)
+	}
+	return name
+}
+
+// shownOf is o in Slack's markup. A time is in you, the reader's zone, and
+// names it; without one, Slack shows it in the zone of whoever reads it.
+func shownOf(o chat.AskedOption, you *time.Location) string {
 	if o.Start.IsZero() {
 		return "*" + strings.ReplaceAll(escape(brief(o.Label, maxLabel)), "*", "∗") + "*"
+	}
+	if you != nil {
+		s := o.Start.In(you).Format("*Monday 2 January* 3:04 PM")
+		if !o.End.IsZero() {
+			s += o.End.In(you).Format(" to 3:04 PM")
+		}
+		return s + " " + zoneName(o.Start.In(you)) + " (you)"
 	}
 	at := func(t time.Time, token, instead string) string {
 		return fmt.Sprintf("<!date^%d^{%s}|%s>", t.Unix(), token, t.UTC().Format(instead))
@@ -111,13 +136,12 @@ func shownOf(o chat.AskedOption) string {
 	if !o.End.IsZero() {
 		s += " to " + at(o.End, "time", "15:04 UTC")
 	}
-	return s
+	return s + " your time"
 }
 
 // zone is a clock some of the people a time is for go by.
 type zone struct {
 	offset int
-	city   string
 	names  []string
 	at     time.Time
 	// off is set when the time is outside their work hours.
@@ -147,8 +171,7 @@ func zonesOf(q *chat.Asked, o chat.AskedOption) string {
 			if !o.End.IsZero() {
 				end = o.End.In(loc)
 			}
-			city := p.Zone[strings.LastIndexByte(p.Zone, '/')+1:]
-			zones = append(zones, &zone{offset: offset, city: strings.ReplaceAll(city, "_", " "), at: at, off: !inWorkHours(at, end)})
+			zones = append(zones, &zone{offset: offset, at: at, off: !inWorkHours(at, end)})
 		}
 		zones[i].names = append(zones[i].names, brief(p.Name, 30))
 	}
@@ -174,7 +197,7 @@ func zonesOf(q *chat.Asked, o chat.AskedOption) string {
 		if len(names) > 3 {
 			names = append(slices.Clone(names[:2]), "+"+strconv.Itoa(len(z.names)-2))
 		}
-		s := fmt.Sprintf("%s %s (%s)", z.city, z.at.Format("Mon 3:04 PM"), strings.Join(names, ", "))
+		s := fmt.Sprintf("%s %s (%s)", z.at.Format("Mon 3:04 PM"), zoneName(z.at), strings.Join(names, ", "))
 		if z.off {
 			s += ", outside work hours"
 		}
@@ -202,49 +225,43 @@ func detailOf(q *chat.Asked, o chat.AskedOption) string {
 	return strings.Join(said, "\n")
 }
 
-// questionCard asks q of the person whose direct messages are channel, with
-// buttons stamped with key: one choice is answered with one press, anything
-// else is a form.
-func questionCard(q *chat.Asked, channel string, key []byte) message {
+// questionCard asks q of the person whose direct messages are channel, in the
+// time zone you (nil when unknown), with buttons stamped with key: one choice
+// is answered with one press, anything else is a form.
+func questionCard(q *chat.Asked, you *time.Location, channel string, key []byte) message {
 	question, _ := cut(strings.TrimSpace(q.Question), maxQuestion)
 	fields := q.Fields[:min(len(q.Fields), maxFields)]
 	text := escape(question)
-	times := false
 	for _, f := range fields {
 		for _, o := range f.Options[:min(len(f.Options), maxOptions)] {
 			text += "\n• " + escape(answerOf(o))
-			times = times || !o.Start.IsZero()
 		}
 	}
 	blocks := []any{section(question)}
 	if f := fields[0]; len(fields) == 1 && f.Kind == chat.OneOf && !f.Optional && len(f.Options) <= maxButtons {
-		blocks = append(blocks, choiceBlocks(q, question, f, channel, key)...)
+		blocks = append(blocks, choiceBlocks(q, you, question, f, channel, key)...)
 	} else {
 		for i, f := range fields {
-			blocks = append(blocks, inputBlock(i, f))
-			if s := zonesOfAll(q, f); s != "" {
+			blocks = append(blocks, inputBlock(i, f, you))
+			if s := zonesOfAll(q, f, you); s != "" {
 				blocks = append(blocks, footnote(mrkdwn(s)))
 			}
 		}
 		blocks = append(blocks, map[string]any{"type": "actions", "elements": []any{map[string]any{"type": "button", "style": "primary",
 			"text": plain("Send"), "action_id": SendAction, "value": pressed{Question: question}.value(key, SendAction, channel)}}})
 	}
-	hint := "Or answer in your own words in this thread."
-	if times {
-		hint = "Times are in your time zone. " + hint
-	}
-	return message{text: text, blocks: append(blocks, footnote(plain(hint)))}
+	return message{text: text, blocks: append(blocks, footnote(plain("Or answer in your own words in this thread.")))}
 }
 
 // choiceBlocks are f's options as buttons: in a row when their words say
 // all, else each beside what helps to choose it.
-func choiceBlocks(q *chat.Asked, question string, f chat.AskedField, channel string, key []byte) []any {
+func choiceBlocks(q *chat.Asked, you *time.Location, question string, f chat.AskedField, channel string, key []byte) []any {
 	var row, rows []any
 	list := false
 	for i, o := range f.Options {
 		action := PickAction + strconv.Itoa(i)
 		button := map[string]any{"type": "button", "action_id": action, "text": plain(answerOf(o)),
-			"value": pressed{Question: question, Answer: answerOf(o), Shown: shownOf(o)}.value(key, action, channel)}
+			"value": pressed{Question: question, Answer: answerOf(o), Shown: shownOf(o, you)}.value(key, action, channel)}
 		row = append(row, button)
 		detail := detailOf(q, o)
 		list = list || detail != "" || !o.Start.IsZero()
@@ -254,7 +271,7 @@ func choiceBlocks(q *chat.Asked, question string, f chat.AskedField, channel str
 		}
 		beside["text"] = plain("Choose")
 		beside["accessibility_label"] = "Choose " + brief(answerOf(o), maxLabel-len("Choose "))
-		rows = append(rows, map[string]any{"type": "section", "expand": true, "text": mrkdwn(strings.TrimSpace(shownOf(o) + "\n" + detail)), "accessory": beside})
+		rows = append(rows, map[string]any{"type": "section", "expand": true, "text": mrkdwn(strings.TrimSpace(shownOf(o, you) + "\n" + detail)), "accessory": beside})
 	}
 	if list {
 		return rows
@@ -264,28 +281,24 @@ func choiceBlocks(q *chat.Asked, question string, f chat.AskedField, channel str
 
 // shortTime is o's time in Slack's markup, in the maxLabel characters an
 // option of a form may have, so with how long it takes instead of its end.
-func shortTime(o chat.AskedOption) string {
-	s := fmt.Sprintf("<!date^%d^{date_long} {time}|%s>", o.Start.Unix(), o.Start.UTC().Format("2 Jan 15:04 UTC"))
-	d := int(o.End.Sub(o.Start).Minutes())
-	switch {
-	case o.End.IsZero() || d <= 0:
-	case d < 60:
+func shortTime(o chat.AskedOption, you *time.Location) string {
+	s := fmt.Sprintf("<!date^%d^{date_long} {time}|%s> your time", o.Start.Unix(), o.Start.UTC().Format("2 Jan 15:04 UTC"))
+	if you != nil {
+		s = o.Start.In(you).Format("Monday 2 January 3:04 PM ") + zoneName(o.Start.In(you))
+	}
+	if d := int(o.End.Sub(o.Start).Minutes()); !o.End.IsZero() && d > 0 {
 		s += fmt.Sprintf(" (%d min)", d)
-	case d%60 == 0:
-		s += fmt.Sprintf(" (%d h)", d/60)
-	default:
-		s += fmt.Sprintf(" (%d h %d min)", d/60, d%60)
 	}
 	return s
 }
 
 // zonesOfAll says what each of f's times is for the people of q, for under
 // the field: an option has no room for it.
-func zonesOfAll(q *chat.Asked, f chat.AskedField) string {
+func zonesOfAll(q *chat.Asked, f chat.AskedField, you *time.Location) string {
 	var said []string
 	for _, o := range f.Options[:min(len(f.Options), maxButtons)] {
 		if z := zonesOf(q, o); z != "" {
-			said = append(said, shortTime(o)+": "+strings.ReplaceAll(z, "\n", " · "))
+			said = append(said, shortTime(o, you)+": "+strings.ReplaceAll(z, "\n", " · "))
 		}
 	}
 	text, _ := cut(strings.Join(said, "\n"), maxSection-10)
@@ -294,7 +307,7 @@ func zonesOfAll(q *chat.Asked, f chat.AskedField) string {
 
 // inputBlock is f, the ith field of q's form. Its block's id says whether
 // it must be filled in, and its label, for readForm.
-func inputBlock(i int, f chat.AskedField) map[string]any {
+func inputBlock(i int, f chat.AskedField, you *time.Location) map[string]any {
 	label := brief(f.Label, maxLabel)
 	el := map[string]any{"action_id": "ask_field"}
 	var options []any
@@ -304,7 +317,7 @@ func inputBlock(i int, f chat.AskedField) map[string]any {
 	for _, o := range f.Options[:min(len(f.Options), maxOptions)] {
 		option := map[string]any{"text": plain(answerOf(o)), "value": answerOf(o)}
 		if times && !o.Start.IsZero() {
-			option["text"] = mrkdwn(shortTime(o))
+			option["text"] = mrkdwn(shortTime(o, you))
 		}
 		if d := brief(o.Detail, maxLabel); d != "" {
 			option["description"] = plain(d)
@@ -402,7 +415,13 @@ func (h *Handler) ask(ctx context.Context, m Message, q *chat.Asked) {
 	if err != nil {
 		return
 	}
-	h.post(ctx, m, questionCard(q, m.Channel, keys.signing))
+	var you *time.Location
+	if slices.ContainsFunc(q.Fields, func(f chat.AskedField) bool {
+		return slices.ContainsFunc(f.Options, func(o chat.AskedOption) bool { return !o.Start.IsZero() })
+	}) {
+		you = h.api.zone(ctx, keys.token, m.user)
+	}
+	h.post(ctx, m, questionCard(q, you, m.Channel, keys.signing))
 }
 
 // answered takes a press of a question's button, on the message ts in m's
