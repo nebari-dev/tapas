@@ -36,7 +36,7 @@ func TestCollectReadsAReplysTextAndPlans(t *testing.T) {
 		`{"type":"finish"}`, "[DONE]",
 	)
 	var seen []string
-	got, err := collect(strings.NewReader(stream), func(id string) { seen = append(seen, id) })
+	got, err := collect(strings.NewReader(stream), Watch{Plan: func(id string) { seen = append(seen, id) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestCollectKeepsABoundedReply(t *testing.T) {
 	}
 	events = append(events, `{"type":"finish"}`, "[DONE]")
 	announced := 0
-	got, err := collect(strings.NewReader(sse(events...)), func(string) { announced++ })
+	got, err := collect(strings.NewReader(sse(events...)), Watch{Plan: func(string) { announced++ }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,12 +70,44 @@ func TestCollectKeepsABoundedReply(t *testing.T) {
 // A reply that ends with an error, or breaks off before its finish, is an
 // error with what it said so far.
 func TestCollectTellsAReplyThatDidNotFinish(t *testing.T) {
-	got, err := collect(strings.NewReader(sse(`{"type":"text-delta","id":"t1","delta":"Half"}`, `{"type":"error","errorText":"model unavailable"}`, `{"type":"finish"}`, "[DONE]")), nil)
+	got, err := collect(strings.NewReader(sse(`{"type":"text-delta","id":"t1","delta":"Half"}`, `{"type":"error","errorText":"model unavailable"}`, `{"type":"finish"}`, "[DONE]")), Watch{})
 	if err == nil || got.Text != "Half" || got.Error != "model unavailable" {
 		t.Errorf("error chunk: %+v, %v", got, err)
 	}
-	got, err = collect(strings.NewReader(sse(`{"type":"text-delta","id":"t1","delta":"Half"}`)), nil)
+	got, err = collect(strings.NewReader(sse(`{"type":"text-delta","id":"t1","delta":"Half"}`)), Watch{})
 	if !errors.Is(err, ErrReplyBroken) || got.Text != "Half" {
 		t.Errorf("broken off: %+v, %v", got, err)
+	}
+}
+
+// While a reply is written, who watches hears what the agent does; what it
+// says of its next step is not part of the answer.
+func TestCollectTellsTheStepsApartFromTheAnswer(t *testing.T) {
+	long := strings.Repeat("A finding worth keeping. ", 10)
+	var steps []Step
+	got, err := collect(strings.NewReader(sse(
+		`{"type":"start"}`, `{"type":"reasoning-start","id":"r1"}`,
+		`{"type":"text-start","id":"t1"}`, `{"type":"text-delta","id":"t1","delta":"Let me look."}`,
+		`{"type":"tool-input-start","toolCallId":"c1","toolName":"write"}`,
+		`{"type":"tool-input-available","toolCallId":"c1","toolName":"write","input":{"path":"out/a.html","content":"x"}}`,
+		`{"type":"tool-output-available","toolCallId":"c1","output":{}}`,
+		`{"type":"text-start","id":"t2"}`, `{"type":"text-delta","id":"t2","delta":"`+long+`"}`,
+		`{"type":"tool-input-available","toolCallId":"c2","toolName":"stop","input":{}}`,
+		`{"type":"tool-output-available","toolCallId":"c2","preliminary":true,"toolMetadata":{"tapas":{"kind":"approval","planId":"p1"}}}`,
+		`{"type":"tool-output-available","toolCallId":"c2","output":{}}`,
+		`{"type":"text-start","id":"t3"}`, `{"type":"text-delta","id":"t3","delta":"Done."}`, `{"type":"finish"}`, "[DONE]")),
+		Watch{Step: func(s Step) { steps = append(steps, s) }})
+	want := []Step{{}, {Said: "Let me look."}, {Tool: "write"}, {Tool: "write", File: "out/a.html"}, {}, {Tool: "stop"}, {Waiting: true}, {}}
+	if err != nil || !slices.Equal(steps, want) {
+		t.Errorf("steps %+v, %v", steps, err)
+	}
+	if got.Text != strings.TrimSpace(long)+"\n\nDone." {
+		t.Errorf("answer %q", got.Text)
+	}
+	// A reply that says nothing else is not empty.
+	got, _ = collect(strings.NewReader(sse(`{"type":"text-delta","id":"t1","delta":"Stopping it."}`,
+		`{"type":"tool-input-available","toolCallId":"c1","toolName":"stop","input":{}}`, `{"type":"finish"}`, "[DONE]")), Watch{})
+	if got.Text != "Stopping it." {
+		t.Errorf("answer %q", got.Text)
 	}
 }

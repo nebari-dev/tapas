@@ -43,6 +43,29 @@ type Question struct {
 	Files, Images []string
 }
 
+// Watch hears of a reply while it is written. Each may be nil.
+type Watch struct {
+	// Plan hears of each plan the reply waits on, as soon as it is seen.
+	Plan func(id string)
+	// Step hears of what the agent does, as it starts it.
+	Step func(Step)
+}
+
+// Step is what the agent does now: it says what it is about (Said), waits
+// for the person to decide a change (Waiting), uses Tool, with the file or
+// the command it is given once known, or, when all are empty, thinks.
+type Step struct {
+	Said          string
+	Waiting       bool
+	Tool          string
+	File, Command string
+}
+
+// maxSaid is the longest text, in characters, that counts as the agent
+// saying what it does next when a tool call follows; a longer one is part
+// of the answer.
+const maxSaid = 200
+
 // ErrReplyBroken is a reply whose stream ended before its finish.
 var ErrReplyBroken = errors.New("chat: the reply broke off")
 
@@ -50,9 +73,9 @@ var ErrReplyBroken = errors.New("chat: the reply broke off")
 // sending a message in the browser does (the same checks, the same app,
 // the caller's own), and reads the reply to its end. Images the
 // conversation's model cannot be shown go by path alone (ImagesByPath).
-// onPlan, when set, hears of each plan the reply waits on as soon as it is
-// seen. ctx bounds the whole reply.
-func (a *API) Ask(ctx context.Context, id string, q Question, onPlan func(id string)) (Answer, error) {
+// What the agent says of its next step goes to w and not into the answer.
+// ctx bounds the whole reply.
+func (a *API) Ask(ctx context.Context, id string, q Question, w Watch) (Answer, error) {
 	text := withFiles(q.Text, q.Files)
 	if !chatbridge.ValidID(id) || strings.TrimSpace(q.Text) == "" || utf8.RuneCountInString(text) > chatbridge.MaxMessage {
 		return Answer{}, problem.FieldError("text", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
@@ -83,7 +106,7 @@ func (a *API) Ask(ctx context.Context, id string, q Question, onPlan func(id str
 	if a.Activity != nil {
 		defer a.Activity.Open(t.app.ID)()
 	}
-	answer, err := collect(resp.Body, onPlan)
+	answer, err := collect(resp.Body, w)
 	answer.ImagesByPath = byPath
 	return answer, err
 }
@@ -114,21 +137,48 @@ const (
 var planID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // collect reads a reply's stream from r to its end.
-func collect(r io.Reader, onPlan func(string)) (Answer, error) {
+func collect(r io.Reader, w Watch) (Answer, error) {
 	var out Answer
+	// texts are the reply's text parts; the last of them may turn out to be
+	// what the agent said of its next step (said).
+	var texts, said []string
 	var text strings.Builder
-	parts := 0
+	size := 0
+	flush := func() {
+		if s := strings.TrimSpace(text.String()); s != "" {
+			texts = append(texts, s)
+		}
+		text.Reset()
+	}
+	written := func() string {
+		flush()
+		if len(texts) == 0 {
+			texts = said
+		}
+		return strings.Join(texts, "\n\n")
+	}
+	step := func(s Step) {
+		if w.Step != nil {
+			w.Step(s)
+		}
+	}
+	running := map[string]bool{}
 	br := bufio.NewReaderSize(r, 64<<10)
 	for {
 		data, err := readEvent(br)
 		if err != nil || data == "[DONE]" {
-			out.Text = strings.TrimSpace(text.String())
+			out.Text = written()
 			return out, ErrReplyBroken
 		}
 		var c struct {
-			Type         string `json:"type"`
-			Delta        string `json:"delta"`
-			ErrorText    string `json:"errorText"`
+			Type        string          `json:"type"`
+			Delta       string          `json:"delta"`
+			ErrorText   string          `json:"errorText"`
+			ToolCallID  string          `json:"toolCallId"`
+			ToolName    string          `json:"toolName"`
+			Input       json.RawMessage `json:"input"`
+			Preliminary bool            `json:"preliminary"`
+
 			ToolMetadata struct {
 				Tapas struct {
 					Kind   string `json:"kind"`
@@ -141,27 +191,42 @@ func collect(r io.Reader, onPlan func(string)) (Answer, error) {
 		}
 		switch c.Type {
 		case "text-start":
-			if parts > 0 {
-				add(&text, "\n\n")
-			}
-			parts++
+			flush()
 		case "text-delta":
-			if parts == 0 {
-				parts++
+			size += add(&text, c.Delta, maxText-size)
+		case "reasoning-start":
+			if len(running) == 0 {
+				step(Step{})
 			}
-			add(&text, c.Delta)
+		case "tool-input-start", "tool-input-available":
+			flush()
+			if n := len(texts); n > 0 && utf8.RuneCountInString(texts[n-1]) <= maxSaid {
+				step(Step{Said: texts[n-1]})
+				said, texts = append(said, texts[n-1]), texts[:n-1]
+			}
+			var in struct{ Path, Command string }
+			_ = json.Unmarshal(c.Input, &in)
+			running[c.ToolCallID] = true
+			step(Step{Tool: c.ToolName, File: in.Path, Command: in.Command})
 		case "tool-output-available", "tool-output-error":
 			m := c.ToolMetadata.Tapas
 			if m.Kind == chatbridge.MarkApproval && len(out.Plans) < maxPlans && planID.MatchString(m.PlanID) && !slices.Contains(out.Plans, m.PlanID) {
 				out.Plans = append(out.Plans, m.PlanID)
-				if onPlan != nil {
-					onPlan(m.PlanID)
+				if w.Plan != nil {
+					w.Plan(m.PlanID)
 				}
+			}
+			if c.Preliminary {
+				step(Step{Waiting: true})
+				break
+			}
+			if delete(running, c.ToolCallID); len(running) == 0 {
+				step(Step{})
 			}
 		case "error":
 			out.Error = c.ErrorText
 		case "finish":
-			out.Text = strings.TrimSpace(text.String())
+			out.Text = written()
 			if out.Error != "" {
 				return out, errors.New("chat: the reply ended with an error")
 			}
@@ -170,17 +235,15 @@ func collect(r io.Reader, onPlan func(string)) (Answer, error) {
 	}
 }
 
-// add writes s to b as far as maxText bytes, never splitting a character.
-func add(b *strings.Builder, s string) {
-	room := maxText - b.Len()
-	if room <= 0 {
-		return
-	}
+// add writes s to b as far as room bytes, never splitting a character, and
+// returns how many it wrote.
+func add(b *strings.Builder, s string, room int) int {
 	if len(s) > room {
-		s = s[:room]
+		s = s[:max(room, 0)]
 		for len(s) > 0 && !utf8.ValidString(s) {
 			s = s[:len(s)-1]
 		}
 	}
 	b.WriteString(s)
+	return len(s)
 }

@@ -29,7 +29,7 @@ type Persons interface {
 // Asker runs a message in the caller's own chat, and saves the files that
 // go with it in their home; *chat.API is one.
 type Asker interface {
-	Ask(ctx context.Context, id string, q chat.Question, onPlan func(id string)) (chat.Answer, error)
+	Ask(ctx context.Context, id string, q chat.Question, w chat.Watch) (chat.Answer, error)
 	Upload(ctx context.Context, id, name string, size int64, body io.Reader) (chat.ChatUpload, error)
 }
 
@@ -62,16 +62,24 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *
 		h.reply(ctx, m, nothingToRead)
 		return
 	}
-	if *note == "" {
-		*note = h.reply(ctx, m, working)
+	doing := &status{}
+	if first := doing.note(0, 0); *note == "" {
+		*note = h.post(ctx, m, first)
+	} else {
+		h.update(ctx, m, *note, first)
 	}
+	stop := h.follow(m, *note, doing)
 	id := conversationID(m.Person, m)
 	chatLink := link(strings.TrimRight(h.c.PublicURL, "/")+"/chat/"+id, "Open in "+h.c.Product)
 	type card struct{ plan, ts string }
 	var cards []card
 	q := h.question(ctx, pctx, m, id)
 	h.asked(ctx, m)
-	answer, err := h.c.Chat.Ask(pctx, id, q, func(plan string) { cards = append(cards, card{plan, h.propose(pctx, m, plan)}) })
+	answer, err := h.c.Chat.Ask(pctx, id, q, chat.Watch{
+		Plan: func(plan string) { cards = append(cards, card{plan, h.propose(pctx, m, plan)}) },
+		Step: func(s chat.Step) { doing.set(s, h.words(ctx, s)) },
+	})
+	stop()
 	// What follows is posted also when the work ran out of time.
 	ctx, pctx = context.WithoutCancel(ctx), context.WithoutCancel(pctx)
 	var notes []string

@@ -130,6 +130,9 @@ type Config struct {
 	Now func() time.Time
 	// WorkTimeout bounds the work for one message; zero is 15 minutes.
 	WorkTimeout time.Duration
+	// StatusEvery is how often the note of a running answer says what is
+	// happening; zero is 8 seconds.
+	StatusEvery time.Duration
 	// TranscriptWait is how long Slack's transcript of a file is waited
 	// for while Slack makes it; zero is a minute.
 	TranscriptWait time.Duration
@@ -160,6 +163,9 @@ func New(c Config) *Handler {
 	}
 	if c.WorkTimeout == 0 {
 		c.WorkTimeout = workTimeout
+	}
+	if c.StatusEvery == 0 {
+		c.StatusEvery = statusEvery
 	}
 	if c.TranscriptWait == 0 {
 		c.TranscriptWait = transcriptWait
