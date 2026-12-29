@@ -246,6 +246,8 @@ func (v *Revalidator) check(ctx context.Context, id string, sess session.Session
 			slog.Warn("record revalidated groups", "person", pr.ID, "err", err)
 		}
 		return fresh, time.Time{}, nil
+	case errors.Is(err, authprovider.ErrExpired):
+		return end()
 	case errors.Is(err, authprovider.ErrRevoked):
 		// The person's API tokens end with the session, not groupsMaxAge later.
 		if err := v.people.Revoked(ctx, sess.Principal.ID); err != nil && !errors.Is(err, store.ErrNotFound) {

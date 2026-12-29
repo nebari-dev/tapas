@@ -592,6 +592,26 @@ func TestRevalidateInvalidGrantRevokes(t *testing.T) {
 	}
 }
 
+// Keycloak answers the same code for a sign-in that ran out and for a person
+// who is gone: only its description tells them apart.
+func TestRevalidateTellsAnExpiredSignInFromARevokedPerson(t *testing.T) {
+	for reason, want := range map[string]error{
+		"Session not active": authprovider.ErrExpired, "Token is not active": authprovider.ErrExpired,
+		"User disabled": authprovider.ErrRevoked, "Unknown user": authprovider.ErrRevoked, "": authprovider.ErrRevoked,
+	} {
+		t.Run(reason, func(t *testing.T) {
+			f := newFixture(t, nil)
+			s := f.signedIn()
+			f.op.set(func() {
+				f.op.refreshStatus, f.op.refreshError, f.op.refreshReason = http.StatusBadRequest, "invalid_grant", reason
+			})
+			if _, _, err := f.p.Revalidate(context.Background(), s); !errors.Is(err, want) {
+				t.Fatalf("err %v, want %v", err, want)
+			}
+		})
+	}
+}
+
 // Without a refresh token the provider cannot be asked again, so the session
 // must not be kept alive on trust: a deleted account would stay signed in.
 func TestRevalidateWithoutARefreshTokenEndsTheSession(t *testing.T) {

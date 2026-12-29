@@ -20,8 +20,8 @@ What each promoted component contract promises today, in the code as it is now. 
 
 ### `authprovider.Provider`
 **Owner:** `internal/ext/authprovider` · **Consumers:** 2 features (`authlocal`, `authoidc`) and 8 test doubles implement it (verified: `grep -rn 'Mount(.*authprovider\.Mounter)' --include='*.go' internal`)
-**Promises:** One way of signing in: `ID()`, `Option()` (what the login page shows), `Mount(m Mounter)` and `Revalidate(ctx, session)`, which returns the current claims and the session to store, or `ErrRevoked` (the session ends) or `ErrUnavailable` (the session stays through the outage grace period). Optional abilities are separate interfaces found by type assertion (today `LogoutRedirector`, `OfflineMinter` and `AccessVerifier`).
-**Errors:** `authprovider.ErrRevoked`, `authprovider.ErrUnavailable`. The package's other sentinels belong to the interfaces that answer them: `ErrPersonUnknown` and `ErrBlocked` to `Mounter` (since 2026-12-02), `ErrExchangeRefused` and `ErrUnverifiable` to `OfflineMinter`.
+**Promises:** One way of signing in: `ID()`, `Option()` (what the login page shows), `Mount(m Mounter)` and `Revalidate(ctx, session)`, which returns the current claims and the session to store, or `ErrRevoked` (the person is gone: the session ends and their API tokens pause), `ErrExpired` (only the sign-in ran out: the session ends, the tokens go on for `api.tokens.groupsMaxAge`) or `ErrUnavailable` (the session stays through the outage grace period). Optional abilities are separate interfaces found by type assertion (today `LogoutRedirector`, `OfflineMinter` and `AccessVerifier`).
+**Errors:** `authprovider.ErrRevoked`, `authprovider.ErrExpired`, `authprovider.ErrUnavailable`. The package's other sentinels belong to the interfaces that answer them: `ErrPersonUnknown` and `ErrBlocked` to `Mounter` (since 2026-12-02), `ErrExchangeRefused` and `ErrUnverifiable` to `OfflineMinter`.
 **Since:** 2026-11-30 (spec: docs/superpowers/specs/2026-11-30-agent-token-broker-design.md)
 
 ### `authprovider.OfflineMinter`

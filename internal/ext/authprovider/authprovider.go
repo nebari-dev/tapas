@@ -21,6 +21,11 @@ import (
 // example the account was deleted): the session ends.
 var ErrRevoked = errors.New("sign-in revoked")
 
+// ErrExpired means the person's sign-in at the provider ran out or was signed
+// out, which says nothing of the person: the session ends, and they may sign
+// in again.
+var ErrExpired = errors.New("sign-in expired")
+
 // ErrUnavailable means the provider could not be asked right now: the
 // session stays until the outage grace period ends.
 var ErrUnavailable = errors.New("sign-in provider unavailable")
@@ -91,7 +96,8 @@ type Provider interface {
 	Mount(m Mounter)
 	// Revalidate asks the provider whether the session's person is still
 	// valid. It returns the current claims and the session to store, with
-	// RevalidateAt moved forward. It returns ErrRevoked or ErrUnavailable.
+	// RevalidateAt moved forward. It returns ErrRevoked,
+	// ErrExpired or ErrUnavailable.
 	Revalidate(ctx context.Context, s session.Session) (identity.Claims, session.Session, error)
 }
 

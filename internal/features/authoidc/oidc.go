@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -576,10 +577,16 @@ func errText(err error) string {
 	return err.Error()
 }
 
+// expired are the descriptions with which Keycloak refuses a refresh because
+// the sign-in ran out or was signed out (TokenManager, TokenVerifier). The
+// code is invalid_grant then too, as for a person who is gone (RFC 6749 5.2).
+var expired = []string{"Session not active", "Token is not active"}
+
 // Revalidate asks the identity provider again with the stored refresh token.
-// invalid_grant means the person is no longer valid; any other failure is an
-// outage. A rotated refresh token and the groups of a refreshed ID token are
-// returned in the session to store.
+// invalid_grant means the person is no longer valid, unless the provider says
+// that only the sign-in ran out (expired); any other failure is an outage. A
+// rotated refresh token and the groups of a refreshed ID token are returned in
+// the session to store.
 func (p *Provider) Revalidate(ctx context.Context, s session.Session) (identity.Claims, session.Session, error) {
 	cur := identity.Claims{
 		Issuer: p.cfg.Issuer, Username: s.Principal.Username, Email: s.Principal.Email,
@@ -600,6 +607,9 @@ func (p *Provider) Revalidate(ctx context.Context, s session.Session) (identity.
 	if err != nil {
 		var re *oauth2.RetrieveError
 		if errors.As(err, &re) && re.ErrorCode == "invalid_grant" {
+			if slices.Contains(expired, re.ErrorDescription) {
+				return identity.Claims{}, s, authprovider.ErrExpired
+			}
 			return identity.Claims{}, s, authprovider.ErrRevoked
 		}
 		slog.Warn("refresh failed", "err", errText(err))
