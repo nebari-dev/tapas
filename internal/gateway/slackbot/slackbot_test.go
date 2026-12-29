@@ -67,6 +67,8 @@ type fixture struct {
 	now   time.Time
 	mu    sync.Mutex
 	posts []post
+	// home are the files of the person's home, by path.
+	home map[string]string
 	// raw are the posts as Slack got them, JSON, by index into posts.
 	raw []string
 	// shown are the posts' blocks, by index into posts.
@@ -164,6 +166,15 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 		}
 	}
 	return answer, err
+}
+
+// OpenFile opens a file of the person's home.
+func (c fakeChat) OpenFile(_ context.Context, p string) (io.ReadCloser, int64, error) {
+	text, ok := c.f.home[p]
+	if !ok {
+		return nil, 0, problem.New(http.StatusNotFound, "No such file.")
+	}
+	return io.NopCloser(strings.NewReader(text)), int64(len(text)), nil
 }
 
 // Upload saves the file as the chat does: refused unread when it is over

@@ -82,20 +82,14 @@ func (s *status) finish(words string) {
 	s.done = s.done[max(0, len(s.done)-maxDone):]
 }
 
-// tookWords is how long an answer has taken.
-func tookWords(d time.Duration) string {
-	n := int(d.Seconds())
-	if n < 60 {
-		return strconv.Itoa(n) + " s"
-	}
-	return fmt.Sprintf("%d min %d s", n/60, n%60)
-}
-
 // note is what the note shows at its nth change, after took.
 func (s *status) note(n int, took time.Duration) message {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	head := hourglass[n%2] + " *Working on it* · " + tookWords(took)
+	head := hourglass[n%2] + " *Working on it*"
+	if m := int(took.Minutes()); m > 0 {
+		head += " · " + strconv.Itoa(m) + " min"
+	}
 	blocks := []any{map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": head}}}
 	var done []string
 	for _, d := range s.done {
@@ -174,6 +168,10 @@ func (h *Handler) words(ctx context.Context, step chat.Step) string {
 	switch {
 	case step.Waiting:
 		return "Waiting for you to approve or deny the change"
+	case step.Answering:
+		return "Writing the answer"
+	case step.Topic != "":
+		return short(step.Topic)
 	case step.Tool == "":
 		return "Thinking"
 	case step.Tool == "read" && (name == "SKILL.md" || name == "AGENTS.md"):

@@ -5,13 +5,15 @@ package slackbot
 // admin guide's app manifest (site/src/content/docs/admin/connectors.md)
 // and in the Slack connector's setup text (internal/connectors/catalog);
 // TestTheScopesAreCompleteAndDocumented checks both, and that every Web API
-// method the code calls has its scope here. The app posts no files of its
-// own (answers link to the chat), so it has no files:write.
+// method the code calls has its scope here. An app installed
+// without files:write still answers, and links to files instead of posting
+// them.
 var BotScopes = []string{
 	"app_mentions:read", // the app_mention event: a mention in a channel
 	"channels:history",  // a public channel's thread (conversations.replies)
 	"chat:write",        // replies, notes and cards: post, update, delete
 	"files:read",        // a file sent or shared: files.info and its download
+	"files:write",       // posting a file an answer links to in its thread
 	"groups:history",    // a private channel's thread
 	"im:history",        // the message.im event, and a direct message's thread
 	"im:write",          // opening a direct message for a mention's answer
@@ -32,6 +34,9 @@ var methodScopes = map[string][]string{
 	"conversations.replies": {"channels:history", "groups:history", "im:history", "mpim:history"},
 	"users.info":            {"users:read"},
 	"files.info":            {"files:read"},
+
+	"files.getUploadURLExternal":   {"files:write"},
+	"files.completeUploadExternal": {"files:write"},
 }
 
 // eventScopes are the scopes the app needs for what is not a method call:

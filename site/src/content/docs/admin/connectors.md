@@ -74,9 +74,10 @@ Who sent a message is only ever the person whose Slack connection was made with 
    - `channels:history`, `groups:history`, `mpim:history`: the thread a mention is in (public channel, private channel, group direct message).
    - `chat:write`: the replies, notes and cards; `im:write`: opening a direct message to answer a mention.
    - `files:read`: a file sent or shared (what it is, where it is shared, Slack's transcript, its bytes).
+   - `files:write`: posting a file the agent made in the thread. Without it, the answer only links to the file.
    - `users:read`: the names of the people in a thread.
 
-   The app never posts files of its own (an answer links to the chat instead), so it has no `files:write`. The user scopes are the Slack connector's, for its tools.
+   The user scopes are the Slack connector's, for its tools.
 
    ```yaml
    display_information:
@@ -103,6 +104,7 @@ Who sent a message is only ever the person whose Slack connection was made with 
          - channels:history
          - chat:write
          - files:read
+         - files:write
          - groups:history
          - im:history
          - im:write

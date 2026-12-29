@@ -26,11 +26,12 @@ type Persons interface {
 	PersonContext(ctx context.Context, name string) (context.Context, error)
 }
 
-// Asker runs a message in the caller's own chat, and saves the files that
-// go with it in their home; *chat.API is one.
+// Asker runs a message in the caller's own chat, saves the files that go
+// with it in their home, and opens those its answer links to; *chat.API is one.
 type Asker interface {
 	Ask(ctx context.Context, id string, q chat.Question, w chat.Watch) (chat.Answer, error)
 	Upload(ctx context.Context, id, name string, size int64, body io.Reader) (chat.ChatUpload, error)
+	OpenFile(ctx context.Context, path string) (io.ReadCloser, int64, error)
 }
 
 // Notes posted before the answer, which replaces them: the work started, or
@@ -118,7 +119,9 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *
 		slog.Warn("slack.turn_failed", "person", m.Person, "err", err)
 		notes = append(notes, "The answer did not finish.")
 	}
-	text := answer.Text
+	text, files := h.withLinks(answer.Text)
+	// After the answer, which says what they are.
+	defer h.share(ctx, pctx, m, files)
 	if answer.Question != nil {
 		if text != "" || len(notes) > 0 {
 			say(answerMessage(text, notes, []string{chatLink}), "I have an answer but could not post it here. "+chatLink)
