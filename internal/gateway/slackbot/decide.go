@@ -1,0 +1,385 @@
+package slackbot
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/plans"
+)
+
+// InteractionsRoute is where Slack delivers a press of a card's button.
+const InteractionsRoute = "/slack/interactions"
+
+// The buttons of a proposed change's card. A button's value is the plan's
+// id and a proof that the app made the button (stamp).
+const (
+	ApproveAction = "plan_approve"
+	DenyAction    = "plan_deny"
+)
+
+// Plans reads and decides the plans of the person in ctx, by the same
+// checks as the browser; *apps.Workspaces is one.
+type Plans interface {
+	Plan(ctx context.Context, id string) (plans.Plan, error)
+	DecidePlan(ctx context.Context, id string, approve bool, from string) (plans.Plan, error)
+}
+
+// cardActions are the changes a card can show whole, by what they change
+// field by field. The others (a new app's files, a job's rules) are
+// approved where all of it is shown.
+var cardActions = []string{
+	actions.Start, actions.Stop, actions.Restart, actions.Resize, actions.Delete,
+	actions.AttachSecret, actions.DetachSecret, actions.ConnectorCall,
+}
+
+// maxSection is the most text Slack takes in a section block, in characters.
+const maxSection = 3000
+
+// changesText is pl's changes, a line each, for a plain text block: Slack
+// reads no markup there, and a value's own lines are indented, so no value
+// can pass for another field. whole is false when a card cannot show all of
+// the change, which then is not approved in Slack.
+func changesText(pl actions.Planned) (text string, whole bool) {
+	var lines []string
+	for _, c := range pl.Changes {
+		line := c.Field + ": " + c.To
+		if c.From != "" {
+			line = c.Field + ": " + c.From + " → " + c.To
+		}
+		lines = append(lines, strings.ReplaceAll(line, "\n", "\n    "))
+	}
+	text = strings.Join(lines, "\n")
+	whole = slices.Contains(cardActions, pl.Action) && pl.Job == nil && !hides(text) && !hides(pl.Summary) && !hides(pl.TargetName)
+	if utf8.RuneCountInString(text) > maxSection || utf8.RuneCountInString(pl.Summary) > maxSection/2 {
+		text, _ = cut(text, maxSection-10)
+		whole = false
+	}
+	return text, whole
+}
+
+// blank are letters that show as nothing, though Unicode has them as
+// letters or symbols.
+const blank = "\u115f\u1160\u2800\u3164\uffa0"
+
+// hides reports whether s has characters that do not show, or that change
+// how those around them do (such as a right-to-left override). The joiner
+// inside an emoji is not one.
+func hides(s string) bool {
+	prev := ' '
+	for _, r := range s {
+		switch {
+		case r == '\n', r == '\t':
+		case r == '\u200d' && unicode.In(prev, unicode.So, unicode.Sk, unicode.Mn):
+		case unicode.IsControl(r), unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp), strings.ContainsRune(blank, r):
+			return true
+		}
+		prev = r
+	}
+	return false
+}
+
+// askedBy says who asked for a change, as the gateway saw it.
+func askedBy(by plans.Requester) string {
+	name := func(shown, id string) string {
+		if shown == "" || hides(shown) {
+			return id
+		}
+		return shown
+	}
+	switch {
+	case by.Person != "":
+		return "Asked by " + name(by.PersonName, by.Person)
+	case by.AppKind == "chat":
+		return "Asked by your agent"
+	case by.App != "":
+		return "Asked by your app " + name(by.AppName, by.App)
+	case by.Token != "":
+		return "Asked with your API token " + by.Token
+	case by.Job:
+		return "Asked by one of your jobs"
+	}
+	return "Asked by you, signed in"
+}
+
+// effects is what a change does to people using the app, where its fields
+// do not say, as the browser words it.
+func effects(pl actions.Planned) string {
+	var s string
+	switch pl.Action {
+	case actions.Stop:
+		s = "The app goes offline. Its link does not work while it is stopped."
+	case actions.Restart, actions.Resize, actions.AttachSecret, actions.DetachSecret:
+		s = "The app is offline for a moment."
+	case actions.Delete:
+		s = "The app and its link are removed. Its home folder is kept."
+	}
+	if pl.Destructive {
+		s = strings.TrimSpace(s + " This cannot be undone.")
+	}
+	return s
+}
+
+// stamp is the value of the button action of the plan id in channel: the
+// id, and a proof only the app can make, so a button someone else posts,
+// such as an agent acting in Slack as the person, decides nothing whatever
+// it is labelled. Not one copied from a card either: see Interactions.
+func stamp(key []byte, action, channel, id string) string {
+	m := hmac.New(sha256.New, key)
+	m.Write([]byte("tapas-slack-button\x00" + action + "\x00" + channel + "\x00" + id))
+	return id + "." + hex.EncodeToString(m.Sum(nil))
+}
+
+func plain(s string) map[string]any {
+	return map[string]any{"type": "plain_text", "text": s, "emoji": false}
+}
+
+// section is text as it is, never folded behind "See more": what is
+// approved is in view.
+func section(text string) map[string]any {
+	return map[string]any{"type": "section", "expand": true, "text": plain(text)}
+}
+
+// footnote is element in small print.
+func footnote(element map[string]any) map[string]any {
+	return map[string]any{"type": "context", "elements": []any{element}}
+}
+
+// planCard asks the person whose direct messages are channel to decide p,
+// with buttons stamped with key.
+func (h *Handler) planCard(p plans.Plan, channel string, key []byte) message {
+	text, whole := changesText(p.Planned)
+	title, _ := cut(p.Planned.Summary, maxSection/2)
+	if n := p.Planned.TargetName; n != "" && !strings.Contains(title, n) {
+		title += " (" + n + ")"
+	}
+	blocks := []any{map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": "*Approve this change?*"}},
+		section(title)}
+	if text != "" {
+		blocks = append(blocks, section(text))
+	}
+	if s := effects(p.Planned); s != "" {
+		blocks = append(blocks, footnote(plain(s)))
+	}
+	blocks = append(blocks, footnote(plain(askedBy(p.RequestedBy))))
+	review := link(h.approvalURL(p.ID), "See it in "+h.c.Product)
+	var buttons []any
+	if whole {
+		approve := map[string]any{"type": "button", "text": plain("Approve"), "style": "primary", "action_id": ApproveAction,
+			"value": stamp(key, ApproveAction, channel, p.ID)}
+		if p.Planned.Destructive {
+			approve["style"] = "danger"
+			approve["confirm"] = map[string]any{"title": plain("Are you sure?"), "text": plain("This may not be possible to undo."),
+				"confirm": plain("Approve"), "deny": plain("Cancel"), "style": "danger"}
+		}
+		buttons = append(buttons, approve)
+	} else {
+		review = link(h.approvalURL(p.ID), "Review it in "+h.c.Product+" to approve it")
+	}
+	buttons = append(buttons, map[string]any{"type": "button", "text": plain("Deny"), "action_id": DenyAction,
+		"value": stamp(key, DenyAction, channel, p.ID)})
+	blocks = append(blocks, map[string]any{"type": "actions", "elements": buttons},
+		footnote(map[string]any{"type": "mrkdwn", "text": review}))
+	return message{text: escape(title) + ": " + link(h.approvalURL(p.ID), "review the change"), blocks: blocks}
+}
+
+func (h *Handler) approvalURL(plan string) string {
+	return strings.TrimRight(h.c.PublicURL, "/") + "/approvals/" + url.PathEscape(plan)
+}
+
+// outcome is what a decided p's card says; "" while it is not settled.
+func outcome(p plans.Plan) string {
+	title, _ := cut(p.Planned.Summary, maxSection/2)
+	switch p.State {
+	case plans.Applied:
+		return "Approved: " + escape(title)
+	case plans.Rejected:
+		return "Denied: " + escape(title)
+	case plans.Failed:
+		why, _ := cut(p.Error, maxSection/2)
+		return "Approved, but it failed: " + escape(title+"\n"+why)
+	}
+	return ""
+}
+
+// waits names the plan id, for where its card cannot be shown.
+func (h *Handler) waits(id string) string {
+	return "A change waits for your approval: " + link(h.approvalURL(id), "Review the change")
+}
+
+// propose posts the card of the plan id of the person in pctx in m's
+// thread, and returns its ts, "" when it could not. Where the plan cannot
+// be read, it links to it.
+func (h *Handler) propose(pctx context.Context, m Message, id string) string {
+	keys, err := h.keys.load()
+	if err != nil || h.c.Plans == nil {
+		return h.reply(pctx, m, h.waits(id))
+	}
+	p, err := h.c.Plans.Plan(pctx, id)
+	if err != nil {
+		slog.Warn("slack.plan_unread", "person", m.Person, "err", err)
+		return h.reply(pctx, m, h.waits(id))
+	}
+	return h.post(pctx, m, h.planCard(p, m.Channel, keys.signing))
+}
+
+// settle has the card ts of the plan id say what became of it, and reports
+// whether it was decided.
+func (h *Handler) settle(pctx context.Context, m Message, id, ts string) bool {
+	if h.c.Plans == nil {
+		return false
+	}
+	p, err := h.c.Plans.Plan(pctx, id)
+	if err != nil || outcome(p) == "" {
+		return false
+	}
+	h.update(pctx, m, ts, message{text: outcome(p)})
+	return true
+}
+
+// interaction is the part of a button press read.
+type interaction struct {
+	Type string `json:"type"`
+	Team struct {
+		ID string `json:"id"`
+	} `json:"team"`
+	User struct {
+		ID     string `json:"id"`
+		TeamID string `json:"team_id"`
+	} `json:"user"`
+	Channel struct {
+		ID string `json:"id"`
+	} `json:"channel"`
+	Message struct {
+		User     string `json:"user"`
+		TS       string `json:"ts"`
+		ThreadTS string `json:"thread_ts"`
+	} `json:"message"`
+	Actions []struct {
+		ActionID string `json:"action_id"`
+		Value    string `json:"value"`
+	} `json:"actions"`
+}
+
+// planIDPattern is a plan id, as package chat takes one from a reply.
+var planIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// Interactions serves InteractionsRoute: a press of Approve or Deny on a
+// card, checked as an event is (Slack's signature, the workspace), decides
+// the plan as the person who pressed it, never as the one it was shown to.
+// The card must be the app's own: its button carries the app's stamp for
+// this channel, and the message is not the person's, whose agent may post
+// as them and could copy a button (only they and the app write in their
+// direct messages with it). Slack is answered at once.
+func (h *Handler) Interactions(w http.ResponseWriter, r *http.Request) {
+	body, ok := h.verified(w, r)
+	if !ok {
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	form, err := url.ParseQuery(string(body))
+	if err != nil {
+		return
+	}
+	var in interaction
+	if json.Unmarshal([]byte(form.Get("payload")), &in) != nil || in.Type != "block_actions" || len(in.Actions) != 1 || h.c.Plans == nil {
+		return
+	}
+	a := in.Actions[0]
+	id, _, _ := strings.Cut(a.Value, ".")
+	switch {
+	case a.ActionID != ApproveAction && a.ActionID != DenyAction, !planIDPattern.MatchString(id):
+		return
+	case in.Team.ID != h.c.TeamID, in.User.TeamID != "" && in.User.TeamID != h.c.TeamID:
+		return
+	case !userPattern.MatchString(in.User.ID), !channelPattern.MatchString(in.Channel.ID), in.Message.TS == "":
+		return
+	case in.Message.User == "", in.Message.User == in.User.ID:
+		slog.Warn("slack.button_refused", "channel", in.Channel.ID, "reason", "not a message of the app's")
+		return
+	}
+	m := Message{Channel: in.Channel.ID, ThreadTS: in.Message.ThreadTS}
+	if m.ThreadTS == "" {
+		m.ThreadTS = in.Message.TS
+	}
+	keys, err := h.keys.load()
+	if err != nil {
+		return
+	}
+	h.wg.Go(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), h.c.WorkTimeout)
+		defer cancel()
+		// A card from before the signing secret changed has another stamp.
+		if !hmac.Equal([]byte(a.Value), []byte(stamp(keys.signing, a.ActionID, m.Channel, id))) {
+			slog.Warn("slack.button_refused", "channel", m.Channel, "reason", "stamp")
+			h.reply(ctx, m, "That button does not work any more. "+link(strings.TrimRight(h.c.PublicURL, "/")+"/approvals", "Open your approvals"))
+			return
+		}
+		h.decide(ctx, m, in.User.ID, id, in.Message.TS, a.ActionID == ApproveAction)
+	})
+}
+
+// decide decides the plan id as the person whose Slack account is user, and
+// has the card ts say what became of it; it keeps its buttons while the
+// plan still waits.
+func (h *Handler) decide(ctx context.Context, m Message, user, id, ts string, approve bool) {
+	c, person, ok := h.known(ctx, m, user)
+	if !ok {
+		return
+	}
+	m.Person = person
+	pctx, ok := h.as(ctx, c, m)
+	if !ok {
+		return
+	}
+	p, err := h.c.Plans.Plan(pctx, id)
+	if err != nil {
+		h.reply(ctx, m, escape(why(err)))
+		return
+	}
+	// The button is not there for these; a press is not taken at its word.
+	if _, whole := changesText(p.Planned); approve && !whole {
+		h.reply(ctx, m, link(h.approvalURL(id), "Review it in "+h.c.Product+" to approve it"))
+		return
+	}
+	if p.State == plans.Pending && approve {
+		title, _ := cut(p.Planned.Summary, maxSection/2)
+		h.update(ctx, m, ts, message{text: "Approved, working on it: " + escape(title)})
+	}
+	_, err = h.c.Plans.DecidePlan(pctx, id, approve, "slack")
+	if now, rerr := h.c.Plans.Plan(context.WithoutCancel(pctx), id); rerr == nil {
+		p = now
+	}
+	switch said := outcome(p); {
+	case said != "":
+		h.update(ctx, m, ts, message{text: said})
+	case err != nil:
+		if keys, kerr := h.keys.load(); kerr == nil && p.State == plans.Pending {
+			h.update(ctx, m, ts, h.planCard(p, m.Channel, keys.signing))
+		}
+		h.reply(ctx, m, escape(why(err)))
+	}
+}
+
+// why is err for the person: the catalog's reason, never an internal error.
+func why(err error) string {
+	var d *problem.Details
+	if errors.As(err, &d) {
+		return d.Error()
+	}
+	slog.Error("slack.plan", "err", err)
+	return wentWrong
+}

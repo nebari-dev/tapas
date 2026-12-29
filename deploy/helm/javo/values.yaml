@@ -960,17 +960,16 @@ config:
     # report never filed as an issue is never closed, so it is kept.
     retention:
       closedDays: 0
-  # Slack direct messages: a person DMs the organization's Slack app and
-  # their agent answers in the thread, as them (their own chat, their own
-  # groups, connectors and approvals; a change still waits for approval in
-  # the browser). Off by default. Needs connectors on with a Slack
+  # Ask from Slack: a person DMs the organization's Slack app, or mentions
+  # it in a channel, and their agent answers in a thread of their DMs, as
+  # them (their own chat, their own groups, connectors and approvals; a
+  # change waits for them to approve it on its card or in the browser). Off by default. Needs connectors on with a Slack
   # connector people connected (connector, below), chat on,
   # gateway.slackSecret (named here first, the Secret created later is
   # fine), and the Slack app set up as the Slack connector's
-  # setup text says (bot scopes im:history and chat:write, Event
-  # Subscriptions for message.im at https://<ui host>/slack/events, App Home
-  # messages tab on). Only direct messages to the app are answered, never
-  # channel mentions.
+  # setup text says (its bot scopes, Event Subscriptions for message.im and
+  # app_mention at https://<ui host>/slack/events, Interactivity at
+  # https://<ui host>/slack/interactions, App Home messages tab on).
   slack:
     enabled: false
     # The Slack workspace id (T...) whose members may use it.

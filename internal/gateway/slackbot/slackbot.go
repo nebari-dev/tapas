@@ -1,6 +1,7 @@
 // Package slackbot receives the Slack app's events (POST /slack/events): a
-// person's direct message to the app becomes a request of theirs, answered
-// in the message's thread.
+// person's direct message to the app, or their mention of it in a channel,
+// becomes a request of theirs, answered in a thread of their direct
+// messages, never in the channel: the answer is made with their access.
 //
 // Who sent a message is only ever decided from data Tapas verified itself:
 // every request must carry Slack's v0 signature over its raw body, made
@@ -10,14 +11,13 @@
 // they connected; package oauth). Never an email, a display name or
 // anything a message says. Anyone else gets only a link to connect their
 // account. Events of another workspace, of a bot (this app's own replies
-// included), edits and deletions, and anything that is not a direct
-// message to the app are ignored, as is an event id seen before (a retry
+// included), edits and deletions, and anything else are ignored, as is an event id seen before (a retry
 // or a replay).
 //
 // The message then runs as that person, exactly as one they type in the
 // browser's chat: in their own chat app, with the groups of their last
 // sign-in and never an admin's roles. A change the agent proposes becomes
-// a plan they approve in the browser; nothing in Slack approves.
+// a plan they decide in the browser or with a card's buttons (decide.go).
 //
 // The endpoint sits outside /api, so no session, origin or token check
 // applies: the signature is the credential. It answers Slack at once and
@@ -37,6 +37,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -68,9 +69,6 @@ const maxBody = 1 << 20
 // by default.
 const workTimeout = 15 * time.Minute
 
-// maxTurns is how many messages are answered at once, for everyone.
-const maxTurns = 32
-
 // Message is a direct message to the app.
 type Message struct {
 	// Person is the name of the Tapas person who sent it, once known.
@@ -80,6 +78,9 @@ type Message struct {
 	Channel, ThreadTS string
 	// Text is the message as the person wrote it, Slack's escapes undone.
 	Text string
+	// from is where in a channel it was sent; Channel and ThreadTS are then
+	// the person's direct messages with the app (mention.go).
+	from mention
 }
 
 // Config wires a Handler.
@@ -97,7 +98,8 @@ type Config struct {
 	Connector string
 	// PublicURL is where people open Tapas (mcp.publicURL).
 	PublicURL string
-	// Product is the name people know Tapas by (branding.name).
+	// Product is the name people know Tapas by, in one word
+	// (branding.Branding.ShortName).
 	Product string
 	DB      *store.Store
 	// Roles binds groups to roles, for whether the sender may use the
@@ -107,6 +109,9 @@ type Config struct {
 	// it in their own chat. Both are required when Enabled.
 	Persons Persons
 	Chat    Asker
+	// Plans decides the changes a person approves or denies on a card; nil
+	// links to them instead.
+	Plans Plans
 	// SlackAPI is Slack's Web API; "" is https://slack.com/api.
 	SlackAPI string
 	// HTTP reaches Slack; nil is a client of its own.
@@ -123,10 +128,7 @@ type Handler struct {
 	api  *client
 	keys *secretFiles
 	wg   sync.WaitGroup
-
-	mu sync.Mutex
-	// busy are the people a message is being answered for now.
-	busy map[string]bool
+	line line
 }
 
 // New returns the Handler over c.
@@ -144,7 +146,7 @@ func New(c Config) *Handler {
 		c.WorkTimeout = workTimeout
 	}
 	return &Handler{
-		c: c, api: &client{base: c.SlackAPI, http: c.HTTP}, busy: map[string]bool{},
+		c: c, api: &client{base: c.SlackAPI, http: c.HTTP},
 		keys: &secretFiles{signingFile: c.SigningSecretFile, tokenFile: c.BotTokenFile, now: c.Now},
 	}
 }
@@ -184,45 +186,11 @@ var (
 	eventIDPattern = regexp.MustCompile(`^Ev[A-Za-z0-9]{2,40}$`)
 )
 
-// ServeHTTP checks the request's signature before it reads anything else,
-// then answers url_verification, or takes a direct message and answers
-// 200 before doing its work. Without the app's secrets it answers 503.
+// ServeHTTP answers url_verification, or takes a direct message and answers
+// 200 before doing its work.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !h.c.Enabled || h.c.SigningSecretFile == "" || h.c.BotTokenFile == "" || h.c.Persons == nil || h.c.Chat == nil {
-		problem.Write(w, http.StatusNotFound, reasons.Msg(reasons.MsgNoSuchAddress))
-		return
-	}
-	// The headers are checked before the body is read, so a request that
-	// cannot be Slack's costs no read and no HMAC.
-	ts, sig, ok := h.fresh(r.Header)
+	body, ok := h.verified(w, r)
 	if !ok {
-		problem.Write(w, http.StatusUnauthorized, reasons.Msg(reasons.MsgWebhookSignature))
-		return
-	}
-	// Read once for this request: a reload meanwhile does not change the
-	// secret it is checked against.
-	keys, err := h.keys.load()
-	if err != nil {
-		// Slack retries a 5xx, by when the Secret may be there.
-		problem.Write(w, http.StatusServiceUnavailable, reasons.Msg(reasons.MsgServerError))
-		return
-	}
-	if r.ContentLength > maxBody {
-		problem.Write(w, http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgWebhookTooLarge))
-		return
-	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
-	var tooBig *http.MaxBytesError
-	switch {
-	case errors.As(err, &tooBig):
-		problem.Write(w, http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgWebhookTooLarge))
-		return
-	case err != nil:
-		problem.Write(w, http.StatusBadRequest, reasons.Msg(reasons.MsgWebhookSignature))
-		return
-	}
-	if !signed(keys.signing, ts, sig, body) {
-		problem.Write(w, http.StatusUnauthorized, reasons.Msg(reasons.MsgWebhookSignature))
 		return
 	}
 	var env envelope
@@ -247,17 +215,64 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		problem.Write(w, http.StatusInternalServerError, reasons.Msg(reasons.MsgServerError))
 		return
 	}
-	w.WriteHeader(http.StatusOK)
 	if !first {
+		w.WriteHeader(http.StatusOK)
 		return
 	}
-	h.wg.Add(1)
-	go func() {
-		defer h.wg.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), h.c.WorkTimeout)
-		defer cancel()
-		h.handle(ctx, m, env.Event.User)
-	}()
+	// Its place is taken before Slack is answered, so a conversation's
+	// messages run in the order they came.
+	place, ok := h.line.join(env.Event.User, m.conversation())
+	w.WriteHeader(http.StatusOK)
+	h.wg.Go(func() {
+		if ok {
+			defer h.line.leave(place)
+		}
+		h.handle(context.Background(), m, env.Event.User, place)
+	})
+}
+
+// verified is the body of a request Slack signed; else it is answered, and
+// false. The signature is checked before anything else is read. Without the
+// app's secrets the answer is 503.
+func (h *Handler) verified(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	if !h.c.Enabled || h.c.SigningSecretFile == "" || h.c.BotTokenFile == "" || h.c.Persons == nil || h.c.Chat == nil {
+		problem.Write(w, http.StatusNotFound, reasons.Msg(reasons.MsgNoSuchAddress))
+		return nil, false
+	}
+	// The headers are checked before the body is read, so a request that
+	// cannot be Slack's costs no read and no HMAC.
+	ts, sig, ok := h.fresh(r.Header)
+	if !ok {
+		problem.Write(w, http.StatusUnauthorized, reasons.Msg(reasons.MsgWebhookSignature))
+		return nil, false
+	}
+	// Read once for this request: a reload meanwhile does not change the
+	// secret it is checked against.
+	keys, err := h.keys.load()
+	if err != nil {
+		// Slack retries a 5xx, by when the Secret may be there.
+		problem.Write(w, http.StatusServiceUnavailable, reasons.Msg(reasons.MsgServerError))
+		return nil, false
+	}
+	if r.ContentLength > maxBody {
+		problem.Write(w, http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgWebhookTooLarge))
+		return nil, false
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooBig):
+		problem.Write(w, http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgWebhookTooLarge))
+		return nil, false
+	case err != nil:
+		problem.Write(w, http.StatusBadRequest, reasons.Msg(reasons.MsgWebhookSignature))
+		return nil, false
+	}
+	if !signed(keys.signing, ts, sig, body) {
+		problem.Write(w, http.StatusUnauthorized, reasons.Msg(reasons.MsgWebhookSignature))
+		return nil, false
+	}
+	return body, true
 }
 
 // fresh is the request's timestamp and v0 signature, when it has both and
@@ -294,28 +309,35 @@ func signed(key []byte, ts string, sig, body []byte) bool {
 	return hmac.Equal(sig, mac.Sum(nil))
 }
 
-// message is the direct message env carries, when it is one to take: a
-// new message a person (not a bot) of the app's workspace sent to the app
-// in a direct message.
+// message is the message env carries, when it is one to take: a new one a
+// person (not a bot) of the app's workspace sent to the app in a direct
+// message, or one in a channel that mentions it.
 func (h *Handler) message(env envelope) (Message, bool) {
 	e := env.Event
+	direct := e.Type == "message" && e.ChannelType == "im" && channelPattern.MatchString(e.Channel)
+	inChannel := e.Type == "app_mention" && roomPattern.MatchString(e.Channel)
 	switch {
 	case env.Type != "event_callback", env.TeamID != h.c.TeamID, !eventIDPattern.MatchString(env.EventID):
 		return Message{}, false
-	case e.Type != "message", e.ChannelType != "im", e.Subtype != "", e.BotID != "", e.AppID != "":
+	case !direct && !inChannel, e.Subtype != "", e.BotID != "", e.AppID != "":
 		return Message{}, false
 	case e.Team != "" && e.Team != h.c.TeamID, e.UserTeam != "" && e.UserTeam != h.c.TeamID:
 		return Message{}, false
-	case !userPattern.MatchString(e.User), !channelPattern.MatchString(e.Channel), !tsPattern.MatchString(e.TS):
+	case !userPattern.MatchString(e.User), !tsPattern.MatchString(e.TS), e.ThreadTS != "" && !tsPattern.MatchString(e.ThreadTS):
 		return Message{}, false
-	case e.ThreadTS != "" && !tsPattern.MatchString(e.ThreadTS), strings.TrimSpace(e.Text) == "":
-		return Message{}, false
+	}
+	if inChannel {
+		text := strings.TrimSpace(unescape(leadingMention.ReplaceAllString(e.Text, "")))
+		if text == "" && e.ThreadTS != "" {
+			text = emptyMention
+		}
+		return Message{Text: text, from: mention{e.Channel, e.TS, e.ThreadTS}}, text != ""
 	}
 	thread := e.TS
 	if e.ThreadTS != "" {
 		thread = e.ThreadTS
 	}
-	return Message{Channel: e.Channel, ThreadTS: thread, Text: unescape(e.Text)}, true
+	return Message{Channel: e.Channel, ThreadTS: thread, Text: unescape(e.Text)}, strings.TrimSpace(e.Text) != ""
 }
 
 // unescape undoes the three escapes Slack puts in a message's text.
@@ -323,23 +345,67 @@ func unescape(s string) string {
 	return strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&").Replace(s)
 }
 
+// conversation is what m is part of, for the order messages run in: a
+// thread of a direct message. A mention starts its own.
+func (m Message) conversation() string {
+	if m.from.channel != "" {
+		return m.from.channel + "/" + m.from.ts
+	}
+	return m.Channel + "/" + m.ThreadTS
+}
+
 // handle finds who sent m, as the Slack user user, and runs what they
-// asked as them; anyone it does not find is told how to connect.
-func (h *Handler) handle(ctx context.Context, m Message, user string) {
+// asked as them once its turn comes (place; nil when too many of theirs
+// wait); anyone it does not find is told how to connect. Who sent it is
+// looked up again after a wait: they may have disconnected meanwhile.
+// WorkTimeout bounds the work, not the wait.
+func (h *Handler) handle(ctx context.Context, m Message, user string, place *place) {
+	if m.from.channel != "" {
+		var ok bool
+		if m, ok = h.toDirect(ctx, m, user); !ok {
+			return
+		}
+	}
+	c, person, ok := h.known(ctx, m, user)
+	if !ok {
+		return
+	}
+	if place == nil {
+		h.reply(ctx, m, escape(fmt.Sprintf("You have %d messages waiting already. Send this one again when some are answered.", maxWaiting)))
+		return
+	}
+	note := ""
+	select {
+	case <-place.start:
+	default:
+		note = h.reply(ctx, m, upNext)
+		<-place.start
+		if c, person, ok = h.known(ctx, m, user); !ok {
+			h.unpost(ctx, m, note)
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, h.c.WorkTimeout)
+	defer cancel()
+	m.Person = person
+	h.turn(ctx, c, m, &note)
+	h.unpost(ctx, m, note)
+}
+
+// known is the Slack connector and the person who sent m as the Slack user
+// user; false when there is none, who is told why.
+func (h *Handler) known(ctx context.Context, m Message, user string) (store.Connector, string, bool) {
 	c, person, err := h.sender(ctx, user)
 	switch {
 	case errors.Is(err, errUnmapped):
 		h.reply(ctx, m, connectFirst(h.c.Product, h.c.PublicURL))
-		return
 	case errors.Is(err, errAmbiguous):
 		h.reply(ctx, m, connectedTwice(h.c.Product, h.c.PublicURL))
-		return
 	case err != nil:
 		slog.Error("slack.sender", "err", err)
-		return
+		h.reply(ctx, m, wentWrong)
 	}
-	m.Person = person
-	h.turn(ctx, c, m)
+	return c, person, err == nil
 }
 
 var (
@@ -385,15 +451,49 @@ func slackSignIn(c store.Connector) bool {
 	return err == nil && u.Scheme == "https" && u.Host == "slack.com" && u.User == nil
 }
 
-// reply posts text in m's thread with the bot token as now read; a
-// failure is logged.
-func (h *Handler) reply(ctx context.Context, m Message, text string) {
+// reply posts text in m's thread with the bot token as now read, and
+// returns the post's id; a failure is logged, and has none.
+func (h *Handler) reply(ctx context.Context, m Message, text string) string {
+	return h.post(ctx, m, message{text: text})
+}
+
+func (h *Handler) post(ctx context.Context, m Message, what message) string {
 	keys, err := h.keys.load()
 	if err != nil {
 		slog.Warn("slack.reply_skipped", "channel", m.Channel, "reason", "no bot token")
+		return ""
+	}
+	ts, err := h.api.post(ctx, keys.token, m.Channel, m.ThreadTS, what)
+	if err != nil {
+		slog.Warn("slack.reply_failed", "channel", m.Channel, "err", err)
+	}
+	return ts
+}
+
+// update has the reply ts in m's channel show what instead, blocks and all.
+func (h *Handler) update(ctx context.Context, m Message, ts string, what message) {
+	keys, err := h.keys.load()
+	if ts == "" || err != nil {
 		return
 	}
-	if err := h.api.post(ctx, keys.token, m.Channel, m.ThreadTS, text); err != nil {
-		slog.Warn("slack.reply_failed", "channel", m.Channel, "err", err)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyTimeout)
+	defer cancel()
+	if err := h.api.update(ctx, keys.token, m.Channel, ts, what); err != nil {
+		slog.Warn("slack.update_failed", "channel", m.Channel, "err", err)
+	}
+}
+
+// unpost takes back the reply ts in m's channel, if there is one: a note
+// such as "Working on it." that the answer replaces. It runs also when the
+// work ran out of time.
+func (h *Handler) unpost(ctx context.Context, m Message, ts string) {
+	keys, err := h.keys.load()
+	if ts == "" || err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyTimeout)
+	defer cancel()
+	if err := h.api.delete(ctx, keys.token, m.Channel, ts); err != nil {
+		slog.Warn("slack.unpost_failed", "channel", m.Channel, "err", err)
 	}
 }

@@ -24,4 +24,6 @@ When an agent's call fails for one of these reasons, the agent is told the same 
 
 ## Ask from Slack
 
-When your admin turned it on, connect Slack here, then send a direct message to your organization's Slack app. Your agent answers in the message's thread, as you, in your own chat (the reply links to it). A change it proposes waits for your approval here, never in Slack. Messages in a channel are not answered. Disconnecting Slack stops it.
+When your admin turned it on, connect Slack here, then send a direct message to your organization's Slack app. Your agent answers in the message's thread, as you, in your own chat (the reply links to it). Go on in the thread to go on in the same conversation; start another message to ask something else at the same time. A change it proposes shows with **Approve** and **Deny**, or with a link when it is too big to show whole there.
+
+In a channel the app was invited to, mention it: your agent reads the thread and answers in your direct messages, so only you see the answer. Disconnecting Slack stops it.

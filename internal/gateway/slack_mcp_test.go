@@ -12,8 +12,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,17 +40,31 @@ type slackFake struct {
 	srv   *httptest.Server
 	mu    sync.Mutex
 	posts []string
+	// buttons are the values of the buttons posted, by action.
+	buttons map[string]string
 }
 
 func newSlackFake(t *testing.T) *slackFake {
-	s := &slackFake{}
+	s := &slackFake{buttons: map[string]string{}}
 	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ Text string }
+		var in struct {
+			Text   string
+			Blocks []struct {
+				Elements []struct{ Action_ID, Value string }
+			}
+		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
-		s.mu.Lock()
-		s.posts = append(s.posts, in.Text)
-		s.mu.Unlock()
-		io.WriteString(w, `{"ok":true}`)
+		if strings.HasSuffix(r.URL.Path, "/chat.postMessage") {
+			s.mu.Lock()
+			s.posts = append(s.posts, in.Text)
+			for _, b := range in.Blocks {
+				for _, e := range b.Elements {
+					s.buttons[e.Action_ID] = e.Value
+				}
+			}
+			s.mu.Unlock()
+		}
+		io.WriteString(w, `{"ok":true,"ts":"1700000000.000200"}`)
 	}))
 	t.Cleanup(s.srv.Close)
 	return s
@@ -80,22 +96,38 @@ func slackDM(t *testing.T, f *apitest.Fixture, eventID, user, text string) {
 		"type": "event_callback", "team_id": "T0001", "event_id": eventID,
 		"event": map[string]any{"type": "message", "channel_type": "im", "channel": "D0001", "user": user, "text": text, "ts": "1700000000.000100"},
 	})
+	slackSend(t, f, slackbot.Route, string(body))
+}
+
+// slackPress delivers Slack user user's press of the button action with value.
+func slackPress(t *testing.T, f *apitest.Fixture, user, action, value string) {
+	t.Helper()
+	b, _ := json.Marshal(map[string]any{
+		"type": "block_actions", "team": map[string]any{"id": "T0001"}, "user": map[string]any{"id": user, "team_id": "T0001"},
+		"channel": map[string]any{"id": "D0001"}, "message": map[string]any{"ts": "1700000000.000200", "thread_ts": "1700000000.000100", "user": "U0BOT"},
+		"actions": []any{map[string]any{"action_id": action, "value": value}},
+	})
+	slackSend(t, f, slackbot.InteractionsRoute, "payload="+url.QueryEscape(string(b)))
+}
+
+func slackSend(t *testing.T, f *apitest.Fixture, route, body string) {
+	t.Helper()
 	ts := strconv.FormatInt(time.Now().Unix(), 10)
 	m := hmac.New(sha256.New, []byte(slackSecret))
-	m.Write([]byte("v0:" + ts + ":" + string(body)))
-	r := httptest.NewRequest("POST", slackbot.Route, strings.NewReader(string(body)))
+	m.Write([]byte("v0:" + ts + ":" + body))
+	r := httptest.NewRequest("POST", route, strings.NewReader(body))
 	r.Header.Set("X-Slack-Request-Timestamp", ts)
 	r.Header.Set("X-Slack-Signature", "v0="+hex.EncodeToString(m.Sum(nil)))
 	w := httptest.NewRecorder()
 	f.Srv.ServeHTTP(w, r)
 	if w.Code != http.StatusOK {
-		t.Fatalf("POST %s: %d %s", slackbot.Route, w.Code, w.Body)
+		t.Fatalf("POST %s: %d %s", route, w.Code, w.Body)
 	}
 }
 
 // A Slack direct message runs in its sender's own chat, as them and never
 // as an admin, through the gateway's real chat path: a change the agent
-// makes from it is a plan for that person to approve in the browser, and
+// makes from it is a plan only that person can approve, with its button, and
 // another person's Slack account reaches only their own chat.
 func TestASlackMessageRunsAsItsSenderAndItsChangesWaitForApproval(t *testing.T) {
 	t.Parallel()
@@ -186,15 +218,38 @@ func TestASlackMessageRunsAsItsSenderAndItsChangesWaitForApproval(t *testing.T) 
 	if f.GetWorkspace(alice, "sales").Paused {
 		t.Fatal("a Slack message stopped the app")
 	}
-	approve := "<https://tapas.example.org/approvals/" + plan.PlanID + "|Review the change>"
-	if posts[0] != "Working on it." || !strings.HasSuffix(posts[1], approve) || !strings.HasPrefix(posts[2], "I asked to stop sales.\n\nWaiting for your approval: "+approve) {
+	if posts[0] != "Working on it." || !strings.HasPrefix(posts[1], "Stop Sales: <https://tapas.example.org/approvals/"+plan.PlanID+"|") || !strings.HasPrefix(posts[2], "I asked to stop sales.") {
 		t.Fatalf("posted %q", posts)
+	}
+	// Bob pressing alice's button does nothing; alice's own press stops the app.
+	slackPress(t, f, "U0002", slackbot.ApproveAction, slack.buttons[slackbot.ApproveAction])
+	if posts := slack.waitPosts(t, 4); f.GetWorkspace(alice, "sales").Paused || strings.Contains(posts[3], "Approved") {
+		t.Fatalf("bob approved alice's plan: %q", posts)
+	}
+	slackPress(t, f, "U0001", slackbot.ApproveAction, slack.buttons[slackbot.ApproveAction])
+	for deadline := time.Now().Add(5 * time.Second); !f.GetWorkspace(alice, "sales").Paused; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("alice's approval in Slack did not stop the app")
+		}
+	}
+	var decided bool
+	for deadline := time.Now().Add(5 * time.Second); !decided && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		rows, err := f.Db.Audit().List(ctx, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decided = slices.ContainsFunc(rows, func(e store.AuditEvent) bool {
+			return e.Actor == alice && strings.Contains(string(e.Detail), `"decided_in":"slack"`)
+		})
+	}
+	if !decided {
+		t.Fatal("the audit log does not say the plan was decided in Slack")
 	}
 
 	// Bob's Slack account reaches bob's chat only.
 	bridges[bob].stream = "data: {\"type\":\"start\"}\n\ndata: {\"type\":\"text-delta\",\"id\":\"t1\",\"delta\":\"Hi bob\"}\n\ndata: {\"type\":\"finish\"}\n\ndata: [DONE]\n\n"
 	slackDM(t, f, "Ev0002", "U0002", "hello")
-	slack.waitPosts(t, 5)
+	slack.waitPosts(t, 6)
 	if got := bridges[alice].requests(); len(got) != 1 {
 		t.Fatalf("bob's Slack message reached alice's chat: %v", got)
 	}
