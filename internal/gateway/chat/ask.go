@@ -56,10 +56,13 @@ type Watch struct {
 
 // Step is what the agent does now: it says what it is about (Said), waits
 // for the person to decide a change (Waiting), uses Tool, with the file or
-// the command it is given once known, or, when all are empty, thinks.
+// the command it is given once known, writes its answer (Answering), or
+// else thinks, about Topic when the model names one.
 type Step struct {
 	Said          string
+	Topic         string
 	Waiting       bool
+	Answering     bool
 	Tool          string
 	File, Command string
 }
@@ -68,6 +71,14 @@ type Step struct {
 // saying what it does next when a tool call follows; a longer one is part
 // of the answer.
 const maxSaid = 200
+
+// topicLine is a heading in the agent's reasoning, a line that is only
+// **bold**, as the browser reads it (thinkingTopic in steps.ts).
+var topicLine = regexp.MustCompile(`(?m)^[ \t]*\*\*([^*\n]+)\*\*[ \t]*$`)
+
+// maxThought is the most of the end of the reasoning kept to find a topic
+// in, in bytes.
+const maxThought = 4 << 10
 
 // ErrReplyBroken is a reply whose stream ended before its finish.
 var ErrReplyBroken = errors.New("chat: the reply broke off")
@@ -165,6 +176,8 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 			w.Step(s)
 		}
 	}
+	// thought is the end of the reasoning written now, and topic its last.
+	var thought, topic string
 	running := map[string]bool{}
 	questions := map[string]*Asked{}
 	br := bufio.NewReaderSize(r, 64<<10)
@@ -196,9 +209,25 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 		switch c.Type {
 		case "text-start":
 			flush()
+			if len(running) == 0 {
+				step(Step{Answering: true})
+			}
 		case "text-delta":
 			size += add(&text, c.Delta, maxText-size)
+		case "reasoning-delta":
+			thought += c.Delta
+			thought = thought[max(0, len(thought)-maxThought):]
+			// A heading is whole once its line has ended.
+			end := strings.LastIndexByte(thought, '\n')
+			if end < 0 || len(running) > 0 {
+				break
+			}
+			if all := topicLine.FindAllStringSubmatch(thought[:end], -1); len(all) > 0 && all[len(all)-1][1] != topic {
+				topic = all[len(all)-1][1]
+				step(Step{Topic: strings.TrimSpace(topic)})
+			}
 		case "reasoning-start":
+			thought, topic = "", ""
 			if len(running) == 0 {
 				step(Step{})
 			}

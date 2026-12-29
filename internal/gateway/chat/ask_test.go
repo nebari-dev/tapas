@@ -87,6 +87,7 @@ func TestCollectTellsTheStepsApartFromTheAnswer(t *testing.T) {
 	var steps []Step
 	got, err := collect(strings.NewReader(sse(
 		`{"type":"start"}`, `{"type":"reasoning-start","id":"r1"}`,
+		`{"type":"reasoning-delta","id":"r1","delta":"**Finding the"}`, `{"type":"reasoning-delta","id":"r1","delta":" file**\n\nIt is **here**."}`,
 		`{"type":"text-start","id":"t1"}`, `{"type":"text-delta","id":"t1","delta":"Let me look."}`,
 		`{"type":"tool-input-start","toolCallId":"c1","toolName":"write"}`,
 		`{"type":"tool-input-available","toolCallId":"c1","toolName":"write","input":{"path":"out/a.html","content":"x"}}`,
@@ -97,7 +98,7 @@ func TestCollectTellsTheStepsApartFromTheAnswer(t *testing.T) {
 		`{"type":"tool-output-available","toolCallId":"c2","output":{}}`,
 		`{"type":"text-start","id":"t3"}`, `{"type":"text-delta","id":"t3","delta":"Done."}`, `{"type":"finish"}`, "[DONE]")),
 		Watch{Step: func(s Step) { steps = append(steps, s) }})
-	want := []Step{{}, {Said: "Let me look."}, {Tool: "write"}, {Tool: "write", File: "out/a.html"}, {}, {Tool: "stop"}, {Waiting: true}, {}}
+	want := []Step{{}, {Topic: "Finding the file"}, {Answering: true}, {Said: "Let me look."}, {Tool: "write"}, {Tool: "write", File: "out/a.html"}, {}, {Answering: true}, {Tool: "stop"}, {Waiting: true}, {}, {Answering: true}}
 	if err != nil || !slices.Equal(steps, want) {
 		t.Errorf("steps %+v, %v", steps, err)
 	}
