@@ -30,6 +30,7 @@ type Persons interface {
 // with it in their home, and opens those its answer links to; *chat.API is one.
 type Asker interface {
 	Ask(ctx context.Context, id string, q chat.Question, w chat.Watch) (chat.Answer, error)
+	Rejoin(ctx context.Context, id, question string, w chat.Watch) (chat.Answer, error)
 	Upload(ctx context.Context, id, name string, size int64, body io.Reader) (chat.ChatUpload, error)
 	OpenFile(ctx context.Context, path string) (io.ReadCloser, int64, error)
 }
@@ -51,55 +52,69 @@ const replyTimeout = 30 * time.Second
 // connector c says who they are, in their own chat as them, and posts the
 // answer in m's thread. Nothing here decides a plan: a change the agent
 // proposes waits for the person, on a card (decide.go) or in the browser.
-// note is the note posted for m so far; turn posts one when there is none,
-// and the caller takes it back, unless turn has it stand for an answer that
-// could not be posted and leaves note "".
-func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *string) {
+// m.at.Note is the note posted for m so far; turn posts one when there is
+// none, and the caller takes it back, unless turn has it stand for an answer
+// that could not be posted and leaves it "". False when ctx was canceled
+// before the answer came: the event is then another gateway's to finish.
+func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
+	left := func() bool { return errors.Is(ctx.Err(), context.Canceled) }
 	pctx, ok := h.as(ctx, c, m)
 	if !ok {
-		return
+		return !left()
 	}
 	if m.Text == "" && len(m.files) == 0 {
 		h.reply(ctx, m, nothingToRead)
-		return
+		return !left()
 	}
 	id := conversationID(m.Person, m)
 	chatLink := link(strings.TrimRight(h.c.PublicURL, "/")+"/chat/"+id, "Open in "+h.c.Product)
 	doing := &status{chat: chatLink}
-	if first := doing.note(0, 0); *note == "" {
-		*note = h.post(ctx, m, first)
-	} else {
-		h.update(ctx, m, *note, first)
+	if first := doing.note(0, 0); m.at.Note == "" {
+		m.at.Note = h.post(ctx, m, first)
+		h.keep(ctx, m)
+	} else if !m.asked {
+		h.update(ctx, m, m.at.Note, first)
 	}
-	stop := h.follow(m, *note, doing)
-	type card struct{ plan, ts string }
-	var cards []card
-	q := h.question(ctx, pctx, m, id)
-	h.asked(ctx, m)
-	answer, err := h.c.Chat.Ask(pctx, id, q, chat.Watch{
-		Plan: func(plan string) { cards = append(cards, card{plan, h.propose(pctx, m, plan)}) },
-		Step: func(s chat.Step) { doing.set(s, h.words(ctx, s)) },
+	stop := h.follow(m, m.at.Note, doing)
+	answer, err := h.answer(ctx, pctx, m, id, chat.Watch{
+		Plan: func(plan string) {
+			if m.at.has(plan) {
+				return
+			}
+			m.at.Cards = append(m.at.Cards, card{plan, h.propose(pctx, m, plan)})
+			h.keep(ctx, m)
+		},
+		Step: func(s chat.Step) {
+			if !m.at.Begun {
+				m.at.Begun = true
+				h.keep(ctx, m)
+			}
+			doing.set(s, h.words(ctx, s))
+		},
 	})
 	stop()
+	if err != nil && left() {
+		return false
+	}
 	// What follows is posted also when the work ran out of time.
 	ctx, pctx = context.WithoutCancel(ctx), context.WithoutCancel(pctx)
 	var notes []string
 	if answer.ImagesByPath {
 		notes = append(notes, "The model cannot see images, so it opened them as files.")
 	}
-	for _, c := range cards {
+	for _, c := range m.at.Cards {
 		// A change decided in the browser meanwhile has no buttons any more;
 		// one whose card could not be posted is named with the answer.
-		if !h.settle(pctx, m, c.plan, c.ts) && c.ts == "" {
-			notes = append(notes, h.waits(c.plan))
+		if !h.settle(pctx, m, c.Plan, c.TS) && c.TS == "" {
+			notes = append(notes, h.waits(c.Plan))
 		}
 	}
 	rctx, cancel := context.WithTimeout(ctx, replyTimeout)
 	defer cancel()
 	say := func(what message, instead string) {
 		if h.post(rctx, m, what) == "" {
-			h.update(ctx, m, *note, message{text: instead})
-			*note = ""
+			h.update(ctx, m, m.at.Note, message{text: instead})
+			m.at.Note = ""
 		}
 	}
 	failed := func(why string) {
@@ -110,11 +125,14 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *
 	switch {
 	case errors.As(err, &d):
 		failed(d.Error())
-		return
+		return true
+	case errors.Is(err, chat.ErrNotAsked):
+		failed("I lost track of this message while answering it. Look in the chat, or send it again.")
+		return true
 	case err != nil && answer.Text == "":
 		slog.Warn("slack.turn_failed", "person", m.Person, "err", err)
 		failed("The answer did not finish.")
-		return
+		return true
 	case err != nil:
 		slog.Warn("slack.turn_failed", "person", m.Person, "err", err)
 		notes = append(notes, "The answer did not finish.")
@@ -127,13 +145,14 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message, note *
 			say(answerMessage(text, notes, []string{chatLink}), "I have an answer but could not post it here. "+chatLink)
 		}
 		h.ask(rctx, m, answer.Question)
-		return
+		return true
 	}
 	if text == "" {
 		text = "(No text in the answer.)"
 	}
 	say(answerMessage(text, notes, []string{chatLink}),
 		strings.Join(append([]string{"I have an answer but could not post it here. " + chatLink}, notes...), "\n\n"))
+	return true
 }
 
 // filesIntro starts the lines on a message's files; fileRoom is the most

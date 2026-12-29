@@ -114,3 +114,34 @@ func TestAnUnfinishedSlackEventIsTakenAgain(t *testing.T) {
 		t.Fatalf("done event taken again: %v, %v", first, err)
 	}
 }
+
+// A holder that stops hands its event on: it is claimed at once, with what
+// the holder kept of its work, and the try given up does not count. One
+// that no longer holds it changes nothing.
+func TestAReleasedSlackEventIsTakenAtOnceWithItsProgress(t *testing.T) {
+	t.Parallel()
+	ev := storetest.New(t).SlackEvents()
+	now := time.Now()
+	holder, _, err := ev.Take(ctx, "Ev0001", []byte("body"), now, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for who, progress := range map[string]string{holder: "half way", "someone else": "wrong"} {
+		if err := ev.Keep(ctx, "Ev0001", who, []byte(progress)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ev.Release(ctx, "Ev0001", "someone else"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ev.Claim(ctx, now, time.Minute, 10); err != nil || len(got) != 0 {
+		t.Fatalf("released by another: %+v, %v", got, err)
+	}
+	if err := ev.Release(ctx, "Ev0001", holder); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ev.Claim(ctx, now, time.Minute, 10)
+	if err != nil || len(got) != 1 || string(got[0].Progress) != "half way" || got[0].Tries != 1 {
+		t.Fatalf("claimed %+v, %v; want it at once, on its first try, half way", got, err)
+	}
+}

@@ -94,6 +94,10 @@ type Message struct {
 	// event is the id of the event it came in, and holder the token this
 	// gateway holds it by (slack_events).
 	event, holder string
+	// asked is set when its question went to the chat before this gateway
+	// took it up, and at is how far the work on it came.
+	asked bool
+	at    *progress
 }
 
 // Config wires a Handler.
@@ -153,6 +157,10 @@ type Handler struct {
 	line line
 	// notes is how many notes are kept up to date now (follow).
 	notes atomic.Int64
+	// working ends, by stop, when the gateway stops: the work under way is
+	// then left to the next one.
+	working context.Context
+	stop    context.CancelFunc
 }
 
 // New returns the Handler over c.
@@ -178,7 +186,9 @@ func New(c Config) *Handler {
 	if c.RetryWait == 0 {
 		c.RetryWait = time.Second
 	}
+	working, stop := context.WithCancel(context.Background())
 	return &Handler{
+		working: working, stop: stop,
 		c: c, api: &client{base: c.SlackAPI, http: c.HTTP, wait: c.RetryWait},
 		keys: &secretFiles{signingFile: c.SigningSecretFile, tokenFile: c.BotTokenFile, now: c.Now},
 	}
@@ -273,10 +283,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // How the events taken are kept: each is held for holdFor at a time while
 // its gateway works on it, renewed every holdFor/4; Run looks every
 // resumeEvery for one whose hold ran out, and gives up on one tried
-// maxEventTries times, which the sender is told.
+// maxEventTries times, which the sender is told. A gateway that stops gives
+// up its holds at once, taking at most drainFor.
 const (
-	holdFor       = 2 * time.Minute
-	resumeEvery   = time.Minute
+	holdFor       = 30 * time.Second
+	resumeEvery   = 5 * time.Second
+	drainFor      = 8 * time.Second
 	maxEventTries = 3
 )
 
@@ -290,8 +302,12 @@ const (
 // works on it as its turn comes, holding its event until it is done. Its
 // place is taken before taken is called (Slack answered), so a
 // conversation's messages run in the order they came. A hold that is lost
-// (another gateway took the event up) ends the work.
+// (another gateway took the event up) ends the work, and so does this
+// gateway's stop, which hands the event on.
 func (h *Handler) start(m Message, user string, taken func()) {
+	if m.at == nil {
+		m.at = &progress{}
+	}
 	place, ok := h.line.join(user, m.conversation())
 	taken()
 	h.wg.Go(func() {
@@ -300,15 +316,20 @@ func (h *Handler) start(m Message, user string, taken func()) {
 		}
 		ctx, stop := h.hold(m)
 		defer stop()
-		h.handle(ctx, m, user, place)
-		h.done(m)
+		if h.handle(ctx, m, user, place) {
+			h.done(m)
+			return
+		}
+		if err := h.c.DB.SlackEvents().Release(context.Background(), m.event, m.holder); err != nil {
+			slog.Error("slack.event_record", "err", err)
+		}
 	})
 }
 
 // hold keeps m's event this gateway's while the context it returns lasts:
 // until the func is called, or the hold is lost.
 func (h *Handler) hold(m Message) (context.Context, func()) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(h.working)
 	go func() {
 		t := time.NewTicker(holdFor / 4)
 		defer t.Stop()
@@ -348,17 +369,20 @@ func (h *Handler) done(m Message) {
 	}
 }
 
-// Run takes up, every minute until ctx ends, the events a gateway took and
-// did not finish: one stopped while it worked on them.
+// Run takes up, at once and every resumeEvery until ctx ends, the events a
+// gateway took and did not finish: one stopped while it worked on them.
+// Then it hands on the events this gateway works on, and returns.
 func (h *Handler) Run(ctx context.Context) {
 	if !h.c.Enabled || h.c.DB == nil {
 		return
 	}
+	h.Resume(ctx)
 	t := time.NewTicker(resumeEvery)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
+			h.drain()
 			return
 		case <-t.C:
 			h.Resume(ctx)
@@ -366,9 +390,26 @@ func (h *Handler) Run(ctx context.Context) {
 	}
 }
 
-// Resume takes up the events whose hold ran out before they were done, as
-// they were delivered. One whose question went to the chat already, or one
-// tried too often, is not run again: its sender is told.
+// drain ends the work under way, but for answers being posted, and waits
+// until each event is done or handed on.
+func (h *Handler) drain() {
+	h.stop()
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		h.wg.Wait()
+	}()
+	select {
+	case <-ended:
+	case <-time.After(drainFor):
+		slog.Warn("slack.drain_cut_short")
+	}
+}
+
+// Resume takes up the events whose hold ran out before they were done,
+// where the work on them was left. The answer to a question that went to
+// the chat already is read there. One tried too often is not run again:
+// its sender is told.
 func (h *Handler) Resume(ctx context.Context) {
 	evs, err := h.c.DB.SlackEvents().Claim(ctx, h.c.Now(), holdFor, maxTurns)
 	if err != nil {
@@ -380,16 +421,17 @@ func (h *Handler) Resume(ctx context.Context) {
 		if ok {
 			m, ok = h.message(env)
 		}
-		m.event, m.holder = ev.ID, ev.Holder
+		m.event, m.holder, m.asked, m.at = ev.ID, ev.Holder, ev.Asked, progressOf(ev.Progress)
 		tell := ""
 		switch {
 		case !ok:
 			h.done(m)
 			continue
-		case ev.Asked:
-			tell = askedBefore
 		case ev.Tries > maxEventTries:
 			tell = triedTooOften
+		case ev.Asked && m.from.channel != "" && m.at.Thread == "":
+			// Asked by a version that kept no thread: where is not known.
+			tell = askedBefore
 		default:
 			h.start(m, env.Event.User, func() {})
 			continue
@@ -404,13 +446,30 @@ func (h *Handler) Resume(ctx context.Context) {
 
 // giveUp tells the Slack user user why m is not answered.
 func (h *Handler) giveUp(ctx context.Context, m Message, user, why string) {
-	if m.from.channel != "" {
-		var ok bool
-		if m, ok = h.toDirect(ctx, m, user); !ok {
-			return
-		}
+	m, ok := h.direct(ctx, m, user)
+	if !ok {
+		return
 	}
 	h.reply(ctx, m, why)
+	h.unpost(ctx, m, m.at.Note)
+}
+
+// direct is m in the person's direct messages, where it is answered: a
+// mention is moved there once (toDirect).
+func (h *Handler) direct(ctx context.Context, m Message, user string) (Message, bool) {
+	if m.from.channel == "" {
+		return m, true
+	}
+	if m.at.Thread != "" {
+		m.Channel, m.ThreadTS = m.at.Channel, m.at.Thread
+		return m, true
+	}
+	m, ok := h.toDirect(ctx, m, user)
+	if ok {
+		m.at.Channel, m.at.Thread = m.Channel, m.ThreadTS
+		h.keep(ctx, m)
+	}
+	return m, ok
 }
 
 // verified is the body of a request Slack signed; else it is answered, and
@@ -546,38 +605,49 @@ func (m Message) conversation() string {
 // asked as them once its turn comes (place; nil when too many of theirs
 // wait); anyone it does not find is told how to connect. Who sent it is
 // looked up again after a wait: they may have disconnected meanwhile.
-// WorkTimeout bounds the work, not the wait.
-func (h *Handler) handle(ctx context.Context, m Message, user string, place *place) {
-	if m.from.channel != "" {
-		var ok bool
-		if m, ok = h.toDirect(ctx, m, user); !ok {
-			return
-		}
+// WorkTimeout bounds the work, not the wait. False when ctx ended before m
+// was dealt with: its event is then to be handed on.
+func (h *Handler) handle(ctx context.Context, m Message, user string, place *place) bool {
+	m, ok := h.direct(ctx, m, user)
+	if !ok {
+		return ctx.Err() == nil
 	}
 	c, person, ok := h.known(ctx, m, user)
 	if !ok {
-		return
+		return ctx.Err() == nil
 	}
 	if place == nil {
 		h.reply(ctx, m, escape(fmt.Sprintf("You have %d messages waiting already. Send this one again when some are answered.", maxWaiting)))
-		return
+		return ctx.Err() == nil
 	}
-	note := ""
 	select {
 	case <-place.start:
 	default:
-		note = h.reply(ctx, m, upNext)
-		<-place.start
+		if m.at.Note == "" {
+			m.at.Note = h.reply(ctx, m, upNext)
+			h.keep(ctx, m)
+		}
+		select {
+		case <-place.start:
+		case <-ctx.Done():
+			return false
+		}
 		if c, person, ok = h.known(ctx, m, user); !ok {
-			h.unpost(ctx, m, note)
-			return
+			if ctx.Err() != nil {
+				return false
+			}
+			h.unpost(ctx, m, m.at.Note)
+			return true
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, h.c.WorkTimeout)
 	defer cancel()
 	m.Person, m.user = person, user
-	h.turn(ctx, c, m, &note)
-	h.unpost(ctx, m, note)
+	if !h.turn(ctx, c, m) {
+		return false
+	}
+	h.unpost(ctx, m, m.at.Note)
+	return true
 }
 
 // known is the Slack connector and the person who sent m as the Slack user

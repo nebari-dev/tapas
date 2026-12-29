@@ -639,6 +639,7 @@ type SlackEvent struct {
 	Tries     int64
 	AskedAt   dbtime.NullTime
 	DoneAt    dbtime.NullTime
+	Progress  string
 }
 
 type StorageSetting struct {

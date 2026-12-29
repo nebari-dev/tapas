@@ -1,6 +1,8 @@
 package slackbot_test
 
 import (
+	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -8,27 +10,132 @@ import (
 	"unicode/utf8"
 
 	"github.com/nebari-dev/javo/internal/chatbridge"
+	"github.com/nebari-dev/javo/internal/gateway/chat"
+	"github.com/nebari-dev/javo/internal/gateway/slackbot"
 )
 
-// An event whose question already went to the chat before its gateway
-// stopped is not asked again: the sender is told it may be answered only
-// in part.
-func TestAnAskedEventIsNotAskedAgain(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, nil)
+// left is alice's message, taken by a gateway that crashed an hour ago;
+// asked when its question went to the chat, with progress kept.
+func left(f *fixture, asked bool, progress string) {
+	f.t.Helper()
 	ev := f.db.SlackEvents()
 	holder, _, err := ev.Take(ctx, "Ev0001", []byte(dm("Ev0001", "T0001", "U0001", "stop sales", nil)), f.now.Add(-time.Hour), time.Minute)
+	if err == nil && asked {
+		err = ev.Asked(ctx, "Ev0001", holder, f.now.Add(-time.Hour))
+	}
+	if err == nil {
+		err = ev.Keep(ctx, "Ev0001", holder, []byte(progress))
+	}
 	if err != nil {
-		t.Fatal(err)
+		f.t.Fatal(err)
 	}
-	if err := ev.Asked(ctx, "Ev0001", holder, f.now.Add(-time.Hour)); err != nil {
-		t.Fatal(err)
+}
+
+// A question that went to the chat before its gateway stopped is not asked
+// again: its answer is read from the chat and posted, in place of the note
+// the first gateway posted.
+func TestAnAskedEventIsAnsweredAfterARestart(t *testing.T) {
+	t.Parallel()
+	for name, progress := range map[string]string{
+		"kept":                    `{"note":"ts-old","question":"q1","begun":true}`,
+		"by a version before":     "",
+		"kept by a newer version": `{"note":"ts-old","question":"q1","begun":true,"more":1}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, nil)
+			f.late = chat.Answer{Text: "Sales is stopped."}
+			left(f, true, progress)
+			f.h.Resume(ctx)
+			f.h.Wait()
+			if _, ran := f.got(); len(ran) != 0 || len(f.rejoined) != 1 || f.count("Sales is stopped.") != 1 {
+				t.Fatalf("asked %+v, rejoined %q, posts %+v", ran, f.rejoined, f.posts)
+			}
+			if progress != "" && (!slices.Equal(f.deleted, []string{"ts-old"}) || f.rejoined[0] != "q1") {
+				t.Fatalf("took back %q, rejoined %q", f.deleted, f.rejoined)
+			}
+		})
 	}
-	f.h.Resume(ctx)
-	f.h.Wait()
-	if _, ran := f.got(); len(ran) != 0 || f.count("I stopped while answering this message") != 1 {
-		posts, _ := f.got()
-		t.Fatalf("ran %+v, posted %+v", ran, posts)
+}
+
+// A question marked as asked that never reached the chat is asked; one the
+// agent began on is not, whatever the conversation says.
+func TestAQuestionThatNeverArrivedIsAsked(t *testing.T) {
+	t.Parallel()
+	for progress, asks := range map[string]int{`{"question":"q1"}`: 1, `{"question":"q1","begun":true}`: 0} {
+		f := newFixture(t, nil)
+		f.lateErr = chat.ErrNotAsked
+		left(f, true, progress)
+		f.h.Resume(ctx)
+		f.h.Wait()
+		if _, ran := f.got(); len(ran) != asks || f.count("Done.") != asks || f.count("I lost track of this message") != 1-asks {
+			t.Fatalf("%s: asked %+v, posts %+v", progress, ran, f.posts)
+		}
+	}
+}
+
+// A gateway stopped while the agent answers says nothing and hands the
+// message on: the next one finishes it as it starts, with the same note,
+// without a second card for the same change.
+func TestARestartInTheMiddleOfAnAnswerIsNotSeen(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.hold, f.plans, f.steps = make(chan struct{}), []string{"p1"}, []chat.Step{{Tool: "bash"}}
+	stopping, stop := context.WithCancel(ctx)
+	ended := make(chan struct{})
+	go func() { defer close(ended); f.h.Run(stopping) }()
+	f.deliver(dm("Ev0001", "T0001", "U0001", "stop sales", nil), map[string]string{"wait": "no"})
+	f.eventually(func() bool { return len(f.ran) == 1 && len(f.posts) == 2 })
+	stop()
+	<-ended
+	before, _ := f.got()
+	if len(before) != 2 || len(f.deleted) != 0 {
+		t.Fatalf("on its way out it posted %+v, took back %q", before, f.deleted)
+	}
+
+	f.late = chat.Answer{Text: "Sales is stopped."}
+	next := slackbot.New(f.config)
+	next.Resume(ctx)
+	next.Wait()
+	after, ran := f.got()
+	if len(ran) != 1 || len(after) != 3 || f.count("Sales is stopped.") != 1 || !slices.Equal(f.rejoined, []string{chat.Question{Text: "stop sales"}.Digest()}) || !slices.Equal(f.deleted, []string{"ts-1"}) {
+		t.Fatalf("asked %d times, posts %+v, rejoined %q, took back %q", len(ran), after, f.rejoined, f.deleted)
+	}
+}
+
+// A mention picked up again is answered in the thread the first gateway
+// opened for it.
+func TestAMentionKeepsItsThreadAcrossARestart(t *testing.T) {
+	t.Parallel()
+	f := inChannel(t)
+	f.hold = make(chan struct{})
+	stopping, stop := context.WithCancel(ctx)
+	ended := make(chan struct{})
+	go func() { defer close(ended); f.h.Run(stopping) }()
+	f.deliver(mentioned("U0001", "<@U0BOT> stop sales", nil), map[string]string{"wait": "no"})
+	f.eventually(func() bool { return len(f.ran) == 1 })
+	stop()
+	<-ended
+	f.late = chat.Answer{Text: "Sales is stopped."}
+	next := slackbot.New(f.config)
+	next.Resume(ctx)
+	next.Wait()
+	posts, _ := f.got()
+	last := posts[len(posts)-1]
+	if f.count("About ") != 1 || !strings.Contains(last.Text, "Sales is stopped.") || last.Thread != posts[1].Thread || last.Thread == "" {
+		t.Fatalf("posts %+v", posts)
+	}
+}
+
+// When the connection to the agent breaks while it answers, the answer is
+// read again; the person sees only the answer.
+func TestABrokenConnectionToTheAgentIsNotSeen(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.err, f.answer, f.late = chat.ErrReplyBroken, chat.Answer{Text: "Sal"}, chat.Answer{Text: "Sales is stopped."}
+	f.deliver(dm("Ev0001", "T0001", "U0001", "stop sales", nil), nil)
+	if f.count("Sales is stopped.") != 1 || f.count("The answer did not finish.") != 0 || len(f.rejoined) != 1 {
+		t.Fatalf("posts %+v", f.posts)
 	}
 }
 

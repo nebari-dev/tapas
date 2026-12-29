@@ -57,7 +57,7 @@ func (q *Queries) ClaimSlackEvent(ctx context.Context, arg ClaimSlackEventParams
 }
 
 const finishSlackEvent = `-- name: FinishSlackEvent :execrows
-UPDATE slack_events SET done_at = $1, payload = '' WHERE event_id = $2 AND holder = $3 AND done_at IS NULL
+UPDATE slack_events SET done_at = $1, payload = '', progress = '' WHERE event_id = $2 AND holder = $3 AND done_at IS NULL
 `
 
 type FinishSlackEventParams struct {
@@ -118,6 +118,42 @@ func (q *Queries) InsertSlackEvent(ctx context.Context, arg InsertSlackEventPara
 	return result.RowsAffected()
 }
 
+const keepSlackEvent = `-- name: KeepSlackEvent :execrows
+UPDATE slack_events SET progress = $1 WHERE event_id = $2 AND holder = $3 AND done_at IS NULL
+`
+
+type KeepSlackEventParams struct {
+	Progress string
+	EventID  string
+	Holder   string
+}
+
+func (q *Queries) KeepSlackEvent(ctx context.Context, arg KeepSlackEventParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, keepSlackEvent, arg.Progress, arg.EventID, arg.Holder)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const releaseSlackEvent = `-- name: ReleaseSlackEvent :execrows
+UPDATE slack_events SET held_until = $1, tries = tries - 1 WHERE event_id = $2 AND holder = $3 AND done_at IS NULL
+`
+
+type ReleaseSlackEventParams struct {
+	HeldUntil dbtime.Time
+	EventID   string
+	Holder    string
+}
+
+func (q *Queries) ReleaseSlackEvent(ctx context.Context, arg ReleaseSlackEventParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, releaseSlackEvent, arg.HeldUntil, arg.EventID, arg.Holder)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const sweepSlackEvents = `-- name: SweepSlackEvents :execrows
 DELETE FROM slack_events WHERE taken_at < $1
 `
@@ -131,7 +167,7 @@ func (q *Queries) SweepSlackEvents(ctx context.Context, takenAt dbtime.Time) (in
 }
 
 const unheldSlackEvents = `-- name: UnheldSlackEvents :many
-SELECT event_id, payload, held_until, holder, tries, asked_at FROM slack_events
+SELECT event_id, payload, held_until, holder, tries, asked_at, progress FROM slack_events
 WHERE done_at IS NULL AND held_until < $1 ORDER BY taken_at LIMIT $2
 `
 
@@ -147,6 +183,7 @@ type UnheldSlackEventsRow struct {
 	Holder    string
 	Tries     int64
 	AskedAt   dbtime.NullTime
+	Progress  string
 }
 
 func (q *Queries) UnheldSlackEvents(ctx context.Context, arg UnheldSlackEventsParams) ([]UnheldSlackEventsRow, error) {
@@ -165,6 +202,7 @@ func (q *Queries) UnheldSlackEvents(ctx context.Context, arg UnheldSlackEventsPa
 			&i.Holder,
 			&i.Tries,
 			&i.AskedAt,
+			&i.Progress,
 		); err != nil {
 			return nil, err
 		}
