@@ -163,6 +163,20 @@ func TestAQuestionHandedOverSurvivesARestart(t *testing.T) {
 	}
 }
 
+// What the answer took is put together over the gateways that worked on it.
+func TestWhatAnAnswerTookSurvivesARestart(t *testing.T) {
+	t.Parallel()
+	f := inChannel(t)
+	left(f, true, `{"public":true,"channel":"D0001","thread":"ts-8","notice":"ts-7","used":["Slack"]}`, mentioned("U0001", "<@U0BOT> how?", nil))
+	f.late = chat.Answer{Text: "The policy."}
+	f.used(chat.Use{Own: chat.UsesFiles})
+	f.h.Resume(ctx)
+	f.h.Wait()
+	if want := "ts-7 " + inDM("ts-8") + "needs Slack and file access."; !slices.Contains(f.updates, want) {
+		t.Errorf("updates %q, want %q", f.updates, want)
+	}
+}
+
 // When the connection to the agent breaks while it answers, the answer is
 // read again; the person sees only the answer.
 func TestABrokenConnectionToTheAgentIsNotSeen(t *testing.T) {

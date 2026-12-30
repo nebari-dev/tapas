@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/store"
 )
 
@@ -90,10 +91,10 @@ func (h *Handler) toDirect(ctx context.Context, m Message, user string) (Message
 	}
 	why := m.at.Why
 	if why == "" {
-		why = needs[""]
+		why = whyOwn
 	}
 	notice := tell(h.inDirect(ctx, m, why))
-	if why == needs[""] || why == needs["connected_account"] {
+	if why == whyOwn {
 		m.at.Notice = notice
 	}
 	return m, true
@@ -113,29 +114,50 @@ func (h *Handler) inDirect(ctx context.Context, m Message, why string) string {
 	return where + ": " + why + "."
 }
 
-// uses has the channel m was asked in read which connector the answer in
-// private takes, once the agent calls the first: its name and the tool's as
-// Tapas lists them, never as the agent spelled them, for others read it.
-func (h *Handler) uses(ctx context.Context, m Message, slug, tool string) {
-	if m.at.Notice == "" {
+// maxUsed is how many private things the channel reads an answer took.
+const maxUsed = 3
+
+// uses keeps, for the channel m was asked in, that the answer in private took
+// u: a connector by the name its admin gave it, when it is on and the person
+// in pctx may use it, for others read it and u is the agent's word.
+func (h *Handler) uses(ctx, pctx context.Context, m Message, u chat.Use) {
+	if m.at.Notice == "" || len(m.at.Used) >= maxUsed {
 		return
 	}
-	c, err := h.c.DB.Connectors().BySlug(ctx, slug)
-	if err != nil || !c.Enabled {
+	used := u.Own
+	if u.Connector != "" {
+		c, err := h.c.DB.Connectors().BySlug(ctx, u.Connector)
+		if err != nil || !h.mayUse(pctx, c) {
+			return
+		}
+		used = c.Name
+	}
+	if !slices.Contains(m.at.Used, used) {
+		m.at.Used = append(m.at.Used, used)
+		h.keep(ctx, m)
+	}
+}
+
+// tellUsed has the post in the channel m was asked in say what the answer
+// took, once it is there: an agent looks in one place and answers from
+// another, so before that no one thing is the reason. With nothing known it
+// stays as it is.
+func (h *Handler) tellUsed(ctx context.Context, m Message) {
+	if m.at.Notice == "" || len(m.at.Used) == 0 {
 		return
 	}
-	why := "needs " + escape(quiet(c.Name))
-	if slices.ContainsFunc(c.Tools, func(t store.ConnectorTool) bool { return t.Name == tool }) {
-		why += " (" + escape(quiet(strings.ReplaceAll(tool, "_", " "))) + ")"
+	// By name: the order of use would tell more of the answer.
+	used := slices.Sorted(slices.Values(m.at.Used))
+	last := len(used) - 1
+	list := used[last]
+	if last > 0 {
+		list = strings.Join(used[:last], ", ") + " and " + list
 	}
-	notice := m.at.Notice
-	m.at.Notice = ""
-	h.keep(ctx, m)
 	// The answer does not wait for it, nor does it end with the answer.
 	h.wg.Go(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyTimeout)
 		defer cancel()
-		h.update(ctx, m.open(), notice, message{text: h.inDirect(ctx, m, why)})
+		h.update(ctx, m.open(), m.at.Notice, message{text: h.inDirect(ctx, m, "needs "+escape(quiet(list))+" access")})
 	})
 }
 

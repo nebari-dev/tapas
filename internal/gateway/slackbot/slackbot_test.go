@@ -136,8 +136,8 @@ type fixture struct {
 	stages []chat.Stage
 	// stuck keeps Slack's answers on a path back until it is closed.
 	stuck map[string]chan struct{}
-	// uses are the connectors' tools it calls after those.
-	uses [][2]string
+	// uses are the private things it uses after those.
+	uses []chat.Use
 	// alice and bob are the people's names.
 	alice, bob string
 	// open answers a mention in the channel with openAnswer; without it the
@@ -213,7 +213,7 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 			c.f.mu.Lock()
 		}
 		if !c.f.open {
-			return chat.Answer{Private: true, Needs: "calendar"}, nil
+			return chat.Answer{Private: true}, nil
 		}
 		return c.f.openAnswer, c.f.openErr
 	}
@@ -240,7 +240,7 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 		w.Step(s)
 	}
 	for _, u := range c.f.uses {
-		w.Uses(u[0], u[1])
+		w.Uses(u)
 	}
 	if hold != nil {
 		select {
@@ -261,9 +261,12 @@ func (c fakeChat) Rejoin(ctx context.Context, _, question string, w chat.Watch) 
 		return c.f.here.answer, c.f.here.err
 	}
 	c.f.rejoined = append(c.f.rejoined, question)
-	plans := c.f.plans
+	plans, uses := c.f.plans, c.f.uses
 	answer, err := next(&c.f.lates, c.f.late, c.f.lateErr)
 	c.f.mu.Unlock()
+	for _, u := range uses {
+		w.Uses(u)
+	}
 	for _, plan := range plans {
 		w.Plan(plan)
 	}
@@ -1349,9 +1352,12 @@ func inDM(ts string) string {
 // askedIn is what the person's agent is told of a mention: where it was sent
 // and how it came to the agent, whose answer the channel may read.
 const askedIn = "\n\nI asked this in the Slack channel with the id C0001. The app passed it on to you, as you have my access. " +
-	"Its note there, \"Replying in DM\", announces the answer you give now; no answer failed. " +
-	"My question is whole as it is here: read that channel only if I ask about it. " +
+	"Its note there, \"Replying in DM\", announces the answer you give now." + noneFailed +
+	" My question is the text at the top, whole as it is: read that channel only if I ask about it. " +
 	"I see your answer first and may share it there as it is, so do not say in it how the question reached you."
+
+// noneFailed is told only where the agent in the channel handed it over.
+const noneFailed = " No answer to it failed before."
 
 func mentioned(user, text string, extra map[string]any) string {
 	ev := map[string]any{"type": "app_mention", "channel": "C0001", "channel_type": ""}
@@ -1377,7 +1383,7 @@ func TestAMentionIsAnsweredPrivatelyWithItsThread(t *testing.T) {
 	if len(posts) != 6 || posts[0].Channel != "C0001" || !slices.Contains(f.deleted, "ts-1") {
 		t.Fatalf("posted %+v, deleted %v", posts, f.deleted)
 	}
-	if p := posts[2]; p.Channel != "C0001" || p.Thread != "1700000000.000010" || p.Text != inDM("ts-2")+"needs connector access." {
+	if p := posts[2]; p.Channel != "C0001" || p.Thread != "1700000000.000010" || p.Text != inDM("ts-2")+"uses your own access." {
 		t.Errorf("told the channel %+v", p)
 	}
 	posts = slices.Delete(posts[1:], 1, 2)
@@ -1438,7 +1444,7 @@ func TestAMentionInAThreadThatCannotBeRead(t *testing.T) {
 	f := inChannel(t)
 	f.api["/conversations.replies"] = `{"ok":false,"error":"missing_scope"}`
 	f.deliver(mentioned("U0001", "<@U0BOT> why?", map[string]any{"thread_ts": "1700000000.000010"}), nil)
-	if _, ran := f.got(); len(ran) != 1 || ran[0].Text != "why?"+askedIn || f.count("I could not read that thread") != 1 {
+	if _, ran := f.got(); len(ran) != 1 || ran[0].Text != "why?"+strings.Replace(askedIn, noneFailed, "", 1) || f.count("I could not read that thread") != 1 {
 		t.Fatalf("ran %+v", ran)
 	}
 }

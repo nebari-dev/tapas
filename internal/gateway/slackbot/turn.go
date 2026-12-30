@@ -120,7 +120,7 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 			give.waiting.Store(s.Waiting)
 		},
 		Stage: doing.stage,
-		Uses:  func(connector, tool string) { h.uses(ctx, m, connector, tool) },
+		Uses:  func(u chat.Use) { h.uses(ctx, pctx, m, u) },
 	})
 	gave := give.end()
 	stop()
@@ -132,6 +132,7 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	if err == nil {
 		h.forget(ctx, m, id, given)
 	}
+	h.tellUsed(ctx, m)
 	h.proposeRest(pctx, m)
 	var notes []string
 	if answer.ImagesByPath {
@@ -233,27 +234,34 @@ const nothingToRead = "Your message had no words or files I could read. Tell me 
 
 // passedOn ends what a mention asks the person's agent. Without it the agent
 // went to read the channel, took the app's own note there for an answer that
-// had failed, and said so in an answer that was then shared.
-const passedOn = ". The app passed it on to you, as you have my access. " +
-	"Its note there, \"Replying in DM\", announces the answer you give now; no answer failed. " +
-	"My question is whole as it is here: read that channel only if I ask about it. " +
-	"I see your answer first and may share it there as it is, so do not say in it how the question reached you."
+// had failed, and said so in an answer that was then shared. noneFailed is in
+// it only when the agent there handed the question over (whyOwn).
+const (
+	passedOn = ". The app passed it on to you, as you have my access. " +
+		"Its note there, \"Replying in DM\", announces the answer you give now."
+	noneFailed = " No answer to it failed before."
+	isWhole    = " My question is the text at the top, whole as it is: read that channel only if I ask about it. " +
+		"I see your answer first and may share it there as it is, so do not say in it how the question reached you."
+)
 
 // question is what m asks the chat, in the conversation id of the person
 // whose context is pctx: its words, the thread it was asked in, the channel's
 // id (for what the agent is asked to do there, chat.PostTool) and how it was
-// passed on, and every
-// file sent with it or shared in that thread, saved in their home as the
-// browser's uploads are. What Slack heard in the sender's own files, and
-// any file that could not be used, they are told. The files of earlier
-// messages that could not be saved then are tried again (retry.go). saved are
-// all that were saved now. doing says what it waits on.
+// passed on, and every file sent with it or shared in that thread, saved in
+// their home as the browser's uploads are. What Slack heard in the sender's
+// own files, and any file that could not be used, they are told. The files of
+// earlier messages that could not be saved then are tried again (retry.go).
+// saved are all that were saved now. doing says what it waits on.
 func (h *Handler) question(ctx, pctx context.Context, m Message, id string, doing *status) (q chat.Question, saved []found) {
 	text, shared := h.withThread(ctx, m)
 	where, asked := m.Channel, ""
 	if m.from.channel != "" {
 		where = m.from.channel
 		asked = "\n\nI asked this in the Slack channel with the id " + where + passedOn
+		if m.at.Why == whyOwn {
+			asked += noneFailed
+		}
+		asked += isWhole
 	}
 	var list []found
 	for _, f := range m.files {

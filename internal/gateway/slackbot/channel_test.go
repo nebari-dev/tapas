@@ -117,7 +117,7 @@ func TestTheNoteSaysThatTheChannelsComputerStarts(t *testing.T) {
 func TestAPlainQuestionStartsNoPod(t *testing.T) {
 	t.Parallel()
 	for name, answer := range map[string]chat.Answer{
-		"answered": {Text: "It runs apps."}, "private": {Private: true, Needs: "calendar"}, "both": {Private: true, Here: true},
+		"answered": {Text: "It runs apps."}, "private": {Private: true}, "both": {Private: true, Here: true},
 	} {
 		f := workingHere(t)
 		f.openAnswer = answer
@@ -140,7 +140,7 @@ func TestWhatTheChannelsAgentCannotDoIsAnsweredInPrivate(t *testing.T) {
 	}{
 		"cannot start":    {func(f *fixture) { f.here.noStart = problem.New(409, "No machine has room") }, "could not start here", "No machine has room"},
 		"fails to start":  {func(f *fixture) { f.here.noStart = errors.New("dial 10.0.0.1") }, "could not start here", ""},
-		"needs their own": {func(f *fixture) { f.here.answer = chat.Answer{Private: true, Needs: "files", Text: "Dana earns 10"} }, "needs file access", ""},
+		"needs their own": {func(f *fixture) { f.here.answer = chat.Answer{Private: true, Text: "Dana earns 10"} }, "uses your own access", ""},
 		"closed":          {func(f *fixture) { f.here.err = errors.New("closed") }, "could not answer here", ""},
 		"a change":        {func(f *fixture) { f.here.answer.Plans = []string{"p-1"} }, "changes are made with your account", ""},
 	} {
