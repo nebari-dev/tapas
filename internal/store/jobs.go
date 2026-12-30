@@ -11,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/nebari-dev/javo/internal/deliver"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 	"github.com/nebari-dev/javo/internal/store/sqlcgen"
@@ -520,7 +521,7 @@ func (j *Jobs) RequestCancel(ctx context.Context, actor model.Actor, runID strin
 func (j *Jobs) RecordRun(ctx context.Context, run model.Run) (model.Run, error) {
 	var out model.Run
 	err := j.s.inTx(ctx, func(q *sqlcgen.Queries) error {
-		added := false
+		added, before := false, ""
 		if run.ID == "" {
 			var err error
 			if added, err = addRun(ctx, q, &run); err != nil {
@@ -532,6 +533,7 @@ func (j *Jobs) RecordRun(ctx context.Context, run model.Run) (model.Run, error) 
 			if err != nil {
 				return err
 			}
+			before = stored.Outcome
 			mergeRun(&run, stored)
 			outputs, err := marshal(run.Outputs, "[]")
 			if err != nil {
@@ -550,10 +552,33 @@ func (j *Jobs) RecordRun(ctx context.Context, run model.Run) (model.Run, error) 
 			}
 		}
 		var err error
-		out, err = readRun(ctx, q, run.ID)
-		return err
+		if out, err = readRun(ctx, q, run.ID); err != nil {
+			return err
+		}
+		if out.Outcome == model.RunOutcomeSucceeded && before != model.RunOutcomeSucceeded {
+			return tellSucceeded(ctx, q, out)
+		}
+		return nil
 	})
 	return out, err
+}
+
+// tellSucceeded tells the owner of run's job that it succeeded, when the
+// job asks for that (spec.notify.onSuccess).
+func tellSucceeded(ctx context.Context, q *sqlcgen.Queries, run model.Run) error {
+	job, err := readJob(ctx, q, run.JobID)
+	if err != nil || !job.Spec.Notify.OnSuccess {
+		return err
+	}
+	name := job.Spec.DisplayName
+	if name == "" {
+		name = job.Name
+	}
+	at := run.FinishTime
+	if at.IsZero() {
+		at = now()
+	}
+	return addDelivery(ctx, q, deliver.Notice{Kind: deliver.Info, Item: "run/" + run.ID, Person: job.Owner, Words: name + " succeeded.", Link: "/jobs/" + job.Name + "/runs/" + run.ID}, at)
 }
 
 // mergeRun fills what a report leaves empty (handle, times, output

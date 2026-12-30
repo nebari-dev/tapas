@@ -134,6 +134,7 @@ func TestOldNoticesArePruned(t *testing.T) {
 		t.Fatalf("offered %+v after it was pruned", got)
 	}
 }
+
 // A question with a due date is reminded once, a day before it, through
 // the same outbox; never once it ended or its due date passed, and a
 // question without one is not reminded.
@@ -177,3 +178,47 @@ func TestAQuestionIsRemindedOnceBeforeItIsDue(t *testing.T) {
 	}
 }
 
+// A run that succeeds tells its owner when their job asked for it, once,
+// with a link to the run; a failed run, or a job that did not ask, tells
+// nobody this way.
+func TestASucceededRunTellsTheOwnerWhoAskedForIt(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	alice := personWith(t, db, "alice", "alice@example.com")
+	job := func(name string, onSuccess bool) model.Job {
+		j, err := db.Jobs().Create(ctx, model.Actor{Person: alice.Name}, &model.Job{
+			Namespace: "javo-apps", Name: name, Owner: alice.Name,
+			Spec: model.JobSpec{DisplayName: "Report " + name, Template: "lab", Engine: "command", Command: []string{"run"}, Notify: model.JobNotify{OnSuccess: onSuccess}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return j
+	}
+	record := func(j model.Job, outcome string) model.Run {
+		r, err := db.Jobs().RecordRun(ctx, model.Run{JobID: j.ID, Trigger: "manual", Handle: j.Name + "-1", StartTime: time.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Outcome, r.FinishTime = outcome, time.Now()
+		if r, err = db.Jobs().RecordRun(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		// The controller records a finished run again; it tells once.
+		if _, err := db.Jobs().RecordRun(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	asked := job("asked", true)
+	run := record(asked, model.RunOutcomeSucceeded)
+	record(job("quiet", false), model.RunOutcomeSucceeded)
+	record(job("broken", true), model.RunOutcomeFailed)
+	got := take(t, db.Deliveries().ByEmail(mailGrace), time.Now().Add(mailGrace+time.Second))
+	want := deliver.Notice{Kind: deliver.Info, Item: "run/" + run.ID, Person: alice.Name, To: "alice@example.com",
+		Words: "Report asked succeeded.", Link: "/jobs/asked/runs/" + run.ID}
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("offered %+v, want %+v", got, want)
+	}
+}

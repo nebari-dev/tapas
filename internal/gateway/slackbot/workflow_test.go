@@ -244,3 +244,30 @@ func TestAQuestionIsRemindedInSlackBeforeItIsDue(t *testing.T) {
 		t.Fatalf("posted %+v, last %s", posts, a.raw[len(a.raw)-1])
 	}
 }
+
+// A run of a job whose owner asked to hear of its success tells them in
+// Slack, once, with a link to the run.
+func TestASucceededRunTellsItsOwnerInSlack(t *testing.T) {
+	t.Parallel()
+	a := workflowAsks(t)
+	job, err := a.db.Jobs().Create(ctx, model.Actor{Person: a.alice}, &model.Job{
+		Namespace: "javo-apps", Name: "nightly", Owner: a.alice,
+		Spec: model.JobSpec{DisplayName: "Nightly <report>", Template: "lab", Engine: "command", Command: []string{"run"}, Notify: model.JobNotify{OnSuccess: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := a.db.Jobs().RecordRun(ctx, model.Run{JobID: job.ID, Trigger: "manual", Handle: "nightly-1", Outcome: model.RunOutcomeSucceeded, FinishTime: a.now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.h.ShowQuestions(ctx)
+	a.h.ShowQuestions(ctx)
+	posts, _ := a.got()
+	if len(posts) != 1 || posts[0].Text != "Nightly &lt;report&gt; succeeded." || !strings.Contains(a.raw[0], "/jobs/nightly/runs/"+run.ID) {
+		t.Fatalf("posted %+v", posts)
+	}
+	if !strings.Contains(strings.Join(a.asked, "\n"), `"users":"U0001"`) {
+		t.Fatalf("sent to %q, want alice's account", a.asked)
+	}
+}
