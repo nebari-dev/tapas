@@ -51,7 +51,7 @@ func TestWhatCannotBeAnsweredInTheOpenIsAnsweredInPrivate(t *testing.T) {
 		"half": {func(f *fixture) {
 			f.openAnswer, f.openErr, f.lateErr = chat.Answer{Text: "Half"}, chat.ErrReplyBroken, chat.ErrReplyBroken
 		}, "could not answer here"},
-		"a change":     {func(f *fixture) { f.openAnswer = chat.Answer{Text: "x", Plans: []string{"p-1"}} }, "asks for an action"},
+		"a change":     {func(f *fixture) { f.openAnswer = chat.Answer{Text: "x", Plans: []string{"p-1"}} }, "changes are made with your account"},
 		"nothing said": {func(*fixture) {}, "could not answer here"},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -158,7 +158,7 @@ func (a *API) upload(ctx context.Context, in *uploadInput) (*uploadOutput, error
 // of the caller's conversation id, as PUT .../uploads does: the same
 // checks, limits, audit and reading of a document's text. body is not
 // read when the file is refused before it is written (too large, or no
-// room in the home).
+// room in the home). A home that is not open yet is waited for.
 func (a *API) Upload(ctx context.Context, id, name string, size int64, body io.Reader) (ChatUpload, error) {
 	if err := a.refuse(ctx); err != nil {
 		return ChatUpload{}, err
@@ -166,12 +166,54 @@ func (a *API) Upload(ctx context.Context, id, name string, size int64, body io.R
 	if !chatbridge.ValidID(id) {
 		return ChatUpload{}, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgChatNotFound))
 	}
-	return a.save(ctx, id, name, size, body)
+	return onceOpen(ctx, func() (ChatUpload, error) { return a.save(ctx, id, name, size, body) })
+}
+
+// homeWait is the longest a home is waited for, and homeRetry how often it
+// is tried.
+const (
+	homeWait  = time.Minute
+	homeRetry = time.Second
+)
+
+// onceOpen is what do answers once the home it needs is open. The file pod
+// of a home nobody used for a while is started by the first call, which is
+// refused (HomeStarting) before anything is read or written; a browser
+// tries again by itself, a caller in this process gets this instead. A home
+// that stays closed is an error of its own: nobody is to be told to wait.
+func onceOpen[T any](ctx context.Context, do func() (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(ctx, homeWait)
+	defer cancel()
+	for {
+		out, err := do()
+		var d *problem.Details
+		if !errors.As(err, &d) || d.Reason != string(reasons.HomeStarting) {
+			return out, err
+		}
+		select {
+		case <-ctx.Done():
+			return out, fmt.Errorf("the home did not open: %w", ctx.Err())
+		case <-time.After(homeRetry):
+		}
+	}
 }
 
 // OpenFile opens the file rel of the caller's home, as GET /api/files/raw
-// does, and says its size. The read is audited.
+// does, and says its size. The read is audited. A home that is not open yet
+// is waited for.
 func (a *API) OpenFile(ctx context.Context, rel string) (io.ReadCloser, int64, error) {
+	type opened struct {
+		io.ReadCloser
+		size int64
+	}
+	f, err := onceOpen(ctx, func() (opened, error) {
+		body, size, err := a.openFile(ctx, rel)
+		return opened{body, size}, err
+	})
+	return f.ReadCloser, f.size, err
+}
+
+func (a *API) openFile(ctx context.Context, rel string) (io.ReadCloser, int64, error) {
 	ns, err := a.home(ctx)
 	if err != nil {
 		return nil, 0, err
