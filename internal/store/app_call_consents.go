@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/store/dbtime"
 	"github.com/nebari-dev/javo/internal/store/sqlcgen"
 )
 
@@ -29,14 +30,14 @@ func (s *Store) AppCallConsents() *AppCallConsents { return &AppCallConsents{s} 
 const appCallConsentKind = "app"
 
 func appCallConsentOf(r sqlcgen.AppCallConsent) AppCallConsent {
-	return AppCallConsent{Person: r.Person, App: r.AppID, Plan: r.Plan, AgreedAt: time.UnixMilli(r.AgreedAt).UTC()}
+	return AppCallConsent{Person: r.Person, App: r.AppID, Plan: r.Plan, AgreedAt: r.AgreedAt.Time()}
 }
 
 // Agree keeps person's yes to app's calls under plan, replacing an earlier
 // one for the app. It is audited.
 func (c *AppCallConsents) Agree(ctx context.Context, actor model.Actor, person, app, plan string) error {
 	return c.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
-		err := q.PutAppCallConsent(ctx, sqlcgen.PutAppCallConsentParams{Person: person, AppID: app, Plan: plan, AgreedAt: now().UnixMilli()})
+		err := q.PutAppCallConsent(ctx, sqlcgen.PutAppCallConsentParams{Person: person, AppID: app, Plan: plan, AgreedAt: dbtime.From(now())})
 		return effect{audit: &auditRow{action: "app.call_consent.agree", kind: appCallConsentKind, id: app, owner: person,
 			detail: map[string]string{"plan": plan}}}, err
 	})

@@ -7,6 +7,8 @@ package sqlcgen
 
 import (
 	"context"
+
+	"github.com/nebari-dev/javo/internal/store/dbtime"
 )
 
 const deleteAppCallConsent = `-- name: DeleteAppCallConsent :execrows
@@ -88,7 +90,7 @@ type PutAppCallConsentParams struct {
 	Person   string
 	AppID    string
 	Plan     string
-	AgreedAt int64
+	AgreedAt dbtime.Time
 }
 
 func (q *Queries) PutAppCallConsent(ctx context.Context, arg PutAppCallConsentParams) error {

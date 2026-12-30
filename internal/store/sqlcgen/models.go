@@ -99,7 +99,7 @@ type AppCallConsent struct {
 	Person   string
 	AppID    string
 	Plan     string
-	AgreedAt int64
+	AgreedAt dbtime.Time
 }
 
 type AppDraft struct {
