@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/nebari-dev/javo/internal/deliver"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 	"github.com/nebari-dev/javo/internal/store/sqlcgen"
@@ -77,6 +78,9 @@ func (qs *Questions) Ask(ctx context.Context, actor model.Actor, q model.Questio
 		if err != nil {
 			return effect{}, err
 		}
+		if err := addQuestionDeliveries(ctx, tx, q); err != nil {
+			return effect{}, err
+		}
 		eff := jobKind.effect("job.question.ask", job, Change{"workflow_questions", q.ID})
 		eff.audit.detail = map[string]any{"question": q.ID, "person": q.Person, "owner_asked": q.Person == job.Owner, "run": q.RunID}
 		return eff, nil
@@ -85,6 +89,11 @@ func (qs *Questions) Ask(ctx context.Context, actor model.Actor, q model.Questio
 		return model.Question{}, err
 	}
 	return qs.Get(ctx, q.ID)
+}
+
+// addQuestionDeliveries tells q's person that it waits for them.
+func addQuestionDeliveries(ctx context.Context, tx *sqlcgen.Queries, q model.Question) error {
+	return addDelivery(ctx, tx, deliver.Notice{Kind: deliver.Waiting, Item: QuestionItem(q.ID), Person: q.Person, Words: q.Text, Link: "/questions/" + q.ID, DueAt: q.DueAt}, q.CreatedAt)
 }
 
 // orLimit is err, or ErrLimit when there is none: a count at its cap.
@@ -226,6 +235,10 @@ func closeQuestion(ctx context.Context, tx *sqlcgen.Queries, q model.Question, s
 	}
 	if n == 0 {
 		return effect{}, ErrConflict
+	}
+	// Nobody is told about it any more.
+	if err := tx.EndDeliveries(ctx, QuestionItem(q.ID)); err != nil {
+		return effect{}, err
 	}
 	eff := jobKind.effect(action, job, changes...)
 	eff.audit.detail = map[string]any{"question": q.ID, "person": q.Person, "woke_run": woke}

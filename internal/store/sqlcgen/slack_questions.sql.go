@@ -29,26 +29,6 @@ func (q *Queries) ClaimEndedSlackQuestion(ctx context.Context, arg ClaimEndedSla
 	return result.RowsAffected()
 }
 
-const claimSlackQuestion = `-- name: ClaimSlackQuestion :execrows
-INSERT INTO slack_questions (question_id, channel, ts, held_until, tries, ended) VALUES ($1, '', '', $2, 1, 0)
-ON CONFLICT (question_id) DO UPDATE SET held_until = excluded.held_until, tries = slack_questions.tries + 1
-WHERE slack_questions.ts = '' AND slack_questions.ended = 0 AND slack_questions.held_until < $3
-`
-
-type ClaimSlackQuestionParams struct {
-	QuestionID  string
-	HeldUntil   dbtime.Time
-	HeldUntil_2 dbtime.Time
-}
-
-func (q *Queries) ClaimSlackQuestion(ctx context.Context, arg ClaimSlackQuestionParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, claimSlackQuestion, arg.QuestionID, arg.HeldUntil, arg.HeldUntil_2)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const endSlackQuestion = `-- name: EndSlackQuestion :execrows
 UPDATE slack_questions SET ended = 1 WHERE question_id = $1
 `
@@ -108,82 +88,19 @@ func (q *Queries) ListEndedSlackQuestions(ctx context.Context, arg ListEndedSlac
 	return items, nil
 }
 
-const listQuestionsForSlack = `-- name: ListQuestionsForSlack :many
-SELECT q.id, q.person, c.account_user, COALESCE(s.tries, 0) AS tries FROM workflow_questions q
-JOIN connector_connections c ON c.subject = q.person AND c.connector_id = $1 AND c.account_team = $2
-    AND c.status = $3 AND c.resource = $4 AND c.account_team <> '' AND c.account_user <> ''
-LEFT JOIN slack_questions s ON s.question_id = q.id
-WHERE q.state = 'open' AND (s.question_id IS NULL OR (s.ts = '' AND s.ended = 0 AND s.held_until < $5))
-ORDER BY q.created_at, q.id LIMIT $6
-`
-
-type ListQuestionsForSlackParams struct {
-	ConnectorID string
-	AccountTeam string
-	Status      string
-	Resource    string
-	HeldUntil   dbtime.Time
-	Limit       int32
-}
-
-type ListQuestionsForSlackRow struct {
-	ID          string
-	Person      string
-	AccountUser string
-	Tries       int64
-}
-
-// The open questions not shown in Slack yet whose person's connection says
-// which Slack account they have, oldest first.
-func (q *Queries) ListQuestionsForSlack(ctx context.Context, arg ListQuestionsForSlackParams) ([]ListQuestionsForSlackRow, error) {
-	rows, err := q.db.QueryContext(ctx, listQuestionsForSlack,
-		arg.ConnectorID,
-		arg.AccountTeam,
-		arg.Status,
-		arg.Resource,
-		arg.HeldUntil,
-		arg.Limit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListQuestionsForSlackRow
-	for rows.Next() {
-		var i ListQuestionsForSlackRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Person,
-			&i.AccountUser,
-			&i.Tries,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const postSlackQuestion = `-- name: PostSlackQuestion :execrows
-UPDATE slack_questions SET channel = $1, ts = $2, held_until = 0, tries = 0 WHERE question_id = $3
+const postSlackQuestion = `-- name: PostSlackQuestion :exec
+INSERT INTO slack_questions (question_id, channel, ts, held_until, tries, ended) VALUES ($1, $2, $3, 0, 0, 0)
+ON CONFLICT (question_id) DO UPDATE SET channel = excluded.channel, ts = excluded.ts, held_until = 0, tries = 0
 `
 
 type PostSlackQuestionParams struct {
+	QuestionID string
 	Channel    string
 	Ts         string
-	QuestionID string
 }
 
-func (q *Queries) PostSlackQuestion(ctx context.Context, arg PostSlackQuestionParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, postSlackQuestion, arg.Channel, arg.Ts, arg.QuestionID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+// A card posted for a question.
+func (q *Queries) PostSlackQuestion(ctx context.Context, arg PostSlackQuestionParams) error {
+	_, err := q.db.ExecContext(ctx, postSlackQuestion, arg.QuestionID, arg.Channel, arg.Ts)
+	return err
 }

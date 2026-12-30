@@ -46,6 +46,10 @@ func (a asks) ask(q model.Question) model.Question {
 	if err != nil {
 		a.t.Fatal(err)
 	}
+	// Nothing is sent before it was asked.
+	if a.now.Before(got.CreatedAt) {
+		a.now = got.CreatedAt
+	}
 	return got
 }
 

@@ -314,6 +314,20 @@ type ConnectorOauthState struct {
 	ExpiresAt        dbtime.Time
 }
 
+type Delivery struct {
+	Kind      string
+	Item      string
+	Person    string
+	Words     string
+	Link      string
+	DueAt     dbtime.NullTime
+	SendAt    dbtime.Time
+	HeldUntil dbtime.Time
+	Tries     int64
+	State     string
+	Channel   string
+}
+
 type DeviceLogin struct {
 	ID         string
 	UserCode   string

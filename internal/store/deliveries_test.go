@@ -1,0 +1,136 @@
+package store_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/nebari-dev/javo/internal/deliver"
+	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/store"
+	"github.com/nebari-dev/javo/internal/store/storetest"
+)
+
+// mailGrace is how long the email outbox lets other channels go first.
+const mailGrace = 2 * time.Minute
+
+// personWith signs in username, with email as their verified address ("" for none).
+func personWith(t *testing.T, db *store.Store, username, email string) model.Person {
+	t.Helper()
+	p, err := db.People(store.IDRange{First: 300000, Last: 399999}).Ensure(context.Background(),
+		store.Claims{Issuer: "https://idp.example", Subject: "u-" + username, Username: username, Email: email})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// questionJobNamed stores alice's workflow job name.
+func questionJobNamed(t *testing.T, db *store.Store, name string) model.Job {
+	t.Helper()
+	job, err := db.Jobs().Create(context.Background(), model.Actor{Person: "alice"}, &model.Job{
+		Namespace: "javo-apps", Name: name, Owner: "alice",
+		Spec: model.JobSpec{DisplayName: name, Template: "lab", Engine: model.EngineWorkflow, Source: model.JobSource{Path: "Workflows/" + name + "/v1"}, Command: []string{"run"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return job
+}
+
+func take(t *testing.T, box deliver.Outbox, at time.Time) []deliver.Notice {
+	t.Helper()
+	got, err := box.Take(context.Background(), at, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func sent(t *testing.T, box deliver.Outbox, n deliver.Notice) {
+	t.Helper()
+	if err := box.Sent(context.Background(), n, "email"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A question waits for its person in the outbox: by email only for
+// someone with a verified address, after other channels had their turn,
+// to one sender at a time, again later when it was not sent, and never
+// again once it was.
+func TestAQuestionReachesItsPersonOnce(t *testing.T) {
+	t.Parallel()
+	db := storetest.New(t)
+	bob := personWith(t, db, "bob", "bob@example.com")
+	carol := personWith(t, db, "carol", "")
+	job := questionJob(t, db, false)
+	q := ask(t, db, job, bob.Name, time.Time{})
+	ask(t, db, job, carol.Name, time.Time{})
+	mail := db.Deliveries().ByEmail(mailGrace)
+	if got := take(t, mail, q.CreatedAt.Add(time.Minute)); len(got) != 0 {
+		t.Fatalf("offered before other channels had their turn: %+v", got)
+	}
+	at := q.CreatedAt.Add(mailGrace)
+	got := take(t, mail, at)
+	want := deliver.Notice{Kind: deliver.Waiting, Item: "question/" + q.ID, Person: bob.Name, To: "bob@example.com", Words: q.Text, Link: "/questions/" + q.ID}
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("offered %+v, want %+v", got, want)
+	}
+	if again := take(t, db.Deliveries().ByEmail(mailGrace), at); len(again) != 0 {
+		t.Fatalf("a second sender was offered %+v", again)
+	}
+	again := take(t, mail, at.Add(time.Minute+time.Second))
+	if len(again) != 1 {
+		t.Fatalf("not sent, then offered %+v", again)
+	}
+	sent(t, mail, again[0])
+	if later := take(t, mail, at.Add(48*time.Hour)); len(later) != 0 {
+		t.Fatalf("sent, then offered %+v", later)
+	}
+}
+
+// Nothing is offered for a question that ended: answered, overdue or
+// withdrawn with its job.
+func TestNoNoticeOnceTheQuestionEnded(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	bob := personWith(t, db, "bob", "bob@example.com")
+	job := questionJob(t, db, false)
+	answered := ask(t, db, job, bob.Name, time.Time{})
+	due := time.Now().Add(72 * time.Hour)
+	late := ask(t, db, job, bob.Name, due)
+	if _, err := db.Questions().Close(ctx, model.Actor{Person: bob.Name}, answered.ID, bob.Name, model.QuestionAnswered, "Yes", ""); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := db.Questions().MarkOverdue(ctx, due); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	gone := questionJobNamed(t, db, "gone")
+	ask(t, db, gone, bob.Name, time.Time{})
+	if err := db.Jobs().MarkDeleted(ctx, model.Actor{Person: "alice"}, gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := take(t, db.Deliveries().ByEmail(mailGrace), late.CreatedAt.Add(48*time.Hour+mailGrace)); len(got) != 0 {
+		t.Fatalf("offered %+v", got)
+	}
+}
+
+// What was due to go before a time is deleted, delivered or not.
+func TestOldNoticesArePruned(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	bob := personWith(t, db, "bob", "bob@example.com")
+	job := questionJob(t, db, false)
+	old := ask(t, db, job, bob.Name, time.Time{})
+	if n, err := db.Deliveries().Prune(ctx, old.CreatedAt); err != nil || n != 0 {
+		t.Fatalf("pruned %d, %v before anything was due", n, err)
+	}
+	if n, err := db.Deliveries().Prune(ctx, old.CreatedAt.Add(time.Millisecond)); err != nil || n != 1 {
+		t.Fatalf("pruned %d, %v", n, err)
+	}
+	if got := take(t, db.Deliveries().ByEmail(mailGrace), old.CreatedAt.Add(time.Hour)); len(got) != 0 {
+		t.Fatalf("offered %+v after it was pruned", got)
+	}
+}
