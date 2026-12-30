@@ -81,7 +81,7 @@ func (f *fixture) pressOn(action string) {
 func (f *fixture) inC() []int {
 	var out []int
 	for i, p := range f.posts {
-		if p.Channel == "C0001" && p.Text != "Working on it." && !strings.HasPrefix(p.Text, "Replying in DM") {
+		if p.Channel == "C0001" && p.Text != "Working on it." && !strings.Contains(p.Text, "Replying in DM>: ") {
 			out = append(out, i)
 		}
 	}

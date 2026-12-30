@@ -48,11 +48,17 @@ type Answer struct {
 	// Needs is what of the person's it takes, one of the tool's words
 	// (chat-public.mjs, NEEDS), as the agent gave it: not to be shown as it is.
 	Needs string
+	// Here is set when the agent of a public question said it takes work,
+	// which the channel's own agent can do (Channel).
+	Here bool
 }
 
 // PrivatelyTool is the tool of pi's that sets Answer.Private
 // (chat-public.mjs).
 const PrivatelyTool = "answer_privately"
+
+// HereTool is the tool of pi's that sets Answer.Here (chat-public.mjs).
+const HereTool = "work_here"
 
 // SendFilesTool is the tool the agent gives the person files with, besides
 // its answer (chat-tell.mjs).
@@ -151,7 +157,7 @@ func (a *API) Ask(ctx context.Context, id string, q Question, w Watch) (Answer, 
 	}
 	answer, err := collect(resp.Body, w)
 	answer.ImagesByPath = byPath
-	return answer, err
+	return a.stillOpen(ctx, answer, err)
 }
 
 // imagesRefused reports whether err is the chat app's refusal of a
@@ -255,6 +261,9 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 			}
 		case "tool-input-start", "tool-input-available":
 			flush()
+			if c.ToolName == HereTool {
+				out.Here = true
+			}
 			if c.ToolName == PrivatelyTool {
 				out.Private = true
 				var in struct{ Needs string }

@@ -50,6 +50,8 @@ func (h *Handler) share(ctx, pctx context.Context, m Message, paths []string) ma
 	sums := map[string]string{}
 	ctx, cancel := context.WithTimeout(ctx, shareTimeout)
 	defer cancel()
+	pctx, stop := context.WithTimeout(pctx, shareTimeout)
+	defer stop()
 	for _, p := range paths[:min(len(paths), maxShared)] {
 		body, size, err := h.c.Chat.OpenFile(pctx, p)
 		if err != nil {
@@ -82,12 +84,21 @@ func (h *Handler) share(ctx, pctx context.Context, m Message, paths []string) ma
 		if errors.As(err, &refused) && refused.code == "missing_scope" {
 			why = ": an admin must give the Slack app the files:write permission. "
 		}
-		h.reply(ctx, m, escape("I could not post "+name+" here"+why+"It is in your files in "+h.c.Product+"."))
+		h.reply(ctx, m, escape("I could not post "+name+" here"+strings.TrimSpace(why+h.kept(m, "It is"))))
 	}
 	if n := len(paths) - maxShared; n > 0 {
-		h.reply(ctx, m, fmt.Sprintf("I posted the first %d files. The rest are in your files in %s.", maxShared, h.c.Product))
+		h.reply(ctx, m, strings.TrimSpace(fmt.Sprintf("I posted the first %d files. ", maxShared)+h.kept(m, "The rest are")))
 	}
 	return sums
+}
+
+// kept says that which is in the person's files; "" in a channel, whose
+// agent keeps none there.
+func (h *Handler) kept(m Message, which string) string {
+	if m.from.channel != "" && m.Channel == m.from.channel {
+		return ""
+	}
+	return which + " in your files in " + h.c.Product + "."
 }
 
 // slackUpload is a file whose bytes Slack has, and nobody sees until it is

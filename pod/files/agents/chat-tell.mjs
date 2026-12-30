@@ -55,26 +55,29 @@ export function postProblems({ text, files = [], place }, home = homedir()) {
   return !Array.isArray(files) || files.length > 0 ? [...out, ...problems(files, home)] : out
 }
 
+/** The tool that gives the person files. */
+export const sendFiles = {
+  name: 'send_files',
+  label: 'Send files',
+  description:
+    'Give the person files from the home folder: in Slack they are posted in the thread, under your answer. Call it for each file they asked for, once it is finished, and only for those. Naming or linking a file does not send it.',
+  promptSnippet: 'Give the person files, posted in the Slack thread',
+  parameters: {
+    type: 'object',
+    required: ['paths'],
+    properties: {
+      paths: { type: 'array', minItems: 1, maxItems: MAX.files, items: { type: 'string' }, description: 'Their paths in the home folder, such as out/plot.png.' },
+    },
+  },
+  async execute(_id, { paths }) {
+    const wrong = problems(paths)
+    if (wrong.length > 0) throw new Error(`Nothing was sent. Fix this and call it again:\n${wrong.join('\n')}`)
+    return { content: [{ type: 'text', text: 'They go with your answer.' }], details: undefined }
+  },
+}
+
 export default function (pi) {
-  pi.registerTool({
-    name: 'send_files',
-    label: 'Send files',
-    description:
-      'Give the person files from the home folder: in Slack they are posted in the thread, under your answer. Call it for each file they asked for, once it is finished, and only for those. Naming or linking a file does not send it.',
-    promptSnippet: 'Give the person files, posted in the Slack thread',
-    parameters: {
-      type: 'object',
-      required: ['paths'],
-      properties: {
-        paths: { type: 'array', minItems: 1, maxItems: MAX.files, items: { type: 'string' }, description: 'Their paths in the home folder, such as out/plot.png.' },
-      },
-    },
-    async execute(_id, { paths }) {
-      const wrong = problems(paths)
-      if (wrong.length > 0) throw new Error(`Nothing was sent. Fix this and call it again:\n${wrong.join('\n')}`)
-      return { content: [{ type: 'text', text: 'They go with your answer.' }], details: undefined }
-    },
-  })
+  pi.registerTool(sendFiles)
   pi.registerTool({
     name: 'post_in_channel',
     label: 'Prepare a post for the channel',

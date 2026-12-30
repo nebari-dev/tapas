@@ -135,6 +135,8 @@ type fixture struct {
 	openErr    error
 	openly     []chat.Question
 	openIDs    []string
+	// here is the channel's own agent (channel_test.go).
+	here here
 	// hold, when set, keeps every answer back until it is closed or the
 	// work's time runs out.
 	hold chan struct{}
@@ -195,6 +197,11 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 		}
 		return c.f.openAnswer, c.f.openErr
 	}
+	if ctx.Value(hereKey{}) != nil {
+		defer c.f.mu.Unlock()
+		c.f.here.asked, c.f.here.ids = append(c.f.here.asked, q), append(c.f.here.ids, id)
+		return c.f.here.answer, c.f.here.err
+	}
 	c.f.ran = append(c.f.ran, slackbot.Message{Person: p.ID, Text: q.Text})
 	c.f.questions = append(c.f.questions, q)
 	c.f.ids = append(c.f.ids, id)
@@ -221,8 +228,13 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 }
 
 // Rejoin reads the answer to a question asked before.
-func (c fakeChat) Rejoin(_ context.Context, _, question string, w chat.Watch) (chat.Answer, error) {
+func (c fakeChat) Rejoin(ctx context.Context, _, question string, w chat.Watch) (chat.Answer, error) {
 	c.f.mu.Lock()
+	if ctx.Value(hereKey{}) != nil {
+		defer c.f.mu.Unlock()
+		c.f.here.rejoined = append(c.f.here.rejoined, question)
+		return c.f.here.answer, c.f.here.err
+	}
 	c.f.rejoined = append(c.f.rejoined, question)
 	plans := c.f.plans
 	answer, err := next(&c.f.lates, c.f.late, c.f.lateErr)
@@ -246,8 +258,12 @@ func (c fakeChat) Stop(_ context.Context, id string) error {
 }
 
 // OpenFile opens a file of the person's home.
-func (c fakeChat) OpenFile(_ context.Context, p string) (io.ReadCloser, int64, error) {
-	text, ok := c.f.home[p]
+func (c fakeChat) OpenFile(ctx context.Context, p string) (io.ReadCloser, int64, error) {
+	home := c.f.home
+	if ctx.Value(hereKey{}) != nil {
+		home = c.f.here.files
+	}
+	text, ok := home[p]
 	if !ok {
 		return nil, 0, problem.New(http.StatusNotFound, "No such file.")
 	}
@@ -1266,8 +1282,12 @@ func TestAChangeDecidedElsewhereUpdatesItsCard(t *testing.T) {
 
 // inChannel is a fixture whose Slack has the thread 1700000000.000010 in
 // channel C0001, in two pages.
-func inChannel(t *testing.T) *fixture {
-	f := newFixture(t, nil)
+func inChannel(t *testing.T, change ...func(*slackbot.Config)) *fixture {
+	f := newFixture(t, func(c *slackbot.Config) {
+		for _, set := range change {
+			set(c)
+		}
+	})
 	f.api = map[string]string{
 		"/conversations.open": `{"ok":true,"channel":{"id":"D0001"}}`,
 		"/chat.getPermalink":  `{"ok":true,"permalink":"https://team.slack.example/archives/C0001/p1"}`,
@@ -1279,6 +1299,12 @@ func inChannel(t *testing.T) *fixture {
 			{"user":"U0001","text":"<@U0BOT> why?","ts":"1700000000.000100"}]}`,
 	}
 	return f
+}
+
+// inDM starts what the channel reads of an answer in private: a link to its
+// thread in the person's direct messages.
+func inDM(ts string) string {
+	return "<https://team.slack.example/archives/C0001/p1?thread_ts=" + ts + "&amp;cid=D0001|Replying in DM>: "
 }
 
 // askedIn is what the agent is told of where a mention was sent.
@@ -1308,7 +1334,7 @@ func TestAMentionIsAnsweredPrivatelyWithItsThread(t *testing.T) {
 	if len(posts) != 6 || posts[0].Channel != "C0001" || !slices.Contains(f.deleted, "ts-1") {
 		t.Fatalf("posted %+v, deleted %v", posts, f.deleted)
 	}
-	if p := posts[2]; p.Channel != "C0001" || p.Thread != "1700000000.000010" || p.Text != "Replying in DM: needs connector access." {
+	if p := posts[2]; p.Channel != "C0001" || p.Thread != "1700000000.000010" || p.Text != inDM("ts-2")+"needs connector access." {
 		t.Errorf("told the channel %+v", p)
 	}
 	posts = slices.Delete(posts[1:], 1, 2)
@@ -1330,7 +1356,7 @@ func TestAMentionIsAnsweredPrivatelyWithItsThread(t *testing.T) {
 func TestAPrivateAnswerIsToldToItsPersonWhereTheChannelTakesNoPost(t *testing.T) {
 	t.Parallel()
 	f := inChannel(t)
-	f.refusePosts = "Replying in DM"
+	f.refusePosts = "<https://team.slack.example/archives/C0001/p1?thread_ts="
 	f.deliver(mentioned("U0001", "<@U0BOT> why?", map[string]any{"thread_ts": "1700000000.000010"}), nil)
 	if !slices.ContainsFunc(f.asked, func(a string) bool {
 		return strings.HasPrefix(a, "/chat.postEphemeral ") && strings.Contains(a, `"user":"U0001"`) && strings.Contains(a, `"thread_ts":"1700000000.000010"`)

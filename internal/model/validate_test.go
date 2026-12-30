@@ -1197,7 +1197,7 @@ func TestTemplateAgentName(t *testing.T) {
 // The shipped coding agent templates name their agent.
 func TestShippedTemplatesNameTheirAgent(t *testing.T) {
 	for file, want := range map[string]string{
-		"pi.yaml": "pi", "chat.yaml": "pi", "claude-code.yaml": "claude-code", "jupyterlab.yaml": "",
+		"pi.yaml": "pi", "chat.yaml": "pi", "channel.yaml": "pi", "claude-code.yaml": "claude-code", "jupyterlab.yaml": "",
 	} {
 		t.Run(file, func(t *testing.T) {
 			data, err := os.ReadFile("../../deploy/helm/javo/files/templates/" + file)

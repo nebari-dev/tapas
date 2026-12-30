@@ -1263,7 +1263,7 @@ export type CreatedToken = {
      * The start of the token, enough to recognise it
      */
     prefix: string;
-    scope: 'read' | 'propose' | 'read-write' | 'admin' | 'connectors';
+    scope: 'read' | 'propose' | 'read-write' | 'admin' | 'connectors' | 'channel';
     /**
      * The token. It is not stored and cannot be shown again.
      */
@@ -4446,7 +4446,7 @@ export type TokenView = {
      * The start of the token, enough to recognise it
      */
     prefix: string;
-    scope: 'read' | 'propose' | 'read-write' | 'admin' | 'connectors';
+    scope: 'read' | 'propose' | 'read-write' | 'admin' | 'connectors' | 'channel';
 };
 
 export type ToolView = {

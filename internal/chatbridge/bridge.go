@@ -163,6 +163,10 @@ type Config struct {
 	// Home is the home folder a message's images are read from. Empty
 	// refuses every image.
 	Home string
+	// Channel is the model.Channel the pod was built for: the bridge says it
+	// in every answer (ChannelHeader) and gives the home's files
+	// (RouteFile), which are the channel's. Empty for a person's own chat.
+	Channel string
 	// PDFToText is the pdftotext command that reads a PDF's text. Empty
 	// means pdftotext on PATH.
 	PDFToText string
@@ -476,7 +480,13 @@ func (b *Bridge) Handler() http.Handler {
 	mux.HandleFunc(RouteReplying, b.replying)
 	mux.HandleFunc(RouteExtract, b.extract)
 	mux.HandleFunc(RouteCommands, b.commands)
+	if b.cfg.Channel != "" {
+		mux.HandleFunc(RouteFile, b.file)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if b.cfg.Channel != "" {
+			w.Header().Set(ChannelHeader, b.cfg.Channel)
+		}
 		start := b.cfg.Now()
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		switch {

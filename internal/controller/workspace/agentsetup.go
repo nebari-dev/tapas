@@ -22,13 +22,13 @@ import (
 // controller ships. A change replaces the pod once nobody uses it
 // (agentWait), and the next conversation is set up the new way.
 //
-// Only a chat is marked: every turn there goes through the gateway, which
+// Only a chat, and what answers in a Slack channel, is marked: every turn there goes through the gateway, which
 // records it as use, so the controller can tell when none runs. A terminal
 // agent (pi, Claude Code) runs in tmux whether or not anyone is connected,
 // so replacing its pod could cut off a turn; it is set up again when it
 // next starts. "" for any other app.
 func (r *Reconciler) agentMark(tpl *model.Template, agent agentModel, frames bool) string {
-	if tpl.Spec.Kind != chatKind {
+	if tpl.Spec.Kind != chatKind && tpl.Spec.Kind != model.KindChannel {
 		return ""
 	}
 	setup := []any{

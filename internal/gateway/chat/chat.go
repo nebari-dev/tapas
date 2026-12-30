@@ -102,6 +102,10 @@ type API struct {
 	// Frames is whether agents reach the organization's Frames: a chat app
 	// whose template sets agentFrames then has /frames and /frame.
 	Frames bool
+	// StartChannel makes or starts the caller's app that works for the Slack
+	// channel place (apps.Workspaces.StartChannel); the app is nil while its
+	// volume is being made. Nil answers no channel.
+	StartChannel func(ctx context.Context, place string) (model.Channel, *model.App, error)
 	// Client calls the chat app. Nil is a client of its own.
 	Client *http.Client
 	Log    *slog.Logger
@@ -268,6 +272,9 @@ const maxAnswer = 32 << 20
 // maxEvent bounds one event of a reply's stream.
 const maxEvent = 16 << 20
 
+// maxHeader bounds the headers of an answer of the chat app.
+const maxHeader = 64 << 10
+
 // callWait bounds a call that is not a reply's stream. Loading a
 // conversation can start pi for it, which takes a few seconds.
 const callWait = time.Minute
@@ -275,7 +282,9 @@ const callWait = time.Minute
 // Register adds the chat routes.
 func (a *API) Register(api huma.API) {
 	if a.Client == nil {
-		a.Client = &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()}
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.MaxResponseHeaderBytes = maxHeader
+		a.Client = &http.Client{Transport: tr}
 	}
 	if a.Log == nil {
 		a.Log = slog.Default()
@@ -441,7 +450,12 @@ func (a *API) chatApp(ctx context.Context) (target, error) {
 	if a.Addr == nil {
 		return target{}, problem.Unavailable()
 	}
-	found, tpl, err := a.findApp(ctx)
+	channel, there := ctx.Value(channelKey{}).(inChannel)
+	find := a.findApp
+	if there {
+		find = a.channelApp
+	}
+	found, tpl, err := find(ctx)
 	if err != nil {
 		return target{}, err
 	}
@@ -457,6 +471,9 @@ func (a *API) chatApp(ctx context.Context) (target, error) {
 	if err != nil {
 		a.Log.Warn("chat app address", "app", found.ID, "error", err)
 		return target{}, chatProblem(http.StatusBadGateway, reasons.MsgChatUnavailable)
+	}
+	if there && !a.worksFor(ctx, "http://"+addr, channel.id) {
+		return target{}, errors.Join(chatProblem(http.StatusBadGateway, reasons.MsgChatUnavailable), ErrAway)
 	}
 	if a.Activity != nil {
 		a.Activity.Touch(found.ID)
@@ -498,9 +515,32 @@ func (a *API) status(ctx context.Context, _ *struct{}) (*statusOutput, error) {
 	return out, nil
 }
 
-// call sends a request to the chat app's bridge. An answer that is not
-// 2xx is returned as the problem it stands for.
+// do sends req to a chat app and goes nowhere the answer sends it: what
+// listens in the pod may be a program an agent wrote, and the gateway reaches
+// every person's agent. A redirect is an answer like any other, and no good one.
+func (a *API) do(req *http.Request) (*http.Response, error) {
+	c := *a.Client
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return c.Do(req)
+}
+
+// call is request, whose answer counts against what a channel's app may send.
 func (a *API) call(ctx context.Context, t target, method, path string, body any) (*http.Response, error) {
+	in, ok := ctx.Value(channelKey{}).(inChannel)
+	if ok && in.left.Load() < 0 {
+		a.Log.Warn("a channel's app sent too much", "app", t.app.ID)
+		return nil, chatProblem(http.StatusConflict, reasons.MsgChatUnavailable)
+	}
+	resp, err := a.request(ctx, t, method, path, body)
+	if ok && err == nil {
+		resp.Body = bounded{resp.Body, in}
+	}
+	return resp, err
+}
+
+// request sends a request to the chat app's bridge. An answer that is not
+// 2xx is returned as the problem it stands for.
+func (a *API) request(ctx context.Context, t target, method, path string, body any) (*http.Response, error) {
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -516,7 +556,7 @@ func (a *API) call(ctx context.Context, t target, method, path string, body any)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := a.Client.Do(req)
+	resp, err := a.do(req)
 	if err != nil {
 		if ctx.Err() == nil {
 			a.Log.Warn("chat app did not answer", "app", t.app.ID, "error", err)

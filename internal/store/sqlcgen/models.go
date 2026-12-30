@@ -247,6 +247,17 @@ type AuditExportLease struct {
 	Refused int32
 }
 
+type Channel struct {
+	ID        string
+	Namespace string
+	Owner     string
+	Place     string
+	Status    string
+	CreatedAt dbtime.Time
+	UsedAt    dbtime.Time
+	ClosedAt  dbtime.NullTime
+}
+
 type ClusterFact struct {
 	Key        string
 	Value      string

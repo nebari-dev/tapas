@@ -54,5 +54,8 @@ func Failed(name string, exit int, said string) (code reasons.Code, evidence []s
 		// nothing.
 		return code, append([]string{}, source.Evidence(name, said)...)
 	}
+	if name == model.NetworkPolicyContainer {
+		return reasons.NetworkPolicyLate, nil
+	}
 	return reasons.SampleMissing, nil
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -82,12 +83,14 @@ func (c *client) delete(ctx context.Context, token, channel, ts string) error {
 }
 
 // slackError is Slack's answer that a call failed; after is how long to wait
-// before the next, when it asks for that (status 429).
+// before the next, when it asks for that (status 429). unsent is that no
+// connection to Slack was made, so it cannot have taken the call.
 type slackError struct {
 	method string
 	status int
 	code   string
 	after  time.Duration
+	unsent bool
 }
 
 func (e *slackError) Error() string { return fmt.Sprintf("%s: %d %s", e.method, e.status, e.code) }
@@ -107,14 +110,14 @@ var posts = []string{"chat.postMessage", "chat.postEphemeral", "files.completeUp
 
 // retry runs try until it succeeds or fails for good: a failure is for a
 // while when Slack asked to slow down (429), when it waits as long as
-// told, and, when again, when Slack did not answer or answered 5xx, when it
-// waits c.wait, doubled each time.
+// told, when the call never left, and, when again, when Slack did not answer
+// or answered 5xx. For those it waits c.wait, doubled each time.
 func (c *client) retry(ctx context.Context, again bool, try func() error) error {
 	wait := c.wait
 	for n := 1; ; n++ {
 		err := try()
 		var failed *slackError
-		if !errors.As(err, &failed) || n == maxTries || failed.status != http.StatusTooManyRequests && (!again || failed.status != 0 && failed.status < 500) {
+		if !errors.As(err, &failed) || n == maxTries || failed.status != http.StatusTooManyRequests && !failed.unsent && (!again || failed.status != 0 && failed.status < 500) {
 			return err
 		}
 		pause := wait
@@ -153,7 +156,8 @@ func (c *client) once(ctx context.Context, token, method string, args, out any) 
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return &slackError{method: method, code: "no answer"}
+		var dial *net.OpError
+		return &slackError{method: method, code: "no answer", unsent: errors.As(err, &dial) && dial.Op == "dial"}
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAPIAnswer))
@@ -165,7 +169,7 @@ func (c *client) once(ctx context.Context, token, method string, args, out any) 
 		Error string `json:"error"`
 	}
 	if err := json.Unmarshal(raw, &state); err != nil || !state.OK {
-		return &slackError{method, resp.StatusCode, state.Error, retryAfter(resp.Header)}
+		return &slackError{method: method, status: resp.StatusCode, code: state.Error, after: retryAfter(resp.Header)}
 	}
 	if out == nil {
 		return nil

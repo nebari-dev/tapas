@@ -40,6 +40,7 @@ const (
 	TemplateNotAllowed Code = "TemplateNotAllowed"
 	TemplateInvalid    Code = "TemplateInvalid"
 	SampleMissing      Code = "SampleMissing"
+	NetworkPolicyLate  Code = "NetworkPolicyLate"
 	SizeUnknown        Code = "SizeUnknown"
 	SizeTooBig         Code = "SizeTooBig"
 	AppUnreachable     Code = "AppUnreachable"
@@ -368,6 +369,11 @@ var catalog = []Reason{
 		Todo:  "Nothing you can fix here. Start an app of your own on this template instead, or tell the template owner.",
 		Blame: "The template: its image does not contain the sample it names. Not your app.",
 		Who:   "The template owner can fix it. You cannot from here.", Blamed: PartyTemplate},
+	{Code: NetworkPolicyLate, Title: "Not kept apart from your other apps in time",
+		What:  "What works for a Slack channel starts only once the cluster keeps it from your other apps and the cluster's services. Within a minute it did not, so nothing was run.",
+		Todo:  "Ask again in a few minutes. If it happens again, tell a cluster admin.",
+		Blame: "The platform: the cluster's network policy was not in force in time.",
+		Who:   "Cluster admins.", Blamed: PartyPlatform},
 	{Code: SizeUnknown, Title: "Size not available",
 		What:  "This app is set to a size that this cluster does not offer, for example because an admin removed it.",
 		Todo:  "Pick one of the offered sizes for the app. It starts as soon as the size is changed.",

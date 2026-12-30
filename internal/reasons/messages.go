@@ -204,6 +204,7 @@ const (
 	MsgTokenReadOnly           MessageCode = "TokenReadOnly"
 	MsgTokenSignInAgain        MessageCode = "TokenSignInAgain"
 	MsgTokenConnectorsOnly     MessageCode = "TokenConnectorsOnly"
+	MsgTokenChannelOnly        MessageCode = "TokenChannelOnly"
 	MsgTokenCannotManageTokens MessageCode = "TokenCannotManageTokens"
 	MsgTokenNotFound           MessageCode = "TokenNotFound"
 	MsgTokenNameInvalid        MessageCode = "TokenNameInvalid"
@@ -445,6 +446,11 @@ const (
 	MsgChatOff                MessageCode = "ChatOff"
 	MsgChatNoApp              MessageCode = "ChatNoApp"
 	MsgChatNotRunning         MessageCode = "ChatNotRunning"
+	MsgChannelUnavailable     MessageCode = "ChannelUnavailable"
+	MsgChannelNoNetworkPolicy MessageCode = "ChannelNoNetworkPolicy"
+	MsgChannelOwnKey          MessageCode = "ChannelOwnKey"
+	MsgChannelClosed          MessageCode = "ChannelClosed"
+	MsgChannelSlow            MessageCode = "ChannelSlow"
 	MsgChatUnavailable        MessageCode = "ChatUnavailable"
 	MsgChatAppOutdated        MessageCode = "ChatAppOutdated"
 	MsgChatNotFound           MessageCode = "ChatNotFound"
@@ -922,6 +928,7 @@ var messages = map[MessageCode]string{
 	MsgTokenInvalid:            "This API token is not valid. It may have been revoked or have expired.",
 	MsgTokenReadOnly:           "This API token can only read. Use a token that can read and write to make changes.",
 	MsgTokenSignInAgain:        "Your API tokens are paused because you have not signed in for a long time. Sign in again to use them.",
+	MsgTokenChannelOnly:        "You work for a Slack channel, so you have nothing of the person's here: only the apps you made in this channel. For anything else, call answer_privately.",
 	MsgTokenConnectorsOnly:     "This token is a job's run token. It can only make the connector calls approved for its job, through the MCP endpoint, and use its run's own routes under /api/run.",
 	MsgTokenCannotManageTokens: "API tokens cannot create, list or revoke tokens. Use Settings in the browser.",
 	MsgTokenNotFound:           "No token with that id.",
@@ -1165,6 +1172,11 @@ var messages = map[MessageCode]string{
 	MsgChatNotForAppTokens:    "An app's or job's own API token cannot use chat. Chat is for the person, in the browser or with a personal API token.",
 	MsgChatOff:                "Chat is turned off on this platform.",
 	MsgChatNoApp:              "You have no chat app. Open Home to create one, then try again.",
+	MsgChannelUnavailable:     "This install cannot run a computer for a Slack channel.",
+	MsgChannelNoNetworkPolicy: "This cluster does not enforce NetworkPolicy, so nothing would keep a computer for a Slack channel from your other apps.",
+	MsgChannelOwnKey:          "Your agent uses your own model key, which a computer for a Slack channel never gets.",
+	MsgChannelClosed:          "Something private may have got into this channel's computer, so its answers are not shown there any more. The next request there starts a new one.",
+	MsgChannelSlow:            "The channel's computer did not start in time.",
 	MsgChatNotRunning:         "Your chat app is not running. Start it, then try again.",
 	MsgChatUnavailable:        "Your chat app did not answer. Try again in a moment.",
 	MsgChatAppOutdated:        "Your chat app started before the platform was updated and cannot do this yet. Stop and start it in Apps, then try again.",

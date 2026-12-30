@@ -53,7 +53,7 @@ func (a *API) Rejoin(ctx context.Context, id, question string, w Watch) (Answer,
 		answer, again, err := a.rejoin(ctx, id, question, w)
 		switch {
 		case !again:
-			return answer, err
+			return a.stillOpen(ctx, answer, err)
 		case err == nil:
 			// The app answered: what it said is out of date by now.
 			since = time.Now()

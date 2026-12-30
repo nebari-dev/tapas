@@ -71,7 +71,9 @@ func TestDatabaseBackupStatus(t *testing.T) {
 
 // The restore preview compares the backup with now: an app that is gone
 // comes back, one that exists is left alone, one whose owner or template is
-// gone cannot come back. Restore brings back only the first, held.
+// gone cannot come back. Restore brings back only the first, held. An app of
+// a Slack channel is not in it: its volume is in no backup, and without its
+// channel it would run what the channel's agent wrote with the person's home.
 func TestRestorePreviewAndRestore(t *testing.T) {
 	t.Parallel()
 	now := time.Now().UTC().Truncate(time.Second)
@@ -82,7 +84,9 @@ func TestRestorePreviewAndRestore(t *testing.T) {
 	ghost := gatewaytest.App("ghost-00000000", "orphan")
 	noTpl := gatewaytest.App(alice, "old")
 	noTpl.Template = "retired"
-	name := apitest.BackupOf(t, dir, now.Add(-time.Hour), gone, kept, ghost, noTpl)
+	channels := gatewaytest.App(alice, "channels")
+	channels.Channel = "ch-1"
+	name := apitest.BackupOf(t, dir, now.Add(-time.Hour), gone, kept, ghost, noTpl, channels)
 	f := apitest.New(t, apitest.Options{Now: func() time.Time { return now }, Backups: apitest.SqliteBackups(dir), People: []apitest.TestPerson{apitest.SignedIn("alice", time.Time{})}},
 		gatewaytest.Template("t", "streamlit"), gatewaytest.App(alice, "kept"))
 	admin := f.Session(apitest.AdminID, "javo-admins")
@@ -100,6 +104,9 @@ func TestRestorePreviewAndRestore(t *testing.T) {
 		if outcomes[k] != v {
 			t.Errorf("%s: %q, want %q (all %v)", k, outcomes[k], v, outcomes)
 		}
+	}
+	if o, ok := outcomes["channels"]; ok {
+		t.Errorf("the app of a channel: %q, want it left out", o)
 	}
 	if f.WorkspaceCount() != 1 {
 		t.Fatal("the preview changed the apps")

@@ -84,6 +84,11 @@ func APIAccessOf(a *App, t *Template) string {
 	if RunsOthersCode(a) {
 		return APIAccessNone
 	}
+	// Of the apps of a channel only the one that answers there has a token,
+	// and that template's app has one nowhere else.
+	if (a.Channel != "") != (t.Spec.Kind == KindChannel) {
+		return APIAccessNone
+	}
 	want := a.APIAccess
 	if want == "" {
 		want = DefaultAPIAccess(t)
@@ -374,6 +379,10 @@ type App struct {
 	// columns and never change.
 	ParentID   string
 	PullNumber int32
+	// Channel is the id of the Channel the app is part of: it has that
+	// one's volume where others have their owner's home, and nothing else of
+	// the owner's. Empty on every other app. It never changes.
+	Channel string
 	// Version counts spec changes; the gateway saves with the version it read.
 	Version int64
 	// CreatedAt orders lists newest first.
@@ -470,6 +479,7 @@ func (a *App) ValidateUpdate(old *App) error {
 	var v validator
 	v.immutable("spec.owner", "owner is immutable", a.Owner, old.Owner)
 	v.immutable("spec.parentId", "parentId is immutable", a.ParentID, old.ParentID)
+	v.immutable("spec.channel", "channel is immutable", a.Channel, old.Channel)
 	if a.PullNumber != old.PullNumber {
 		v.add("spec.pullNumber", "pullNumber is immutable")
 	}

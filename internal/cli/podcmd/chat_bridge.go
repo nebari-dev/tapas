@@ -43,7 +43,7 @@ func NewChatBridge() *cobra.Command {
 			defer stop()
 			c := chatbridge.Command{Path: pi, Dir: dir, Sessions: sessions, Extensions: extensions, PromptTemplates: prompts, Skills: skills,
 				PublicExtension: public, PublicAgentDir: filepath.Join(home, ".pi", "agent", "public")}
-			cfg := chatbridge.Config{Start: c.Start, Sessions: sessions, Home: home}
+			cfg := chatbridge.Config{Start: c.Start, Sessions: sessions, Home: home, Channel: os.Getenv(chatbridge.ChannelEnv)}
 			if public != "" {
 				cfg.StartPublic = c.Public
 			}

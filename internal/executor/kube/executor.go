@@ -21,6 +21,7 @@ import (
 	"github.com/nebari-dev/javo/internal/controller/namespace"
 	"github.com/nebari-dev/javo/internal/executor"
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/naming"
 	"github.com/nebari-dev/javo/internal/podspec"
 	"github.com/nebari-dev/javo/internal/sizes"
 	"github.com/nebari-dev/javo/internal/source"
@@ -179,7 +180,7 @@ func (e *Executor) Observe(ctx context.Context, ref workload.Ref) (*workload.Sta
 		return nil, err
 	}
 	seen := Seen{Pod: pod}
-	if seen.Claim, err = e.homeClaim(ctx, ref); err != nil {
+	if seen.Claim, err = e.homeClaim(ctx, ref, pod); err != nil {
 		return nil, err
 	}
 	if seen.Events, err = e.podEvents(ctx, pod); err != nil {
@@ -204,15 +205,21 @@ func (e *Executor) Observe(ctx context.Context, ref workload.Ref) (*workload.Sta
 	return st, nil
 }
 
-// homeClaim returns the claim of the home of ref's owner, or nil while it
-// has none.
-func (e *Executor) homeClaim(ctx context.Context, ref workload.Ref) (*corev1.PersistentVolumeClaim, error) {
+// homeClaim returns the claim of the home of ref's owner, or of the channel
+// pod works for, or nil while it has none.
+func (e *Executor) homeClaim(ctx context.Context, ref workload.Ref, pod *corev1.Pod) (*corev1.PersistentVolumeClaim, error) {
 	if e.HomeClaim == nil {
 		return nil, nil
 	}
 	name, err := e.HomeClaim(ctx, ref.Namespace, ref.Owner)
-	if err != nil || name == "" {
+	if err != nil {
 		return nil, err
+	}
+	if id := pod.Labels[model.LabelChannel]; id != "" {
+		name = naming.ChannelClaimName(id)
+	}
+	if name == "" {
+		return nil, nil
 	}
 	claim := &corev1.PersistentVolumeClaim{}
 	err = e.Client.Get(ctx, client.ObjectKey{Namespace: ref.Namespace, Name: name}, claim)

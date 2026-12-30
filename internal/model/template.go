@@ -412,7 +412,7 @@ type Template struct {
 
 var agentNameRE = regexp.MustCompile(`^[a-z0-9-]+$`)
 
-var templateKinds = []string{"jupyterlab", "streamlit", "vscode", "marimo", "pluto", "rstudio", "panel", "bokeh", "dash", "gradio", "voila", "custom", "fastapi", "container", "static", "claude-code", "pi", "chat", "herdr", "terminal", "whybook", "harf", "python", "julia", "r", "go", "node"}
+var templateKinds = []string{"jupyterlab", "streamlit", "vscode", "marimo", "pluto", "rstudio", "panel", "bokeh", "dash", "gradio", "voila", "custom", "fastapi", "container", "static", "claude-code", "pi", "chat", KindChannel, "herdr", "terminal", "whybook", "harf", "python", "julia", "r", "go", "node"}
 
 // Activity values (TemplateSpec.Activity).
 const (
@@ -662,7 +662,7 @@ func (j *TemplateJobs) validate(v *validator, field string) {
 
 // privateOnlyKinds hand whoever opens the app a shell, a notebook kernel or
 // a coding agent that runs as the owner, with the owner's files.
-var privateOnlyKinds = []string{"terminal", "jupyterlab", "whybook", "claude-code", "pi", "chat", "herdr", "harf"}
+var privateOnlyKinds = []string{"terminal", "jupyterlab", "whybook", "claude-code", "pi", "chat", KindChannel, "herdr", "harf"}
 
 // codeEditorKinds are IDEs and editable notebooks: whoever opens the app can
 // run any code or command as its owner.

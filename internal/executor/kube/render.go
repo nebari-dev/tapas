@@ -35,6 +35,9 @@ func Render(s workload.Spec, iso podspec.Isolation) *corev1.Pod {
 			Affinity: affinity(s.Ref.Owner, s.CoLocate),
 		},
 	}
+	if s.Channel != "" {
+		pod.Labels[model.LabelChannel] = s.Channel
+	}
 	spec := &pod.Spec
 	runAs(spec, s.User)
 	for _, v := range s.Volumes {
