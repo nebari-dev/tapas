@@ -204,6 +204,12 @@ func (s *Workspaces) PendingPlans(ctx context.Context) ([]plans.Plan, error) {
 	return s.plans.plans.Pending(ctx, authn.User(ctx).ID)
 }
 
+// WithdrawPlan ends the plan id of the person in ctx, who wrote to the agent
+// instead of deciding it; false when it no longer waited.
+func (s *Workspaces) WithdrawPlan(ctx context.Context, id string) (bool, error) {
+	return s.plans.plans.WithdrawPending(ctx, authn.User(ctx).ID, id, reasons.Msg(reasons.MsgPlanAnsweredInstead))
+}
+
 // DecidePlan decides the plan id of the person in ctx as the plans routes
 // do, for a decision made in from, such as slack. The plan it answers with
 // an error is the plan as it is now, when there is one.

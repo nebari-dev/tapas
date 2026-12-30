@@ -20,6 +20,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/plans"
+	"github.com/nebari-dev/javo/internal/reasons"
 )
 
 // InteractionsRoute is where Slack delivers a press of a card's button.
@@ -39,6 +40,9 @@ type Plans interface {
 	DecidePlan(ctx context.Context, id string, approve bool, from string) (plans.Plan, error)
 	// PendingPlans are the ones that wait, by their stored ids.
 	PendingPlans(ctx context.Context) ([]plans.Plan, error)
+	// WithdrawPlan ends one the person wrote to the agent about instead of
+	// deciding it; false when it no longer waited.
+	WithdrawPlan(ctx context.Context, id string) (bool, error)
 }
 
 // cardActions are the changes a card can show whole, by what they change
@@ -252,6 +256,9 @@ func outcome(p plans.Plan) string {
 	case plans.Rejected:
 		return "Denied: " + escape(title)
 	case plans.Failed:
+		if p.Error == reasons.Msg(reasons.MsgPlanAnsweredInstead) || p.Error == reasons.Msg(reasons.MsgConnectorCallWithdrawn) {
+			return "Not done: " + escape(title)
+		}
 		why, _ := cut(p.Error, maxSection/2)
 		return "Approved, but it failed: " + escape(title+"\n"+why)
 	}

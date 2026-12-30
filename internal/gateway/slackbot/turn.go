@@ -34,6 +34,7 @@ type Asker interface {
 	Rejoin(ctx context.Context, id, question string, w chat.Watch) (chat.Answer, error)
 	Upload(ctx context.Context, id, name string, size int64, body io.Reader) (chat.ChatUpload, error)
 	OpenFile(ctx context.Context, path string) (io.ReadCloser, int64, error)
+	Stop(ctx context.Context, id string) error
 }
 
 // Notes posted before the answer, which replaces them: the work started, or
@@ -83,8 +84,10 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 		h.update(ctx, m, m.at.Note, first)
 	}
 	stop := h.follow(m, m.at.Note, doing)
+	give := h.giveWay(pctx, m, id)
 	answer, err := h.answer(ctx, pctx, m, id, func() chat.Question { return h.question(ctx, pctx, m, id) }, chat.Watch{
 		Plan: func(plan string) {
+			give.add(plan)
 			if m.at.has(plan) {
 				return
 			}
@@ -102,8 +105,10 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 				h.keep(ctx, m)
 			}
 			doing.set(s)
+			give.waiting.Store(s.Waiting)
 		},
 	})
+	gave := give.end()
 	stop()
 	if err != nil && left() {
 		return false
@@ -121,6 +126,10 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 		if !h.settle(pctx, m, c.Plan, c.TS) && c.TS == "" {
 			notes = append(notes, h.waits(c.Plan))
 		}
+	}
+	if gave {
+		// Their next message is answered instead.
+		return true
 	}
 	rctx, cancel := context.WithTimeout(ctx, replyTimeout)
 	defer cancel()

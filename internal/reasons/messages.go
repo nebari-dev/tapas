@@ -559,6 +559,7 @@ const (
 	MsgConnectorCallDeclined  MessageCode = "ConnectorCallDeclined"
 	MsgConnectorCallApproved  MessageCode = "ConnectorCallApproved"
 	MsgConnectorCallWithdrawn MessageCode = "ConnectorCallWithdrawn"
+	MsgPlanAnsweredInstead    MessageCode = "PlanAnsweredInstead"
 	// What Home reads about the person's calendar (gateway/calendar).
 	MsgCalendarSessionOnly  MessageCode = "CalendarSessionOnly"
 	MsgCalendarRange        MessageCode = "CalendarRange"
@@ -1222,6 +1223,7 @@ var messages = map[MessageCode]string{
 	MsgConnectorCallDeclined:        "The person declined this change, so it was not made. Do not try to make it another way.",
 	MsgConnectorCallApproved:        "The person approved this change and it was made. Its result is not available here.",
 	MsgConnectorCallWithdrawn:       "The agent stopped waiting before this change was decided, so it was not made.",
+	MsgPlanAnsweredInstead:          "The person wrote a new message instead of deciding this change, so it was not made. Their message comes next.",
 	MsgCalendarSessionOnly:          "Your calendar is read here for your browser only. An agent reads it through the platform's MCP endpoint.",
 	MsgCalendarRange:                "Give from and to as RFC 3339 times, with to after from and at most 7 days after it.",
 	MsgCalendarOff:                  "Connectors are off on this platform, so your calendar cannot be read.",

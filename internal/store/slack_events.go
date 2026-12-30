@@ -74,6 +74,20 @@ func (x *SlackEvents) Begin(ctx context.Context, id, holder string, atOnce int) 
 	return n == 1, err
 }
 
+// Move makes the event id, held by holder, part of conversation, where the
+// work on it goes on, with its turn when it has it.
+func (x *SlackEvents) Move(ctx context.Context, id, holder, conversation string) error {
+	_, err := x.s.q.MoveSlackEvent(ctx, sqlcgen.MoveSlackEventParams{Conversation: conversation, EventID: id, Holder: holder})
+	return err
+}
+
+// Waits reports whether a message of conversation waits for its turn, on
+// any replica.
+func (x *SlackEvents) Waits(ctx context.Context, conversation string) (bool, error) {
+	n, err := x.s.q.CountWaitingSlackEvents(ctx, conversation)
+	return n > 0, err
+}
+
 // Card reports whether the event id is the one that shows the card of the
 // plan with the stored id plan: the first to ask, on any replica, and again
 // when it asks again. Cards older than SlackEventsKept are forgotten first.

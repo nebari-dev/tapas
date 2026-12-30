@@ -693,6 +693,13 @@ func (a *API) commands(ctx context.Context, _ *struct{}) (*commandsOutput, error
 	return out, nil
 }
 
+// Stop stops the reply the caller's own chat app writes in the conversation
+// id; that none is written is not an error.
+func (a *API) Stop(ctx context.Context, id string) error {
+	_, err := a.stop(ctx, &idInput{ID: id})
+	return err
+}
+
 func (a *API) stop(ctx context.Context, in *idInput) (*struct{}, error) {
 	ctx, cancel := context.WithTimeout(ctx, callWait)
 	defer cancel()

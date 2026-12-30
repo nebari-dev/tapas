@@ -251,3 +251,45 @@ func TestAPlanIsCardedOnce(t *testing.T) {
 		}
 	}
 }
+
+// A message moved to another conversation keeps its turn there, so what
+// comes into that one waits for it; one that waits shows on every gateway.
+func TestSlackEventsMoveAndWait(t *testing.T) {
+	t.Parallel()
+	ev := storetest.New(t).SlackEvents()
+	now := time.Now()
+	take := func(id, conversation string, at time.Time) string {
+		t.Helper()
+		h, _, err := ev.Take(ctx, id, nil, store.SlackTurn{Conversation: conversation, Sender: "alice"}, at, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	waits := func(want bool) {
+		t.Helper()
+		if got, err := ev.Waits(ctx, "thread"); err != nil || got != want {
+			t.Fatalf("Waits = %v, %v; want %v", got, err, want)
+		}
+	}
+	mention := take("Ev0001", "channel", now)
+	if ok, err := ev.Begin(ctx, "Ev0001", mention, 3); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if err := ev.Move(ctx, "Ev0001", mention, "thread"); err != nil {
+		t.Fatal(err)
+	}
+	waits(false)
+	reply := take("Ev0002", "thread", now.Add(time.Second))
+	waits(true)
+	if ok, err := ev.Begin(ctx, "Ev0002", reply, 3); ok || err != nil {
+		t.Fatalf("the reply began beside the mention: %v", err)
+	}
+	if err := ev.Done(ctx, "Ev0001", mention, now); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := ev.Begin(ctx, "Ev0002", reply, 3); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	waits(false)
+}

@@ -31,6 +31,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/slackbot"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/plans"
+	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/store/storetest"
 )
@@ -133,6 +134,8 @@ type fixture struct {
 	// hold, when set, keeps every answer back until it is closed or the
 	// work's time runs out.
 	hold chan struct{}
+	// stopped are the conversations whose answer was stopped.
+	stopped []string
 	// rejoined are the questions whose answers were read again; late and
 	// lateErr are what that gives.
 	rejoined []string
@@ -221,6 +224,18 @@ func (c fakeChat) Rejoin(_ context.Context, _, question string, w chat.Watch) (c
 		w.Plan(plan)
 	}
 	return answer, err
+}
+
+// Stop ends the answer kept back by hold.
+func (c fakeChat) Stop(_ context.Context, id string) error {
+	c.f.mu.Lock()
+	defer c.f.mu.Unlock()
+	c.f.stopped = append(c.f.stopped, id)
+	if c.f.hold != nil {
+		close(c.f.hold)
+		c.f.hold, c.f.plans, c.f.steps = nil, nil, nil
+	}
+	return nil
 }
 
 // OpenFile opens a file of the person's home.
@@ -968,6 +983,16 @@ func (p *fakePlans) PendingPlans(ctx context.Context) ([]plans.Plan, error) {
 	return []plans.Plan{p.plan}, nil
 }
 
+func (p *fakePlans) WithdrawPlan(ctx context.Context, id string) (bool, error) {
+	p.f.mu.Lock()
+	defer p.f.mu.Unlock()
+	if id != p.plan.ID || authn.User(ctx).ID != p.plan.Owner || p.plan.State != plans.Pending {
+		return false, nil
+	}
+	p.plan.State, p.plan.Error = plans.Failed, reasons.Msg(reasons.MsgPlanAnsweredInstead)
+	return true, nil
+}
+
 func (p *fakePlans) DecidePlan(ctx context.Context, id string, approve bool, from string) (plans.Plan, error) {
 	if got, err := p.Plan(ctx, id); err != nil {
 		return got, err
@@ -1695,5 +1720,55 @@ func TestTwoGatewaysPostOneCard(t *testing.T) {
 	}
 	if cards != 1 || f.count("Waiting for you.") != 4 {
 		t.Errorf("%d cards: %+v", cards, posts)
+	}
+}
+
+// Who writes in the thread instead of deciding a change is not kept
+// waiting: the change is withdrawn, its card says so, and their message is
+// answered at once.
+func TestAReplyTakesThePlaceOfADecision(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ mention, elsewhere bool }{
+		"in direct messages":                     {},
+		"after a mention":                        {mention: true},
+		"in direct messages, to another gateway": {elsewhere: true},
+		"after a mention, to another gateway":    {mention: true, elsewhere: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, fp := withPlan(t, restart())
+			f.hold, f.plans, f.steps = make(chan struct{}), []string{fp.plan.ID}, []chat.Step{{Waiting: true}}
+			f.api = inChannel(t).api
+			thread := "1700000000.000100"
+			if c.mention {
+				// It goes on in the thread opened for it.
+				thread = "1700000000.000500"
+				left(f, false, `{"channel":"D0001","thread":"`+thread+`"}`, mentioned("U0001", "<@U0BOT> move the sync", nil))
+				f.h.Resume(ctx)
+			} else {
+				f.deliver(dm("Ev0001", "T0001", "U0001", "move the sync", nil), map[string]string{"wait": "no"})
+			}
+			f.eventually(func() bool {
+				for _, s := range f.shown {
+					if s.Values[slackbot.ApproveAction] != "" {
+						return true
+					}
+				}
+				return false
+			})
+			to := f.h
+			if c.elsewhere {
+				_, to = twoGateways(f)
+			}
+			f.deliverTo(to, dm("Ev0002", "T0001", "U0001", "without the emails", map[string]any{"thread_ts": thread, "ts": "1700000000.000900"}))
+			to.Wait()
+			f.h.Wait()
+			if len(f.ran) != 2 || f.ran[1].Text != "without the emails" || len(f.stopped) != 1 || f.ids[0] != f.ids[1] {
+				t.Fatalf("ran %+v in %q, stopped %q", f.ran, f.ids, f.stopped)
+			}
+			if len(fp.decided) != 0 || fp.plan.State != plans.Failed || f.count("Waiting for you.") != 1 || !slices.ContainsFunc(f.updates, func(u string) bool { return strings.HasSuffix(u, " Not done: Restart Videos") }) {
+				t.Errorf("decided %q, plan %s, posts %+v", fp.decided, fp.plan.State, f.posts)
+			}
+		})
 	}
 }

@@ -603,8 +603,11 @@ func (m Message) conversation() string {
 	if m.from.channel != "" {
 		return m.from.channel + "/" + m.from.ts
 	}
-	return m.Channel + "/" + m.ThreadTS
+	return m.thread()
 }
+
+// thread is the thread m is answered in.
+func (m Message) thread() string { return m.Channel + "/" + m.ThreadTS }
 
 // turnOf is what m's turn goes by when the Slack user user sent it.
 func (m Message) turnOf(user string) store.SlackTurn {
@@ -631,6 +634,11 @@ func (h *Handler) handle(ctx context.Context, m Message, user string, place *pla
 	m, ok := h.direct(ctx, m, user)
 	if !ok {
 		return ctx.Err() == nil
+	}
+	// A mention goes on in the thread it was moved to, before what the
+	// person writes there.
+	if err := h.c.DB.SlackEvents().Move(ctx, m.event, m.holder, m.thread()); err != nil {
+		slog.Error("slack.event_record", "err", err)
 	}
 	c, person, ok := h.known(ctx, m, user)
 	if !ok {

@@ -334,17 +334,24 @@ func (s *Service) Reject(ctx context.Context, actor model.Actor, owner, id strin
 // gone is left as it is. It is not audited and Decided leaves it out:
 // nothing was decided.
 func (s *Service) Withdraw(ctx context.Context, owner, id, reason string) error {
+	_, err := s.WithdrawPending(ctx, owner, id, reason)
+	return err
+}
+
+// WithdrawPending is Withdraw, and reports whether the plan still waited.
+func (s *Service) WithdrawPending(ctx context.Context, owner, id, reason string) (bool, error) {
 	p, err := s.Get(ctx, owner, id)
 	if errors.Is(err, ErrNotFound) || err == nil && p.State != Pending {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
-	if _, err := s.DB.Plans().Withdraw(ctx, model.Actor{Person: owner}, p.row, reason); err != nil && !errors.Is(err, store.ErrConflict) {
-		return err
+	_, err = s.DB.Plans().Withdraw(ctx, model.Actor{Person: owner}, p.row, reason)
+	if errors.Is(err, store.ErrConflict) {
+		return false, nil
 	}
-	return nil
+	return err == nil, err
 }
 
 func (s *Service) after(ctx context.Context, owner, id string) Plan {

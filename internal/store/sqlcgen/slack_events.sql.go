@@ -101,6 +101,17 @@ func (q *Queries) ClaimSlackEvent(ctx context.Context, arg ClaimSlackEventParams
 	return result.RowsAffected()
 }
 
+const countWaitingSlackEvents = `-- name: CountWaitingSlackEvents :one
+SELECT COUNT(*) FROM slack_events WHERE conversation = $1 AND turn = 0 AND done_at IS NULL
+`
+
+func (q *Queries) CountWaitingSlackEvents(ctx context.Context, conversation string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countWaitingSlackEvents, conversation)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const finishSlackEvent = `-- name: FinishSlackEvent :execrows
 UPDATE slack_events SET done_at = $1, payload = '', progress = '', conversation = '', sender = '' WHERE event_id = $2 AND holder = $3 AND done_at IS NULL
 `
@@ -179,6 +190,24 @@ type KeepSlackEventParams struct {
 
 func (q *Queries) KeepSlackEvent(ctx context.Context, arg KeepSlackEventParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, keepSlackEvent, arg.Progress, arg.EventID, arg.Holder)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const moveSlackEvent = `-- name: MoveSlackEvent :execrows
+UPDATE slack_events SET conversation = $1 WHERE event_id = $2 AND holder = $3 AND done_at IS NULL AND conversation <> $1
+`
+
+type MoveSlackEventParams struct {
+	Conversation string
+	EventID      string
+	Holder       string
+}
+
+func (q *Queries) MoveSlackEvent(ctx context.Context, arg MoveSlackEventParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, moveSlackEvent, arg.Conversation, arg.EventID, arg.Holder)
 	if err != nil {
 		return 0, err
 	}

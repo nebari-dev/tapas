@@ -44,3 +44,9 @@ ON CONFLICT (plan_id) DO UPDATE SET carded_at = excluded.carded_at WHERE slack_p
 
 -- name: SweepSlackPlanCards :execrows
 DELETE FROM slack_plan_cards WHERE carded_at < $1;
+
+-- name: MoveSlackEvent :execrows
+UPDATE slack_events SET conversation = $1 WHERE event_id = $2 AND holder = $3 AND done_at IS NULL AND conversation <> $1;
+
+-- name: CountWaitingSlackEvents :one
+SELECT COUNT(*) FROM slack_events WHERE conversation = $1 AND turn = 0 AND done_at IS NULL;
