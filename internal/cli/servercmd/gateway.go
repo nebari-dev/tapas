@@ -364,6 +364,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		JobPolicy:       conns.JobPolicy,
 		JobPlans:        platform.Connectors.Jobs.Enabled,
 		AppTools:        platform.Connectors.Enabled && platform.Connectors.Apps.Enabled,
+		IdentityKey:     sessionsKey,
 		// The catalogue comes with the store's catalogue (#319); until
 		// then publishing answers 503.
 		Workflows: workflows.Options{

@@ -172,6 +172,19 @@ var slugPattern = regexp.MustCompile(`^[a-z][a-z0-9]{1,30}$`)
 // separator, so a joined name splits at its first one.
 func ValidSlug(s string) bool { return slugPattern.MatchString(s) }
 
+// AppSlugPrefix starts the short name of an app's own tools on Tapas's MCP
+// endpoint (internal/appmcp), followed by AppSlugLen lowercase letters and
+// digits. A connector's slug never holds "-", so the two never meet.
+const (
+	AppSlugPrefix = "app-"
+	AppSlugLen    = 10
+)
+
+var appSlugPattern = regexp.MustCompile(`^app-[a-z0-9]{10}$`)
+
+// ValidAppSlug reports whether s may be the short name of an app's tools.
+func ValidAppSlug(s string) bool { return appSlugPattern.MatchString(s) }
+
 // JoinTool is the name a connector's tool has on Tapas's MCP endpoint, and
 // false when tool is empty or the joined name is longer than MaxToolName.
 func JoinTool(slug, tool string) (string, bool) {
@@ -183,10 +196,11 @@ func JoinTool(slug, tool string) (string, bool) {
 }
 
 // SplitTool is the slug and the upstream tool of a joined name, split at
-// the first separator; false when name is not a connector's tool.
+// the first separator; false when name is not a connector's tool or an
+// app's (ValidAppSlug).
 func SplitTool(name string) (slug, tool string, ok bool) {
 	slug, tool, ok = strings.Cut(name, ToolSeparator)
-	if !ok || tool == "" || !ValidSlug(slug) {
+	if !ok || tool == "" || !ValidSlug(slug) && !ValidAppSlug(slug) {
 		return "", "", false
 	}
 	return slug, tool, true

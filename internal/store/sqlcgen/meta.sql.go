@@ -11,6 +11,25 @@ import (
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 )
 
+const addMeta = `-- name: AddMeta :execrows
+INSERT INTO meta (key, value, updated_at) VALUES ($1, $2, $3)
+ON CONFLICT (key) DO NOTHING
+`
+
+type AddMetaParams struct {
+	Key       string
+	Value     string
+	UpdatedAt dbtime.Time
+}
+
+func (q *Queries) AddMeta(ctx context.Context, arg AddMetaParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, addMeta, arg.Key, arg.Value, arg.UpdatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getMeta = `-- name: GetMeta :one
 SELECT value FROM meta WHERE key = $1
 `
@@ -36,4 +55,28 @@ type SetMetaParams struct {
 func (q *Queries) SetMeta(ctx context.Context, arg SetMetaParams) error {
 	_, err := q.db.ExecContext(ctx, setMeta, arg.Key, arg.Value, arg.UpdatedAt)
 	return err
+}
+
+const swapMeta = `-- name: SwapMeta :execrows
+UPDATE meta SET value = $1, updated_at = $2 WHERE key = $3 AND value = $4
+`
+
+type SwapMetaParams struct {
+	Value     string
+	UpdatedAt dbtime.Time
+	Key       string
+	Value_2   string
+}
+
+func (q *Queries) SwapMeta(ctx context.Context, arg SwapMetaParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, swapMeta,
+		arg.Value,
+		arg.UpdatedAt,
+		arg.Key,
+		arg.Value_2,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

@@ -87,6 +87,7 @@ import (
 	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/telemetry"
 	"github.com/nebari-dev/javo/internal/workload"
+	"github.com/tink-crypto/tink-go/v2/tink"
 )
 
 // CallTracer is broker.CallTracer, declared here because the broker is left
@@ -306,6 +307,10 @@ type Config struct {
 	// MCP tools to the people who may open it, through the connectors'
 	// broker (internal/appmcp). Needs Connectors.
 	AppTools bool
+	// IdentityKey seals, in the database, the key that signs the identity an
+	// app is sent with each call of its tools: the sessions key, which every
+	// replica shares. nil keeps a key in memory only (tests, one replica).
+	IdentityKey tink.AEAD
 	// Workflows is workflows.enabled with the catalogue and registry
 	// shared workflows use; off answers 404 on every workflow route.
 	Workflows workflows.Options
@@ -481,7 +486,9 @@ func NewServer(cfg Config) *Server {
 	// One bound on decoding uploaded pictures: app cards and report screenshots.
 	decodes := ratelimit.NewConcurrent(limits.ThumbnailDecodes)
 	run := workspace.Platform{Exposure: cfg.Exposure, PublicHost: cfg.PublicHost, PixiImage: cfg.PixiImage, LockAgents: cfg.LockAgents}
-	cb := newConnectorBroker(cfg)
+	appConns := newAppTools(cfg)
+	mountAppIdentity(api, appConns)
+	cb := newConnectorBroker(cfg, appConns)
 	jobsAPI := &jobs.API{DB: cfg.Store, Namespaces: nss, Rules: sz, Runs: cfg.Runs, Homes: cfg.Homes, Engines: cfg.Engines, Environments: envs, Streams: logStreams}
 	// Report a gap: its report-gap action joins the plan catalog, so an
 	// agent's report is filed once the person approves it.

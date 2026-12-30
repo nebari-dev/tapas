@@ -51,6 +51,29 @@ func TestMetaRoundTrip(t *testing.T) {
 	}
 }
 
+// AddMeta keeps the first value of a key and SwapMeta changes it only from
+// the value the caller read, so replicas that race agree on one value.
+func TestMetaFirstWriterWinsAndSwapNeedsTheValueRead(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := storetest.New(t)
+	for i, want := range []bool{true, false} {
+		added, err := s.AddMeta(ctx, "k", fmt.Sprint("v", i))
+		if err != nil || added != want {
+			t.Fatalf("AddMeta %d = %v, %v; want %v", i, added, err, want)
+		}
+	}
+	if swapped, err := s.SwapMeta(ctx, "k", "v1", "w"); err != nil || swapped {
+		t.Fatalf("SwapMeta from a value not stored = %v, %v", swapped, err)
+	}
+	if swapped, err := s.SwapMeta(ctx, "k", "v0", "w"); err != nil || !swapped {
+		t.Fatalf("SwapMeta from the stored value = %v, %v", swapped, err)
+	}
+	if got, err := s.Meta(ctx, "k"); err != nil || got != "w" {
+		t.Fatalf("Meta = %q, %v", got, err)
+	}
+}
+
 func TestWritersWait(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

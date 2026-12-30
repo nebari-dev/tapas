@@ -31,7 +31,15 @@ func mountMCP(*http.ServeMux, *huma.OpenAPI, []actions.Info, *authn.Authenticato
 // connector.
 type connectorBroker = *struct{}
 
-func newConnectorBroker(Config) connectorBroker { return nil }
+func newConnectorBroker(Config, appTools) connectorBroker { return nil }
+
+// appTools is nothing: a binary built with the tag local offers no app's
+// tools, as it reaches no connector.
+type appTools = *struct{}
+
+func newAppTools(Config) appTools { return nil }
+
+func mountAppIdentity(huma.API, appTools) {}
 
 func connectorActions(connectorBroker, config.Roles, serviceTokens) []actions.Action { return nil }
 

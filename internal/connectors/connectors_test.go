@@ -36,7 +36,14 @@ func TestToolNamesJoinAndSplitAtTheFirstSeparator(t *testing.T) {
 	if !ok || slug != "fake" || tool != "a"+connectors.ToolSeparator+"b" {
 		t.Fatalf("SplitTool with two separators = %q, %q, %v", slug, tool, ok)
 	}
-	for _, bad := range []string{"list_apps", "", connectors.ToolSeparator + "echo", "fake" + connectors.ToolSeparator, "Fake" + connectors.ToolSeparator + "echo"} {
+	// An app's tools have a slug of their own kind, which no connector's
+	// slug can be.
+	slug, tool, ok = connectors.SplitTool("app-abcdefgh23" + connectors.ToolSeparator + "lookup")
+	if !ok || slug != "app-abcdefgh23" || tool != "lookup" || connectors.ValidSlug(slug) {
+		t.Fatalf("SplitTool of an app's tool = %q, %q, %v", slug, tool, ok)
+	}
+	for _, bad := range []string{"list_apps", "", connectors.ToolSeparator + "echo", "fake" + connectors.ToolSeparator, "Fake" + connectors.ToolSeparator + "echo",
+		"app-abc" + connectors.ToolSeparator + "x", "app-ABCDEFGH23" + connectors.ToolSeparator + "x", "app-abcdefgh234" + connectors.ToolSeparator + "x", "app_abcdefgh23" + connectors.ToolSeparator + "x"} {
 		if s, tl, ok := connectors.SplitTool(bad); ok {
 			t.Errorf("SplitTool(%q) = %q, %q, true", bad, s, tl)
 		}

@@ -382,6 +382,10 @@ export type AppDraftView = {
     updatedAt: string;
 };
 
+export type AppKeysOutputBody = {
+    keys: Array<Jwk> | null;
+};
+
 export type AppLogs = {
     lines: Array<LogLine> | null;
     restarts: number;
@@ -2238,6 +2242,18 @@ export type InstalledView = {
 
 export type Item = {
     value: string;
+};
+
+export type Jwk = {
+    alg: 'EdDSA';
+    crv: 'Ed25519';
+    kid: string;
+    kty: 'OKP';
+    use: 'sig';
+    /**
+     * The public key, base64url without padding
+     */
+    x: string;
 };
 
 export type JobBody = {
@@ -7385,6 +7401,35 @@ export type GetAiStatusResponses = {
 };
 
 export type GetAiStatusResponse = GetAiStatusResponses[keyof GetAiStatusResponses];
+
+export type GetAppIdentityKeysData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/app-identity/keys';
+};
+
+export type GetAppIdentityKeysErrors = {
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetAppIdentityKeysError = GetAppIdentityKeysErrors[keyof GetAppIdentityKeysErrors];
+
+export type GetAppIdentityKeysResponses = {
+    /**
+     * OK
+     */
+    200: AppKeysOutputBody;
+};
+
+export type GetAppIdentityKeysResponse = GetAppIdentityKeysResponses[keyof GetAppIdentityKeysResponses];
 
 export type ListApprovalRequestsData = {
     body?: never;

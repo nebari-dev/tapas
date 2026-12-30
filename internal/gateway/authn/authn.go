@@ -63,6 +63,7 @@ var publicRoutes = map[string]bool{
 	"GET /api/branding":           true,
 	"GET /api/openapi.json":       true,
 	"GET /api/openapi.yaml":       true,
+	"GET /api/app-identity/keys":  true,
 }
 
 // IdpUnreachableHeader tells the UI the identity provider cannot be asked and

@@ -222,7 +222,7 @@ type connectorBroker = *broker.Broker
 
 // newConnectorBroker is the one broker the MCP endpoint and the plans'
 // connector-call action share.
-func newConnectorBroker(cfg Config) connectorBroker {
+func newConnectorBroker(cfg Config, apps appTools) connectorBroker {
 	if cfg.Connectors == nil {
 		return nil
 	}
@@ -235,6 +235,11 @@ func newConnectorBroker(cfg Config) connectorBroker {
 		conns = withFrames{base: cfg.Connectors, frames: fc}
 		tokens = framesTokens{base: cfg.ConnectorTokens, service: cfg.Frames.Service}
 		fwd = framesForwarder{base: fwd, frames: framesClient(fc, cfg.Frames.Timeout.Duration), url: fc.URL}
+	}
+	// Each app whose owner offers its tools is one more connector, for the
+	// people who may open it (internal/appmcp).
+	if apps != nil {
+		conns, tokens, fwd = apps.Wrap(conns, tokens, fwd)
 	}
 	return broker.New(broker.Config{
 		Connectors: conns, Forwarder: fwd, Tokens: tokens, Audit: cfg.Store.Audit(), Policy: cfg.ConnectorPolicy,
