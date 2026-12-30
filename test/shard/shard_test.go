@@ -66,11 +66,8 @@ func plan(t *testing.T, dir string, count string) map[string][]string {
 	got := map[string][]string{}
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		f := strings.Fields(line)
-		if len(f) != 2 && len(f) != 3 && !(len(f) == 4 && f[2] == "-run") {
-			t.Fatalf("line %q, want \"<shard> <package> [vet | -run <regexp>]\" (all:\n%s)", line, out)
-		}
-		if len(f) == 3 {
-			continue // vet only
+		if len(f) != 2 && !(len(f) == 4 && f[2] == "-run") {
+			t.Fatalf("line %q, want \"<shard> <package> [-run <regexp>]\" (all:\n%s)", line, out)
 		}
 		got[f[0]] = append(got[f[0]], strings.TrimPrefix(f[1], "example.com/m/"))
 	}
@@ -146,11 +143,10 @@ func TestAFailingTestFailsTheShard(t *testing.T) {
 }
 
 // run runs every shard of count and returns each one's output and whether it passed.
-func runShards(t *testing.T, dir string, count int, args ...string) (outs []string, passed []bool) {
+func runShards(t *testing.T, dir string, count int) (outs []string, passed []bool) {
 	t.Helper()
 	for i := 1; i <= count; i++ {
-		a := append(append([]string{}, args...), strconv.Itoa(i), strconv.Itoa(count), "./...")
-		out, err := shardCmd(dir, a...).CombinedOutput()
+		out, err := shardCmd(dir, strconv.Itoa(i), strconv.Itoa(count), "./...").CombinedOutput()
 		outs = append(outs, string(out))
 		passed = append(passed, err == nil)
 	}
@@ -198,34 +194,6 @@ func TestAHeavyPackageIsSplitAndEveryTestRunsOnce(t *testing.T) {
 		b, err := os.ReadFile(filepath.Join(marks, n))
 		if err != nil || len(b) != 1 {
 			t.Errorf("%s ran %d times, want 1", n, len(b))
-		}
-	}
-}
-
-// With --vet the shards also run go vet, between them on every package
-// exactly once, those without tests included, and a vet finding fails the
-// shard.
-func TestVetCoversEveryPackageOnce(t *testing.T) {
-	dir := newModule(t, []string{"a", "b", "c"}, "")
-	bad := func(pkg string) string {
-		return "package " + pkg + "\n\nimport \"fmt\"\n\nfunc Bad" + pkg + "() { fmt.Printf(\"%d\\n\", \"vet-" + pkg + "\") }\n"
-	}
-	for _, p := range []string{"a", "b", "c", "notests"} {
-		write(t, dir, p+"/bad.go", bad(p))
-	}
-	outs, passed := runShards(t, dir, 2, "--vet")
-	for _, p := range []string{"a", "b", "c", "notests"} {
-		n := 0
-		for i, out := range outs {
-			if strings.Contains(out, "Bad"+p+" ") || strings.Contains(out, "\"vet-"+p+"\"") {
-				n++
-				if passed[i] {
-					t.Errorf("shard %d passed with a vet finding in %s:\n%s", i+1, p, out)
-				}
-			}
-		}
-		if n != 1 {
-			t.Errorf("the vet finding in %s is in %d shards' output, want 1:\n%s", p, n, strings.Join(outs, "\n----\n"))
 		}
 	}
 }

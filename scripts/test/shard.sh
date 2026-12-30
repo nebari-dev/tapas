@@ -12,24 +12,14 @@
 # listed runs in 1 s); lines "<import path> <test> <seconds>" weigh its
 # top-level tests, and only a package with those is cut. The heaviest
 # package or part goes first, each to the shard with the least time so far.
-# With --vet the shards also run go vet on every package in <packages>
-# exactly once between them (those without test files too, in the shard with
-# the least time), on the packages they test, which they compile anyway.
 # Extra arguments after -- go to go test.
 #
-# Usage: scripts/test/shard.sh [--vet] <index> <count> <packages...> [-- <go test args>]
-#        scripts/test/shard.sh [--vet] plan <count> <packages...>
-#          prints "<shard> <import path>" for every package of every shard,
-#          "<shard> <import path> -run <regexp>" for each part of a cut one
-#          and, with --vet, "<shard> <import path> vet" for each package
-#          without test files
+# Usage: scripts/test/shard.sh <index> <count> <packages...> [-- <go test args>]
+#        scripts/test/shard.sh plan <count> <packages...>
+#          prints "<shard> <import path>" for every package of every shard
+#          and "<shard> <import path> -run <regexp>" for each part of a cut one
 set -eu
 
-vet=false
-if [ "${1:-}" = --vet ]; then
-  vet=true
-  shift
-fi
 index=${1:?shard index (1..count) or plan}
 count=${2:?shard count}
 shift 2
@@ -39,7 +29,7 @@ while [ $# -gt 0 ] && [ "$1" != "--" ]; do
   shift
 done
 [ "${1:-}" = "--" ] && shift
-# The build tags among the go test arguments, for go list and go vet too.
+# The build tags among the go test arguments, for go list too.
 tags=""
 prev=""
 for a in "$@"; do
@@ -54,18 +44,12 @@ timings=test/timings/${JAVO_TEST_DB:-sqlite}.txt
 [ -f "$timings" ] || timings=/dev/null
 
 # "<import path> <packages linked in>" for each package with test files (its
-# test binary is the package "<import path>.test"), and "<import path> vet"
-# for each without, when vetting.
+# test binary is the package "<import path>.test").
 # shellcheck disable=SC2086
-listed=$(go list $tags -test -f '{{.ImportPath}} {{len .Deps}} {{len .TestGoFiles}} {{len .XTestGoFiles}}' $pkgs)
-linked=$(printf '%s\n' "$listed" | awk '$1 ~ /\.test$/ { sub(/\.test$/, "", $1); print $1, $2 }' | sort)
+linked=$(go list $tags -test -f '{{.ImportPath}} {{len .Deps}}' $pkgs | awk '$1 ~ /\.test$/ { sub(/\.test$/, "", $1); print $1, $2 }' | sort)
 tested=$(printf '%s\n' "$linked" | awk 'NF { print $1 }')
-untested=""
-if $vet; then
-  untested=$(printf '%s\n' "$listed" | awk 'NF == 4 && $1 !~ /\.test$/ && $3 == 0 && $4 == 0 { print $1 }' | sort -u)
-fi
 
-plan=$({ printf '%s\n' "$linked"; printf '%s\n' "$untested" | awk 'NF { print $1, "vet" }'; } | awk -v n="$count" -v tf="$timings" '
+plan=$(printf '%s\n' "$linked" | awk -v n="$count" -v tf="$timings" '
   BEGIN {
     while ((getline l < tf) > 0) {
       if (l ~ /^#/) continue
@@ -74,7 +58,6 @@ plan=$({ printf '%s\n' "$linked"; printf '%s\n' "$untested" | awk 'NF { print $1
       else if (k == 3) { tw[f[1], f[2]] = f[3]; tests[f[1]] = tests[f[1]] " " f[2] }
     }
   }
-  NF == 2 && $2 == "vet" { u[++rows] = $1; wt[rows] = 0.05; re[rows] = "vet"; next }
   NF == 2 { pk[++np] = $1; rt[np] = ($1 in w) ? w[$1] : 1; link[np] = $2 * 0.003; pw[np] = link[np] + rt[np]; total += pw[np] }
   END {
     # A shard runs about four packages at a time (the runners have four
@@ -122,15 +105,13 @@ plan=$({ printf '%s\n' "$linked"; printf '%s\n' "$untested" | awk 'NF { print $1
       for (s = 2; s <= n; s++) if (load[s] < load[best]) best = s
       load[best] += wt[i]
       if (re[i] == "") print best, u[i]
-      else if (re[i] == "vet") print best, u[i], "vet"
       else print best, u[i], "-run", re[i]
     }
   }')
 plan=$(printf '%s\n' "$plan" | sed '/^$/d')
 
 # Every tested package is in the plan once whole, or in parts of which one
-# (the last, which runs every name the others do not) ends the cut; every
-# untested one once to vet.
+# (the last, which runs every name the others do not) ends the cut.
 check=$(printf '%s\n' "$plan" | awk '
   NF == 2 { whole[$2]++ }
   NF == 4 { part[$2]++; if ($4 ~ /^\^\(Test\$\|/) last[$2]++ }
@@ -139,8 +120,7 @@ check=$(printf '%s\n' "$plan" | awk '
     for (p in part) if (last[p] != 1) print "bad", p
   }')
 if [ -n "$check" ] ||
-   [ "$(printf '%s\n' "$plan" | awk 'NF != 3 { print $2 }' | sort -u)" != "$tested" ] ||
-   [ "$(printf '%s\n' "$plan" | awk 'NF == 3 { print $2 }' | sort)" != "$(printf '%s\n' "$untested" | sed '/^$/d')" ]; then
+   [ "$(printf '%s\n' "$plan" | awk '{ print $2 }' | sort -u)" != "$tested" ]; then
   echo "::error::the shard plan does not cover every package exactly once" >&2
   printf '%s\n' "$plan" >&2
   exit 1
@@ -163,15 +143,6 @@ printf '%s\n' "$mine" | awk '{ $1 = ""; print " " $0 }'
 json=$(mktemp -d)
 trap 'rm -rf "$json"' EXIT
 status=0
-
-# go vet first: it compiles the packages the tests then reuse. Each package
-# once: the whole ones, those only vetted, and a cut one where its last part
-# runs.
-if $vet; then
-  vet_pkgs=$(printf '%s\n' "$mine" | awk 'NF == 2 || NF == 3 || (NF == 4 && $4 ~ /^\^\(Test\$\|/) { print $2 }')
-  # shellcheck disable=SC2086
-  go vet $tags $vet_pkgs || status=1
-fi
 
 # go test -json, shown as plain output as each package finishes: the whole
 # packages in one go test, each part of a cut one in its own, at once. Each
