@@ -215,7 +215,8 @@ jobs:
     steps:
       - *source
 
-      - name: Install helm
+      - &helm
+        name: Install helm
         run: |
           curl -fsSLo "$RUNNER_TEMP/helm.tgz" "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz"
           echo "$HELM_SHA256  $RUNNER_TEMP/helm.tgz" | sha256sum -c -
@@ -242,6 +243,45 @@ jobs:
           CHART_VERSION: ${{ steps.chart.outputs.version }}
           CHART_DIGEST: ${{ steps.chart.outputs.digest }}
         run: echo "chart \`${CHARTS}/javo\` version \`${CHART_VERSION}\`, \`${CHART_DIGEST}\`" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Whether this push changed what the cnpg job tests: on main since the push
+  # before, on a branch since it left main.
+  changed:
+    name: Changed paths
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      cnpg: ${{ steps.paths.outputs.cnpg }}
+    steps:
+      - id: paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.ref == 'refs/heads/main' && github.event.before || 'main' }}
+        run: |
+          files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$GITHUB_SHA" --jq '.files[].filename')
+          # GitHub lists 300 files at most: past that, run it.
+          if [ "$(wc -l <<<"$files")" -ge 300 ] || grep -E '^(deploy/helm/|internal/(store|cli/dbcmd)/|scripts/install/sqlite-to-postgres\.sh$|scripts/test/cnpg-move\.sh$|\.github/workflows/branch-image\.yml$)' <<<"$files"; then
+            echo "cnpg=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The image just pushed, moved from SQLite to a database CloudNativePG
+  # makes, in a kind cluster (kind and kubectl are on the runner).
+  cnpg:
+    name: Move to CloudNativePG
+    needs: [image, changed]
+    if: needs.changed.outputs.cnpg == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *source
+
+      - *helm
+
+      - name: Move an install from SQLite to CloudNativePG
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+          TAG: ${{ needs.image.outputs.commit }}
+        run: scripts/test/cnpg-move.sh "$IMAGE" "$DIGEST" "$TAG"
 
   # Deletes the Go cache entries main saved before this commit's
   # (scripts/build/prune-caches.sh). A job of its own, as the only one with

@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nebari-dev/javo/internal/store"
 )
 
 // share is a message from alice with the files ids, as Slack sends one.
@@ -352,7 +354,7 @@ func TestAnUnfinishedEventIsAnsweredLater(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
 	body := dm("Ev0001", "T0001", "U0001", "hi", nil)
-	if _, _, err := f.db.SlackEvents().Take(ctx, "Ev0001", []byte(body), f.now.Add(-time.Hour), time.Minute); err != nil {
+	if _, _, err := f.db.SlackEvents().Take(ctx, "Ev0001", []byte(body), store.SlackTurn{}, f.now.Add(-time.Hour), time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	f.h.Resume(ctx)
@@ -374,7 +376,7 @@ func TestAnUnfinishedEventIsAnsweredLater(t *testing.T) {
 
 	f = newFixture(t, nil)
 	ev := f.db.SlackEvents()
-	if _, _, err := ev.Take(ctx, "Ev0001", []byte(body), f.now.Add(-time.Hour), time.Minute); err != nil {
+	if _, _, err := ev.Take(ctx, "Ev0001", []byte(body), store.SlackTurn{}, f.now.Add(-time.Hour), time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	for i := range 2 {

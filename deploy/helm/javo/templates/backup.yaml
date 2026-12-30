@@ -76,7 +76,8 @@ spec:
           containers:
           {{- end }}
             - name: pg-dump
-              image: {{ $b.image | quote }}
+              {{- /* pg_dump refuses a server newer than itself. */}}
+              image: {{ ternary .Values.database.postgres.cnpg.image $b.image (eq (include "javo.cnpg" .) "true") | quote }}
               imagePullPolicy: IfNotPresent
               command:
                 - sh
@@ -95,8 +96,8 @@ spec:
                 - name: JAVO_DSN
                   valueFrom:
                     secretKeyRef:
-                      name: {{ required "database.postgres.dsnSecret is required with database.engine=postgres" .Values.database.postgres.dsnSecret | quote }}
-                      key: dsn
+                      name: {{ include "javo.dsnSecret" . | quote }}
+                      key: {{ include "javo.dsnKey" . }}
               securityContext:
                 {{- toYaml .Values.securityContext | nindent 16 }}
               volumeMounts:

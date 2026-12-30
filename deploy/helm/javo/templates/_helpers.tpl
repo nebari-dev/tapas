@@ -163,15 +163,42 @@ where apps live; the controller binds it in each managed namespace. */}}
 /etc/javo-templates
 {{- end -}}
 
+{{/* "true" when the chart makes the Postgres database with CloudNativePG, checked, else empty. */}}
+{{- define "javo.cnpg" -}}
+{{- $c := .Values.database.postgres.cnpg -}}
+{{- if $c.enabled -}}
+{{- if ne (include "javo.engine" .) "postgres" -}}
+{{- fail "database.postgres.cnpg.enabled makes a Postgres database: set database.engine=postgres to use it" -}}
+{{- end -}}
+{{- if .Values.database.postgres.dsnSecret -}}
+{{- fail "set database.postgres.dsnSecret (a database of your own) or database.postgres.cnpg.enabled (one the chart makes), not both" -}}
+{{- end -}}
+{{- if lt (int $c.instances) 1 -}}
+{{- fail "database.postgres.cnpg.instances must be at least 1" -}}
+{{- end -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/* The Secret with the Postgres connection string, and its key in it: the
+operator's Secret of the Cluster's owner, or the install's own. */}}
+{{- define "javo.dsnSecret" -}}
+{{- if include "javo.cnpg" . -}}javo-db-app
+{{- else -}}
+{{- required "database.engine=postgres needs a database: database.postgres.dsnSecret, the name of a Secret whose key dsn holds the connection string, or database.postgres.cnpg.enabled=true for one the chart makes" .Values.database.postgres.dsnSecret -}}
+{{- end -}}
+{{- end -}}
+{{- define "javo.dsnKey" -}}
+{{- if include "javo.cnpg" . -}}uri{{- else -}}dsn{{- end -}}
+{{- end -}}
+
 {{/* Database flags of every javo process. */}}
 {{- define "javo.databaseArgs" -}}
 {{- if eq (include "javo.engine" .) "sqlite" -}}
 - --database-engine=sqlite
 - --database-path={{ include "javo.dataDir" . }}/javo.db
 {{- else -}}
-{{- if not .Values.database.postgres.dsnSecret -}}
-{{- fail "database.postgres.dsnSecret is required with database.engine=postgres: the name of a Secret whose key dsn holds the connection string" -}}
-{{- end }}
+{{- $_ := include "javo.dsnSecret" . }}
 - --database-engine=postgres
 - --database-dsn-file={{ include "javo.dsnDir" . }}/dsn
 {{- end -}}
@@ -211,8 +238,8 @@ secrets.existingFingerprintKeySecret names one made elsewhere.
 {{- else -}}
 - name: database
   secret:
-    secretName: {{ .Values.database.postgres.dsnSecret }}
-    items: [{key: dsn, path: dsn}]
+    secretName: {{ include "javo.dsnSecret" . }}
+    items: [{key: {{ include "javo.dsnKey" . }}, path: dsn}]
 {{- end -}}
 {{- end -}}
 

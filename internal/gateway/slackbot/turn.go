@@ -87,13 +87,16 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	give := h.giveWay(pctx, m, id)
 	answer, err := h.answer(ctx, pctx, m, id, func() chat.Question { return h.question(ctx, pctx, m, id) }, chat.Watch{
 		Plan: func(plan string) {
+			give.add(plan)
 			if m.at.has(plan) {
-				give.add(plan)
 				return
 			}
-			give.add(plan)
-			h.carded.Store(plans.StoredID(plan), true)
-			m.at.Cards = append(m.at.Cards, card{plan, h.propose(pctx, m, plan)})
+			// One with a card in another thread is named with the answer.
+			ts := ""
+			if h.first(ctx, m, plans.StoredID(plan)) {
+				ts = h.propose(pctx, m, plan)
+			}
+			m.at.Cards = append(m.at.Cards, card{plan, ts})
 			h.keep(ctx, m)
 		},
 		Step: func(s chat.Step) {

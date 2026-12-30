@@ -459,7 +459,7 @@ func (h *Handler) answered(ctx context.Context, key []byte, m Message, user, ts,
 	if err != nil {
 		return
 	}
-	holder, first, err := h.c.DB.SlackEvents().Take(ctx, env.EventID, kept, h.c.Now(), holdFor)
+	holder, first, err := h.c.DB.SlackEvents().Take(ctx, env.EventID, kept, next.turnOf(user), h.c.Now(), holdFor)
 	if err != nil {
 		slog.Error("slack.event_record", "err", err)
 		h.reply(ctx, m, wentWrong)

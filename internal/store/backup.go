@@ -38,6 +38,131 @@ type backuper func(ctx context.Context, file string) error
 // backups are `pg_dump`, run by the chart's CronJob (site/src/content/docs/admin/backups.mdx).
 func (s *Store) Backup(ctx context.Context, file string) error { return s.backup(ctx, file) }
 
+// Copied is what CopySQLite copied, or BackupChecked read back.
+type Copied struct {
+	Tables, Rows int
+	// Bytes is the size of the backup file.
+	Bytes int64
+}
+
+// BackupChecked is Backup that opens the copy and reads every row of it
+// before it gives it the name file: a file of that name is one that was read
+// back. On any error there is none.
+func (s *Store) BackupChecked(ctx context.Context, file string) (Copied, error) {
+	if _, err := os.Stat(file); err == nil {
+		return Copied{}, fmt.Errorf("store: backup: %s already exists", file)
+	}
+	unread := file + unreadSuffix
+	if err := removeUnread(filepath.Dir(file)); err != nil {
+		return Copied{}, fmt.Errorf("store: backup: %w", err)
+	}
+	kept := false
+	defer func() {
+		if !kept {
+			for _, end := range []string{"", ".partial", ".partial-journal"} {
+				_ = os.Remove(unread + end)
+			}
+		}
+	}()
+	if err := s.Backup(ctx, unread); err != nil {
+		return Copied{}, err
+	}
+	got, err := readWhole(ctx, unread)
+	if err == nil {
+		err = os.Rename(unread, file)
+	}
+	if err != nil {
+		return Copied{}, fmt.Errorf("store: backup: the copy could not be read back, so it is not kept: %w", err)
+	}
+	kept = true
+	return got, nil
+}
+
+// unreadSuffix ends the name of a copy BackupChecked has not read back yet.
+const unreadSuffix = ".unread"
+
+// removeUnread removes from dir what a BackupChecked that was killed an hour
+// ago or more left: a file not yet stripped holds every stored token.
+func removeUnread(dir string) error {
+	left, err := filepath.Glob(filepath.Join(dir, "*"+unreadSuffix+"*"))
+	if err != nil {
+		return err
+	}
+	for _, f := range left {
+		if info, err := os.Stat(f); err != nil || time.Since(info.ModTime()) < time.Hour {
+			continue
+		}
+		if err := os.Remove(f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// readWhole checks the SQLite database file and reads every value in it.
+func readWhole(ctx context.Context, file string) (got Copied, err error) {
+	if err := checkSQLiteFile(ctx, file); err != nil {
+		return got, err
+	}
+	info, err := os.Stat(file)
+	if err != nil {
+		return got, err
+	}
+	got.Bytes = info.Size()
+	db, err := openPlain(file, "ro")
+	if err != nil {
+		return got, err
+	}
+	defer db.Close()
+	tables, err := db.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'goose_db_version'")
+	if err != nil {
+		return got, err
+	}
+	defer tables.Close()
+	var names []string
+	for tables.Next() {
+		var name string
+		if err := tables.Scan(&name); err != nil {
+			return got, err
+		}
+		names = append(names, name)
+	}
+	if err := tables.Err(); err != nil {
+		return got, err
+	}
+	for _, name := range names {
+		n, err := readTable(ctx, db, name)
+		if err != nil {
+			return got, fmt.Errorf("table %s: %w", name, err)
+		}
+		got.Tables++
+		got.Rows += n
+	}
+	return got, nil
+}
+
+func readTable(ctx context.Context, db *sql.DB, name string) (n int, err error) {
+	rows, err := db.QueryContext(ctx, `SELECT * FROM "`+name+`"`)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	cols, err := rows.Columns()
+	if err != nil {
+		return 0, err
+	}
+	row := make([]any, len(cols))
+	for i := range row {
+		row[i] = new(any)
+	}
+	for ; rows.Next(); n++ {
+		if err := rows.Scan(row...); err != nil {
+			return n, err
+		}
+	}
+	return n, rows.Err()
+}
+
 func (s *Store) vacuumInto(ctx context.Context, file string) error {
 	if _, err := os.Stat(file); err == nil {
 		return fmt.Errorf("store: backup: %s already exists", file)

@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/store/dbtime"
@@ -36,19 +38,74 @@ type SlackEvent struct {
 	Progress []byte
 }
 
+// SlackTurn is what decides when a message's turn comes (Begin): the
+// conversation it is part of, and the Slack account that sent it.
+type SlackTurn struct{ Conversation, Sender string }
+
 // Take records the event id as taken at now, with its payload, held for
 // hold by the caller, and reports whether this caller is the first to take
 // it, on any replica, with the token it holds it by. Ids older than
 // SlackEventsKept are forgotten first.
-func (x *SlackEvents) Take(ctx context.Context, id string, payload []byte, now time.Time, hold time.Duration) (string, bool, error) {
+func (x *SlackEvents) Take(ctx context.Context, id string, payload []byte, turn SlackTurn, now time.Time, hold time.Duration) (string, bool, error) {
 	if _, err := x.s.q.SweepSlackEvents(ctx, dbtime.From(now.Add(-SlackEventsKept))); err != nil {
 		return "", false, err
 	}
 	holder := rand.Text()
 	n, err := x.s.q.InsertSlackEvent(ctx, sqlcgen.InsertSlackEventParams{
 		EventID: id, TakenAt: dbtime.From(now), Payload: string(payload), HeldUntil: dbtime.From(now.Add(hold)), Holder: holder,
+		Conversation: turn.Conversation, Sender: turn.Sender,
 	})
 	return holder, n == 1, err
+}
+
+// uniqueViolation is Postgres's code for a row an index refuses: another of
+// the conversation's messages began at the same moment. SQLite writes one at
+// a time, so there the query itself tells.
+const uniqueViolation = "23505"
+
+// Begin reports whether it is the turn of the event id, held by holder and
+// sent by sender: on any replica, the messages of one conversation have their
+// turn one at a time, in the order they were taken, and one sender's at most
+// atOnce. An event that had its turn keeps it until it is Done, whoever
+// holds it.
+func (x *SlackEvents) Begin(ctx context.Context, id, holder, sender string, atOnce int) (bool, error) {
+	var n int64
+	// One sender's messages begin one after the other, so that two at the
+	// same moment cannot both count the turns before either.
+	err := x.s.inTxFirst(ctx, func(tx *sql.Tx) error { return x.s.lockPerson(ctx, tx, "slack/"+sender) },
+		func(q *sqlcgen.Queries) (_ []Change, err error) {
+			n, err = q.BeginSlackEvent(ctx, sqlcgen.BeginSlackEventParams{EventID: id, Holder: holder, Column3: int64(atOnce)})
+			return nil, err
+		})
+	if pg := (interface{ SQLState() string })(nil); errors.As(err, &pg) && pg.SQLState() == uniqueViolation {
+		return false, nil
+	}
+	return n == 1 && err == nil, err
+}
+
+// Move makes the event id, held by holder, part of conversation, where the
+// work on it goes on, with its turn when it has it.
+func (x *SlackEvents) Move(ctx context.Context, id, holder, conversation string) error {
+	_, err := x.s.q.MoveSlackEvent(ctx, sqlcgen.MoveSlackEventParams{Conversation: conversation, EventID: id, Holder: holder})
+	return err
+}
+
+// Waits reports whether a message of conversation waits for its turn, on
+// any replica.
+func (x *SlackEvents) Waits(ctx context.Context, conversation string) (bool, error) {
+	n, err := x.s.q.CountWaitingSlackEvents(ctx, conversation)
+	return n > 0, err
+}
+
+// Card reports whether the event id is the one that shows the card of the
+// plan with the stored id plan: the first to ask, on any replica, and again
+// when it asks again. Cards older than SlackEventsKept are forgotten first.
+func (x *SlackEvents) Card(ctx context.Context, plan, id string, now time.Time) (bool, error) {
+	if _, err := x.s.q.SweepSlackPlanCards(ctx, dbtime.From(now.Add(-SlackEventsKept))); err != nil {
+		return false, err
+	}
+	n, err := x.s.q.CardSlackPlan(ctx, sqlcgen.CardSlackPlanParams{PlanID: plan, EventID: id, CardedAt: dbtime.From(now)})
+	return n == 1, err
 }
 
 // Hold keeps the event id, not done yet, holder's until until, and reports

@@ -631,15 +631,24 @@ type SharedFolder struct {
 }
 
 type SlackEvent struct {
-	EventID   string
-	TakenAt   dbtime.Time
-	Payload   string
-	HeldUntil dbtime.Time
-	Holder    string
-	Tries     int64
-	AskedAt   dbtime.NullTime
-	DoneAt    dbtime.NullTime
-	Progress  string
+	EventID      string
+	TakenAt      dbtime.Time
+	Payload      string
+	HeldUntil    dbtime.Time
+	Holder       string
+	Tries        int64
+	AskedAt      dbtime.NullTime
+	DoneAt       dbtime.NullTime
+	Progress     string
+	Conversation string
+	Sender       string
+	Turn         int64
+}
+
+type SlackPlanCard struct {
+	PlanID   string
+	EventID  string
+	CardedAt dbtime.Time
 }
 
 type SlackQuestion struct {

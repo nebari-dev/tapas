@@ -18,7 +18,8 @@ Values fall in two groups:
 |---|---|
 | `image.repository`, `image.digest` (or `image.tag`) | The `javo` image. A released chart already names its image by digest; the source chart does not render until you set one. |
 | `database.engine` | `sqlite` (default; one pod) or `postgres` (separate gateway and controller, more than one replica each). |
-| `database.postgres.dsnSecret` | With Postgres: a Secret whose key `dsn` holds the connection string. |
+| `database.postgres.dsnSecret` | With Postgres: a Secret whose key `dsn` holds the connection string of a database you run. |
+| `database.postgres.cnpg.*` | With Postgres, instead of `dsnSecret`: the chart makes the database with the CloudNativePG operator. See [Postgres made by the chart](#postgres-made-by-the-chart). |
 | `publicHost` | The host (and port) browsers use. Panel and Bokeh check websocket origins against it. Defaults to `config.urls.uiHost`. |
 | `ingress.*` | An Ingress for the web UI (and the apps host, when set). `config.urls.uiHost` defaults to `ingress.host`. |
 | `gateway.secureCookies` | Marks the session cookie Secure even when `config.urls.scheme` is `http`. With `https` (the default) it is always Secure. |
@@ -39,6 +40,46 @@ Values fall in two groups:
 | `config.workflows.enabled` | [Shared workflows](/using/workflows/): people publish a workflow folder to the workflows registry and colleagues install their own copy, which runs as them. Off by default; every workflow route then answers 404. Publishing and installing also need the [workflows registry](/admin/workflows/) (`config.workflows.registry.url`, and `workflowsRegistry.existingSecret` for its account): without it they answer 503. |
 | `config.audit` | [Audit](/admin/audit/): the Audit page (`page.enabled`) and sending Tapas's audit events to an audit collector (`export.enabled`, `export.url`). The page is on by default and export is off. `read.url` and `read.service` say where [every application's events](/admin/audit/#read-every-applications-events) are read; with `read.url` empty the page shows Tapas's own. |
 | `config.namespaces.mode` | Where apps run: one shared namespace (`shared`, default), one per person (`per-user`) or one per team (`per-team`). |
+
+## Postgres made by the chart
+
+With SQLite, the default, Tapas is one pod that stops before its new version starts, so every upgrade is a short outage. With Postgres the gateway and the controller are replaced one pod at a time. If the cluster runs the [CloudNativePG](https://cloudnative-pg.io) operator (1.30 or later), the chart can make the database:
+
+```yaml
+database:
+  engine: postgres
+  postgres:
+    cnpg:
+      enabled: true
+      instances: 2
+      storage: {size: 5Gi, storageClass: ""}
+gateway:
+  replicas: 2
+```
+
+- The chart makes the CloudNativePG `Cluster` `javo-db` in the release namespace. The operator makes the database, its owner and the Secret `javo-db-app`, whose key `uri` Tapas connects with. There is no connection string to write.
+- Tapas's pods wait until that Secret exists, so the first start takes as long as the database's.
+- With two or more instances, one takes over when the other's node goes away. With one, the database is down while its pod moves, and its disruption budget is off so its node can be drained.
+- The nightly backup runs `pg_dump` from `database.postgres.cnpg.image`, the server's own image. `database.backup.image` is not used.
+- `helm uninstall` and Argo CD keep the Cluster and its data. To delete them: `kubectl -n javo-system delete cluster.postgresql.cnpg.io javo-db`.
+- A NetworkPolicy of your own in the release namespace must let the operator reach the database pods on ports 8000 and 5432, and those pods reach each other.
+
+Turning this on for an install that uses SQLite starts with an empty database. To bring its data, run `javo db copy` from Tapas's image, at the version the install runs, before the first start on Postgres:
+
+```sh
+javo db copy /data/javo.db --database-engine postgres --database-dsn-file /etc/javo/db/dsn --dry-run
+javo db copy /data/javo.db --database-engine postgres --database-dsn-file /etc/javo/db/dsn
+```
+
+`scripts/install/sqlite-to-postgres.sh` in the Tapas repository does the whole move in three commands:
+
+1. `prepare` backs up the database, then makes the new one beside the running install.
+2. `rehearse` is the dry run: it copies the backup and then the live data, checks both and undoes them. It refuses without a backup of `prepare`'s.
+3. `move` stops Tapas, backs up again, copies, and starts Tapas on Postgres. When the backup or the copy fails it starts SQLite again.
+
+No backup can be skipped, and each counts only once all of it was read back. They are on the claim `javo-backups` as `before-postgres-<UTC time>.db`, which the retention of nightly backups never deletes: delete them yourself once you trust the new database. The claim needs free room of about twice the database's size for each. The script prints the command that [goes back to one](/admin/backups/#go-back-to-a-backup-from-before-the-move-to-postgres), and how to copy it to the backup bucket: without a bucket there is no copy off the cluster.
+
+The command makes the schema, copies every row in one transaction and checks each table. The dry run undoes the copy, and also takes a database in use or a backup (one from an older version needs `javo db upgrade` first). The copy itself refuses a SQLite database that anything has open, so scale Tapas to 0 before it, and a Postgres database that has rows. The secrets key must stay the same. The SQLite volume is not changed by the move: keep it until you trust the new database.
 
 ## Security defaults to keep
 
