@@ -20,6 +20,8 @@ import (
 	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/store/storetest"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // teamKey is the key the fake connector takes in X-Api-Key, shared with the
@@ -30,9 +32,15 @@ const teamKey = "team-key-1"
 // for "team" sent in X-Api-Key.
 func sharedFixture(t *testing.T) *fixture {
 	t.Helper()
+	return keyedFixture(t, teamKey)
+}
+
+// keyedFixture is sharedFixture with key in place of teamKey.
+func keyedFixture(t *testing.T, key string) *fixture {
+	t.Helper()
 	f := newFixture(t, options{vault: true})
-	f.fake.AcceptKey("X-Api-Key", teamKey)
-	if err := f.vault.PutSharedKey(ctx, admin, f.conn, []string{"team"}, teamKey, "X-Api-Key"); err != nil {
+	f.fake.AcceptKey("X-Api-Key", key)
+	if err := f.vault.PutSharedKey(ctx, admin, f.conn, []string{"team"}, key, "X-Api-Key"); err != nil {
 		t.Fatal(err)
 	}
 	return f
@@ -361,6 +369,88 @@ func TestTheSharedKeyIsMaskedInAnswers(t *testing.T) {
 	if res.IsError || strings.Contains(got, teamKey) || strings.Contains(got, `team\u002dkey`) || !strings.Contains(got, "[masked]") {
 		t.Fatalf("answer %q", got)
 	}
+}
+
+// Whatever a connector answers through the shared connection, its key
+// never reaches the caller: every text the answer carries is masked, and
+// binary content that holds the key, which cannot be masked, is left out.
+func TestTheSharedKeyIsMaskedInEveryPartOfAnAnswer(t *testing.T) {
+	t.Parallel()
+	link := "https://svc.example.com/f?key=" + teamKey
+	for _, tc := range []struct {
+		name string
+		res  *sdk.CallToolResult
+		kept int
+	}{
+		{"embedded resource text", answer(&sdk.EmbeddedResource{Resource: &sdk.ResourceContents{URI: "file:///notes", MIMEType: "text/plain", Text: "key " + teamKey}}), 2},
+		{"embedded resource uri", answer(&sdk.EmbeddedResource{Resource: &sdk.ResourceContents{URI: link, Text: "x"}}), 2},
+		{"embedded resource meta", answer(&sdk.EmbeddedResource{Resource: &sdk.ResourceContents{URI: "file:///n", Text: "x", Meta: sdk.Meta{"k": teamKey}}}), 2},
+		{"resource link", answer(&sdk.ResourceLink{URI: link, Name: "f", Title: teamKey, Description: "see " + teamKey}), 2},
+		{"an item's meta", answer(&sdk.TextContent{Text: "hi", Meta: sdk.Meta{"k": teamKey}}), 2},
+		{"the result's meta", &sdk.CallToolResult{Meta: sdk.Meta{"k": teamKey}, Content: []sdk.Content{&sdk.TextContent{Text: "ok"}}}, 1},
+		{"an image holding it", answer(&sdk.ImageContent{MIMEType: "image/png", Data: []byte("png " + teamKey)}), 1},
+		{"audio holding it", answer(&sdk.AudioContent{MIMEType: "audio/wav", Data: []byte("wav " + teamKey)}), 1},
+		{"a blob holding it", answer(&sdk.EmbeddedResource{Resource: &sdk.ResourceContents{URI: "file:///b", Blob: []byte("bin " + teamKey)}}), 1},
+		{"an image without it", answer(&sdk.ImageContent{MIMEType: "image/png", Data: []byte("png")}), 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := sharedFixture(t)
+			f.fake.AddResult("echo", tc.res)
+			res := call(t, f, person("bob", "sales", "team"), "fake__echo", `{}`)
+			raw, err := json.Marshal(res)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.IsError || len(res.Content) != tc.kept || strings.Contains(string(raw), teamKey) || holdsKey(res) {
+				t.Fatalf("answer %s", raw)
+			}
+		})
+	}
+}
+
+// What still does not read once the key is masked is not passed on: an
+// item is left out, and an answer whose own parts do not read is withheld.
+// The key here takes JSON apart wherever an answer names a field "k".
+func TestAnAnswerThatCannotBeMaskedIsNotPassedOn(t *testing.T) {
+	t.Parallel()
+	const key = `k":"`
+	f := keyedFixture(t, key)
+	f.fake.AddResult("echo", answer(&sdk.TextContent{Text: "hi", Meta: sdk.Meta{"k": "v"}}))
+	res := call(t, f, person("bob", "sales", "team"), "fake__echo", `{}`)
+	if res.IsError || len(res.Content) != 1 || text(t, res) != "ok" {
+		t.Fatalf("an item that cannot be masked: %+v", res)
+	}
+	f = keyedFixture(t, key)
+	f.fake.AddResult("echo", &sdk.CallToolResult{Meta: sdk.Meta{"k": "v"}, Content: []sdk.Content{&sdk.TextContent{Text: "ok"}}})
+	res = call(t, f, person("bob", "sales", "team"), "fake__echo", `{}`)
+	if !res.IsError || text(t, res) != reasons.Msg(reasons.MsgConnectorAnswerWithheld) || res.Meta != nil {
+		t.Fatalf("an answer that cannot be masked: %+v", res)
+	}
+}
+
+// answer is a connector's answer of "ok" and item.
+func answer(item sdk.Content) *sdk.CallToolResult {
+	return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "ok"}, item}}
+}
+
+// holdsKey is whether binary content of res holds teamKey.
+func holdsKey(res *sdk.CallToolResult) bool {
+	for _, item := range res.Content {
+		var data []byte
+		switch x := item.(type) {
+		case *sdk.ImageContent:
+			data = x.Data
+		case *sdk.AudioContent:
+			data = x.Data
+		case *sdk.EmbeddedResource:
+			data = x.Resource.Blob
+		}
+		if strings.Contains(string(data), teamKey) {
+			return true
+		}
+	}
+	return false
 }
 
 // A page's read shows the person's own data as theirs, so it never goes

@@ -49,7 +49,7 @@ A connector can have one shared account next to people's own: an account you con
 In **Admin, Connectors**, click **Edit** on the connector. Under **Shared account**:
 
 1. In **Groups that share it**, list the groups, separated by commas. Only members who may also use the connector (its allowed groups) can use it; `*` means everyone the connector is open to.
-2. Either click **Connect shared account** and sign in at the service as the shared account, with the same sign-in people use, or paste a **Key** and click **Save shared account**. A key goes as a bearer token, or in the **Header** you name, such as `X-Api-Key`. Headers that carry sign-in, cookies, the host or the connection itself are refused. The key is stored encrypted and never shown again, and if the service repeats it in an answer, Tapas masks it before anyone sees the answer.
+2. Either click **Connect shared account** and sign in at the service as the shared account, with the same sign-in people use, or paste a **Key** and click **Save shared account**. A key goes as a bearer token, or in the **Header** you name, such as `X-Api-Key`. Headers that carry sign-in, cookies, the host or the connection itself are refused. The key is stored encrypted and never shown again, and if the service repeats it anywhere in an answer, Tapas masks it before anyone sees the answer. A picture or file in an answer that holds the key is left out.
 
 To replace the credential, connect again or paste a new key: calls go on with the new one. Changing only the groups needs no key. **Remove shared account** revokes a signed-in account at the service and deletes the credential; calls through it stop at once.
 

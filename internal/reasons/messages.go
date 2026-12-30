@@ -560,6 +560,7 @@ const (
 	// through the connector's shared connection.
 	MsgConnectorViaShared       MessageCode = "ConnectorViaShared"
 	MsgConnectorConnectionMoved MessageCode = "ConnectorConnectionMoved"
+	MsgConnectorAnswerWithheld  MessageCode = "ConnectorAnswerWithheld"
 	// What an agent reads when a calendar listing that a Workspace policy
 	// refused was asked again in parts (broker, narrow.go), or could not be.
 	MsgConnectorEventsWithheld   MessageCode = "ConnectorEventsWithheld" // arg: the windows left out, "start to end; ..."
@@ -1236,6 +1237,7 @@ var messages = map[MessageCode]string{
 	MsgConnectorSharedNeedsOwn:      "You have no connection of your own to this connector, so your calls already use the shared one.",
 	MsgConnectorViaShared:           "(shared connection)",
 	MsgConnectorConnectionMoved:     "Your calls to this connector now go through another connection (your own or the shared one) than when this was asked, so the call was not made. Ask again.",
+	MsgConnectorAnswerWithheld:      "The connector's answer repeated the shared connection's key in a way that could not be hidden, so it is not shown.",
 	MsgConnectorEventsWithheld:      "This list is incomplete. A Google Workspace policy restricts at least one event at each of these times, so they were left out: %s. Each is a short time around a restricted event. No events are shown for these times, and asking again will not show them. Tell the person the calendar is incomplete for those times.",
 	MsgConnectorEventsNotAsked:      "This list is incomplete. The range was asked for in parts and did not get to these times, because the call ran out of requests or the connector stopped answering: %s. No events are shown for these times. Ask again for each of them, one call at a time and a day or less per call, before you report on them.",
 	MsgConnectorRangeNotNarrowed:    "A Google Workspace policy restricts at least one event in this range. Restricted events can be left out only when the call gives startTime and no pageToken. Ask again that way to get the other events.",

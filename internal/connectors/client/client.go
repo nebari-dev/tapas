@@ -443,7 +443,7 @@ func Mask(text, cred string) string {
 	if dec.Decode(&v) != nil || dec.More() {
 		return text
 	}
-	if v, changed := maskJSON(v, cred, masked); changed {
+	if v, changed := maskJSON(v, cred); changed {
 		if b, err := json.Marshal(v); err == nil {
 			return string(b)
 		}
@@ -451,17 +451,19 @@ func Mask(text, cred string) string {
 	return text
 }
 
-// maskJSON is v with cred replaced by masked in every string, keys
-// included, and whether any was.
-func maskJSON(v any, cred, masked string) (any, bool) {
+// maskJSON is v with cred masked in every string, keys included, and
+// whether any was. A string is masked as a text of its own (Mask), so
+// JSON inside a string is masked too.
+func maskJSON(v any, cred string) (any, bool) {
 	switch x := v.(type) {
 	case string:
-		return strings.ReplaceAll(x, cred, masked), strings.Contains(x, cred)
+		m := Mask(x, cred)
+		return m, m != x
 	case []any:
 		changed := false
 		for i, e := range x {
 			var c bool
-			x[i], c = maskJSON(e, cred, masked)
+			x[i], c = maskJSON(e, cred)
 			changed = changed || c
 		}
 		return x, changed
@@ -469,8 +471,8 @@ func maskJSON(v any, cred, masked string) (any, bool) {
 		out := make(map[string]any, len(x))
 		changed := false
 		for k, e := range x {
-			mk, ck := maskJSON(k, cred, masked)
-			me, ce := maskJSON(e, cred, masked)
+			mk, ck := maskJSON(k, cred)
+			me, ce := maskJSON(e, cred)
 			out[mk.(string)] = me
 			changed = changed || ck || ce
 		}

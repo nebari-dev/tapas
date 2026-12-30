@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -79,28 +80,65 @@ func (b *Broker) forward(ctx context.Context, c *call) *sdk.CallToolResult {
 
 // masked is res with the credential of the connector's shared connection
 // masked (client.Mask) when c went through it: the connector may repeat it
-// in an answer, and the answer goes to people the credential is not theirs.
-// Any other answer is returned as it is.
+// anywhere in an answer, and the answer goes to people the credential is
+// not theirs. Every text the answer carries is masked, its items' and its
+// own; an item that cannot be masked (binary content holding the
+// credential, or one that no longer reads once masked) is left out, and an
+// answer whose other parts cannot be is withheld. Any other answer is
+// returned as it is.
 func masked(c *call, res *sdk.CallToolResult) *sdk.CallToolResult {
 	if !c.via.Shared || res == nil {
 		return res
 	}
-	for _, content := range res.Content {
-		if t, ok := content.(*sdk.TextContent); ok {
-			t.Text = client.Mask(t.Text, c.bearer)
+	content := make([]sdk.Content, 0, len(res.Content))
+	for _, item := range res.Content {
+		if item, ok := maskedItem(item, c.bearer); ok {
+			content = append(content, item)
 		}
 	}
-	if res.StructuredContent != nil {
-		raw, err := json.Marshal(res.StructuredContent)
-		if text := client.Mask(string(raw), c.bearer); err != nil || text != string(raw) {
-			var v any
-			if err != nil || json.Unmarshal([]byte(text), &v) != nil {
-				v = nil // what cannot be masked is not passed on
-			}
-			res.StructuredContent = v
+	rest := *res
+	rest.Content = nil
+	raw, err := json.Marshal(&rest)
+	if text := client.Mask(string(raw), c.bearer); err != nil || text != string(raw) {
+		rest = sdk.CallToolResult{}
+		if err != nil || json.Unmarshal([]byte(text), &rest) != nil {
+			return errorResult(c, outcomeUpstreamError, reasons.Msg(reasons.MsgConnectorAnswerWithheld))
 		}
 	}
-	return res
+	rest.Content = content
+	return &rest
+}
+
+// maskedItem is item with cred masked in all its text, and false when that
+// cannot be done.
+func maskedItem(item sdk.Content, cred string) (sdk.Content, bool) {
+	var data []byte
+	switch x := item.(type) {
+	case *sdk.ImageContent:
+		data = x.Data
+	case *sdk.AudioContent:
+		data = x.Data
+	case *sdk.EmbeddedResource:
+		if x.Resource != nil {
+			data = x.Resource.Blob
+		}
+	}
+	if bytes.Contains(data, []byte(cred)) {
+		return nil, false
+	}
+	raw, err := json.Marshal(item)
+	if err != nil {
+		return nil, false
+	}
+	text := client.Mask(string(raw), cred)
+	if text == string(raw) {
+		return item, true
+	}
+	var one sdk.CallToolResult
+	if json.Unmarshal([]byte(`{"content":[`+text+`]}`), &one) != nil || len(one.Content) != 1 {
+		return nil, false
+	}
+	return one.Content[0], true
 }
 
 // failed ends c with what err from the connector means: why the

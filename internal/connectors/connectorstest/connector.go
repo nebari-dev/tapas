@@ -61,6 +61,7 @@ type Connector struct {
 	server       *sdk.Server
 	echoes       map[string]bool
 	answers      map[string]string
+	results      map[string]*sdk.CallToolResult
 	// keyHeader and key are a key it also accepts, in that header, in
 	// place of a bearer (AcceptKey).
 	keyHeader, key string
@@ -241,6 +242,7 @@ func (c *Connector) handle(name string) sdk.ToolHandler {
 		c.calls = append(c.calls, Call{Tool: name, Bearer: bearer, Key: key, Arguments: slices.Clone(req.Params.Arguments)})
 		hang, oversize, toolError, echoes := c.hang, c.oversize, c.toolError, c.echoes[name]
 		answer, answers := c.answers[name]
+		result := c.results[name]
 		c.mu.Unlock()
 		if hang {
 			select {
@@ -251,6 +253,9 @@ func (c *Connector) handle(name string) sdk.ToolHandler {
 		}
 		if toolError {
 			return &sdk.CallToolResult{IsError: true, Content: []sdk.Content{&sdk.TextContent{Text: "channel not found"}}}, nil
+		}
+		if result != nil {
+			return result, nil
 		}
 		text := "posted"
 		switch {
@@ -294,6 +299,19 @@ func (c *Connector) AddAnswer(name, text string) {
 		c.answers = map[string]string{}
 	}
 	c.answers[name] = text
+	c.mu.Unlock()
+	tool := &sdk.Tool{Name: name, Description: "Answers what it was given", InputSchema: map[string]any{"type": "object"}, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}}
+	c.server.AddTool(tool, c.handle(name))
+}
+
+// AddResult offers one more read tool, called name, that answers res
+// whatever it is asked, before the connector is used.
+func (c *Connector) AddResult(name string, res *sdk.CallToolResult) {
+	c.mu.Lock()
+	if c.results == nil {
+		c.results = map[string]*sdk.CallToolResult{}
+	}
+	c.results[name] = res
 	c.mu.Unlock()
 	tool := &sdk.Tool{Name: name, Description: "Answers what it was given", InputSchema: map[string]any{"type": "object"}, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}}
 	c.server.AddTool(tool, c.handle(name))
