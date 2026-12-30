@@ -15,7 +15,7 @@ import (
 // dot, so it is never a JSON Web Token either (such as the identity that
 // tells an app who calls one of its tools): no route takes one in place of
 // the other.
-const TokenPrefix = "javo-call_"
+const TokenPrefix = "tapas-call_"
 
 // TokenTTL is how long a call token works. The app proxy mints a fresh one
 // with each request the person sends the app, so a request's work has it
@@ -36,7 +36,7 @@ const Route = "/api/app-calls"
 
 // tokenContext binds a sealed call token to its use: a value sealed with
 // the same key for anything else (a route cookie) does not open as one.
-var tokenContext = []byte("javo app call token v1")
+var tokenContext = []byte("tapas app call token v1")
 
 // Claims is what a call token says: the person using the app, the ID of
 // their ui session, the app's row id and the plan its owner approved its

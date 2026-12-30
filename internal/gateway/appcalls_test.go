@@ -300,7 +300,7 @@ func TestACallTokenIsForItsAppsCallsAlone(t *testing.T) {
 func TestAppCallsAreOffByDefault(t *testing.T) {
 	t.Parallel()
 	f := newAppCalls(t, false)
-	if w, a := f.call(t, "javo-call_x", "fake__echo", `{}`); w.Code != http.StatusNotFound || a.Outcome != appcalls.OutcomeOff {
+	if w, a := f.call(t, "tapas-call_x", "fake__echo", `{}`); w.Code != http.StatusNotFound || a.Outcome != appcalls.OutcomeOff {
 		t.Fatalf("a call with app calls off: %d %s", w.Code, w.Body)
 	}
 }
