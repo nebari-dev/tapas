@@ -11,9 +11,12 @@ import (
 )
 
 // page is one of the proxy's pages: its copy, and the button that leads on.
+// Refresh, when set, is the seconds after which the page loads its address
+// again.
 type page struct {
 	reasons.Page
 	Link, LinkText string
+	Refresh        string
 }
 
 // pages writes the pages the proxy shows a browser in place of an app, as
@@ -99,7 +102,8 @@ func shortName(name string) string {
 var pageTmpl = template.Must(template.New("page").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} · {{.Name}}</title>
-{{if .Favicon}}<link rel="icon" href="{{.Favicon}}">{{else}}<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+{{with .Refresh}}<meta http-equiv="refresh" content="{{.}}">
+{{end}}{{if .Favicon}}<link rel="icon" href="{{.Favicon}}">{{else}}<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" href="/favicon.png" type="image/png" sizes="180x180">
 <link rel="apple-touch-icon" href="/favicon.png">{{end}}

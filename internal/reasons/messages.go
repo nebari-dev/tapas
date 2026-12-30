@@ -28,6 +28,14 @@ const (
 	MsgAdminOpenNeedsAppsHost MessageCode = "AdminOpenNeedsAppsHost"
 	MsgPreviewNeedsAppsHost   MessageCode = "PreviewNeedsAppsHost"
 	MsgSharedNeedsAppsHost    MessageCode = "SharedNeedsAppsHost"
+	// A shared app that is stopped, or that opening it started: page only.
+	MsgAppStarting        MessageCode = "AppStarting"
+	MsgAppAsleep          MessageCode = "AppAsleep"
+	MsgAppStoppedByPerson MessageCode = "AppStoppedByPerson"
+	MsgAppStartsLimited   MessageCode = "AppStartsLimited"
+	MsgAppCannotStart     MessageCode = "AppCannotStart"
+	MsgAppStartFailed     MessageCode = "AppStartFailed"
+	MsgAppStartSlow       MessageCode = "AppStartSlow"
 	// A platform admin and someone else's app that runs code as its owner.
 	MsgOwnerOnlyOpens        MessageCode = "OwnerOnlyOpens"
 	MsgOpenedFromAnotherApp  MessageCode = "OpenedFromAnotherApp"
