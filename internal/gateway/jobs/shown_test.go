@@ -186,3 +186,34 @@ func leaves(t reflect.Type, path string) map[string]func(reflect.Value) {
 	}
 	return out
 }
+
+// The runs of a job with the engine workflow can also ask and tell anyone
+// here, and keep notes: the plan says so for a new one, for one that becomes a
+// workflow, and for one a coding agent made, whose runs could not yet.
+func TestAWorkflowJobSaysWhatItsRunsCanAlsoDo(t *testing.T) {
+	t.Parallel()
+	flow := func(maker string) *model.Job {
+		j := weekly()
+		j.MadeBy, j.Spec.Engine, j.Spec.Source.Path, j.Spec.Command = maker, model.EngineWorkflow, "flows/review", []string{"run"}
+		return j
+	}
+	can := actions.Change{Field: "Its runs can also", To: "Send questions and notices to anyone here in your name, and keep notes from run to run"}
+	gains := actions.Change{Field: can.Field, From: "None", To: can.To}
+	for name, tc := range map[string]struct {
+		cur, next *model.Job
+		want      actions.Change
+	}{
+		"new":                    {nil, flow(""), can},
+		"becomes a workflow":     {weekly(), flow(""), gains},
+		"a coding agent made it": {flow("pi"), flow("pi"), gains},
+		"was one":                {flow(""), flow(""), can},
+		"no longer one":          {flow(""), weekly(), actions.Change{Field: can.Field, From: can.To, To: "None"}},
+	} {
+		if got, _ := settingsOf(tc.cur, tc.next); !slices.Contains(got, tc.want) {
+			t.Errorf("%s: settings %q lack %q", name, got, tc.want)
+		}
+	}
+	if got, _ := settingsOf(nil, weekly()); slices.ContainsFunc(got, func(c actions.Change) bool { return c.Field == can.Field }) {
+		t.Errorf("a job that is no workflow says %q", got)
+	}
+}

@@ -79,7 +79,8 @@ type setting struct {
 // what each line that differs said before. unshown names what there are no
 // words for. A setting left as every job has it is left out.
 func settingsOf(cur, next *model.Job) (out []actions.Change, unshown []string) {
-	now, unshown := settingWords(next)
+	// Its approved calls give next's runs their token (model.Job.HasRunToken).
+	now, unshown := settingWords(next, true)
 	if cur == nil {
 		for _, s := range now {
 			if !s.quiet {
@@ -88,7 +89,7 @@ func settingsOf(cur, next *model.Job) (out []actions.Change, unshown []string) {
 		}
 		return out, unshown
 	}
-	was, before := settingWords(cur)
+	was, before := settingWords(cur, cur.HasRunToken())
 	for _, w := range before {
 		// What it is changed from cannot be shown either.
 		if !slices.Contains(unshown, w) {
@@ -120,8 +121,12 @@ func settingsOf(cur, next *model.Job) (out []actions.Change, unshown []string) {
 	return out, unshown
 }
 
-// settingWords is all that j sets.
-func settingWords(j *model.Job) (out []setting, unshown []string) {
+// asksPeople is what the run token lets a workflow job's runs do besides
+// connector calls (mcp's run tools).
+const asksPeople = "Send questions and notices to anyone here in your name, and keep notes from run to run"
+
+// settingWords is all that j sets; runToken is whether its runs get one.
+func settingWords(j *model.Job, runToken bool) (out []setting, unshown []string) {
 	s := &j.Spec
 	add := func(label, value, usual string) {
 		out = append(out, setting{label, value, value == usual})
@@ -153,6 +158,11 @@ func settingWords(j *model.Job) (out []setting, unshown []string) {
 		command, unshown = noWords, append(unshown, itsCommand)
 	}
 	add("Command", command, "")
+	also := none
+	if s.Engine == model.EngineWorkflow && runToken {
+		also = asksPeople
+	}
+	add("Its runs can also", also, none)
 	add("Kernel", orNone(s.Kernel), none)
 	add("Template", s.Template, "")
 	add("Size", sizeText(j), none)
