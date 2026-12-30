@@ -198,7 +198,7 @@ func (o *controllerOptions) runOnCluster(ctx context.Context, common *commonFlag
 		return err
 	}
 	if o.notif.enabled() {
-		if err := addNotifications(mgr, db, o.notif); err != nil {
+		if err := addNotifications(mgr, db, o.notif, platform, publicURL(platform.URLs, common.publicHost)); err != nil {
 			return err
 		}
 	}

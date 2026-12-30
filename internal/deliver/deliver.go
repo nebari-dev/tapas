@@ -27,6 +27,18 @@ const (
 	Info Kind = "info"
 )
 
+// Lead is what every channel puts before a notice's words: what kind of
+// notice it is, "" for Info.
+func Lead(k Kind) string {
+	switch k {
+	case Waiting:
+		return "Waiting for you"
+	case Reminder:
+		return "Reminder"
+	}
+	return ""
+}
+
 // Notice is one thing to tell one person.
 type Notice struct {
 	Kind Kind

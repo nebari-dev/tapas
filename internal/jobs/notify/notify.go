@@ -1,4 +1,5 @@
-// Package notify tells a job's owner when a run fails. A leader-only runnable
+// Package notify tells a job's owner when a run fails, and is the email
+// channel of internal/deliver (mail.go). A leader-only runnable
 // looks, every Interval, for finished failed runs in the database whose
 // owner has not been told. For each it evaluates the operator's ConfigMap
 // trigger and sends the notice through the notifications-engine API, then
@@ -67,6 +68,12 @@ type Config struct {
 	// MinGap is the least time between two notices about one job; the
 	// failed runs in between are marked and not sent. Zero means 5 minutes.
 	MinGap time.Duration
+	// PublicURL is the platform's address, which links in mails start
+	// with; Product is its name.
+	PublicURL, Product string
+	// MailAfter is how long a notice (internal/deliver) waits for another
+	// channel before it is mailed. Zero means 2 minutes.
+	MailAfter time.Duration
 }
 
 // The notifier reads the operator's ConfigMap and Secret in the release
@@ -95,6 +102,9 @@ func New(cfg Config) (*Notifier, error) {
 	}
 	if cfg.MinGap <= 0 {
 		cfg.MinGap = defaultMinGap
+	}
+	if cfg.MailAfter <= 0 {
+		cfg.MailAfter = defaultMailAfter
 	}
 	return &Notifier{Config: cfg, sent: map[string]time.Time{}}, nil
 }
@@ -125,6 +135,9 @@ func (n *Notifier) Start(ctx context.Context) error {
 	for {
 		if err := n.Sweep(ctx, factory); err != nil && ctx.Err() == nil {
 			logf.Log.WithName("notify").Error(err, "sending failure notices")
+		}
+		if err := n.mailNotices(ctx, factory); err != nil && ctx.Err() == nil {
+			logf.Log.WithName("notify").Error(err, "mailing notices")
 		}
 		select {
 		case <-ctx.Done():
