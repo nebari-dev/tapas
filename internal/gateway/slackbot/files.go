@@ -27,6 +27,9 @@ import (
 type slackFile struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// BotID and AppID are there when an app shared it, for a person too.
+	BotID string `json:"bot_id,omitempty"`
+	AppID string `json:"app_id,omitempty"`
 }
 
 var fileIDPattern = regexp.MustCompile(`^F[A-Z0-9]{2,30}$`)

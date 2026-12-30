@@ -163,7 +163,7 @@ func (m *mentionFixture) mention(event, text string) {
 	m.t.Helper()
 	body, _ := json.Marshal(map[string]any{
 		"type": "event_callback", "team_id": "T0001", "event_id": event,
-		"event": map[string]any{"type": "app_mention", "channel": "C0001", "user": "U0001", "text": "<@U0BOT> " + text, "ts": "1700000000.000100"},
+		"event": map[string]any{"type": "app_mention", "channel": "C0001", "user": "U0001", "text": "<@U0BOT> " + text, "ts": "1700000000." + strings.TrimPrefix(event, "Ev")},
 	})
 	slackSend(m.t, m.Fixture, slackbot.Route, string(body))
 }

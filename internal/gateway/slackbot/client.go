@@ -36,8 +36,8 @@ type client struct {
 // post posts m in the thread thread of channel, or in channel itself when
 // that is "" (chat.postMessage), with the bot token token, and returns the
 // message's ts. A message whose blocks Slack refuses is posted as its text
-// alone, so an answer is not lost.
-func (c *client) post(ctx context.Context, token, channel, thread string, m message) (string, error) {
+// alone, so an answer is not lost; whole is false for one.
+func (c *client) post(ctx context.Context, token, channel, thread string, m message) (ts string, whole bool, err error) {
 	args := map[string]any{
 		"channel": channel, "text": m.text,
 		// Links are not unfurled: that would fetch pages an answer names.
@@ -52,14 +52,15 @@ func (c *client) post(ctx context.Context, token, channel, thread string, m mess
 	var out struct {
 		TS string `json:"ts"`
 	}
-	err := c.call(ctx, token, "chat.postMessage", args, &out)
+	err = c.call(ctx, token, "chat.postMessage", args, &out)
+	whole = err == nil
 	var refused *slackError
 	if len(m.blocks) > 0 && errors.As(err, &refused) && (strings.HasPrefix(refused.code, "invalid_blocks") || strings.HasSuffix(refused.code, "too_long")) {
 		slog.Warn("slack.blocks_refused", "channel", channel, "err", err)
 		delete(args, "blocks")
 		err = c.call(ctx, token, "chat.postMessage", args, &out)
 	}
-	return out.TS, err
+	return out.TS, whole, err
 }
 
 // update has the app's own message ts in channel show m instead of all it

@@ -51,6 +51,9 @@ type Answer struct {
 	// Here is set when the agent of a public question said it takes work,
 	// which the channel's own agent can do (Channel).
 	Here bool
+	// NotForMe is set when the agent of a message that did not mention it
+	// (Question.Unnamed) said that it is not for it: nothing is answered.
+	NotForMe bool
 }
 
 // PrivatelyTool is the tool of pi's that sets Answer.Private
@@ -59,6 +62,10 @@ const PrivatelyTool = "answer_privately"
 
 // HereTool is the tool of pi's that sets Answer.Here (chat-public.mjs).
 const HereTool = "work_here"
+
+// NotForMeTool is the tool of pi's that sets Answer.NotForMe
+// (chat-public.mjs).
+const NotForMeTool = "not_for_me"
 
 // SendFilesTool is the tool the agent gives the person files with, besides
 // its answer (chat-tell.mjs).
@@ -91,6 +98,9 @@ type Question struct {
 	// (chatbridge.RouteSendPublic), so others may read the answer. It is
 	// asked in a new conversation, and has no files.
 	Public bool
+	// Unnamed is set for a public one that did not mention the agent, which
+	// may then say that it is not for it (Answer.NotForMe).
+	Unnamed bool
 }
 
 // Watch hears of a reply while it is written. Each may be nil.
@@ -181,7 +191,7 @@ func (a *API) Ask(ctx context.Context, id string, q Question, w Watch) (Answer, 
 	}
 	w.stage(StagePassing)
 	var byPath bool
-	t, resp, err := a.deliver(ctx, id, chatbridge.SendBody{Text: text, Images: q.Images}, q.Public)
+	t, resp, err := a.deliver(ctx, id, chatbridge.SendBody{Text: text, Images: q.Images, Unnamed: q.Public && q.Unnamed}, q.Public)
 	if len(q.Images) > 0 && imagesRefused(err) {
 		byPath = true
 		t, resp, err = a.deliver(ctx, id, chatbridge.SendBody{Text: text}, false)
@@ -313,6 +323,11 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 			}
 		case "tool-input-start", "tool-input-available":
 			flush()
+			if c.ToolName == NotForMeTool {
+				// No step to show: the message is left.
+				out.NotForMe = true
+				break
+			}
 			switch {
 			case c.Type == "tool-input-start" && len(running) == 0:
 				w.stage(StageThinking)

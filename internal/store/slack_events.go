@@ -39,12 +39,13 @@ type SlackEvent struct {
 }
 
 // SlackTurn is what decides when a message's turn comes (Begin): the
-// conversation it is part of, and the Slack account that sent it.
-type SlackTurn struct{ Conversation, Sender string }
+// conversation it is part of, and the Slack account that sent it. Message,
+// when set, tells the message from others whatever event it came in.
+type SlackTurn struct{ Conversation, Sender, Message string }
 
 // Take records the event id as taken at now, with its payload, held for
 // hold by the caller, and reports whether this caller is the first to take
-// it, on any replica, with the token it holds it by. Ids older than
+// it, and its turn's Message, on any replica, with the token it holds it by. Ids older than
 // SlackEventsKept are forgotten first.
 func (x *SlackEvents) Take(ctx context.Context, id string, payload []byte, turn SlackTurn, now time.Time, hold time.Duration) (string, bool, error) {
 	if _, err := x.s.q.SweepSlackEvents(ctx, dbtime.From(now.Add(-SlackEventsKept))); err != nil {
@@ -53,7 +54,7 @@ func (x *SlackEvents) Take(ctx context.Context, id string, payload []byte, turn 
 	holder := rand.Text()
 	n, err := x.s.q.InsertSlackEvent(ctx, sqlcgen.InsertSlackEventParams{
 		EventID: id, TakenAt: dbtime.From(now), Payload: string(payload), HeldUntil: dbtime.From(now.Add(hold)), Holder: holder,
-		Conversation: turn.Conversation, Sender: turn.Sender,
+		Conversation: turn.Conversation, Sender: turn.Sender, Message: turn.Message,
 	})
 	return holder, n == 1, err
 }

@@ -1003,8 +1003,8 @@ config:
   # connector people connected (connector, below), chat on,
   # gateway.slackSecret (named here first, the Secret created later is
   # fine), and the Slack app set up as the Slack connector's
-  # setup text says (its bot scopes, Event Subscriptions for message.im and
-  # app_mention at https://<ui host>/slack/events, Interactivity at
+  # setup text says (its bot scopes, Event Subscriptions for message.im,
+  # app_mention, message.channels and message.groups at https://<ui host>/slack/events, Interactivity at
   # https://<ui host>/slack/interactions, App Home messages tab on).
   slack:
     enabled: false

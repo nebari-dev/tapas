@@ -139,13 +139,14 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	}
 	rctx, cancel := context.WithTimeout(ctx, replyTimeout)
 	defer cancel()
+	// say reports whether they were shown all of what.
 	say := func(what message, instead string) bool {
-		if h.post(rctx, m, what) == "" {
+		ts, whole := h.show(rctx, m, what)
+		if ts == "" {
 			h.update(ctx, m, m.at.Note, message{text: instead})
 			m.at.Note = ""
-			return false
 		}
-		return true
+		return whole
 	}
 	failed := func(why string) {
 		text := strings.Join(append([]string{escape(why) + " " + chatLink}, notes...), "\n\n")
@@ -183,15 +184,16 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 		links = []string{chatLink}
 	}
 	if answer.Question != nil {
+		said := true
 		if text != "" || len(notes) > 0 {
-			say(answerMessage(text, notes, links), "I have an answer but could not post it here. "+chatLink)
+			said = say(answerMessage(text, notes, links), "I have an answer but could not post it here. "+chatLink)
 		}
 		if text == "" && len(notes) == 0 && !m.goesOn {
 			// Nothing else in the thread links to the chat.
 			h.reply(rctx, m, chatLink)
 		}
-		h.ask(rctx, m, answer.Question)
-		after(true)
+		asked := h.ask(rctx, m, answer.Question)
+		after(said && asked)
 		return true
 	}
 	if text == "" {

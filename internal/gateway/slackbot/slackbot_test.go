@@ -78,8 +78,13 @@ type fixture struct {
 	// refuses posts that start with it.
 	limited     int
 	refusePosts string
+	// slow is how long a call takes to answer.
+	slow map[string]time.Duration
 	// noBlocks has Slack refuse every post with blocks.
 	noBlocks bool
+	// refuseBlocks, when set, has Slack refuse the blocks of the post that
+	// follows that many.
+	refuseBlocks int
 	// deleted are the posts taken back, as "ts-<n>" for the nth post.
 	deleted []string
 	// api are canned answers of Slack's by path; asked is what was asked of
@@ -137,8 +142,10 @@ type fixture struct {
 	open       bool
 	openAnswer chat.Answer
 	openErr    error
-	openly     []chat.Question
-	openIDs    []string
+	// openWork, when set, is what the agent there does before it answers.
+	openWork func(chat.Watch)
+	openly   []chat.Question
+	openIDs  []string
 	// here is the channel's own agent (channel_test.go).
 	here here
 	// hold, when set, keeps every answer back until it is closed or the
@@ -196,6 +203,11 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 	if q.Public {
 		defer c.f.mu.Unlock()
 		c.f.openly, c.f.openIDs = append(c.f.openly, q), append(c.f.openIDs, id)
+		if c.f.openWork != nil {
+			c.f.mu.Unlock()
+			c.f.openWork(w)
+			c.f.mu.Lock()
+		}
 		if !c.f.open {
 			return chat.Answer{Private: true, Needs: "calendar"}, nil
 		}
@@ -404,6 +416,7 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 		if answer, ok := f.api[r.URL.Path]; ok {
 			f.asked = append(f.asked, r.URL.Path+" "+string(raw))
 			f.mu.Unlock()
+			time.Sleep(f.slow[r.URL.Path])
 			io.WriteString(w, answer)
 			return
 		}
@@ -454,7 +467,7 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 			io.WriteString(w, `{"ok":true}`)
 			return
 		}
-		if f.noBlocks && len(in.Blocks) > 0 {
+		if (f.noBlocks || f.refuseBlocks > 0 && f.refuseBlocks == len(f.posts)) && len(in.Blocks) > 0 {
 			f.mu.Unlock()
 			io.WriteString(w, `{"ok":false,"error":"invalid_blocks"}`)
 			return

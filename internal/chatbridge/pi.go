@@ -64,6 +64,10 @@ func (c Command) Start(_ context.Context, id string) (Process, error) {
 	return c.run(c.args(id), nil)
 }
 
+// UnnamedEnv is "1" for the pi of a public message that did not mention the
+// agent (chat-public.mjs).
+const UnnamedEnv = "TAPAS_UNNAMED"
+
 // publicPrompt replaces pi's own system prompt, and publicAppend any file
 // that would be added to it; the extension says the rest.
 const (
@@ -82,7 +86,13 @@ func (c Command) publicArgs(id string) []string {
 // Public starts pi for a public conversation: one whose answer others
 // read. It has PublicExtension's tools alone, and nothing of the person's.
 func (c Command) Public(_ context.Context, id string) (Process, error) {
-	return c.run(c.publicArgs(id), []string{"PI_CODING_AGENT_DIR=" + c.PublicAgentDir})
+	return c.run(c.publicArgs(id), []string{"PI_CODING_AGENT_DIR=" + c.PublicAgentDir, UnnamedEnv + "="})
+}
+
+// Unnamed is Public for a message that did not mention the agent, which may
+// say that it is not for it.
+func (c Command) Unnamed(_ context.Context, id string) (Process, error) {
+	return c.run(c.publicArgs(id), []string{"PI_CODING_AGENT_DIR=" + c.PublicAgentDir, UnnamedEnv + "=1"})
 }
 
 // run starts pi with args, and env added to its environment.

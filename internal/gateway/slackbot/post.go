@@ -49,8 +49,8 @@ type outgoing struct {
 	Channel string `json:"channel"`
 	Thread  string `json:"thread,omitempty"`
 	User    string `json:"user"`
-	// Offer is the id on the buttons of a shared answer (ShareAction), which
-	// come back when it is canceled.
+	// Offer is the id on the buttons of a shared answer (ShareAction), less
+	// atOnce; they come back when it is not posted.
 	Offer string `json:"offer,omitempty"`
 }
 
@@ -199,20 +199,10 @@ func postCard(out outgoing, id, channel string, key []byte) message {
 	if out.Thread != "" {
 		head = "Post this in " + where + ", in the thread you asked in?"
 	}
-	text, whole := cut(quiet(out.Text), maxAnswer)
-	what := "This is all of the text"
-	if !whole {
-		what = "The text is too long for one message: this is its first part, all that is posted,"
-	}
 	blocks := []any{
 		map[string]any{"type": "section", "text": mrkdwn("*" + head + "*")},
-		footnote(mrkdwn(what + " as written, with every address in full. If Slack folds it, press _See more_ and read it to the end before you post.")),
-	}
-	if text != "" {
-		blocks = append(blocks, richText("rich_text_preformatted", text))
-	}
-	if out.Question != nil {
-		blocks = append(blocks, map[string]any{"type": "section", "expand": true, "text": mrkdwn(askedLines(out.Question))})
+		footnote(mrkdwn("This is all of the text as written, with every address in full. If Slack folds it, press _See more_ and read it to the end before you post.")),
+		richText("rich_text_preformatted", quiet(out.Text)),
 	}
 	if len(out.Files) > 0 {
 		blocks = append(blocks, lined("With the files you were sent here:\n"+strings.Join(namesOf(out.Files), "\n")))
@@ -303,7 +293,7 @@ func (h *Handler) cancelPost(ctx context.Context, m Message, id, ts string) {
 		return
 	}
 	if keys, err := h.keys.load(); err == nil && out.Offer != "" {
-		said = offerCard(out.Channel, out.Offer, namesOf(out.Files), m.Channel, keys.signing)
+		said = offerCard(out, m.Channel, keys.signing)
 	}
 	h.update(ctx, m, ts, said)
 }
@@ -311,11 +301,16 @@ func (h *Handler) cancelPost(ctx context.Context, m Message, id, ts string) {
 // pressed posts the post id of the person in pctx, whose card ts they
 // pressed, unless a press before was taken.
 func (h *Handler) pressed(ctx, pctx context.Context, m Message, id, ts string) {
-	posts := h.c.DB.SlackPosts()
-	first, err := posts.Press(ctx, id, m.Person, m.thread()+"/"+ts, h.c.Now(), h.c.Now().Add(postHold))
+	first, err := h.c.DB.SlackPosts().Press(ctx, id, m.Person, m.thread()+"/"+ts, h.c.Now(), h.c.Now().Add(postHold))
+	h.taken(ctx, pctx, m, id, ts, first, err)
+}
+
+// taken posts the post id, whose record says that this press of the person
+// in pctx, on the card ts, is the first, or tells them why not.
+func (h *Handler) taken(ctx, pctx context.Context, m Message, id, ts string, first bool, err error) {
 	var row store.SlackPost
 	if err == nil {
-		row, err = posts.Get(ctx, id, m.Person)
+		row, err = h.c.DB.SlackPosts().Get(ctx, id, m.Person)
 	}
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -386,16 +381,21 @@ func (h *Handler) endPost(ctx context.Context, row store.SlackPost, from int64, 
 }
 
 // reopen has the post id, of which nothing is posted, wait for another
-// press on its card ts; why says, for the audit log, what stopped it.
+// press on its card ts, or offers its answer again; why says, for the audit
+// log, what stopped it.
 func (h *Handler) reopen(ctx context.Context, m Message, ts, id string, out outgoing, why string) {
-	if err := h.c.DB.SlackPosts().Reopen(ctx, id, m.Person, out.audited("refused", why)); err != nil {
+	if err := h.c.DB.SlackPosts().Reopen(ctx, id, m.Person, out.Offer != "", out.audited("refused", why)); err != nil {
 		slog.Error("slack.post_record", "err", err)
 	}
 	keys, err := h.keys.load()
 	if err != nil {
 		return
 	}
-	h.update(ctx, m, ts, postCard(out, id, m.Channel, keys.signing))
+	card := postCard(out, id, m.Channel, keys.signing)
+	if out.Offer != "" {
+		card = offerCard(out, m.Channel, keys.signing)
+	}
+	h.update(ctx, m, ts, card)
 }
 
 // publish posts row, pressed on the card ts by the person in pctx, whom m
@@ -457,7 +457,7 @@ func (h *Handler) publish(ctx, pctx context.Context, m Message, ts string, row s
 	}
 	var posted string
 	err = bounded(func(ctx context.Context) (err error) {
-		posted, err = h.api.post(ctx, keys.token, out.Channel, out.Thread, sharedMessage(quiet(out.Text), out.Question, out.User))
+		posted, _, err = h.api.post(ctx, keys.token, out.Channel, out.Thread, sharedMessage(out))
 		return err
 	})
 	if err != nil {

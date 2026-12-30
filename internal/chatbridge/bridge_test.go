@@ -1297,7 +1297,8 @@ func TestBadConnectorsOffIsRefused(t *testing.T) {
 func TestAPublicConversationHasItsOwnPi(t *testing.T) {
 	own := &fakePi{t: t, sessions: t.TempDir(), reply: recordedReply(t, "reply-with-tool.jsonl")}
 	bare := &fakePi{t: t, sessions: own.sessions, reply: recordedReply(t, "reply-with-tool.jsonl")}
-	b := New(Config{Start: own.start, StartPublic: bare.start, Sessions: own.sessions, Wait: 5 * time.Second, Log: slog.New(slog.DiscardHandler)})
+	unnamed := &fakePi{t: t, sessions: own.sessions, reply: recordedReply(t, "reply-with-tool.jsonl")}
+	b := New(Config{Start: own.start, StartPublic: bare.start, StartUnnamed: unnamed.start, Sessions: own.sessions, Wait: 5 * time.Second, Log: slog.New(slog.DiscardHandler)})
 	srv := httptest.NewServer(b.Handler())
 	t.Cleanup(func() { srv.Close(); b.Close() })
 	send := func(route, id, body string) int {
@@ -1327,6 +1328,10 @@ func TestAPublicConversationHasItsOwnPi(t *testing.T) {
 	if bare.startCount() != 1 || own.startCount() != 1 {
 		t.Errorf("bare %d, own %d", bare.startCount(), own.startCount())
 	}
+	// One that did not mention the app has a pi that may leave it.
+	if got := send("public", "aaaaaaaa-0000-4000-8000-000000000003", `{"text":"hi","unnamed":true}`); got != http.StatusOK || unnamed.startCount() != 1 || bare.startCount() != 1 {
+		t.Errorf("status %d, unnamed %d, bare %d", got, unnamed.startCount(), bare.startCount())
+	}
 }
 
 // Without its own pi there are no public conversations.
@@ -1343,9 +1348,10 @@ func TestNoPublicConversationWithoutItsPi(t *testing.T) {
 // What a public pi is started with leaves it no tool, file or setting of
 // the person's.
 func TestAPublicPiIsStartedBare(t *testing.T) {
+	t.Setenv("TAPAS_UNNAMED", "1")
 	dir := t.TempDir()
 	script := filepath.Join(dir, "pi")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\necho \"$PI_CODING_AGENT_DIR\"; for a; do echo \"$a\"; done\n"), 0o700); err != nil {
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho \"$PI_CODING_AGENT_DIR\"; echo \"unnamed=$TAPAS_UNNAMED\"; for a; do echo \"$a\"; done\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	c := Command{Path: script, Dir: dir, Sessions: "/s", Extensions: []string{"/own.mjs"}, PromptTemplates: []string{"/prompts"}, Skills: []string{"/skills"}, PublicExtension: "/public.mjs", PublicAgentDir: "/agent/public"}
@@ -1356,8 +1362,17 @@ func TestAPublicPiIsStartedBare(t *testing.T) {
 	out, _ := io.ReadAll(p.Stdout())
 	_ = p.Wait()
 	got := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if got[0] != "/agent/public" {
-		t.Errorf("agent folder %q", got[0])
+	if got[0] != "/agent/public" || got[1] != "unnamed=" {
+		t.Errorf("agent folder %q, %q", got[0], got[1])
+	}
+	p, err = c.Unnamed(context.Background(), "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ = io.ReadAll(p.Stdout())
+	_ = p.Wait()
+	if again := strings.Split(strings.TrimSpace(string(out)), "\n"); again[1] != "unnamed=1" || !slices.Equal(again[2:], got[2:]) || again[0] != got[0] {
+		t.Errorf("for an unnamed message: %q, want %q", again, got)
 	}
 	for _, want := range []string{"--no-builtin-tools", "--no-mcp", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-approve", "--system-prompt", "--append-system-prompt", "/public.mjs"} {
 		if !slices.Contains(got, want) {
