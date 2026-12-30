@@ -16,7 +16,7 @@ trap 'rm -rf "$tmp"' EXIT
 gh run view "$run" -R "$repo" --json jobs \
   --jq '.jobs[] | select(.name | startswith("Go tests")) | "\(.databaseId) \(if (.name | test("postgres")) then "postgres" else "sqlite" end)"' |
   while read -r id db; do
-    gh api "repos/$repo/actions/jobs/$id/logs" |
+    gh api --allow-escape-sequences "repos/$repo/actions/jobs/$id/logs" |
       awk '/##\[group\]test times/ { f = 1; next } /##\[endgroup\]/ { f = 0 } f { $1 = ""; print substr($0, 2) }' >> "$tmp/$db.txt"
   done
 

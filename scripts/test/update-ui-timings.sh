@@ -13,7 +13,7 @@ trap 'rm -f "$tmp"' EXIT
 
 gh run view "$run" -R "$repo" --json jobs --jq '.jobs[] | select(.name | startswith("UI tests")) | .databaseId' |
   while read -r id; do
-    gh api "repos/$repo/actions/jobs/$id/logs" |
+    gh api --allow-escape-sequences "repos/$repo/actions/jobs/$id/logs" |
       awk '/##\[group\]test times/ { f = 1; next } /##\[endgroup\]/ { f = 0 } f { print $2, $3 }' >> "$tmp"
   done
 [ -s "$tmp" ] || { echo "no test times in run $run" >&2; exit 1; }
