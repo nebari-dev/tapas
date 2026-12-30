@@ -321,25 +321,43 @@ func limitWords(p useParams, nouns map[string]string) (string, string) {
 		for j, v := range l.values {
 			values[j] = valueText(v)
 		}
+		arg := nameText(l.argument)
 		noun, named := nouns[l.argument]
 		switch {
 		case l.kind == limitIsOwner && named:
-			fmt.Fprintf(&desc, "Only to the job's owner as %s (%s).", noun, l.argument)
+			fmt.Fprintf(&desc, "Only to the job's owner as %s (%s).", noun, arg)
 		case l.kind == limitIsOwner:
-			fmt.Fprintf(&desc, "Only when %s is the job owner's verified email address.", l.argument)
+			fmt.Fprintf(&desc, "Only when %s is the job owner's verified email address.", arg)
 		case named:
-			fmt.Fprintf(&desc, "Only to %s %s (%s).", noun, orList(values), l.argument)
+			fmt.Fprintf(&desc, "Only to %s %s (%s).", noun, orList(values), arg)
 		default:
-			fmt.Fprintf(&desc, "Only when %s is %s.", l.argument, orList(values))
+			fmt.Fprintf(&desc, "Only when %s is %s.", arg, orList(values))
 		}
 		if l.list {
-			fmt.Fprintf(&desc, " %s is a list of at least one item, each of which must be so.", l.argument)
+			fmt.Fprintf(&desc, " %s is a list of at least one item, each of which must be so.", arg)
 		}
 		desc.WriteString(" ")
+	}
+	for _, a := range slices.Sorted(maps.Keys(nouns)) {
+		if slices.Contains(p.arguments, a) && !slices.ContainsFunc(p.limits, func(l argLimit) bool { return l.argument == a }) {
+			fmt.Fprintf(&desc, "The %s (%s) is not limited. ", nouns[a], nameText(a))
+		}
 	}
 	desc.WriteString("Values are compared exactly, letter case included. A call that leaves out a limited argument, " +
 		"gives it another type, or passes an argument the tool did not take when this was approved is refused.")
 	return "Limits on " + p.tool, desc.String()
+}
+
+// nameText is an argument's name as words show it: as it is when it is
+// printable ASCII without spaces or quotes, else quoted and escaped, so a
+// name cannot hide or reorder the words around it.
+func nameText(a string) string {
+	for _, r := range a {
+		if r <= ' ' || r > '~' || r == '"' {
+			return strconv.QuoteToASCII(a)
+		}
+	}
+	return a
 }
 
 // allowedValue is a value of the call l allows: its first value, or the

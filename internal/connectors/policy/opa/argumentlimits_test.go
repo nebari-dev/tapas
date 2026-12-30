@@ -213,6 +213,7 @@ func TestArgumentLimitsWords(t *testing.T) {
 	}
 	branch := typedTool("github", "github__create_branch", "read", branchProps)
 	branch.Destinations = map[string]string{"owner": "account", "repo": "repository"}
+	bidi := typedTool("slack", "slack__post", "write", map[string]string{"chan\u202enel": `{"type":"string"}`, "text": `{"type":"string"}`})
 	for _, tc := range []struct {
 		tool        policy.UsedTool
 		arguments   string
@@ -228,6 +229,12 @@ func TestArgumentLimitsWords(t *testing.T) {
 		{post, postArguments, `[{"argument":"channel","equals":"C1"},{"argument":"urgent","equals":false}]`, `Only when channel is "C1". Only when urgent is false.`},
 		{branch, `["branch","from_branch","owner","repo"]`, `[{"argument":"repo","oneOf":["tapas","site"]},{"argument":"owner","equals":"nebari-dev"},{"argument":"branch","equals":"main"}]`,
 			`Only to repository "tapas" or "site" (repo). Only to account "nebari-dev" (owner). Only when branch is "main".`},
+		// A destination argument left free is said to be free.
+		{branch, `["branch","from_branch","owner","repo"]`, `[{"argument":"repo","equals":"site"}]`,
+			`Only to repository "site" (repo). The account (owner) is not limited.`},
+		// A name that is not plain printable ASCII is shown escaped, so it cannot hide or reorder text.
+		{bidi, `["chan\u202enel","text"]`, `[{"argument":"chan\u202enel","equals":"C1"},{"argument":"text","equals":"hi"}]`,
+			`Only when "chan\u202enel" is "C1". Only when text is "hi".`},
 	} {
 		t.Run(tc.limits, func(t *testing.T) {
 			rules, err := jobRules(t).Describe(ctx, []policy.JobRuleUse{limitsUse(tc.tool.Tool, tc.arguments, tc.limits)}, []policy.UsedTool{tc.tool})
