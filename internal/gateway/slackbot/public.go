@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/chat"
 )
 
@@ -16,6 +17,33 @@ import (
 const ShareAction = "answer_share"
 
 var sharePattern = regexp.MustCompile(`^([CG][A-Z0-9]{2,30})_([0-9]{1,20})-([0-9]{1,10})_([0-9a-f]{64})$`)
+
+// needs says, for everyone in a channel, why a question asked there is
+// answered in private, by what the agent said it takes (chat.Answer.Needs).
+// The words are ours, never the agent's: a thread's text could have it say
+// anything.
+var needs = map[string]string{
+	"":                  "it needs their own access",
+	"calendar":          "it needs their calendar",
+	"mail":              "it needs their email",
+	"messages":          "it needs their messages",
+	"files":             "it needs their files",
+	"private_code":      "it needs their private repositories",
+	"connected_account": "it needs one of their connected accounts",
+	"apps":              "it needs their apps or jobs",
+	"history":           "it needs their earlier chats or memory",
+	"action":            "it asks me to do something for them",
+}
+
+// Why else a mention is answered in private.
+const (
+	whyFiles      = "it came with files, which I only open in private"
+	whyNoThread   = "I could not read this thread"
+	whyNotAnswer  = "I could not answer it here"
+	whyNotKnown   = "I first need them to connect their Slack account"
+	whySignIn     = "I first need them to sign in again"
+	whyNotAllowed = "their account may not use me here"
+)
 
 // open is m, a mention, in the channel's thread it was sent in, or that it
 // starts: where everyone in the channel reads.
@@ -34,24 +62,37 @@ func (m Message) open() Message {
 // is then asked again in their direct messages, as if it had not been. ok
 // is false when ctx was canceled meanwhile.
 func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok bool) {
-	stay := func() (bool, bool) {
+	stay := func(why string) (bool, bool) {
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return false, false
 		}
+		m.at.Why = why
 		h.closeOpen(ctx, m)
 		return false, true
 	}
 	c, person, err := h.sender(ctx, user)
-	if err != nil || len(m.files) > 0 || m.Text == "" {
-		return stay()
+	switch {
+	case errors.Is(err, errUnmapped), errors.Is(err, errAmbiguous):
+		return stay(whyNotKnown)
+	case err != nil:
+		return stay(whyNotAnswer)
+	case len(m.files) > 0:
+		return stay(whyFiles)
+	case m.Text == "":
+		return stay(whyNotAnswer)
 	}
 	pctx, err := h.c.Persons.PersonContext(ctx, person)
-	if err != nil || !h.mayUse(pctx, c) {
-		return stay()
+	switch {
+	case errors.Is(err, authn.ErrSignInAgain):
+		return stay(whySignIn)
+	case err != nil:
+		return stay(whyNotAnswer)
+	case !h.mayUse(pctx, c):
+		return stay(whyNotAllowed)
 	}
 	text, _, err := h.threaded(ctx, m)
 	if err != nil {
-		return stay()
+		return stay(whyNoThread)
 	}
 	m.Person, m.user = person, user
 	there := m.open()
@@ -75,7 +116,7 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 	}})
 	stop()
 	if errors.Is(ctx.Err(), context.Canceled) {
-		return stay()
+		return stay("")
 	}
 	if err == nil && !answer.Private && answer.Question == nil && len(answer.Plans) == 0 && answer.Text != "" {
 		// Links to the platform's pages are made whole; no file is opened.
@@ -87,7 +128,16 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 	} else if err != nil {
 		slog.Warn("slack.public_answer_failed", "person", person, "err", err)
 	}
-	return stay()
+	why := whyNotAnswer
+	switch {
+	case answer.Private:
+		if why = needs[answer.Needs]; why == "" {
+			why = needs[""]
+		}
+	case len(answer.Plans) > 0:
+		why = needs["action"]
+	}
+	return stay(why)
 }
 
 // at1 is m with its own message as the thread: each mention is asked in a

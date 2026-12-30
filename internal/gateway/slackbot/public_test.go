@@ -36,35 +36,42 @@ func TestAMentionIsAnsweredInTheChannel(t *testing.T) {
 	}
 }
 
-// What goes wrong in the open is answered in private, with nothing left in
-// the channel: an error, a change that waits, and nothing said.
+// What goes wrong in the open is answered in private, and the channel is
+// told why in the app's own words, and nothing else.
 func TestWhatCannotBeAnsweredInTheOpenIsAnsweredInPrivate(t *testing.T) {
 	t.Parallel()
-	for name, set := range map[string]func(*fixture){
-		"handed over": func(f *fixture) { f.openAnswer = chat.Answer{Private: true, Text: "Your salary"} },
-		"an old chat": func(f *fixture) { f.openErr = errors.New("no such address") },
-		"half": func(f *fixture) {
-			f.openAnswer, f.openErr = chat.Answer{Text: "Half"}, chat.ErrReplyBroken
-			f.lateErr = chat.ErrReplyBroken
-		},
-		"a change":     func(f *fixture) { f.openAnswer = chat.Answer{Text: "x", Plans: []string{"p-1"}} },
-		"nothing said": func(*fixture) {},
+	for name, tc := range map[string]struct {
+		set func(*fixture)
+		why string
+	}{
+		"their calendar": {func(f *fixture) { f.openAnswer = chat.Answer{Private: true, Needs: "calendar", Text: "Your salary"} }, "it needs their calendar"},
+		"its own words":  {func(f *fixture) { f.openAnswer = chat.Answer{Private: true, Needs: "Dana earns 10"} }, "it needs their own access"},
+		"an old chat":    {func(f *fixture) { f.openErr = errors.New("no such address") }, "I could not answer it here"},
+		"half": {func(f *fixture) {
+			f.openAnswer, f.openErr, f.lateErr = chat.Answer{Text: "Half"}, chat.ErrReplyBroken, chat.ErrReplyBroken
+		}, "I could not answer it here"},
+		"a change":     {func(f *fixture) { f.openAnswer = chat.Answer{Text: "x", Plans: []string{"p-1"}} }, "it asks me to do something for them"},
+		"nothing said": {func(*fixture) {}, "I could not answer it here"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := inChannel(t)
 			f.open = true
-			set(f)
+			tc.set(f)
 			f.answer = chat.Answer{Text: "The private answer"}
 			f.deliver(mentioned("U0001", "<@U0BOT> what did we agree?", nil), nil)
 			posts, ran := f.got()
 			if len(ran) != 1 || f.ids[0] == f.openIDs[0] {
 				t.Fatalf("ran %+v in %v, openly in %v", ran, f.ids, f.openIDs)
 			}
+			var said []string
 			for i, p := range posts {
 				if p.Channel == "C0001" && !slices.Contains(f.deleted, "ts-"+string(rune('1'+i))) {
-					t.Errorf("left %q in the channel", p.Text)
+					said = append(said, p.Text)
 				}
+			}
+			if want := "I am answering <@U0001> in a direct message, because " + tc.why + "."; !slices.Equal(said, []string{want}) {
+				t.Errorf("left %q in the channel, want %q", said, want)
 			}
 			if f.count("The private answer") != 1 {
 				t.Errorf("posted %+v", posts)

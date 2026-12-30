@@ -20,6 +20,8 @@ type progress struct {
 	// Public is set once a mention was asked in the open (public.go); it is
 	// what the rest is about until Thread is set.
 	Public bool `json:"public,omitempty"`
+	// Why says why a mention is answered in private (reasons in public.go).
+	Why string `json:"why,omitempty"`
 	// Note is the note posted for the message.
 	Note string `json:"note,omitempty"`
 	// Question is the digest of what the chat was asked; Begun is set once
