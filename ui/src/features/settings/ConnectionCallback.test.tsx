@@ -34,6 +34,13 @@ describe('Connection callback', () => {
     expect(screen.getByRole('link', { name: 'Back to Connected accounts' }).getAttribute('href')).toBe('/settings/connections')
   })
 
+  it("says an admin's sign-in connected the shared account, and leads back to the connector's settings", async () => {
+    mockApi({ 'GET /api/me': { body: me }, 'POST /api/connectors/oauth/complete': { body: { connector: tickets, shared: true } } })
+    renderApp(CALLBACK)
+    expect(await screen.findByText('The shared account for Tickets is connected')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Back to Connectors' }).getAttribute('href')).toBe('/admin/connectors')
+  })
+
   it('posts once under StrictMode too', async () => {
     const m = mockApi({ 'GET /api/me': { body: me }, 'POST /api/connectors/oauth/complete': { body: { connector: tickets } } })
     renderApp(CALLBACK, { strict: true })

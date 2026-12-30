@@ -1,7 +1,9 @@
 package broker
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -17,23 +19,33 @@ type invalidator interface {
 	Invalidate(ctx context.Context, c connectors.Connector, subject, refused string) error
 }
 
-// withToken runs do with bearer. When the connector refuses it, a token
-// source that can replace it is asked to, and do runs once more with the
-// new one. It answers the bearer do last ran with and do's error, which is
-// still client.ErrUnauthorized when the token could not be replaced or the
-// new one was refused too; when replacing it failed, that error is joined
-// to it, so the answer can say why.
-func (b *Broker) withToken(ctx context.Context, caller connectors.Caller, conn connectors.Connector, bearer string, do func(bearer string) error) (string, error) {
+// withToken runs do with bearer, from the connection via names. When the
+// connector refuses it, a token source that can replace it is asked to, on
+// that connection, and do runs once more with the new one, only while the
+// caller's calls still use that connection. It answers the bearer do last
+// ran with and do's error, which is still client.ErrUnauthorized when the
+// token could not be replaced or the new one was refused too; when
+// replacing it failed, that error is joined to it, so the answer can say
+// why.
+func (b *Broker) withToken(ctx context.Context, caller connectors.Caller, conn connectors.Connector, bearer string, via connectors.Via, do func(bearer string) error) (string, error) {
 	err := do(bearer)
-	inv, ok := b.c.Tokens.(invalidator)
-	if !ok || !errors.Is(err, client.ErrUnauthorized) {
+	if !errors.Is(err, client.ErrUnauthorized) {
 		return bearer, err
 	}
-	if ierr := inv.Invalidate(ctx, conn, caller.Principal.ID, bearer); ierr != nil {
+	var ierr error
+	switch t := b.c.Tokens.(type) {
+	case ConnectionTokens:
+		ierr = t.InvalidateVia(ctx, conn, caller, via, bearer)
+	case invalidator:
+		ierr = t.Invalidate(ctx, conn, caller.Principal.ID, bearer)
+	default:
+		return bearer, err
+	}
+	if ierr != nil {
 		return bearer, errors.Join(err, ierr)
 	}
-	fresh, terr := b.bearer(ctx, caller, conn)
-	if terr != nil {
+	fresh, now, terr := b.bearer(ctx, caller, conn)
+	if terr != nil || now != via {
 		return bearer, err
 	}
 	return fresh, do(fresh)
@@ -46,8 +58,8 @@ func (b *Broker) withToken(ctx context.Context, caller connectors.Caller, conn c
 func (b *Broker) forward(ctx context.Context, c *call) *sdk.CallToolResult {
 	var res *sdk.CallToolResult
 	var err error
-	c.bearer, err = b.withToken(ctx, c.caller, c.conn, c.bearer, func(bearer string) error {
-		res, err = b.c.Forwarder.CallTool(ctx, client.Target{URL: c.conn.URL, Approved: c.phase == phaseApply, Declined: c.atOnce}, bearer, c.tool, c.args)
+	c.bearer, err = b.withToken(ctx, c.caller, c.conn, c.bearer, c.via, func(bearer string) error {
+		res, err = b.c.Forwarder.CallTool(ctx, client.Target{URL: c.conn.URL, Approved: c.phase == phaseApply, Declined: c.atOnce, Header: c.via.Header}, bearer, c.tool, c.args)
 		return err
 	})
 	if err != nil && (c.phase == phaseApply || c.atOnce != nil || c.job != nil && c.job.listed.Mode == string(connectors.ToolWrite)) {
@@ -57,13 +69,76 @@ func (b *Broker) forward(ctx context.Context, c *call) *sdk.CallToolResult {
 		return b.failed(c, err)
 	}
 	if narrowable(c) && restricted(res) {
-		return b.narrowed(ctx, c, res)
+		return masked(c, b.narrowed(ctx, c, res))
 	}
 	c.outcome = outcomeOK
 	if res.IsError {
 		c.outcome = outcomeToolError
 	}
-	return res
+	return masked(c, res)
+}
+
+// masked is res with the credential of the connector's shared connection
+// masked (client.Mask) when c went through it: the connector may repeat it
+// anywhere in an answer, and the answer goes to people the credential is
+// not theirs. Every text the answer carries is masked, its items' and its
+// own; an item that cannot be masked (binary content holding the
+// credential, or one that no longer reads once masked) is left out, and an
+// answer whose other parts cannot be is withheld. Any other answer is
+// returned as it is.
+func masked(c *call, res *sdk.CallToolResult) *sdk.CallToolResult {
+	if !c.via.Shared || res == nil {
+		return res
+	}
+	content := make([]sdk.Content, 0, len(res.Content))
+	for _, item := range res.Content {
+		if item, ok := maskedItem(item, c.bearer); ok {
+			content = append(content, item)
+		}
+	}
+	rest := *res
+	rest.Content = nil
+	raw, err := json.Marshal(&rest)
+	if text := client.Mask(string(raw), c.bearer); err != nil || text != string(raw) {
+		rest = sdk.CallToolResult{}
+		if err != nil || json.Unmarshal([]byte(text), &rest) != nil {
+			return errorResult(c, outcomeUpstreamError, reasons.Msg(reasons.MsgConnectorAnswerWithheld))
+		}
+	}
+	rest.Content = content
+	return &rest
+}
+
+// maskedItem is item with cred masked in all its text, and false when that
+// cannot be done.
+func maskedItem(item sdk.Content, cred string) (sdk.Content, bool) {
+	var data []byte
+	switch x := item.(type) {
+	case *sdk.ImageContent:
+		data = x.Data
+	case *sdk.AudioContent:
+		data = x.Data
+	case *sdk.EmbeddedResource:
+		if x.Resource != nil {
+			data = x.Resource.Blob
+		}
+	}
+	if bytes.Contains(data, []byte(cred)) {
+		return nil, false
+	}
+	raw, err := json.Marshal(item)
+	if err != nil {
+		return nil, false
+	}
+	text := client.Mask(string(raw), cred)
+	if text == string(raw) {
+		return item, true
+	}
+	var one sdk.CallToolResult
+	if json.Unmarshal([]byte(`{"content":[`+text+`]}`), &one) != nil || len(one.Content) != 1 {
+		return nil, false
+	}
+	return one.Content[0], true
 }
 
 // failed ends c with what err from the connector means: why the

@@ -58,6 +58,9 @@ type JobPlanCall struct {
 	ConnectorName string `json:"connectorName"`
 	Tool          string `json:"tool"`
 	Mode          string `json:"mode"`
+	// Shared is whether the call goes through the connector's shared
+	// connection rather than the owner's own.
+	Shared bool `json:"shared,omitempty"`
 }
 
 // JobPlanRule is one use of a built-in job rule template, in Tapas's words.

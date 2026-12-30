@@ -1,6 +1,7 @@
 // Package connectors is the HTTP API of connectors: the platform admins'
 // routes that add, change and remove them, and the routes people connect
-// their own accounts with: every connection is one person's own. The routes are
+// their own accounts with. A connection is one person's own, or the
+// connector's shared connection an admin connected for some groups. The routes are
 // registered in every build; without connectors (always so in a binary
 // built with the tag local) they answer 409.
 package connectors
@@ -102,7 +103,8 @@ type AdminConnector struct {
 	ToolModes     map[string]string `json:"toolModes"`
 	Tools         []ToolView        `json:"tools" doc:"The last snapshot of the server's tool list"`
 	RedirectURI   string            `json:"redirectUri,omitempty" doc:"This connector's own OAuth redirect address: paste it at the vendor"`
-	Connections   int               `json:"connections" doc:"How many accounts are connected"`
+	Connections   int               `json:"connections" doc:"How many people connected their own account"`
+	Shared        *AdminShared      `json:"shared,omitempty" doc:"Its shared connection, when it has one"`
 	UpdatedAt     time.Time         `json:"updatedAt"`
 }
 
@@ -291,7 +293,9 @@ func (a *API) Register(api huma.API) {
 	})
 
 	a.registerRefresh(api, base)
+	a.registerShared(api, base)
 	a.registerMember(api)
+	a.registerUse(api)
 }
 
 func off() error { return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgConnectorsOff)) }
@@ -341,6 +345,12 @@ func (a *API) adminView(ctx context.Context, c connectors.Connector) (AdminConne
 		return v, problem.Internal("list connections", err)
 	}
 	v.Connections = len(all)
+	switch s, err := a.Vault.Shared(ctx, c); {
+	case err == nil:
+		v.Shared = sharedView(s)
+	case !errors.Is(err, connectors.ErrNotConnected):
+		return v, problem.Internal("read the shared connection", err)
+	}
 	return v, nil
 }
 

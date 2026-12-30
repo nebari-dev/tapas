@@ -965,9 +965,15 @@ function saveConnections() {
     // Nothing kept: the next page load starts over.
   }
 }
+// Each connector's shared account, by connector id (never its key), and the person's choice to use it
+// instead of their own. ?shared=none starts with none.
+type MockShared = { credential: 'oauth' | 'key'; header?: string; groups: string[]; connectedBy: string; connectedAt: string; state: string }
+const mockShared: Record<string, MockShared> =
+  params.get('shared') === 'none' ? {} : { 'c-1': { credential: 'key', header: 'X-Api-Key', groups: ['*'], connectedBy: 'alice', connectedAt: at(-86400 * 3), state: 'connected' } }
+const mockUseShared: Record<string, boolean> = {}
 // The admin view of c with how many people connected it, as the gateway answers it.
 function withConnections(c: MockConnector): MockConnector {
-  return { ...c, connections: mockConnections[c.id] ? 3 : 2 }
+  return { ...c, connections: mockConnections[c.id] ? 3 : 2, ...(mockShared[c.id] ? { shared: mockShared[c.id] } : {}) }
 }
 // The member view of c, as GET /api/connectors answers it.
 function myConnector(c: MockConnector) {
@@ -981,6 +987,7 @@ function myConnector(c: MockConnector) {
     state: !conn ? 'not_connected' : conn.status === 'needs_reauth' ? 'needs_reconnect' : 'connected',
     ...(conn ? { status: conn.status, connectedAt: conn.connectedAt, stateSince: conn.connectedAt } : {}),
     connectUrl: `${window.location.origin}/settings/connections`, tools,
+    ...(mockShared[c.id] ? { shared: { inUse: !conn || !!mockUseShared[c.id], state: mockShared[c.id].state } } : {}),
   }
 }
 // The vendor's sign-in, faked: it sends the browser straight back to the callback with a state and code.
@@ -1946,16 +1953,27 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (key === 'POST /api/connectors/oauth/complete') {
       const b = await req.json()
       // As the gateway does, the answer must come back on the page of the connector it was started for.
+      const shared = connectors.find((x) => `mock-shared-${x.id}` === b.state && x.slug === b.slug)
+      if (shared && b.code) {
+        const groups = (window.sessionStorage.getItem(`javo.mock.shared.${shared.id}`) ?? '*').split(',').filter(Boolean)
+        mockShared[shared.id] = { credential: 'oauth', groups, connectedBy: me.id, connectedAt: new Date().toISOString(), state: 'connected' }
+        return reply(200, { connector: myConnector(shared), shared: true })
+      }
       const c = connectors.find((x) => `mock-${x.id}` === b.state && x.slug === b.slug)
       if (!c || !b.code) return reply(400, { status: 400, title: 'This sign-in expired or was already used. Connect again from Connected accounts.' })
       mockConnections[c.id] = { connectedAt: new Date().toISOString(), status: 'active' }
       saveConnections()
       return reply(200, { connector: myConnector(c) })
     }
-    const m = url.pathname.match(/^\/api\/connectors\/([^/]+)\/(connect|connection|check)$/)
+    const m = url.pathname.match(/^\/api\/connectors\/([^/]+)\/(connect|connection|check|use)$/)
     const c = m ? connectors.find((x) => x.id === m[1] && x.enabled) : undefined
     if (!c) return reply(404, { status: 404, title: 'No such connector, or you may not use it.' })
     if (req.method === 'POST' && m?.[2] === 'connect') return reply(200, { authorizeUrl: mockAuthorize(c) })
+    if (req.method === 'PUT' && m?.[2] === 'use') {
+      if (!mockConnections[c.id]) return reply(409, { status: 409, title: 'You have no connection of your own to this connector, so your calls already use the shared one.' })
+      mockUseShared[c.id] = !!(await req.json()).shared
+      return reply(200, { connector: myConnector(c) })
+    }
     if (req.method === 'POST' && m?.[2] === 'check') {
       if (!mockConnections[c.id]) return reply(404, { status: 404, title: 'You have not connected this connector.' })
       return reply(200, { connector: myConnector(c) })
@@ -1980,6 +1998,29 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const extra = { name: `new_tool_${tools.length + 1}`, description: 'A tool the server added since the last snapshot', readOnlyHint: false }
       connectors[j] = { ...c, tools: [...tools, extra], rev: `r-${++connectorRev}`, updatedAt: new Date().toISOString() }
       return reply(200, withConnections(connectors[j]))
+    }
+    const sh = url.pathname.match(/^\/api\/admin\/connectors\/([^/]+)\/shared(\/connect)?$/)
+    const shc = sh ? connectors.find((c) => c.id === sh[1]) : undefined
+    if (sh && !shc) return reply(404, { status: 404, title: 'No such connector, or you may not use it.' })
+    if (sh && shc && req.method === 'POST' && sh[2]) {
+      window.sessionStorage.setItem(`javo.mock.shared.${shc.id}`, ((await req.json()).groups ?? []).join(','))
+      return reply(200, { authorizeUrl: mockAuthorize(shc).replace(`state=mock-${shc.id}`, `state=mock-shared-${shc.id}`) })
+    }
+    if (sh && shc && req.method === 'PUT') {
+      const b = (await req.json()) as { groups?: string[]; key?: string; header?: string }
+      if (b.header && /^(authorization|host|cookie|connection)$/i.test(b.header))
+        return reply(422, { status: 422, title: 'Unprocessable Entity', errors: [{ location: 'body.header', message: 'Name a header of up to 64 letters, digits and dashes, such as X-Api-Key, or leave it empty to send the key as a bearer token. Headers that carry sign-in, the host or the connection itself cannot be used.' }] })
+      const was = mockShared[shc.id]
+      if (!b.key && !was) return reply(404, { status: 404, title: 'This connector has no shared connection. Connect an account or add a key first.' })
+      mockShared[shc.id] = b.key
+        ? { credential: 'key', header: b.header || undefined, groups: b.groups ?? [], connectedBy: me.id, connectedAt: new Date().toISOString(), state: 'connected' }
+        : { ...was, groups: b.groups ?? [] }
+      return reply(200, withConnections(shc))
+    }
+    if (sh && shc && req.method === 'DELETE') {
+      if (!mockShared[shc.id]) return reply(404, { status: 404, title: 'This connector has no shared connection. Connect an account or add a key first.' })
+      delete mockShared[shc.id]
+      return reply(204, null)
     }
     if (key === 'POST /api/admin/connectors') {
       const b = await req.json()

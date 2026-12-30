@@ -3,11 +3,12 @@ import type { JobPlan } from '../../api'
 import { visibleText } from '../../lib/visibleText'
 import { cronText } from '../jobs/format'
 
-/** One call a job may make: the full tool name, its mode, and the connector's name when the server gave it. */
+/** One call a job may make: the full tool name, its mode, the connector's name when the server gave it, and whether it goes through the connector's shared account. */
 export interface GrantCall {
   tool: string
   mode: string
   connectorName?: string
+  shared?: boolean
 }
 
 /** One of the job's rules, in Tapas's words, with its template and the call it guards. */
@@ -110,6 +111,7 @@ export function ConnectorGrant({ calls, rules, examples }: { calls: GrantCall[];
                 <span className="jc-call">
                   <code>{visibleText(t.tool)}</code>
                   <span className="muted">in {visibleText(c.connectorName || t.connector)}</span>
+                  {c.shared && <span className="muted">through the shared account</span>}
                   <span className={`jc-mode ${modeOf(c)}`}>{MODES[c.mode] ?? visibleText(c.mode)}</span>
                 </span>
                 {unchecked.has(c.tool) && (

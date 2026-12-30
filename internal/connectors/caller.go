@@ -92,6 +92,17 @@ type TokenSource interface {
 	Token(ctx context.Context, c Connector, subject string) (string, error)
 }
 
+// Via is the connection a call's bearer came from: the person's own (the
+// zero Via), or the connector's shared connection, one account an admin
+// connected for some groups.
+type Via struct {
+	// Shared is true for the connector's shared connection.
+	Shared bool
+	// Header is the header the bearer is sent in, as its whole value: a
+	// shared key's header. "" sends it as Authorization: Bearer.
+	Header string
+}
+
 // ErrNotConnected is a connector with no usable connection for the subject.
 var ErrNotConnected = errors.New("connectors: not connected")
 

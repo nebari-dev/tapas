@@ -170,4 +170,47 @@ describe('Connected accounts', () => {
     await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     expect(await within(await row('Team chat')).findByRole('button', { name: 'Connect Team chat' })).toBeTruthy()
   })
+
+  describe('with a shared account', () => {
+    const notice = 'Shared with your group: everyone in it sees what this account can see.'
+
+    it('says calls use the shared account when the person has none of their own', async () => {
+      api({ 'GET /api/connectors': { body: { items: [{ ...tickets, shared: { inUse: true, state: 'connected' } }] } } })
+      renderApp('/settings/connections')
+      const r = await row('Tickets')
+      expect(r.textContent).toContain('Uses the shared account')
+      expect(r.textContent).toContain(notice)
+      expect(within(r).getByRole('button', { name: 'Connect Tickets' })).toBeTruthy()
+      expect(within(r).queryByRole('radiogroup')).toBeNull()
+    })
+
+    it('says when the shared account needs an admin', async () => {
+      api({ 'GET /api/connectors': { body: { items: [{ ...tickets, shared: { inUse: true, state: 'needs_reconnect' } }] } } })
+      renderApp('/settings/connections')
+      expect((await row('Tickets')).textContent).toContain('The shared account needs an admin to reconnect it')
+    })
+
+    it('lets someone with their own account choose which one is used', async () => {
+      const m = api({
+        'GET /api/connectors': { body: { items: [{ ...chat, shared: { inUse: false, state: 'connected' } }] } },
+        'PUT /api/connectors/c-1/use': { body: { connector: { ...chat, shared: { inUse: true, state: 'connected' } } } },
+      })
+      renderApp('/settings/connections')
+      const r = await row('Team chat')
+      expect(r.textContent).toContain(notice)
+      const pick = within(r).getByRole('radiogroup', { name: 'Account Team chat uses' })
+      expect(within(pick).getByRole('radio', { name: 'Mine' }).getAttribute('aria-checked')).toBe('true')
+      await userEvent.click(within(pick).getByRole('radio', { name: 'Shared' }))
+      await vi.waitFor(() => expect(m.count('PUT', '/api/connectors/c-1/use')).toBe(1))
+      expect(m.calls.find((c) => c.method === 'PUT')?.body).toEqual({ shared: true })
+      await vi.waitFor(() => expect(within(pick).getByRole('radio', { name: 'Shared' }).getAttribute('aria-checked')).toBe('true'))
+    })
+
+    it('shows no notice or choice without a shared account', async () => {
+      api()
+      renderApp('/settings/connections')
+      expect((await row('Team chat')).textContent).not.toContain(notice)
+      expect(within(await row('Team chat')).queryByRole('radiogroup')).toBeNull()
+    })
+  })
 })

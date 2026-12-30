@@ -336,7 +336,7 @@ func TestIsFoldersChangeCleansThePath(t *testing.T) {
 
 func TestIsConnectorSignInCleansThePath(t *testing.T) {
 	for _, p := range []string{
-		"/api/connectors/c-1/connect", "/api/connectors/c-1/connection", "/api/connectors/oauth/complete", "/api//connectors/oauth/complete/",
+		"/api/connectors/c-1/connect", "/api/connectors/c-1/connection", "/api/connectors/c-1/use", "/api/connectors/oauth/complete", "/api//connectors/oauth/complete/",
 		"/api/connectors/x/../c-1/connect", "/api/connectors/{id}/connect",
 	} {
 		if !authn.IsConnectorSignIn(p) {

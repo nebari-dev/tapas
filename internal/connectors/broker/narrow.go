@@ -115,7 +115,7 @@ func (b *Broker) narrowed(ctx context.Context, c *call, first *sdk.CallToolResul
 	// session per window is several requests each, which is what gets a
 	// narrowing rate limited.
 	var res *sdk.CallToolResult
-	err := client.Calls(ctx, b.c.Forwarder, client.Target{URL: c.conn.URL}, c.bearer, c.tool, func(call client.CallFunc) error {
+	err := client.Calls(ctx, b.c.Forwarder, client.Target{URL: c.conn.URL, Header: c.via.Header}, c.bearer, c.tool, func(call client.CallFunc) error {
 		n.call = call
 		var err error
 		res, err = n.run(ctx)

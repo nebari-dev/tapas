@@ -7,8 +7,9 @@ import { Card } from '../../components/Card'
 import { EmptyState } from '../../components/EmptyState'
 import { InlineConfirm, useAsking } from '../../components/InlineConfirm'
 import { ConnectorLogo } from '../../components/KindLogo'
+import { Segmented } from '../../components/Segmented'
 import { ApiError, problemText } from '../../lib/http'
-import { useCheckConnection, useConnectAccount, useDisconnectAccount, useMyConnectors } from '../../lib/queries'
+import { useCheckConnection, useChooseConnection, useConnectAccount, useDisconnectAccount, useMyConnectors } from '../../lib/queries'
 import { SettingsPage } from './SettingsPage'
 import { brand, shortName } from '../../lib/brand'
 
@@ -31,6 +32,11 @@ type Status = { text: string; tone: 'ok' | 'warn' | 'off'; action?: 'connect' | 
 function statusOf(c: MyConnector): Status {
   switch (c.state) {
     case 'not_connected':
+      if (c.shared?.inUse) {
+        return c.shared.state === 'connected'
+          ? { text: 'Uses the shared account', tone: 'ok', action: 'connect' }
+          : { text: 'The shared account needs an admin to reconnect it', tone: 'warn', action: 'connect' }
+      }
       return { text: 'Not connected', tone: 'off', action: 'connect' }
     case 'connected': {
       const since = c.stateSince ?? c.connectedAt
@@ -62,6 +68,7 @@ function ConnectionRow({ c, onError }: { c: MyConnector; onError: (msg: string) 
   const connect = useConnectAccount()
   const disconnect = useDisconnectAccount()
   const check = useCheckConnection()
+  const choose = useChooseConnection()
   const { asking, trigger, ask, cancel, close } = useAsking()
   const st = statusOf(c)
   const tools = toolsLine(c)
@@ -76,6 +83,25 @@ function ConnectionRow({ c, onError }: { c: MyConnector; onError: (msg: string) 
         <h3 className="con-name">{c.name}</h3>
         <span className={`con-status ${st.tone}`}>{st.text}</span>
         {tools && <span className="faint small con-tools-line">{tools}</span>}
+        {c.shared && <span className="faint small">Shared with your group: everyone in it sees what this account can see.</span>}
+        {c.shared && c.connected && (
+          <div className="row">
+            <span className="faint small">Calls use</span>
+            <Segmented
+              label={`Account ${c.name} uses`}
+              value={c.shared.inUse ? 'shared' : 'own'}
+              options={[
+                { value: 'own', label: 'Mine', disabled: choose.isPending },
+                { value: 'shared', label: 'Shared', disabled: choose.isPending },
+              ]}
+              onChange={(v) => {
+                if ((v === 'shared') === c.shared?.inUse) return
+                onError('')
+                choose.mutate({ id: c.id, shared: v === 'shared' }, { onError: (err) => onError(problemText(err)) })
+              }}
+            />
+          </div>
+        )}
       </div>
       <div className="con-row-act row">
         {c.connected && (

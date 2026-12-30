@@ -38,6 +38,11 @@ type Target struct {
 	// Declined, when set, is made true once a form was declined: the
 	// connector then did nothing, for want of the confirmation.
 	Declined *atomic.Bool
+	// Header is the header the bearer is sent in, as its whole value (a
+	// shared connection's key, connectors.Via); "" sends it as
+	// Authorization: Bearer. connectors.CheckKeyHeader refused every header
+	// it may not be before it was stored.
+	Header string
 }
 
 // Forwarder lists and calls a connector's tools with the bearer given.
@@ -277,7 +282,7 @@ func (c *Client) session(ctx context.Context, t Target, bearer string, timeout t
 // open connects a session that carries bearer. An error is reduced to its
 // class.
 func (c *Client) open(ctx context.Context, t Target, bearer string) (*sdk.ClientSession, *callTransport, error) {
-	tr := &callTransport{bearer: connectors.Secret(bearer), next: http.DefaultTransport}
+	tr := &callTransport{bearer: connectors.Secret(bearer), header: t.Header, next: http.DefaultTransport}
 	if c.HTTP != nil && c.HTTP.Transport != nil {
 		tr.next = c.HTTP.Transport
 	}
@@ -323,6 +328,9 @@ type stateKey struct{}
 // request's context when it has one, else in its own.
 type callTransport struct {
 	bearer connectors.Secret
+	// header is where bearer goes, as its whole value; "" is Authorization:
+	// Bearer.
+	header string
 	next   http.RoundTripper
 	httpState
 }
@@ -333,7 +341,11 @@ func (t *callTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		st = own
 	}
 	r = r.Clone(r.Context())
-	r.Header.Set("Authorization", "Bearer "+t.bearer.Reveal())
+	if t.header != "" {
+		r.Header.Set(t.header, t.bearer.Reveal())
+	} else {
+		r.Header.Set("Authorization", "Bearer "+t.bearer.Reveal())
+	}
 	resp, err := t.next.RoundTrip(r)
 	if err != nil {
 		return nil, err
@@ -350,7 +362,7 @@ func (t *callTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if resp.StatusCode >= 400 {
 		reason := ""
 		if resp.StatusCode < 500 {
-			reason, resp.Body = answerText(resp.Body)
+			reason, resp.Body = answerText(resp.Body, t.bearer.Reveal())
 		}
 		st.failed.Store(int32(resp.StatusCode))
 		st.reason.Store(&reason)
@@ -374,9 +386,10 @@ var secret = regexp.MustCompile(`(?i)\bbearer\s+\S+|xox[a-z]-\S+`)
 
 // answerText is what a 4xx answer says, for the log: its JSON-RPC
 // error.message (at the top, as Slack's, or under "error"), its "error"
-// text, else the start of its body; tokens and bearers masked, printable
-// ASCII only, at most maxErrorText characters. body is given back whole.
-func answerText(body io.ReadCloser) (string, io.ReadCloser) {
+// text, else the start of its body; tokens and bearers masked, cred (the
+// credential the request carried) wherever it is repeated, printable ASCII
+// only, at most maxErrorText characters. body is given back whole.
+func answerText(body io.ReadCloser, cred string) (string, io.ReadCloser) {
 	head, _ := io.ReadAll(io.LimitReader(body, maxErrorBody))
 	rest := struct {
 		io.Reader
@@ -399,6 +412,7 @@ func answerText(body io.ReadCloser) (string, io.ReadCloser) {
 			text = v.Message
 		}
 	}
+	text = Mask(text, cred)
 	text = strings.Map(func(r rune) rune {
 		if r < '!' || r > '~' {
 			return ' '
@@ -407,6 +421,64 @@ func answerText(body io.ReadCloser) (string, io.ReadCloser) {
 	}, secret.ReplaceAllString(text, "[masked]"))
 	text = strings.Join(strings.Fields(text), " ")
 	return text[:min(len(text), maxErrorText)], rest
+}
+
+// Mask is text with cred replaced by [masked]: as it is, as JSON escapes
+// it, and, when text is JSON, in every string it holds however they are
+// escaped. A text without cred is returned as it is; so is any text when
+// cred is "".
+func Mask(text, cred string) string {
+	if cred == "" {
+		return text
+	}
+	const masked = "[masked]"
+	escaped, _ := json.Marshal(cred) // a string: cannot fail
+	forms := []string{cred, string(escaped[1 : len(escaped)-1]), strings.ReplaceAll(string(escaped[1:len(escaped)-1]), "/", `\/`)}
+	for _, f := range forms {
+		text = strings.ReplaceAll(text, f, masked)
+	}
+	var v any
+	dec := json.NewDecoder(strings.NewReader(text))
+	dec.UseNumber()
+	if dec.Decode(&v) != nil || dec.More() {
+		return text
+	}
+	if v, changed := maskJSON(v, cred); changed {
+		if b, err := json.Marshal(v); err == nil {
+			return string(b)
+		}
+	}
+	return text
+}
+
+// maskJSON is v with cred masked in every string, keys included, and
+// whether any was. A string is masked as a text of its own (Mask), so
+// JSON inside a string is masked too.
+func maskJSON(v any, cred string) (any, bool) {
+	switch x := v.(type) {
+	case string:
+		m := Mask(x, cred)
+		return m, m != x
+	case []any:
+		changed := false
+		for i, e := range x {
+			var c bool
+			x[i], c = maskJSON(e, cred)
+			changed = changed || c
+		}
+		return x, changed
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		changed := false
+		for k, e := range x {
+			mk, ck := maskJSON(k, cred)
+			me, ce := maskJSON(e, cred)
+			out[mk.(string)] = me
+			changed = changed || ck || ce
+		}
+		return out, changed
+	}
+	return v, false
 }
 
 // retryAfter reads a Retry-After header, seconds or a date, as a wait of

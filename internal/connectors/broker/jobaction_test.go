@@ -209,7 +209,7 @@ var approvedAt = time.Date(2026, 12, 10, 9, 30, 0, 0, time.UTC)
 
 // planBrokerOver is planBroker over conns, the person's connections conn, and
 // the job tests' clock.
-func planBrokerOver(t *testing.T, conns jobConns, conn connections, org policy.Checker, jp policy.JobChecker) *broker.Broker {
+func planBrokerOver(t *testing.T, conns jobConns, conn connectors.TokenSource, org policy.Checker, jp policy.JobChecker) *broker.Broker {
 	t.Helper()
 	if jp == nil {
 		rules, err := opa.NewJobRules(opa.JobConfig{})

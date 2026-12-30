@@ -29,6 +29,13 @@ const (
 	urlParam       = "url"
 )
 
+// sharedParam is the proposal's parameter that pins the call to the
+// connection it was asked through: "true" for the connector's shared
+// connection, absent for the person's own. Applying it through the other
+// fails the plan, so it never goes out as an account the person did not
+// approve.
+const sharedParam = "shared"
+
 // agentParam is the proposal's parameter that records the agent that
 // proposed the call (policy.Agent as JSON), so the policy is told of it
 // again when the owner's approval applies the call.
@@ -100,12 +107,17 @@ func (a *CallAction) Plan(ctx context.Context, p actions.Proposal) (actions.Plan
 	var args bytes.Buffer
 	_ = json.Compact(&args, c.args)             // checked by resolve
 	agent, _ := json.Marshal(agentOf(c.caller)) // strings and a bool: cannot fail
+	params := map[string]string{argumentsParam: args.String(), connectorParam: c.conn.ID, urlParam: c.conn.URL, agentParam: string(agent), actions.WordsParam: p.Params[actions.WordsParam]}
+	summary := c.conn.Name + ": " + c.tool
+	if c.via.Shared {
+		params[sharedParam] = "true"
+		summary += " " + reasons.Msg(reasons.MsgConnectorViaShared)
+	}
 	return actions.Planned{
 		Proposal: actions.Proposal{
-			Action: actions.ConnectorCall, Target: p.Target, Owner: c.caller.Principal.ID,
-			Params: map[string]string{argumentsParam: args.String(), connectorParam: c.conn.ID, urlParam: c.conn.URL, agentParam: string(agent), actions.WordsParam: p.Params[actions.WordsParam]},
+			Action: actions.ConnectorCall, Target: p.Target, Owner: c.caller.Principal.ID, Params: params,
 		},
-		TargetName: c.conn.Name, Summary: c.conn.Name + ": " + c.tool, Changes: changes,
+		TargetName: c.conn.Name, Summary: summary, Changes: changes,
 		Destructive: destructive(c.listed),
 	}, nil
 }
@@ -161,7 +173,7 @@ func (a *CallAction) Apply(ctx context.Context, p actions.Proposal) error {
 func (a *CallAction) newCall(ctx context.Context, ph phase, p actions.Proposal) *call {
 	return &call{
 		phase: ph, caller: a.callerOf(ctx), name: p.Target, args: json.RawMessage(p.Params[argumentsParam]), started: a.b.c.Now(),
-		approved: approvedConnector{ID: p.Params[connectorParam], URL: p.Params[urlParam]}, proposer: p.Params[agentParam],
+		approved: approvedConnector{ID: p.Params[connectorParam], URL: p.Params[urlParam], Shared: p.Params[sharedParam] == "true"}, proposer: p.Params[agentParam],
 	}
 }
 

@@ -58,6 +58,10 @@ type Grant struct {
 	// to, which still works when an admin replaced the client meanwhile;
 	// nil when the server has no revocation endpoint.
 	Revoke RevokeToken
+	// Shared is a sign-in an admin started for the connector's shared
+	// connection, for Groups (oauth.Service.StartShared).
+	Shared bool
+	Groups []string
 }
 
 // OAuth reaches a connector's authorization server.
@@ -190,7 +194,13 @@ func (v *Vault) Put(ctx context.Context, actor model.Actor, c connectors.Connect
 // connectors.ErrNotConnected means there is no usable connection: none, one
 // for another address, one that needs connecting again, or no subject.
 func (v *Vault) Token(ctx context.Context, c connectors.Connector, subject string) (string, error) {
-	row, err := v.usable(ctx, c, subject)
+	return v.token(ctx, c, own(subject))
+}
+
+// token is the access token of w's connection to c, refreshed first when
+// it expires within RefreshBefore.
+func (v *Vault) token(ctx context.Context, c connectors.Connector, w which) (string, error) {
+	row, err := v.usable(ctx, c, w)
 	if err != nil {
 		return "", err
 	}
@@ -204,7 +214,13 @@ func (v *Vault) Token(ctx context.Context, c connectors.Connector, subject strin
 // refused bearer; nothing is done when the stored token is already
 // another one.
 func (v *Vault) Invalidate(ctx context.Context, c connectors.Connector, subject, bearer string) error {
-	row, err := v.usable(ctx, c, subject)
+	return v.invalidate(ctx, c, own(subject), bearer)
+}
+
+// invalidate refreshes w's connection to c because the connector refused
+// bearer, as Invalidate.
+func (v *Vault) invalidate(ctx context.Context, c connectors.Connector, w which, bearer string) error {
+	row, err := v.usable(ctx, c, w)
 	if err != nil {
 		return err
 	}
@@ -253,10 +269,33 @@ func (v *Vault) Check(ctx context.Context, c connectors.Connector, subject strin
 	return err
 }
 
-// usable is subject's connection to c when it may be used: issued for c's
+// which names a connection to a connector: the person subject's own, or
+// (shared) the connector's shared connection.
+type which struct {
+	subject string
+	shared  bool
+}
+
+// own is the person subject's own connection.
+func own(subject string) which { return which{subject: subject} }
+
+// whichOf names row's connection.
+func whichOf(row store.ConnectorConnection) which {
+	return which{subject: row.Subject, shared: row.Shared}
+}
+
+// read is w's connection to c, or store.ErrNotFound.
+func (v *Vault) read(ctx context.Context, c connectors.Connector, w which) (store.ConnectorConnection, error) {
+	if w.shared {
+		return v.c.DB.ConnectorConnections().Shared(ctx, c.ID)
+	}
+	return v.c.DB.ConnectorConnections().Get(ctx, c.ID, w.subject)
+}
+
+// usable is w's connection to c when it may be used: issued for c's
 // address and not waiting to be connected again.
-func (v *Vault) usable(ctx context.Context, c connectors.Connector, subject string) (store.ConnectorConnection, error) {
-	row, err := v.c.DB.ConnectorConnections().Get(ctx, c.ID, subject)
+func (v *Vault) usable(ctx context.Context, c connectors.Connector, w which) (store.ConnectorConnection, error) {
+	row, err := v.read(ctx, c, w)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return row, connectors.ErrNotConnected
@@ -312,7 +351,7 @@ func (v *Vault) refresh(ctx context.Context, c connectors.Connector, row store.C
 	// The wait is bounded by the real clock, whatever Now says.
 	deadline := time.Now().Add(WaitFor)
 	for {
-		cur, err := v.usable(ctx, c, row.Subject)
+		cur, err := v.usable(ctx, c, whichOf(row))
 		if err != nil {
 			return "", err
 		}
@@ -475,16 +514,23 @@ func (v *Vault) Delete(ctx context.Context, actor model.Actor, c connectors.Conn
 	return err
 }
 
-// Revoker reads every connection to c, as c is before a change that deletes
-// them all (c removed, or its address, endpoints or client changed). The
-// func it returns is run once that change is saved: it revokes each token
-// read, as Delete does (best effort), and puts each person's disconnect on
+// Revoker reads every connection to c, its shared one included, as c is
+// before a change that deletes them all (c removed, or its address,
+// endpoints or client changed). The func it returns is run once that change
+// is saved: it revokes each token read, as Delete does (best effort), and
+// puts each person's disconnect, and the shared connection's removal, on
 // the audit log with how revocation went. Each revoke and each audit row is
 // bounded on its own and runs on after the request has ended. The rows are the change's to
 // delete, in its own transaction.
 func (v *Vault) Revoker(ctx context.Context, c connectors.Connector) (func(context.Context, model.Actor), error) {
 	rows, err := v.c.DB.ConnectorConnections().ForConnector(ctx, c.ID)
 	if err != nil {
+		return nil, err
+	}
+	switch shared, err := v.c.DB.ConnectorConnections().Shared(ctx, c.ID); {
+	case err == nil:
+		rows = append(rows, shared)
+	case !errors.Is(err, store.ErrNotFound):
 		return nil, err
 	}
 	var rt RevokeToken
@@ -496,9 +542,13 @@ func (v *Vault) Revoker(ctx context.Context, c connectors.Connector) (func(conte
 		who, via := store.ActorStrings(actor)
 		for _, row := range rows {
 			detail, _ := json.Marshal(map[string]string{"revoke": v.revoke(ctx, c, row, rt, rtErr)})
+			action := "connector.disconnect"
+			if row.Shared {
+				action = "connector.unshare"
+			}
 			actx, cancel := afterRequest(ctx, auditTimeout)
 			err := v.c.DB.Audit().Append(actx, store.AuditEvent{
-				Actor: who, Via: via, Action: "connector.disconnect", ObjectKind: "connector", ObjectName: c.Slug,
+				Actor: who, Via: via, Action: action, ObjectKind: "connector", ObjectName: c.Slug,
 				ObjectID: c.ID, ObjectOwner: row.Subject, Allowed: true, Detail: detail,
 			})
 			cancel()
@@ -520,10 +570,11 @@ func (v *Vault) revokerFor(ctx context.Context, c connectors.Connector) (RevokeT
 
 // revoke revokes row's tokens with rt (from revokerFor, which failed with
 // rtErr) and says how it went: ok, failed, none (the server has no
-// revocation endpoint) or skipped (no OAuth, a token for another address,
+// revocation endpoint) or skipped (no OAuth, a key the service gave, which
+// is never sent to an authorization server, a token for another address,
 // or one that does not open).
 func (v *Vault) revoke(ctx context.Context, c connectors.Connector, row store.ConnectorConnection, rt RevokeToken, rtErr error) string {
-	if rt == nil && rtErr == nil || row.Resource != c.URL {
+	if rt == nil && rtErr == nil || row.Resource != c.URL || row.Credential == store.CredentialKey {
 		return "skipped"
 	}
 	access, err := v.open(row.ID, "access_sealed", row.AccessSealed)
@@ -573,6 +624,9 @@ func revokeTokens(ctx context.Context, slug string, rt RevokeToken, rtErr error,
 type Connection struct {
 	ConnectorID, Subject, ConnectedBy, Status, Problem string
 	ConnectedAt, ProblemAt                             time.Time
+	// UseShared is the person's choice that their calls use the
+	// connector's shared connection instead of this one.
+	UseShared bool
 }
 
 func view(rows []store.ConnectorConnection, err error) ([]Connection, error) {
@@ -583,7 +637,7 @@ func view(rows []store.ConnectorConnection, err error) ([]Connection, error) {
 	for _, r := range rows {
 		out = append(out, Connection{
 			ConnectorID: r.ConnectorID, Subject: r.Subject, ConnectedBy: r.ConnectedBy, Status: r.Status, ConnectedAt: r.CreatedAt,
-			Problem: r.Problem, ProblemAt: r.ProblemAt,
+			Problem: r.Problem, ProblemAt: r.ProblemAt, UseShared: r.UseShared,
 		})
 	}
 	return out, nil

@@ -122,6 +122,18 @@ func hashState(state string) []byte {
 // when the server allows it (actor is on the audit log for both), else it
 // is connectors.ErrNeedsClient.
 func (s *Service) Start(ctx context.Context, actor model.Actor, c connectors.Connector, person string) (string, error) {
+	return s.start(ctx, actor, c, store.ConnectorOAuthState{Person: person})
+}
+
+// StartShared begins an admin's sign-in to c for its shared connection,
+// for groups, as Start does; only admin may finish it, and Complete's
+// grant says it is shared. Who may do so is the caller's to check.
+func (s *Service) StartShared(ctx context.Context, actor model.Actor, c connectors.Connector, admin string, groups []string) (string, error) {
+	return s.start(ctx, actor, c, store.ConnectorOAuthState{Person: admin, Shared: true, SharedGroups: groups})
+}
+
+// start begins a sign-in to c by st.Person, recording st.
+func (s *Service) start(ctx context.Context, actor model.Actor, c connectors.Connector, st store.ConnectorOAuthState) (string, error) {
 	if s.redirectURI(c.Slug) == "" {
 		return "", errors.New("oauth: no redirect address: set the platform's public URL (mcp.publicURL)")
 	}
@@ -144,10 +156,9 @@ func (s *Service) Start(ctx context.Context, actor model.Actor, c connectors.Con
 		return "", err
 	}
 	now := s.c.Now()
-	if err := s.c.DB.ConnectorConnections().StartOAuth(ctx, store.ConnectorOAuthState{
-		StateHash: hash, ConnectorID: c.ID, ConnectorBinding: c.SignInBinding, Person: person, VerifierSealed: sealed,
-		RedirectURI: s.redirectURI(c.Slug), Issuer: e.issuer, CreatedAt: now, ExpiresAt: now.Add(StateTTL),
-	}); err != nil {
+	st.StateHash, st.ConnectorID, st.ConnectorBinding, st.VerifierSealed = hash, c.ID, c.SignInBinding, sealed
+	st.RedirectURI, st.Issuer, st.CreatedAt, st.ExpiresAt = s.redirectURI(c.Slug), e.issuer, now, now.Add(StateTTL)
+	if err := s.c.DB.ConnectorConnections().StartOAuth(ctx, st); err != nil {
 		return "", err
 	}
 	// The connector's own parameters go first, so none replaces one set
@@ -264,7 +275,7 @@ func (s *Service) Complete(ctx context.Context, person, slug, state, code, iss s
 		return vault.Grant{}, err
 	}
 	t.Account = accountOf(tok)
-	return vault.Grant{Connector: c, Tokens: t, Revoke: s.revokerWith(c, e, secret)}, nil
+	return vault.Grant{Connector: c, Tokens: t, Revoke: s.revokerWith(c, e, secret), Shared: st.Shared, Groups: st.SharedGroups}, nil
 }
 
 // exchangeFailed logs a failed code exchange of a sign-in to c by its OAuth

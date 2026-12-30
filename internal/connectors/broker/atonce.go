@@ -21,8 +21,9 @@ import (
 func (b *Broker) atOnce(ctx context.Context, c *call) *sdk.CallToolResult {
 	by := consent.Asker{OwnAgent: c.caller.AgentApp && c.caller.Token.App != nil && c.caller.Token.Scope == token.ScopeReadWrite}
 	onlyPerson := consent.Change{Action: actions.ConnectorCall, OnlyPerson: true}
-	// A read the org rules want approved is a write by now, and asks.
-	if !consent.AtOnce(by, onlyPerson) || c.decision.Effect != "" {
+	// A read the org rules want approved is a write by now, and asks. A
+	// change through the shared account reaches everyone who shares it.
+	if !consent.AtOnce(by, onlyPerson) || c.decision.Effect != "" || c.via.Shared {
 		return nil
 	}
 	d, ok := b.allowedUnasked(ctx, c)

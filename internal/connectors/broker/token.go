@@ -12,9 +12,13 @@ import (
 	"github.com/nebari-dev/javo/internal/reasons"
 )
 
-// token gets the bearer of the caller's connection to the connector.
+// token gets the bearer of the connection the caller's calls to the
+// connector use: their own, or its shared connection (via). A job's call,
+// and an approved call, must use the connection that was approved: a person
+// whose calls have since moved to the other one is refused, and nothing is
+// sent through it.
 func (b *Broker) token(ctx context.Context, c *call) *sdk.CallToolResult {
-	bearer, err := b.bearer(ctx, c.caller, c.conn)
+	bearer, via, err := b.bearer(ctx, c.caller, c.conn)
 	switch {
 	case errors.Is(err, connectors.ErrNotForCaller):
 		return noSuchTool(c, outcomeDeniedAuthz)
@@ -23,7 +27,17 @@ func (b *Broker) token(ctx context.Context, c *call) *sdk.CallToolResult {
 	case err != nil:
 		return errorResult(c, outcomeUpstreamError, serverError)
 	}
-	c.bearer = bearer
+	c.bearer, c.via = bearer, via
+	switch {
+	case c.phase == phasePage && via.Shared:
+		// A page shows the person their own data as theirs: never a shared
+		// account's.
+		return b.notConnected(c)
+	case c.job != nil && c.job.listed.Shared != via.Shared:
+		return errorResult(c, outcomeDeniedGrant, reasons.Msg(reasons.MsgJobCallConnectionChanged, c.name))
+	case c.phase == phaseApply && c.approved.Shared != via.Shared:
+		return errorResult(c, outcomeConnectorChanged, reasons.Msg(reasons.MsgConnectorConnectionMoved))
+	}
 	return nil
 }
 
@@ -61,24 +75,42 @@ type CallerTokens interface {
 	TokenFor(ctx context.Context, c connectors.Connector, caller connectors.Caller) (string, error)
 }
 
-// bearer is the bearer for caller's calls to conn, from the caller's own
-// connection; ErrNotConnected without a token source, a person or a
-// connection, and ErrNotForCaller for a connector the caller may never use.
-func (b *Broker) bearer(ctx context.Context, caller connectors.Caller, conn connectors.Connector) (string, error) {
+// ConnectionTokens is a token source that picks the connection each
+// caller's calls use: their own, or the connector's shared connection while
+// they may use it (the vault).
+type ConnectionTokens interface {
+	// TokenVia is the bearer of the connection caller's calls to c use, and
+	// which one it is.
+	TokenVia(ctx context.Context, c connectors.Connector, caller connectors.Caller) (string, connectors.Via, error)
+	// InvalidateVia replaces refused, which c refused, on the connection
+	// via names.
+	InvalidateVia(ctx context.Context, c connectors.Connector, caller connectors.Caller, via connectors.Via, refused string) error
+}
+
+// bearer is the bearer for caller's calls to conn and the connection it
+// came from: the caller's own, or conn's shared connection when the token
+// source picks it (ConnectionTokens); ErrNotConnected without a token
+// source, a person or a connection, and ErrNotForCaller for a connector the
+// caller may never use.
+func (b *Broker) bearer(ctx context.Context, caller connectors.Caller, conn connectors.Connector) (string, connectors.Via, error) {
 	if b.c.Tokens == nil || caller.Principal.ID == "" {
-		return "", connectors.ErrNotConnected
+		return "", connectors.Via{}, connectors.ErrNotConnected
 	}
 	var bearer string
+	var via connectors.Via
 	var err error
-	if ct, ok := b.c.Tokens.(CallerTokens); ok {
-		bearer, err = ct.TokenFor(ctx, conn, caller)
-	} else {
+	switch t := b.c.Tokens.(type) {
+	case ConnectionTokens:
+		bearer, via, err = t.TokenVia(ctx, conn, caller)
+	case CallerTokens:
+		bearer, err = t.TokenFor(ctx, conn, caller)
+	default:
 		bearer, err = b.c.Tokens.Token(ctx, conn, caller.Principal.ID)
 	}
 	if err != nil && !errors.Is(err, connectors.ErrNotConnected) && !errors.Is(err, connectors.ErrNotForCaller) {
 		slog.Error("open a connector's token", "connector", conn.Slug, "err", err)
 	}
-	return bearer, err
+	return bearer, via, err
 }
 
 // notConnected ends c as not connected and tells its caller where to

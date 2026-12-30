@@ -252,7 +252,7 @@ func jobGrant(caller connectors.Caller, prop jobProposal, planned connectors.Job
 		ProposedBy: ap.agent.Name, ProposedByName: ap.agent.App, OwnerEmail: planned.OwnerEmail, RunsDigest: planned.RunsDigest,
 	}
 	for _, l := range listed {
-		g.Calls = append(g.Calls, model.JobConnectorCall{Tool: l.name, ConnectorID: l.conn.ID, ConnectorURL: l.conn.URL, Mode: string(l.mode)})
+		g.Calls = append(g.Calls, model.JobConnectorCall{Tool: l.name, ConnectorID: l.conn.ID, ConnectorURL: l.conn.URL, Mode: string(l.mode), Shared: l.shared})
 	}
 	for i, u := range prop.Rules {
 		g.Rules = append(g.Rules, model.JobRuleUse{Template: u.Template, Params: u.Params})
@@ -301,6 +301,9 @@ type listedTool struct {
 	conn   connectors.Connector
 	mode   connectors.ToolMode
 	schema json.RawMessage
+	// shared is whether the owner's calls to it use the connector's shared
+	// connection.
+	shared bool
 }
 
 // Plan checks p as a proposal by the person in ctx, in the order of the
@@ -471,7 +474,7 @@ func (b *Broker) listJobCalls(ctx context.Context, caller connectors.Caller, nam
 			}
 			pin = ap.pins[i]
 			c.phase, c.proposer = phaseApply, ap.proposer
-			c.approved = approvedConnector{ID: pin.ConnectorID, URL: pin.ConnectorURL}
+			c.approved = approvedConnector{ID: pin.ConnectorID, URL: pin.ConnectorURL, Shared: pin.Shared}
 		}
 		res := b.identify(ctx, c)
 		if res == nil {
@@ -507,7 +510,7 @@ func (b *Broker) listJobCalls(ctx context.Context, caller connectors.Caller, nam
 			r.Message = reasons.Msg(reasons.MsgJobPlanCallRefused, name, r.Message)
 			return nil, r
 		}
-		out = append(out, listedTool{name: name, tool: c.tool, conn: c.conn, mode: c.mode, schema: schemaOf(c.listed)})
+		out = append(out, listedTool{name: name, tool: c.tool, conn: c.conn, mode: c.mode, schema: schemaOf(c.listed), shared: c.via.Shared})
 	}
 	return out, nil
 }
@@ -668,8 +671,8 @@ func jobPlanned(caller connectors.Caller, p actions.Proposal, prop jobProposal, 
 	pins := make([]model.JobConnectorCall, len(listed))
 	calls := make([]actions.JobPlanCall, len(listed))
 	for i, l := range listed {
-		pins[i] = model.JobConnectorCall{Tool: l.name, ConnectorID: l.conn.ID, ConnectorURL: l.conn.URL, Mode: string(l.mode)}
-		calls[i] = actions.JobPlanCall{Connector: l.conn.Slug, ConnectorName: l.conn.Name, Tool: l.name, Mode: string(l.mode)}
+		pins[i] = model.JobConnectorCall{Tool: l.name, ConnectorID: l.conn.ID, ConnectorURL: l.conn.URL, Mode: string(l.mode), Shared: l.shared}
+		calls[i] = actions.JobPlanCall{Connector: l.conn.Slug, ConnectorName: l.conn.Name, Tool: l.name, Mode: string(l.mode), Shared: l.shared}
 	}
 	worded := make([]actions.JobPlanRule, len(rules))
 	for i, r := range rules {
