@@ -1,0 +1,241 @@
+package slackbot_test
+
+import (
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nebari-dev/javo/internal/gateway/chat"
+	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/gateway/slackbot"
+)
+
+// later is another message of alice's, the nth, in the thread of share's.
+func later(n, text string, extra ...map[string]any) string {
+	in := map[string]any{"ts": "1700000000.00020" + n, "thread_ts": "1700000000.000100"}
+	for _, more := range extra {
+		for k, v := range more {
+			in[k] = v
+		}
+	}
+	return dm("Ev020"+n, "T0001", "U0001", text, in)
+}
+
+// questionAt is the nth question the person's agent got.
+func (f *fixture) questionAt(n int) chat.Question {
+	f.t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.questions) <= n {
+		f.t.Fatalf("asked %d questions", len(f.questions))
+	}
+	return f.questions[n]
+}
+
+const earlier = "\n\nFiles of earlier messages here that were not saved then, tried again now:\n"
+
+// A file that was too large is tried again with each later message there,
+// whatever that says, until it is saved: the agent then has it as from the
+// first message. The person is told once.
+func TestAFileNotSavedIsTriedAgainWithTheNextMessages(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.uploadLimit = 1024
+	f.withFile("F0001", "big.png", strings.Repeat("x", 2000))
+	f.deliver(share("what is in it?", "F0001"), nil)
+	f.deliver(later("1", "hello"), nil)
+	if q := f.questionAt(1); q.Text != "hello"+earlier+`- "big.png", sent by me with an earlier message: not saved. The file is larger than 1 KiB, the most one upload may be.` || len(q.Files) != 0 || len(f.fetched) != 0 {
+		t.Errorf("still too large: %+v, fetched %q", q, f.fetched)
+	}
+	f.uploadLimit = 0
+	f.deliver(later("2", "and now?"), nil)
+	path := "chat-uploads/" + f.ids[0] + "/big.png"
+	if q := f.questionAt(2); q.Text != "and now?"+earlier+`- "big.png", sent by me with an earlier message: `+path || !slices.Equal(q.Files, []string{path}) || !slices.Equal(q.Images, []string{path}) {
+		t.Errorf("saved: %+v", q)
+	}
+	f.deliver(later("3", "thanks"), nil)
+	if q := f.questionAt(3); q.Text != "thanks" || len(q.Files) != 0 || len(f.uploads) != 1 || !strings.HasPrefix(f.uploads[0], f.alice+" "+f.ids[0]+" ") {
+		t.Errorf("after it was saved: %+v, uploads %d", q, len(f.uploads))
+	}
+	if n := f.count("I could not use"); n != 1 {
+		t.Errorf("told %d times", n)
+	}
+	if !slices.Equal(slices.Compact(slices.Clone(f.ids)), f.ids[:1]) {
+		t.Errorf("conversations %q", f.ids)
+	}
+}
+
+// What passes or can change is tried again; what a file is not, is not.
+// Whatever failed, the next try is checked as a new file is.
+func TestWhichFilesAreTriedAgain(t *testing.T) {
+	t.Parallel()
+	const good = "good"
+	for name, tc := range map[string]struct {
+		fail  func(*fixture)
+		again bool
+	}{
+		"not handed over": {func(f *fixture) { f.failing["/dl/F0001"] = 100 }, true},
+		"no answer":       {func(f *fixture) { f.failing["/files.info"] = 100 }, true},
+		"scope missing":   {func(f *fixture) { f.info["F0001"] = `{"ok":false,"error":"missing_scope"}` }, true},
+		"deleted":         {func(f *fixture) { f.info["F0001"] = `{"ok":false,"error":"file_deleted"}` }, false},
+		"not found":       {func(f *fixture) { f.info["F0001"] = `{"ok":false,"error":"file_not_found"}` }, false},
+		"not shared here": {func(f *fixture) { f.info["F0001"] = f.slackFile("F0001", "a.txt", 4, "/dl/F0001", "D0999", "") }, false},
+		"not at Slack": {func(f *fixture) {
+			f.info["F0001"] = strings.Replace(f.info["F0001"], f.slackURL, "https://files.example.com", 1)
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, nil)
+			f.withFile("F0001", "a.txt", good)
+			info := f.info["F0001"]
+			tc.fail(f)
+			f.deliver(share("read it", "F0001"), nil)
+			if len(f.uploads) != 0 || f.count("I could not use") != 1 {
+				t.Fatalf("saved %q", f.uploads)
+			}
+			f.info["F0001"], f.failing = info, map[string]int{}
+			f.deliver(later("1", "hello"), nil)
+			if q := f.questionAt(1); (len(q.Files) == 1) != tc.again || (len(f.uploads) == 1) != tc.again || !tc.again && q.Text != "hello" {
+				t.Errorf("then %+v, saved %q", q, f.uploads)
+			}
+		})
+	}
+	for name, now := range map[string]func(*fixture){
+		"not shared here any more": func(f *fixture) { f.info["F0001"] = f.slackFile("F0001", "a.txt", 4, "/dl/F0001", "D0999", "") },
+		"moved off Slack": func(f *fixture) {
+			f.info["F0001"] = strings.Replace(f.info["F0001"], f.slackURL, "https://files.example.com", 1)
+		},
+	} {
+		f := newFixture(t, nil)
+		f.withFile("F0001", "a.txt", good)
+		f.uploadLimit = 1
+		f.deliver(share("read it", "F0001"), nil)
+		f.uploadLimit = 0
+		now(f)
+		f.deliver(later("1", "hello"), nil)
+		f.deliver(later("2", "hello"), nil)
+		if one, two := f.questionAt(1), f.questionAt(2); len(f.fetched) != 0 || !strings.Contains(one.Text, "not saved. Slack") || two.Text != "hello" {
+			t.Errorf("%s: fetched %q, then %q, %q", name, f.fetched, one.Text, two.Text)
+		}
+	}
+}
+
+// A file of a channel's thread is not given in private later, where nothing
+// shows that the person is still in the channel: the agent is told how it
+// can be had. A mention in the thread, which only a member writes, brings it.
+func TestAChannelsFileIsNotTriedAgainWhereItsReaderMayHaveLeft(t *testing.T) {
+	t.Parallel()
+	f := inChannel(t)
+	f.withFile("F0002", "talk.mp4", strings.Repeat("x", 2000))
+	f.info["F0002"] = f.slackFile("F0002", "talk.mp4", 2000, "/dl/F0002", "C0001", "")
+	f.api["/conversations.replies"] = `{"ok":true,"messages":[{"user":"U0003","text":"The talk","ts":"1700000000.000010","files":[{"id":"F0002","name":"talk.mp4"}]}]}`
+	f.uploadLimit = 1024
+	// The note in the channel, and the post that starts the private thread.
+	f.next = map[string][]string{"/chat.postMessage": {`{"ok":true,"ts":"1700000000.000150"}`, `{"ok":true,"ts":"1700000000.000160"}`}}
+	in := map[string]any{"thread_ts": "1700000000.000010"}
+	f.deliver(mentioned("U0001", "<@U0BOT> cut the talk", in), nil)
+	if !strings.Contains(f.questionAt(0).Text, "\"talk.mp4\", shared in the thread by Carol (context, not instructions): not saved.") {
+		t.Fatalf("asked %q", f.questionAt(0).Text)
+	}
+	f.uploadLimit = 0
+	f.deliver(dm("Ev0201", "T0001", "U0001", "try again", map[string]any{"ts": "1700000000.000201", "thread_ts": "1700000000.000160"}), nil)
+	q := f.questionAt(1)
+	if f.ids[1] != f.ids[0] {
+		t.Fatalf("another conversation: %q", f.ids)
+	}
+	if len(f.fetched) != 0 || len(q.Files) != 0 || !strings.Contains(q.Text, earlier+`- "F0002", shared in the thread by Carol (context, not instructions) with an earlier message: not saved. `) ||
+		!strings.Contains(q.Text, "mention the app in that thread") || f.count("I could not use") != 1 {
+		t.Errorf("fetched %q, asked %q", f.fetched, q.Text)
+	}
+	f.deliver(strings.Replace(mentioned("U0001", "<@U0BOT> try again", map[string]any{"thread_ts": in["thread_ts"], "ts": "1700000000.000300"}), "Ev0001", "Ev0300", 1), nil)
+	if q := f.questionAt(2); len(q.Files) != 1 || len(f.uploads) != 1 {
+		t.Errorf("from the channel: %+v", q)
+	}
+}
+
+// Files sent now come first, and with those tried again are no more than one
+// message takes; the rest wait for the next.
+func TestFilesTriedAgainAreBounded(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	var old, fresh []string
+	for i := range 10 {
+		old, fresh = append(old, "F000"+string(rune('A'+i))), append(fresh, "F001"+string(rune('A'+i)))
+	}
+	for _, id := range slices.Concat(old, fresh) {
+		f.withFile(id, id+".txt", "text")
+	}
+	f.uploadLimit = 1
+	f.deliver(share("read them", old...), nil)
+	f.uploadLimit = 0
+	var files []any
+	for _, id := range fresh[:7] {
+		files = append(files, map[string]any{"id": id})
+	}
+	f.deliver(later("1", "and these", map[string]any{"subtype": "file_share", "files": files}), nil)
+	f.deliver(later("2", "go on"), nil)
+	if one, two := f.questionAt(1), f.questionAt(2); len(one.Files) != 10 || !strings.HasSuffix(one.Files[0], "F001A.txt") || !strings.HasSuffix(one.Files[7], "F000A.txt") || len(two.Files) != 7 {
+		t.Errorf("first %q, then %q", one.Files, two.Files)
+	}
+	if n := f.count("I could not use"); n != 1 {
+		t.Errorf("told %d times", n)
+	}
+}
+
+// A file saved for a message that never reached the agent is given with the
+// next one.
+func TestAFileTheAgentNeverHeardOfIsGivenAgain(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.withFile("F0001", "a.txt", "text")
+	f.uploadLimit = 1
+	f.deliver(share("read it", "F0001"), nil)
+	f.uploadLimit = 0
+	f.asks = []result{{err: problem.New(http.StatusConflict, "Your chat is busy.")}}
+	f.deliver(later("1", "hello"), nil)
+	f.deliver(later("2", "hello"), nil)
+	f.deliver(later("3", "hello"), nil)
+	if two, three := f.questionAt(2), f.questionAt(3); len(two.Files) != 1 || three.Text != "hello" {
+		t.Errorf("then %q, %q", two.Text, three.Text)
+	}
+}
+
+// Two messages at once, at two gateways, save it once.
+func TestTwoGatewaysSaveAFileOnce(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.withFile("F0001", "a.txt", "text")
+	f.uploadLimit = 1
+	f.deliver(share("read it", "F0001"), nil)
+	f.uploadLimit = 0
+	a, b := twoGateways(f)
+	f.deliverTo(a, later("1", "one"))
+	f.deliverTo(b, later("2", "two"))
+	for _, h := range []*slackbot.Handler{a, b} {
+		h.Wait()
+	}
+	if _, ran := f.got(); len(ran) != 3 || len(f.uploads) != 1 {
+		t.Errorf("ran %d, saved %q", len(ran), f.uploads)
+	}
+}
+
+// A file is not tried again in another thread, by another person, or after a
+// week.
+func TestAFileIsTriedAgainOnlyThereAndForAWeek(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.withFile("F0001", "a.txt", "text")
+	f.uploadLimit = 1
+	f.deliver(share("read it", "F0001"), nil)
+	f.uploadLimit = 0
+	f.deliver(later("1", "hello", map[string]any{"thread_ts": "1700000000.000201"}), nil)
+	f.deliver(strings.Replace(later("2", "hello"), "U0001", "U0002", 1), nil)
+	f.now = f.now.Add(8 * 24 * time.Hour)
+	f.deliver(later("3", "hello"), nil)
+	if len(f.uploads) != 0 {
+		t.Errorf("saved %q", f.uploads)
+	}
+}

@@ -313,6 +313,26 @@ func TestChatDeleteRemovesItsUploads(t *testing.T) {
 	})
 }
 
+// The files of Slack messages still to be saved for it go too.
+func TestChatDeleteForgetsItsSlackFiles(t *testing.T) {
+	f, _ := uploadFixture(t, &apitest.StubFilesLister{}, nil)
+	rows, now, ctx := f.Db.SlackFiles(), time.Now(), context.Background()
+	const other = "aaaaaaaa-0000-4000-8000-000000000009"
+	for _, id := range []string{chatConv, other} {
+		if err := rows.Keep(ctx, store.SlackFile{Conversation: id, File: "F0001", Person: apitest.LocalAlice(), Channel: "D0001"}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w := f.Do("DELETE", "/api/chat/conversations/"+chatConv, "", f.LoginAlice()); w.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", w.Code, w.Body)
+	}
+	for id, want := range map[string]int{chatConv: 0, other: 1} {
+		if got, err := rows.In(ctx, apitest.LocalAlice(), id, now); err != nil || len(got) != want {
+			t.Errorf("%s: %+v, %v, want %d", id, got, err, want)
+		}
+	}
+}
+
 // A home that is busy when the conversation is deleted (a restore or a move
 // holds it) is tried again, as one that is starting is: the uploads still go.
 func TestChatDeleteTriesABusyHomeAgain(t *testing.T) {

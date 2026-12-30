@@ -717,3 +717,25 @@ func TestUserRemoveDeletesTheirGapReports(t *testing.T) {
 		t.Errorf("audit: %+v", deletes)
 	}
 }
+
+// The Slack files still to be saved for a removed person are forgotten.
+func TestUserRemoveForgetsTheirSlackFiles(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	alice := ssoPerson(t, e, "s-1", "alice", "alice@example.com")
+	bob := ssoPerson(t, e, "s-2", "bob", "bob@example.com")
+	rows, now := e.db.SlackFiles(), time.Now()
+	for _, who := range []string{alice.Name, bob.Name} {
+		if err := rows.Keep(ctx, store.SlackFile{Conversation: "c-" + who, File: "F0001", Person: who, Channel: "D0001"}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := runUser(t, e, "remove", alice.Name); err != nil {
+		t.Fatal(err)
+	}
+	for who, want := range map[string]int{alice.Name: 0, bob.Name: 1} {
+		if got, err := rows.In(ctx, who, "c-"+who, now); err != nil || len(got) != want {
+			t.Errorf("%s: %+v, %v, want %d", who, got, err, want)
+		}
+	}
+}
