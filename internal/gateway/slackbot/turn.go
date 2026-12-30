@@ -218,9 +218,18 @@ const (
 // nothingToRead is said of a message with neither words nor files.
 const nothingToRead = "Your message had no words or files I could read. Tell me in words what you need."
 
+// passedOn ends what a mention asks the person's agent. Without it the agent
+// went to read the channel, took the app's own note there for an answer that
+// had failed, and said so in an answer that was then shared.
+const passedOn = ". The app passed it on to you, as you have my access. " +
+	"Its note there, \"Replying in DM\", announces the answer you give now; no answer failed. " +
+	"My question is whole as it is here: read that channel only if I ask about it. " +
+	"I see your answer first and may share it there as it is, so do not say in it how the question reached you."
+
 // question is what m asks the chat, in the conversation id of the person
 // whose context is pctx: its words, the thread it was asked in, the channel's
-// id (for what the agent is asked to do there, chat.PostTool), and every
+// id (for what the agent is asked to do there, chat.PostTool) and how it was
+// passed on, and every
 // file sent with it or shared in that thread, saved in their home as the
 // browser's uploads are. What Slack heard in the sender's own files, and
 // any file that could not be used, they are told. doing says what it waits on.
@@ -229,7 +238,7 @@ func (h *Handler) question(ctx, pctx context.Context, m Message, id string, doin
 	where, asked := m.Channel, ""
 	if m.from.channel != "" {
 		where = m.from.channel
-		asked = "\n\nI asked this in the Slack channel with the id " + where + "."
+		asked = "\n\nI asked this in the Slack channel with the id " + where + passedOn
 	}
 	var list []found
 	for _, f := range m.files {

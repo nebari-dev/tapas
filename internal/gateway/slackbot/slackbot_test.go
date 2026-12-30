@@ -1344,8 +1344,12 @@ func inDM(ts string) string {
 	return "<https://team.slack.example/archives/C0001/p1?thread_ts=" + ts + "&amp;cid=D0001|Replying in DM>: "
 }
 
-// askedIn is what the agent is told of where a mention was sent.
-const askedIn = "\n\nI asked this in the Slack channel with the id C0001."
+// askedIn is what the person's agent is told of a mention: where it was sent
+// and how it came to the agent, whose answer the channel may read.
+const askedIn = "\n\nI asked this in the Slack channel with the id C0001. The app passed it on to you, as you have my access. " +
+	"Its note there, \"Replying in DM\", announces the answer you give now; no answer failed. " +
+	"My question is whole as it is here: read that channel only if I ask about it. " +
+	"I see your answer first and may share it there as it is, so do not say in it how the question reached you."
 
 func mentioned(user, text string, extra map[string]any) string {
 	ev := map[string]any{"type": "app_mention", "channel": "C0001", "channel_type": ""}
