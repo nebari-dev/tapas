@@ -149,7 +149,14 @@ jobs:
       - *restore
       - *wait-go
       - *trim-start
-      - run: make test-local
+      # make test-local's three steps; its tests through shard.sh, which
+      # runs a long package (internal/gateway) in parts at once.
+      - run: go build -tags local ./...
+      - run: go vet -tags local ./...
+      - name: Test with the tag local
+        env:
+          GOFLAGS: -tags=local
+        run: scripts/test/shard.sh 1 1 $(make -s local-packages) -- -vet=off
       - *trim-finish
       - *save
 

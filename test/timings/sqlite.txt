@@ -1,121 +1,2170 @@
 # Seconds each Go test package runs on CI (sqlite), for scripts/test/shard.sh.
 # Refresh from a CI run's "test times" log groups: scripts/test/update-timings.sh.
-github.com/nebari-dev/javo/deploy/compose 0.005
-github.com/nebari-dev/javo/internal/activity 0.003
-github.com/nebari-dev/javo/internal/admin 0.017
-github.com/nebari-dev/javo/internal/ai 0.508
+github.com/nebari-dev/javo/cmd/javo-sandbox 0.85
+github.com/nebari-dev/javo/deploy/compose 0.029
+github.com/nebari-dev/javo/internal/actions 0.005
+github.com/nebari-dev/javo/internal/activity 0.056
+github.com/nebari-dev/javo/internal/admin 0.01
+github.com/nebari-dev/javo/internal/agenthelper 2.981
+github.com/nebari-dev/javo/internal/ai 0.387
+github.com/nebari-dev/javo/internal/ai/agentproxy 0.178
+github.com/nebari-dev/javo/internal/ai/aisettings 1.037
+github.com/nebari-dev/javo/internal/ai/packapi 0.023
 github.com/nebari-dev/javo/internal/ai/provider 0.006
-github.com/nebari-dev/javo/internal/ai/provider/anthropic 0.012
-github.com/nebari-dev/javo/internal/ai/provider/openai 0.012
-github.com/nebari-dev/javo/internal/ai/redact 0.23
-github.com/nebari-dev/javo/internal/auth/local 0.996
-github.com/nebari-dev/javo/internal/auth/session 0.178
-github.com/nebari-dev/javo/internal/auth/token 0.176
-github.com/nebari-dev/javo/internal/authz 0.017
-github.com/nebari-dev/javo/internal/backup 5.487
-github.com/nebari-dev/javo/internal/backup/restic 5.412
-github.com/nebari-dev/javo/internal/backup/restic/restictest 2.462
-github.com/nebari-dev/javo/internal/capacity 4.943
-github.com/nebari-dev/javo/internal/cli 0.104
-github.com/nebari-dev/javo/internal/cli/backupcmd 6.558
-github.com/nebari-dev/javo/internal/cli/dbcmd 0.102
-github.com/nebari-dev/javo/internal/cli/dbflag 0.011
-github.com/nebari-dev/javo/internal/cli/homecmd 0.192
-github.com/nebari-dev/javo/internal/cli/openapicmd 0.165
-github.com/nebari-dev/javo/internal/cli/podcmd 0.067
-github.com/nebari-dev/javo/internal/cli/secretscmd 0.088
-github.com/nebari-dev/javo/internal/cli/servercmd 0.273
-github.com/nebari-dev/javo/internal/cli/storagecmd 0.19
-github.com/nebari-dev/javo/internal/cli/usercmd 3.043
-github.com/nebari-dev/javo/internal/cli/wiring 0.092
-github.com/nebari-dev/javo/internal/cmdline 0.004
-github.com/nebari-dev/javo/internal/config 0.056
-github.com/nebari-dev/javo/internal/controller/backupclaim 0.205
-github.com/nebari-dev/javo/internal/controller/dbsource 1.13
-github.com/nebari-dev/javo/internal/controller/idle 0.098
-github.com/nebari-dev/javo/internal/controller/jobs 9.458
-github.com/nebari-dev/javo/internal/controller/manager 0.022
-github.com/nebari-dev/javo/internal/controller/namespace 6.15
-github.com/nebari-dev/javo/internal/controller/preview 0.904
-github.com/nebari-dev/javo/internal/controller/secretskey 0.788
-github.com/nebari-dev/javo/internal/controller/storage 11.286
-github.com/nebari-dev/javo/internal/controller/workspace 11.432
-github.com/nebari-dev/javo/internal/core/registry 0.002
-github.com/nebari-dev/javo/internal/diagnose 0.018
-github.com/nebari-dev/javo/internal/execstack 0.005
-github.com/nebari-dev/javo/internal/features/authlocal 0.031
-github.com/nebari-dev/javo/internal/features/authoidc 0.94
-github.com/nebari-dev/javo/internal/features/codehostgithub 0.025
-github.com/nebari-dev/javo/internal/features/envnebi 0.011
-github.com/nebari-dev/javo/internal/features/exposurepath 0.011
-github.com/nebari-dev/javo/internal/features/exposuresubdomain 0.009
-github.com/nebari-dev/javo/internal/features/placementperteam 0.04
-github.com/nebari-dev/javo/internal/features/placementperuser 0.024
-github.com/nebari-dev/javo/internal/features/placementshared 0.022
-github.com/nebari-dev/javo/internal/features/storage/peruser 0.02
-github.com/nebari-dev/javo/internal/features/storage/shared 0.008
-github.com/nebari-dev/javo/internal/files 0.764
-github.com/nebari-dev/javo/internal/gateway 5.531
-github.com/nebari-dev/javo/internal/gateway/admin 1.5230000000000001
-github.com/nebari-dev/javo/internal/gateway/apps 5.055
-github.com/nebari-dev/javo/internal/gateway/authn 3.135
-github.com/nebari-dev/javo/internal/gateway/branding 0.395
-github.com/nebari-dev/javo/internal/gateway/environments 0.51
-github.com/nebari-dev/javo/internal/gateway/hooks 1.374
-github.com/nebari-dev/javo/internal/gateway/jobs 1.238
-github.com/nebari-dev/javo/internal/gateway/nebi 0.036
-github.com/nebari-dev/javo/internal/gateway/problem 0.041
-github.com/nebari-dev/javo/internal/gateway/proxy 0.846
-github.com/nebari-dev/javo/internal/gateway/ratelimit 0.023
-github.com/nebari-dev/javo/internal/gateway/secrets 0.499
-github.com/nebari-dev/javo/internal/gateway/storage 2.801
-github.com/nebari-dev/javo/internal/gateway/templates 0.02
-github.com/nebari-dev/javo/internal/httpx 0.003
-github.com/nebari-dev/javo/internal/identity 0.425
-github.com/nebari-dev/javo/internal/imageref 0.003
-github.com/nebari-dev/javo/internal/jobs/engine 0.005
-github.com/nebari-dev/javo/internal/jobs/engines/bash 0.003
-github.com/nebari-dev/javo/internal/jobs/engines/command 0.006
-github.com/nebari-dev/javo/internal/jobs/engines/marimo 0.003
-github.com/nebari-dev/javo/internal/jobs/engines/papermill 0.007
-github.com/nebari-dev/javo/internal/jobs/engines/quarto 0.003
-github.com/nebari-dev/javo/internal/jobs/notify 2.763
-github.com/nebari-dev/javo/internal/jobs/runner 0.341
-github.com/nebari-dev/javo/internal/jobs/schedule 0.068
-github.com/nebari-dev/javo/internal/jobs/status 0.08
-github.com/nebari-dev/javo/internal/model 0.088
-github.com/nebari-dev/javo/internal/naming 0.006
-github.com/nebari-dev/javo/internal/netprobe 0.806
-github.com/nebari-dev/javo/internal/pixienv 0.969
-github.com/nebari-dev/javo/internal/podfiles 0.055
-github.com/nebari-dev/javo/internal/podspec 0.024
-github.com/nebari-dev/javo/internal/reasons 0.017
-github.com/nebari-dev/javo/internal/secrets 0.11
-github.com/nebari-dev/javo/internal/sizes 0.048
-github.com/nebari-dev/javo/internal/source 0.01
-github.com/nebari-dev/javo/internal/status 0.043
-github.com/nebari-dev/javo/internal/storage/capability 0.006
-github.com/nebari-dev/javo/internal/storage/choose 0.013
-github.com/nebari-dev/javo/internal/storage/homecopy 0.02
-github.com/nebari-dev/javo/internal/storage/ids 0.03
-github.com/nebari-dev/javo/internal/storage/inventory 0.128
-github.com/nebari-dev/javo/internal/storage/migrate 0.011
-github.com/nebari-dev/javo/internal/storage/placement 0.03
-github.com/nebari-dev/javo/internal/storage/podstorage 0.01
-github.com/nebari-dev/javo/internal/storage/prepare 0.003
+github.com/nebari-dev/javo/internal/ai/provider/anthropic 0.013
+github.com/nebari-dev/javo/internal/ai/provider/openai 0.023
+github.com/nebari-dev/javo/internal/ai/redact 0.274
+github.com/nebari-dev/javo/internal/ai/redact/scanner 0.436
+github.com/nebari-dev/javo/internal/approvals 0.211
+github.com/nebari-dev/javo/internal/audit 5.802
+github.com/nebari-dev/javo/internal/audit TestActionNames 0
+github.com/nebari-dev/javo/internal/audit TestEventJSON 0
+github.com/nebari-dev/javo/internal/audit TestEveryASCIICharacterOfATextField 0.02
+github.com/nebari-dev/javo/internal/audit TestEveryRuleHasAnEvent 0
+github.com/nebari-dev/javo/internal/audit TestExporterFailureLeavesRowsWaiting 0.24
+github.com/nebari-dev/javo/internal/audit TestExporterHaltsAndGoesOnOnceAccepted 0.03
+github.com/nebari-dev/javo/internal/audit TestExporterJourney7OutageLosesNothing 0.21
+github.com/nebari-dev/javo/internal/audit TestExporterMarksAcceptedRowsSentAfterCancel 0.04
+github.com/nebari-dev/javo/internal/audit TestExporterProbeSetsAsideAtMostABatch 0.03
+github.com/nebari-dev/javo/internal/audit TestExporterProbesTheNewestWhenTheOldestIsRefused 0.03
+github.com/nebari-dev/javo/internal/audit TestExporterReturnsStoreErrors 0
+github.com/nebari-dev/javo/internal/audit TestExporterSecondHolderSendsNothingWhileASendRuns 0.04
+github.com/nebari-dev/javo/internal/audit TestExporterSendCutShortByCancelIsNoFailure 0.03
+github.com/nebari-dev/javo/internal/audit TestExporterSendsNothingAfterLosingTheLease 0.05
+github.com/nebari-dev/javo/internal/audit TestExporterSetsAsideARefusedEvent 0.03
+github.com/nebari-dev/javo/internal/audit TestExporterSetsAsideInvalidEventsWithoutHalting 0.02
+github.com/nebari-dev/javo/internal/audit TestExporterStaysStoppedWhenBothProbesAreRefused 0.04
+github.com/nebari-dev/javo/internal/audit TestFormatEvents 0.02
+github.com/nebari-dev/javo/internal/audit TestNoMarkerReachesAnEvent 5.26
+github.com/nebari-dev/javo/internal/audit TestTranslateEveryAction 0.01
+github.com/nebari-dev/javo/internal/audit TestTranslateEveryOutcome 0
+github.com/nebari-dev/javo/internal/audit TestTranslateMakesValidEvents 0.2
+github.com/nebari-dev/javo/internal/audit TestTranslateNamesTheKindOfAnOldGapReport 0
+github.com/nebari-dev/javo/internal/audit TestTranslateReadsOnlyWhatItKnows 0.01
+github.com/nebari-dev/javo/internal/audit TestTranslateWhoAndWhat 0
+github.com/nebari-dev/javo/internal/audit TestValidateNeverGivesAValue 0
+github.com/nebari-dev/javo/internal/audit TestValidateRefusesATimeBefore1970 0
+github.com/nebari-dev/javo/internal/audit/lokiread 4.118
+github.com/nebari-dev/javo/internal/auth/local 0.83
+github.com/nebari-dev/javo/internal/auth/session 0.202
+github.com/nebari-dev/javo/internal/auth/token 0.337
+github.com/nebari-dev/javo/internal/authz 0.01
+github.com/nebari-dev/javo/internal/backup 5.844
+github.com/nebari-dev/javo/internal/backup TestDatabaseCopiesGoToTheBucketAndAreRecorded 3.34
+github.com/nebari-dev/javo/internal/backup TestDatabaseCopiesHoldNoOfflineToken 0
+github.com/nebari-dev/javo/internal/backup TestEachNamespaceHasItsOwnPassword 0
+github.com/nebari-dev/javo/internal/backup TestEventLogQuotesValuesWithSpaces 0
+github.com/nebari-dev/javo/internal/backup TestHomeBackupLogsEachEventAsKeyValues 4.92
+github.com/nebari-dev/javo/internal/backup TestHomeBackupsOfRunsAreTaggedAndKeptTogether 2.78
+github.com/nebari-dev/javo/internal/backup TestHomeJobBacksUpAndRestoresAHome 1.68
+github.com/nebari-dev/javo/internal/backup TestJobResultRoundTripsWithinATerminationMessage 0
+github.com/nebari-dev/javo/internal/backup TestPickOwner 0
+github.com/nebari-dev/javo/internal/backup TestRekeyMovesARepositoryToItsNamespacesPassword 4.14
+github.com/nebari-dev/javo/internal/backup/restic 4.398
+github.com/nebari-dev/javo/internal/backup/restic/restictest 3.475
+github.com/nebari-dev/javo/internal/buildinfo 0.001
+github.com/nebari-dev/javo/internal/bundle 0.014
+github.com/nebari-dev/javo/internal/bundle/pack 2.001
+github.com/nebari-dev/javo/internal/capacity 0.123
+github.com/nebari-dev/javo/internal/capacity/nodes 4.939
+github.com/nebari-dev/javo/internal/chatbridge 2.793
+github.com/nebari-dev/javo/internal/cli 4.257
+github.com/nebari-dev/javo/internal/cli/auditcmd 0.502
+github.com/nebari-dev/javo/internal/cli/backupcmd 0.159
+github.com/nebari-dev/javo/internal/cli/dbcmd 0.875
+github.com/nebari-dev/javo/internal/cli/dbflag 0.014
+github.com/nebari-dev/javo/internal/cli/homecmd 0.708
+github.com/nebari-dev/javo/internal/cli/openapicmd 0.292
+github.com/nebari-dev/javo/internal/cli/podcmd 0.284
+github.com/nebari-dev/javo/internal/cli/secretscmd 0.169
+github.com/nebari-dev/javo/internal/cli/servercmd 4.628
+github.com/nebari-dev/javo/internal/cli/storagecmd 0.855
+github.com/nebari-dev/javo/internal/cli/usercmd 3.028
+github.com/nebari-dev/javo/internal/cli/wiring 4.153
+github.com/nebari-dev/javo/internal/cmdline 0.005
+github.com/nebari-dev/javo/internal/config 0.134
+github.com/nebari-dev/javo/internal/connectors 0.01
+github.com/nebari-dev/javo/internal/connectors/broker 4.768
+github.com/nebari-dev/javo/internal/connectors/catalog 0.018
+github.com/nebari-dev/javo/internal/connectors/client 0.596
+github.com/nebari-dev/javo/internal/connectors/connectorstest 0.008
+github.com/nebari-dev/javo/internal/connectors/oauth 2.04
+github.com/nebari-dev/javo/internal/connectors/policy 0.003
+github.com/nebari-dev/javo/internal/connectors/policy/opa 0.323
+github.com/nebari-dev/javo/internal/connectors/registry 0.367
+github.com/nebari-dev/javo/internal/connectors/vault 0.666
+github.com/nebari-dev/javo/internal/consent 0.005
+github.com/nebari-dev/javo/internal/controller/backupclaim 0.243
+github.com/nebari-dev/javo/internal/controller/dbsource 1.025
+github.com/nebari-dev/javo/internal/controller/gapsync 1.222
+github.com/nebari-dev/javo/internal/controller/idle 0.091
+github.com/nebari-dev/javo/internal/controller/jobs 14.197
+github.com/nebari-dev/javo/internal/controller/jobs TestABlockedJobStartsNothingUntilItCanRun 0.29
+github.com/nebari-dev/javo/internal/controller/jobs TestAConnectorsTokenIsRevokedWhereRunsAreNotKubernetesJobs 0
+github.com/nebari-dev/javo/internal/controller/jobs TestADueSlotStartsOneRunForIt 0.41
+github.com/nebari-dev/javo/internal/controller/jobs TestAJobFromATokenTemplateGetsItsOwnersToken 0.29
+github.com/nebari-dev/javo/internal/controller/jobs TestAJobGivesItsOwnerAHome 0.15
+github.com/nebari-dev/javo/internal/controller/jobs TestAJobInAnEnvironmentWithNoInstallImageIsBlocked 0.12
+github.com/nebari-dev/javo/internal/controller/jobs TestAJobTokenNotMarkedAsTheJobsIsReplaced 0.34
+github.com/nebari-dev/javo/internal/controller/jobs TestAJobWithCallsHasAConnectorsTokenUntilTheyGo 0
+github.com/nebari-dev/javo/internal/controller/jobs TestAJobWithoutScheduleShowsNoNextRuns 0.12
+github.com/nebari-dev/javo/internal/controller/jobs TestAPausedJobShowsNoNextRuns 0.13
+github.com/nebari-dev/javo/internal/controller/jobs TestAPausedScheduleStartsNothingUntilResumed 0.27
+github.com/nebari-dev/javo/internal/controller/jobs TestAPrunedSkipIsNotRecordedAgain 0.66
+github.com/nebari-dev/javo/internal/controller/jobs TestARefusedCallInTheLastAttemptFailsTheRecordedRun 0
+github.com/nebari-dev/javo/internal/controller/jobs TestARunNeverGetsAReservedVariableFromItsJob 0
+github.com/nebari-dev/javo/internal/controller/jobs TestARunOfAJobAnAgentMadeStaysInsideTheAgentsLimits 0
+github.com/nebari-dev/javo/internal/controller/jobs TestARunOfAJobWithCallsCarriesTheAgentHelper 0
+github.com/nebari-dev/javo/internal/controller/jobs TestARunOfAWorkflowThatUsesAModelGetsOneThroughTheHelper 0
+github.com/nebari-dev/javo/internal/controller/jobs TestARunOnAHostNeverGetsTheAgentHelper 0
+github.com/nebari-dev/javo/internal/controller/jobs TestARunStartedButNotRecordedStaysOneRun 0.41
+github.com/nebari-dev/javo/internal/controller/jobs TestARunThatCannotBeLockedDoesNotStart 0
+github.com/nebari-dev/javo/internal/controller/jobs TestAScheduleAtItsRunCapWaits 0.63
+github.com/nebari-dev/javo/internal/controller/jobs TestAScheduleCountsFromWhenItWasAdded 0.37
+github.com/nebari-dev/javo/internal/controller/jobs TestAScheduledJobIsReadyAndShowsItsNextRuns 0.14
+github.com/nebari-dev/javo/internal/controller/jobs TestAScheduledRunGetsASecretOfItsOwn 0.5
+github.com/nebari-dev/javo/internal/controller/jobs TestAScheduledRunIsNamedAndLabelledAfterItsJob 0
+github.com/nebari-dev/javo/internal/controller/jobs TestASlotIsNeverStartedTwice 0.22
+github.com/nebari-dev/javo/internal/controller/jobs TestASlotPastItsStartingDeadlineIsMissed 0.25
+github.com/nebari-dev/javo/internal/controller/jobs TestAWaitingSlotCanBeCancelled 0.35
+github.com/nebari-dev/javo/internal/controller/jobs TestAWaitingSlotPastItsStartingDeadlineIsMissed 0.33
+github.com/nebari-dev/javo/internal/controller/jobs TestAWorkflowJobHasARunTokenWithoutACallList 0.36
+github.com/nebari-dev/javo/internal/controller/jobs TestAWorkflowRunInstallsItsFolderFirst 0
+github.com/nebari-dev/javo/internal/controller/jobs TestAllowStartsASlotBesideTheRunBeforeIt 0.23
+github.com/nebari-dev/javo/internal/controller/jobs TestAnInstalledCopyGetsNoAPIToken 0.18
+github.com/nebari-dev/javo/internal/controller/jobs TestAnOldCronJobGoesWithItsJob 0.33
+github.com/nebari-dev/javo/internal/controller/jobs TestAppAndJobSecretNamesNeverMeet 0
+github.com/nebari-dev/javo/internal/controller/jobs TestBuildJobGivesAnAPITokenOnlyWhenAsked 0
+github.com/nebari-dev/javo/internal/controller/jobs TestBuildManualJobOverridesParams 0
+github.com/nebari-dev/javo/internal/controller/jobs TestBuildManualJobRejectsUndeclaredParam 0
+github.com/nebari-dev/javo/internal/controller/jobs TestCancelBeforeTheStartEndsTheRunWithoutAJob 0.22
+github.com/nebari-dev/javo/internal/controller/jobs TestCancelStopsARunningJob 0.29
+github.com/nebari-dev/javo/internal/controller/jobs TestCatchingUpStartsOnlyTheNewestSlot 0.32
+github.com/nebari-dev/javo/internal/controller/jobs TestCommandArgsRefusesWhatAJobCannotFillIn 0
+github.com/nebari-dev/javo/internal/controller/jobs TestCommandArgsSplitsAndFillsInTheHome 0
+github.com/nebari-dev/javo/internal/controller/jobs TestDeletingAJobRemovesItsObjectsAndRow 0.36
+github.com/nebari-dev/javo/internal/controller/jobs TestDeletingAJobRemovesItsSecrets 0.31
+github.com/nebari-dev/javo/internal/controller/jobs TestFinalRunSurvivesLossOfItsPods 0.45
+github.com/nebari-dev/javo/internal/controller/jobs TestForbidDoesNotWaitForARunStartedByHand 0.31
+github.com/nebari-dev/javo/internal/controller/jobs TestForbidSkipsAWaitingSlotWhenTheNextOneComesDue 0.56
+github.com/nebari-dev/javo/internal/controller/jobs TestForbidStartsTheWaitingSlotWhenTheRunBeforeItEnds 0.36
+github.com/nebari-dev/javo/internal/controller/jobs TestInvalidScheduleMakesJobInvalid 0.32
+github.com/nebari-dev/javo/internal/controller/jobs TestJAVORunRoundTripsDefinition 0
+github.com/nebari-dev/javo/internal/controller/jobs TestJobAtAnUnknownSizeIsInvalid 0.35
+github.com/nebari-dev/javo/internal/controller/jobs TestJobNeverAdoptsAnAppsToken 0.15
+github.com/nebari-dev/javo/internal/controller/jobs TestJobPodAsksForColourUnlessTheJobSetsItsOwn 0
+github.com/nebari-dev/javo/internal/controller/jobs TestJobPodPullsAPrivatePlatformImageWithItsSecrets 0
+github.com/nebari-dev/javo/internal/controller/jobs TestJobPodShape 0
+github.com/nebari-dev/javo/internal/controller/jobs TestJobRefusesASecretLabelledForAnotherJob 0.14
+github.com/nebari-dev/javo/internal/controller/jobs TestJobRunsGetTheIsolation 0
+github.com/nebari-dev/javo/internal/controller/jobs TestJobWithoutConnectorsPodIsUnchanged 0
+github.com/nebari-dev/javo/internal/controller/jobs TestJobsOnlyInManagedNamespaces 0.29
+github.com/nebari-dev/javo/internal/controller/jobs TestJobsRunAsTheOwnersAllocatedUID 0.38
+github.com/nebari-dev/javo/internal/controller/jobs TestManualRunGetsASecretOfItsOwn 0.32
+github.com/nebari-dev/javo/internal/controller/jobs TestOwnerLosingAccessBlocks 0.13
+github.com/nebari-dev/javo/internal/controller/jobs TestPeopleAccessDecidesFromTheGroupSnapshot 0.13
+github.com/nebari-dev/javo/internal/controller/jobs TestPodFailurePolicyOrder 0
+github.com/nebari-dev/javo/internal/controller/jobs TestPruneKeepsRunsOfJobsThatStillExist 1.81
+github.com/nebari-dev/javo/internal/controller/jobs TestPruneToKeepRuns 0.19
+github.com/nebari-dev/javo/internal/controller/jobs TestReconcilingTwiceWritesNothing 0.43
+github.com/nebari-dev/javo/internal/controller/jobs TestRemovingTheCallListKeepsTheBundleWhileARunIsGoing 0
+github.com/nebari-dev/javo/internal/controller/jobs TestRemovingTheScheduleEndsTheNextRuns 0.14
+github.com/nebari-dev/javo/internal/controller/jobs TestReplaceStopsTheRunBeforeItAndStartsTheSlot 0.43
+github.com/nebari-dev/javo/internal/controller/jobs TestRequestOnABlockedJobFailsWithTheBlockingReason 0.13
+github.com/nebari-dev/javo/internal/controller/jobs TestRequestWithAnUndeclaredParameterFails 0.12
+github.com/nebari-dev/javo/internal/controller/jobs TestRequestedRunBecomesAJobAndItsFailureIsRecorded 0.25
+github.com/nebari-dev/javo/internal/controller/jobs TestRunEnvironmentFollowsTheConfiguredLocation 0
+github.com/nebari-dev/javo/internal/controller/jobs TestRunNameIsStablePerRunAndFits 0
+github.com/nebari-dev/javo/internal/controller/jobs TestRunRecordedAfterControllerRestart 0.48
+github.com/nebari-dev/javo/internal/controller/jobs TestRunRecordedBeforeJobDeleted 0.32
+github.com/nebari-dev/javo/internal/controller/jobs TestRunRequestCreatesOneJob 0.16
+github.com/nebari-dev/javo/internal/controller/jobs TestRunVariablesAreReserved 0
+github.com/nebari-dev/javo/internal/controller/jobs TestRunWhoseJobVanishedWhileRunningIsLost 0.27
+github.com/nebari-dev/javo/internal/controller/jobs TestRunningJobKeepsItsFinalizer 0.14
+github.com/nebari-dev/javo/internal/controller/jobs TestRunsGetTheJobsSize 0
+github.com/nebari-dev/javo/internal/controller/jobs TestRunsGetTheJobsSizeFromTheCatalog 0.44
+github.com/nebari-dev/javo/internal/controller/jobs TestRunsOfAJobInAnEnvironmentInstallIt 0.17
+github.com/nebari-dev/javo/internal/controller/jobs TestRunsOfAJobOnATemplateWithAnEnvironmentInstallIt 0.3
+github.com/nebari-dev/javo/internal/controller/jobs TestScheduleIsHeldWhileTheJobIsAtItsRunCap 0.31
+github.com/nebari-dev/javo/internal/controller/jobs TestScheduledJobGetsFinalizerAndARun 0.24
+github.com/nebari-dev/javo/internal/controller/jobs TestScheduledRunUsesGroupSnapshot 0.02
+github.com/nebari-dev/javo/internal/controller/jobs TestSlotsFollowTheTimeZoneThroughAClockChange 0
+github.com/nebari-dev/javo/internal/controller/jobs TestStatusWriteKeepsSpecEdit 0.16
+github.com/nebari-dev/javo/internal/controller/jobs TestSweepDeletesOrphanCronJobsAndJobsOnly 0.36
+github.com/nebari-dev/javo/internal/controller/jobs TestTemplateMissingBlocksThenRecovers 0.16
+github.com/nebari-dev/javo/internal/controller/jobs TestTemplateMustAllowTheJob 0
+github.com/nebari-dev/javo/internal/controller/jobs TestTemplateProblemsMakeJobInvalid 0
+github.com/nebari-dev/javo/internal/controller/jobs TestThePersonsRunCapHoldsSchedulesAndFailsRequests 0.27
+github.com/nebari-dev/javo/internal/controller/jobs TestTheReconcilerRunsAnAgentsJobOnlyInsideTheAgentsLock 0.35
+github.com/nebari-dev/javo/internal/controller/jobs TestTimeoutIsCappedByTemplateMax 0
+github.com/nebari-dev/javo/internal/controller/jobs TestTimeoutIsCappedByThePlatformMax 0
+github.com/nebari-dev/javo/internal/controller/jobs TestUnreadableSecretsBlockTheJob 0.16
+github.com/nebari-dev/javo/internal/controller/jobs TestUpgradeMovesAJobToItsNewSecretNames 0.36
+github.com/nebari-dev/javo/internal/controller/jobs TestUpgradeRemovesTheCronJobOfAJobWithNoScheduleAnyMore 0.17
+github.com/nebari-dev/javo/internal/controller/jobs TestUpgradeStartsTheSlotTheCronJobHadNotFired 0.26
+github.com/nebari-dev/javo/internal/controller/jobs TestUpgradeTakesOverFromTheCronJob 0.51
+github.com/nebari-dev/javo/internal/controller/loop 0.135
+github.com/nebari-dev/javo/internal/controller/manager 0.032
+github.com/nebari-dev/javo/internal/controller/namespace 9.659
+github.com/nebari-dev/javo/internal/controller/namespace TestDeletedPolicyComesBack 0.2
+github.com/nebari-dev/javo/internal/controller/namespace TestEditedEgressPolicyIsRepaired 0.21
+github.com/nebari-dev/javo/internal/controller/namespace TestEgressAllowListKeepsDNSAndTheGateway 0.09
+github.com/nebari-dev/javo/internal/controller/namespace TestEgressDNSGoesOnlyToTheClusterDNS 0.2
+github.com/nebari-dev/javo/internal/controller/namespace TestEgressKeepsPodsOffTheNodesOwnAddresses 1.91
+github.com/nebari-dev/javo/internal/controller/namespace TestEgressOpensChosenClusterNamespacesAndRanges 0.11
+github.com/nebari-dev/javo/internal/controller/namespace TestExistingNamespaceIsAdoptedAndKeepsItsLabels 0.1
+github.com/nebari-dev/javo/internal/controller/namespace TestGonePersonLeavesTheirNamespaceAlone 0.09
+github.com/nebari-dev/javo/internal/controller/namespace TestManagedNamespaceBindsTheAppRoles 0.13
+github.com/nebari-dev/javo/internal/controller/namespace TestNamespaceEgressReachesTheInternetButNotTheCluster 0.04
+github.com/nebari-dev/javo/internal/controller/namespace TestNetworkPolicyCanBeOff 0.01
+github.com/nebari-dev/javo/internal/controller/namespace TestNewPersonGetsAHardenedNamespace 0.1
+github.com/nebari-dev/javo/internal/controller/namespace TestNoPullSecretsMakesNoSecrets 0.11
+github.com/nebari-dev/javo/internal/controller/namespace TestParseEgressRejectsWhatAPolicyCannotSay 0
+github.com/nebari-dev/javo/internal/controller/namespace TestPerUserNamespaceGetsTheComputeQuotaAndContainerDefaults 0.19
+github.com/nebari-dev/javo/internal/controller/namespace TestPullSecretCopyLeavesAnUnrelatedSecretAlone 0.1
+github.com/nebari-dev/javo/internal/controller/namespace TestPullSecretsAreCopiedIntoEveryNamespaceAndKeptInSync 0.3
+github.com/nebari-dev/javo/internal/controller/namespace TestReadNameServers 0
+github.com/nebari-dev/javo/internal/controller/namespace TestRepairedPolicyKeepsOtherLabels 0.21
+github.com/nebari-dev/javo/internal/controller/namespace TestStartKeepsTheExtraNamespaces 0.12
+github.com/nebari-dev/javo/internal/controller/namespace TestStartKeepsTheListedTeamNamespaces 0.2
+github.com/nebari-dev/javo/internal/controller/namespace TestUnchangedEgressPolicyIsNotRewritten 0.4
+github.com/nebari-dev/javo/internal/controller/namespace TestWatchedPolicyIsRepairedWithoutAPersonChange 0.44
+github.com/nebari-dev/javo/internal/controller/preview 1.603
+github.com/nebari-dev/javo/internal/controller/secretskey 0.191
+github.com/nebari-dev/javo/internal/controller/storage 12.541
+github.com/nebari-dev/javo/internal/controller/storage TestABackupJobCarriesWhoAndWhereForItsLog 0.18
+github.com/nebari-dev/javo/internal/controller/storage TestABackupsOutcomeIsRecorded 0.25
+github.com/nebari-dev/javo/internal/controller/storage TestAChangedTeamLimitUpdatesTheQuota 0.15
+github.com/nebari-dev/javo/internal/controller/storage TestAChosenModeWithoutABackendShowsOnTheHome 0.14
+github.com/nebari-dev/javo/internal/controller/storage TestAClaimWithoutTheOwnerLabelIsNotAdopted 0.1
+github.com/nebari-dev/javo/internal/controller/storage TestAClassScopedKeyIsLeftOutUntilAClassIsChosen 0.08
+github.com/nebari-dev/javo/internal/controller/storage TestACompletedCopySwitchesTheHomeAndKeepsTheOldClaimLabelled 0.27
+github.com/nebari-dev/javo/internal/controller/storage TestAFailedCopyKeepsTheHomeOnItsOldClaimWithTheEvidence 0.61
+github.com/nebari-dev/javo/internal/controller/storage TestAFailedPrepareIsReportedAsFailedWithTheJobsWords 0.19
+github.com/nebari-dev/javo/internal/controller/storage TestAFailedPrepareJobIsEvidenceNotAReadyHome 0.14
+github.com/nebari-dev/javo/internal/controller/storage TestAFailedPrepareJobShowsTheStatResultAsFolderPermissionsUnsupported 0.11
+github.com/nebari-dev/javo/internal/controller/storage TestAFailedRestoreSaysWhyAndLetsTheAppsGo 0.21
+github.com/nebari-dev/javo/internal/controller/storage TestAFinishedRoundsScheduleDoesNotMoveHomesWhenTheModeChangesLater 0.32
+github.com/nebari-dev/javo/internal/controller/storage TestAFolderClaimLeftByAnotherGroupIsNotTakenOver 0.13
+github.com/nebari-dev/javo/internal/controller/storage TestAFolderClaimNameTakenByAnotherObjectIsNotUsed 0.09
+github.com/nebari-dev/javo/internal/controller/storage TestAFolderClassThatCannotBeSharedIsNotMadeOnSeveralNodes 0.22
+github.com/nebari-dev/javo/internal/controller/storage TestAFolderGetsASharedClaimAndOnePrepareJobThatMountsOnlyIt 0.1
+github.com/nebari-dev/javo/internal/controller/storage TestAFolderIsReadyOnceItsPrepareJobSucceeds 0.1
+github.com/nebari-dev/javo/internal/controller/storage TestAFolderJobThatNeverRanIsNotBlamedOnPermissions 0.14
+github.com/nebari-dev/javo/internal/controller/storage TestAFolderWhoseClaimIsGoneIsNotReady 0.17
+github.com/nebari-dev/javo/internal/controller/storage TestAFolderWhoseGroupHasNoGidWaitsForIt 0.11
+github.com/nebari-dev/javo/internal/controller/storage TestAFolderWhosePrepareKeepsFailingStopsGettingNewJobs 0.25
+github.com/nebari-dev/javo/internal/controller/storage TestAFolderWhoseVolumeKeepsFailingToMountFails 4.31
+github.com/nebari-dev/javo/internal/controller/storage TestAFolderWithTheLongestNameGetsAPrepareJob 0.26
+github.com/nebari-dev/javo/internal/controller/storage TestAForeignVolumeWithNoAccountFailsItsStepAtOnce 0.1
+github.com/nebari-dev/javo/internal/controller/storage TestAForgottenClaimTakenUpAgainIsNoLongerForgotten 0.11
+github.com/nebari-dev/javo/internal/controller/storage TestAFutureStartMarksOnlyTheHomesOnAnotherModeAsScheduled 0.23
+github.com/nebari-dev/javo/internal/controller/storage TestAGoneVolumeWithNoAccountFailsItsStepAtOnce 0.11
+github.com/nebari-dev/javo/internal/controller/storage TestAHomeIsPreparedOnceItsJobCompletes 0.14
+github.com/nebari-dev/javo/internal/controller/storage TestAHomeLargerThanTheMaximumGetsNoClaim 0.09
+github.com/nebari-dev/javo/internal/controller/storage TestAHomeVolumeWithoutAnAccountIsBackedUpAsItsFilesOwner 0.18
+github.com/nebari-dev/javo/internal/controller/storage TestAHomeWaitsForTheOwnersUIDInAllocatedMode 0.14
+github.com/nebari-dev/javo/internal/controller/storage TestAHomeWhosePrepareKeepsFailingStopsGettingNewJobs 0.26
+github.com/nebari-dev/javo/internal/controller/storage TestAHomeWithoutAStorageChoiceWaits 0.09
+github.com/nebari-dev/javo/internal/controller/storage TestAMountFailureWithinTheGraceIsStillSettingUp 0.15
+github.com/nebari-dev/javo/internal/controller/storage TestANewHomeGetsAClaimForTheChosenMode 0.26
+github.com/nebari-dev/javo/internal/controller/storage TestANewNonceCleansUpAFinishedRunWhoseCleanupFailed 0.45
+github.com/nebari-dev/javo/internal/controller/storage TestANewNonceMidRunCleansUpThePreviousRun 0.49
+github.com/nebari-dev/javo/internal/controller/storage TestANewNonceStartsAgain 0.22
+github.com/nebari-dev/javo/internal/controller/storage TestAPerTeamNamespaceGetsAStorageQuotaForTheTotalAndTheHomeClass 0.16
+github.com/nebari-dev/javo/internal/controller/storage TestAPerUserHomeMadeOnAOneNodeClusterIsMarked 0.19
+github.com/nebari-dev/javo/internal/controller/storage TestAPrepareJobNameTakenByAnotherJobShowsOnTheHome 0.33
+github.com/nebari-dev/javo/internal/controller/storage TestAPrepareJobThatTimedOutMountingSaysItWasTheMount 0.14
+github.com/nebari-dev/javo/internal/controller/storage TestAPrepareJobWhoseVolumeKeepsFailingToMountFailsTheHome 0.29
+github.com/nebari-dev/javo/internal/controller/storage TestAQuotaOfTheSameNameThatIsNotOursIsLeftAlone 0.08
+github.com/nebari-dev/javo/internal/controller/storage TestARecreatedSwitchedHomeAdoptsTheLiveClaimNotTheRetainedOne 0.72
+github.com/nebari-dev/javo/internal/controller/storage TestARefusedClaimShowsTheAPIErrorOnTheHome 0.09
+github.com/nebari-dev/javo/internal/controller/storage TestARestoreHoldsTheAppsRunsAndLetsThemGo 0.28
+github.com/nebari-dev/javo/internal/controller/storage TestARestoreOfAHomeWithoutItsClaimGivesItANewOne 0.19
+github.com/nebari-dev/javo/internal/controller/storage TestARestoreWaitsForTheFilePod 0.26
+github.com/nebari-dev/javo/internal/controller/storage TestARunBacksTheHomeUpAsItsOwnerReadOnly 0.23
+github.com/nebari-dev/javo/internal/controller/storage TestARunBacksUpASharedFolderAsAGroupMember 0.13
+github.com/nebari-dev/javo/internal/controller/storage TestARunningAppHoldsTheHomeWaitingUntilItStops 4.68
+github.com/nebari-dev/javo/internal/controller/storage TestAStaleHomePassDoesNotOverwriteTheMigratingHold 0.15
+github.com/nebari-dev/javo/internal/controller/storage TestASwitchedHomeMovesAgainWhenAnotherModeIsScheduledDuringRetention 0.56
+github.com/nebari-dev/javo/internal/controller/storage TestATeamWithNoLimitAnywhereGetsNoQuotaAndLosesOurOldOne 0.16
+github.com/nebari-dev/javo/internal/controller/storage TestATeamWithoutItsOwnLimitGetsTheClusterDefault 0.11
+github.com/nebari-dev/javo/internal/controller/storage TestAnAdoptedClaimKeepsItsSizeWhateverTheClusterDefaultIs 0.27
+github.com/nebari-dev/javo/internal/controller/storage TestAnAppPodThatAppearsDuringTheCopyBlocksTheSwitch 0.4
+github.com/nebari-dev/javo/internal/controller/storage TestAnEarlierClaimWithTheOwnerLabelIsAdoptedUntouched 0.12
+github.com/nebari-dev/javo/internal/controller/storage TestAnEvictedOrTimedOutJobIsAFailureToo 0.28
+github.com/nebari-dev/javo/internal/controller/storage TestAnExhaustedQuotaIsTeamStorageFullWithTheAPIMessage 0.12
+github.com/nebari-dev/javo/internal/controller/storage TestAttachFailureAndProvisioningFailure 0.39
+github.com/nebari-dev/javo/internal/controller/storage TestChangingTheChosenModeLeavesAnExistingHomeAlone 0.13
+github.com/nebari-dev/javo/internal/controller/storage TestChangingTheModeAloneCreatesNoJobAndLeavesHomesReady 0.17
+github.com/nebari-dev/javo/internal/controller/storage TestChangingTheModeBackCancelsAScheduledMove 0.26
+github.com/nebari-dev/javo/internal/controller/storage TestEveryJobThatSetsFSGroupMountsExactlyOneVolume 0
+github.com/nebari-dev/javo/internal/controller/storage TestFailedJobNamesItsStep 0.41
+github.com/nebari-dev/javo/internal/controller/storage TestFailedPrepareNamesItsStep 0.28
+github.com/nebari-dev/javo/internal/controller/storage TestFillsClasses 0.14
+github.com/nebari-dev/javo/internal/controller/storage TestFolderClassComesFromTheFolderThenTheAdminThenTheChoice 0.26
+github.com/nebari-dev/javo/internal/controller/storage TestFoldersAreNotOfferedAcrossPerUserNamespaces 0.07
+github.com/nebari-dev/javo/internal/controller/storage TestFoldersOnAPerUserClusterNeedAnSharedClassUnlessThereIsOneNode 0.16
+github.com/nebari-dev/javo/internal/controller/storage TestHomeSizeChanges 0.64
+github.com/nebari-dev/javo/internal/controller/storage TestHomeVolumesWithoutARowGetOne 0.11
+github.com/nebari-dev/javo/internal/controller/storage TestHomesOnAnotherModeRaiseTheMismatchAndAreLeftAlone 0.14
+github.com/nebari-dev/javo/internal/controller/storage TestMountFailureEndsTheProbeAndCleansUp 0.41
+github.com/nebari-dev/javo/internal/controller/storage TestMultiNodeClusterFromTheStartIsNotASingleNodeAssumption 0.21
+github.com/nebari-dev/javo/internal/controller/storage TestNamedStorageClassThatDoesNotExist 0.18
+github.com/nebari-dev/javo/internal/controller/storage TestNoBackupJobStartsWhileItsRepositoryCannotBeRekeyed 0.15
+github.com/nebari-dev/javo/internal/controller/storage TestNoCopyJobStartsWhileAnAppPodExists 0.55
+github.com/nebari-dev/javo/internal/controller/storage TestNoDefaultClassToChooseFrom 0.17
+github.com/nebari-dev/javo/internal/controller/storage TestNoHelperJobGetsServiceLinks 0
+github.com/nebari-dev/javo/internal/controller/storage TestNoNonceNoProbe 0.16
+github.com/nebari-dev/javo/internal/controller/storage TestNoStorageClass 0.11
+github.com/nebari-dev/javo/internal/controller/storage TestNoWriteWhenNothingChanged 0.21
+github.com/nebari-dev/javo/internal/controller/storage TestNodesTestedFollowsWhereTheStepsRanNotTheNodeCount 0.9
+github.com/nebari-dev/javo/internal/controller/storage TestNothingIsBackedUpUntilARunAsks 4.22
+github.com/nebari-dev/javo/internal/controller/storage TestOnlyFailedHomesRetryWhenTheAttemptIsBumped 0.34
+github.com/nebari-dev/javo/internal/controller/storage TestOnlyNodeCreateDeleteAndLabelChangesTriggerAReconcile 0
+github.com/nebari-dev/javo/internal/controller/storage TestOnlyNodesTheJobsCanRunOnCountAsNodes 1.27
+github.com/nebari-dev/javo/internal/controller/storage TestPrepareStepReadiesTheVolumeRootWithFSGroupOnOneVolume 0.37
+github.com/nebari-dev/javo/internal/controller/storage TestProbeFailureDowngradesChoice 0.39
+github.com/nebari-dev/javo/internal/controller/storage TestProbeJobsRunUnderRestrictedPodSecurity 0.37
+github.com/nebari-dev/javo/internal/controller/storage TestProbeOnOneNodeRunsEverythingThereAndTestsOneNode 0.51
+github.com/nebari-dev/javo/internal/controller/storage TestProbeRefusesAClaimItDoesNotOwn 0.17
+github.com/nebari-dev/javo/internal/controller/storage TestProbeRunsCheckOffTheFirstNodeThenConfirmOnIt 0.46
+github.com/nebari-dev/javo/internal/controller/storage TestProbeStartsWithTheClaimAndOnlyThePrepareJob 0.39
+github.com/nebari-dev/javo/internal/controller/storage TestProbeTimesOut 0.21
+github.com/nebari-dev/javo/internal/controller/storage TestProbingAnotherClassKeepsAnEarlierFailure 0.43
+github.com/nebari-dev/javo/internal/controller/storage TestReasonsAndMessagesComeFromTheCatalog 0.13
+github.com/nebari-dev/javo/internal/controller/storage TestReprobeOfAFailedClassKeepsTheChoiceWhileRunning 0.42
+github.com/nebari-dev/javo/internal/controller/storage TestSecondNodeAfterPerUserHomesOnOneNode 0.18
+github.com/nebari-dev/javo/internal/controller/storage TestSharedOverrideKeepsTheNamedClassThatCannotShare 0.2
+github.com/nebari-dev/javo/internal/controller/storage TestSharedOverrideWithoutAnRWXClass 0.18
+github.com/nebari-dev/javo/internal/controller/storage TestSingleNodeAssumptionIsRebuiltFromHomesWithoutPreviousStatus 0.19
+github.com/nebari-dev/javo/internal/controller/storage TestTheCopyJobCarriesTheOwnersFolderGidsAsSupplementalGroups 0.45
+github.com/nebari-dev/javo/internal/controller/storage TestTheCopyJobMountsOldReadOnlyAndNewAsTheOwnerWithoutFSGroup 0.26
+github.com/nebari-dev/javo/internal/controller/storage TestTheHomeReconcilerRunsOnTheChangeFeed 0.26
+github.com/nebari-dev/javo/internal/controller/storage TestTheOldClaimIsOnlyDeletedWhenItIsTheHomesOwnAndLabelled 0.23
+github.com/nebari-dev/javo/internal/controller/storage TestThePrepareJobMountsOnlyTheHomeAndSetsFSGroup 0.16
+github.com/nebari-dev/javo/internal/controller/storage TestThePrepareJobStaysOnTheNodeOfTheOwnersPodsOnlyWhenTheDiskIsPerUserOnManyNodes 0.36
+github.com/nebari-dev/javo/internal/controller/storage TestTheRestoreJobsOwnRunDoesNotHoldUpItsHome 0.2
+github.com/nebari-dev/javo/internal/controller/storage TestTheSameNonceRunsOnce 0.3
+github.com/nebari-dev/javo/internal/controller/storage TestTimeoutEvidenceIncludesSchedulingEvents 0.16
+github.com/nebari-dev/javo/internal/controller/storage TestTwoFoldersWithTheSameMountDirectoryDoNotBothGetOne 4.35
+github.com/nebari-dev/javo/internal/controller/storage/onhost 0.47
+github.com/nebari-dev/javo/internal/controller/workspace 15.663
+github.com/nebari-dev/javo/internal/controller/workspace TestAChatInUseKeepsItsPodUntilNobodyUsesIt 0.34
+github.com/nebari-dev/javo/internal/controller/workspace TestAChatNobodyUsesIsSetUpAgainWhenItsAgentSetupChanges 0
+github.com/nebari-dev/javo/internal/controller/workspace TestAHiddenPlaceIsAddedOnlyWithTheWarningAcknowledged 0
+github.com/nebari-dev/javo/internal/controller/workspace TestAHomeThatCannotBeUsedFailsTheAppWithItsReason 0.25
+github.com/nebari-dev/javo/internal/controller/workspace TestANewValueOrBindingReplacesThePodOnce 0.63
+github.com/nebari-dev/javo/internal/controller/workspace TestAPIAccessNoneRemovesTheTokenSecretAndRestarts 0.43
+github.com/nebari-dev/javo/internal/controller/workspace TestAPITokenReachesTheAppFromASecretAndTheGuideIsMounted 0
+github.com/nebari-dev/javo/internal/controller/workspace TestAPITokenTemplateGivesTheAppATokenOfItsOwner 0.36
+github.com/nebari-dev/javo/internal/controller/workspace TestAPickedEnvironmentGoesBesideAKernelServerAndIsCheckedElsewhere 0.44
+github.com/nebari-dev/javo/internal/controller/workspace TestAPlanForAHostNamesNoContainerPathAndNoOpenAddress 0.07
+github.com/nebari-dev/javo/internal/controller/workspace TestAPodWithoutALayoutRecordIsReplacedOnce 0.95
+github.com/nebari-dev/javo/internal/controller/workspace TestAPreviewInstallsItsParentsEnvironment 0.33
+github.com/nebari-dev/javo/internal/controller/workspace TestAReconcilerWithAHostPlansForIt 0.35
+github.com/nebari-dev/javo/internal/controller/workspace TestARunningAppIsNotBlockedByAHomeBeingPrepared 0.25
+github.com/nebari-dev/javo/internal/controller/workspace TestASharedAppSeesTheHomeAndFoldersReadOnly 0
+github.com/nebari-dev/javo/internal/controller/workspace TestATemplateChangeReplacesTheAppPod 0.64
+github.com/nebari-dev/javo/internal/controller/workspace TestATemplateLockedForLinuxOnlyIsRefusedOnAMac 0.01
+github.com/nebari-dev/javo/internal/controller/workspace TestATemplatesEnvironmentInstallsAndARepositoryMayReplaceIt 0.42
+github.com/nebari-dev/javo/internal/controller/workspace TestAgentAppFollowsTheAgentSwitchInPersonMode 0.79
+github.com/nebari-dev/javo/internal/controller/workspace TestAgentAppGetsTheOwnersModels 1.8
+github.com/nebari-dev/javo/internal/controller/workspace TestAgentAppGetsThePlatformModel 0.29
+github.com/nebari-dev/javo/internal/controller/workspace TestAgentAppHelperUnchanged 0
+github.com/nebari-dev/javo/internal/controller/workspace TestAgentAppPodHasTheSSHAgentSidecar 0.63
+github.com/nebari-dev/javo/internal/controller/workspace TestAgentGetsTheAppToolsExposureWithTheMCPServer 0.01
+github.com/nebari-dev/javo/internal/controller/workspace TestAgentTemplatesStartTheSessionBeforeTtyd 0
+github.com/nebari-dev/javo/internal/controller/workspace TestAllocatedModeWaitsForTheOwnersUID 0.19
+github.com/nebari-dev/javo/internal/controller/workspace TestAnAgentAllowedIntoSSHSeesTheRealFolder 0
+github.com/nebari-dev/javo/internal/controller/workspace TestAnAgentAppAnAgentMadeShowsNoLockOfItsOwn 0
+github.com/nebari-dev/javo/internal/controller/workspace TestAnAgentsChangeReplacesThePodInsideTheAgentsLimits 1.14
+github.com/nebari-dev/javo/internal/controller/workspace TestAnAppAnAgentMadeIsLockedAsAProcessToo 0
+github.com/nebari-dev/javo/internal/controller/workspace TestAnAppAnAgentMadeSeesNoSSHKeys 0.01
+github.com/nebari-dev/javo/internal/controller/workspace TestAnAppAnAgentMadeStartsInThatAgentsLock 0
+github.com/nebari-dev/javo/internal/controller/workspace TestAnAppAnAgentMadeThatCannotBeLockedDoesNotStart 0.01
+github.com/nebari-dev/javo/internal/controller/workspace TestAnAppInAnEnvironmentInstallsItBeforeItStarts 0.22
+github.com/nebari-dev/javo/internal/controller/workspace TestAnAppMakesAHomeNotAClaimAndWaitsForIt 0.17
+github.com/nebari-dev/javo/internal/controller/workspace TestAnAppServesOnThePortOfItsExecutor 0.24
+github.com/nebari-dev/javo/internal/controller/workspace TestAnAppStopsWhenItsOwnerLosesTheTemplate 0.36
+github.com/nebari-dev/javo/internal/controller/workspace TestAnAppTheExecutorCannotRunFailsAsTemplateInvalid 0.61
+github.com/nebari-dev/javo/internal/controller/workspace TestAnAppWithNebiAccessGetsTheTokenFileAndTheCLI 0.32
+github.com/nebari-dev/javo/internal/controller/workspace TestAnAppWithoutAnEnvironmentInstallsNothing 0.32
+github.com/nebari-dev/javo/internal/controller/workspace TestAnyAppCanAskForReadAccess 0.32
+github.com/nebari-dev/javo/internal/controller/workspace TestAppBiggerThanEveryMachineFailsAsSizeTooBig 0.33
+github.com/nebari-dev/javo/internal/controller/workspace TestAppBuildSettingsOverrideTheTemplate 0
+github.com/nebari-dev/javo/internal/controller/workspace TestAppEnvironmentFollowsTheConfiguredLocation 0
+github.com/nebari-dev/javo/internal/controller/workspace TestAppGetsItsPlainVariables 0.57
+github.com/nebari-dev/javo/internal/controller/workspace TestAppGetsItsSecretsThroughAPerAppSecret 0.4
+github.com/nebari-dev/javo/internal/controller/workspace TestAppNeverAdoptsATokenMadeForSomethingElse 0.47
+github.com/nebari-dev/javo/internal/controller/workspace TestAppPodAsksForColourUnlessTheAppSetsItsOwn 0
+github.com/nebari-dev/javo/internal/controller/workspace TestAppPodsRunInTheirOwnUserNamespaceWhenAsked 0.25
+github.com/nebari-dev/javo/internal/controller/workspace TestAppPortDefaultsToTheTemplates 0
+github.com/nebari-dev/javo/internal/controller/workspace TestAppRefusesASecretLabelledForAnotherApp 0.51
+github.com/nebari-dev/javo/internal/controller/workspace TestAppTokenNotStoredIsRevoked 0.61
+github.com/nebari-dev/javo/internal/controller/workspace TestAppTokenWithoutARowIsReplaced 0.28
+github.com/nebari-dev/javo/internal/controller/workspace TestAppWithItsOwnLoginStartsWithoutEnforcedNetworkPolicy 0.22
+github.com/nebari-dev/javo/internal/controller/workspace TestAppWithoutASourceBuildsTodaysPod 0
+github.com/nebari-dev/javo/internal/controller/workspace TestAppWithoutATokenMakesNoSecretAndAPodWithoutOne 0.39
+github.com/nebari-dev/javo/internal/controller/workspace TestAppsWaitOutAHomeMigrationAndStartAfterIt 0.38
+github.com/nebari-dev/javo/internal/controller/workspace TestAppsWaitOutAHomeRestoreAndStartAfterIt 0.27
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodAppliesTheStorageLayout 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodChosenImageNeedsAnImage 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodChosenImageWithACommand 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodClonesChecksAndRunsFromTheClone 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodDropsArgsThatRenderEmpty 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodFileCannotEscapeHome 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodGPUSizePlacesThePod 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodGivesThePodFilesBeforeTheSample 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodHardening 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodLimitsTheAppsDiskAtAnySize 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodNeverGivesAUserImageThePlatformsPullSecrets 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodPullsAPrivatePlatformImageWithItsSecrets 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodRefusesASampleCopyFromAnImageSample 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodRefusesAnImageFromARegistryNoLongerAllowed 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodRefusesAnUnreadableCommand 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodRejectsControlCharsInFile 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodRendersPublicHost 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodRendersTemplates 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodRunsAsTheGivenUID 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodRunsTheChosenImage 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodRunsTheTypedCommand 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodSampleCopiesIntoHomeBeforeStart 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodSampleFalseIsUnchanged 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodSampleWithoutTemplateSampleIsInvalid 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodSizeOverridesCPUAndMemory 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodTemplateFunctions 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodTypedCommandKeepsTemplateEntrypoint 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodTypedCommandRunsInTheChosenFilesFolder 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodUnknownFieldNamesTemplateAndField 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodWithoutRefClonesTheDefaultBranch 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodWithoutTypedCommandIsUnchanged 0
+github.com/nebari-dev/javo/internal/controller/workspace TestBuildPodZeroSizeKeepsTemplateResources 0
+github.com/nebari-dev/javo/internal/controller/workspace TestChangingAPIAccessRotatesTheTokenAndRestarts 0.34
+github.com/nebari-dev/javo/internal/controller/workspace TestChangingAnAgentsFoldersRestartsIt 0.03
+github.com/nebari-dev/javo/internal/controller/workspace TestChangingCommandRestartsThePod 0.36
+github.com/nebari-dev/javo/internal/controller/workspace TestChangingSizeRestartsThePod 0.32
+github.com/nebari-dev/javo/internal/controller/workspace TestCheckCommand 0
+github.com/nebari-dev/javo/internal/controller/workspace TestClaudeCodeContinuesItsLastConversation 0
+github.com/nebari-dev/javo/internal/controller/workspace TestCloneRefusesARefGitWouldNot 0
+github.com/nebari-dev/javo/internal/controller/workspace TestCloneTakesTheGitConfigOfThePlatform 0
+github.com/nebari-dev/javo/internal/controller/workspace TestCloneTmpIsNotSharedWithTheBuild 0
+github.com/nebari-dev/javo/internal/controller/workspace TestCodingAgentsHoldNoCredentials 0.02
+github.com/nebari-dev/javo/internal/controller/workspace TestCodingAgentsUseSSHThroughAnAgentSidecar 0
+github.com/nebari-dev/javo/internal/controller/workspace TestCollaborativeAppRunsWithoutTheOwnersFiles 0
+github.com/nebari-dev/javo/internal/controller/workspace TestCreateFromRow 0.25
+github.com/nebari-dev/javo/internal/controller/workspace TestCustomAmountBuildsAndRestartsThePod 0.59
+github.com/nebari-dev/javo/internal/controller/workspace TestCustomSampleRunsItsCommand 0
+github.com/nebari-dev/javo/internal/controller/workspace TestDeleteRemovesObjectsKeepsHomeClaim 0.33
+github.com/nebari-dev/javo/internal/controller/workspace TestDeleteWhileControllerDown 0.41
+github.com/nebari-dev/javo/internal/controller/workspace TestDeletingTheAppDeletesTheTokenSecret 0.24
+github.com/nebari-dev/javo/internal/controller/workspace TestDeletingTheAppRemovesItsSecret 0.34
+github.com/nebari-dev/javo/internal/controller/workspace TestEmptySizeRunsAtDefault 0.3
+github.com/nebari-dev/javo/internal/controller/workspace TestEnvironmentOfSaysWhichEnvironmentInstalls 0
+github.com/nebari-dev/javo/internal/controller/workspace TestEveryShippedTemplateHasARunnableSample 0.03
+github.com/nebari-dev/javo/internal/controller/workspace TestEvidenceCutKeepsValidUTF8 0
+github.com/nebari-dev/javo/internal/controller/workspace TestEvidenceIsCapped 0
+github.com/nebari-dev/javo/internal/controller/workspace TestEvidenceLandsInFailingConditionMessage 0
+github.com/nebari-dev/javo/internal/controller/workspace TestExistingPodKeepsStatusWhenThePersonIsMissing 0.1
+github.com/nebari-dev/javo/internal/controller/workspace TestFilePathIsTheAbsolutePathInTheApp 0
+github.com/nebari-dev/javo/internal/controller/workspace TestFlippingTheLockRestartsRunningAgentsAndNothingElse 0.04
+github.com/nebari-dev/javo/internal/controller/workspace TestFramesGuideTexts 0
+github.com/nebari-dev/javo/internal/controller/workspace TestFramesPodGetsTheFramesGuideAndEveryAgentTheMCPAddress 0
+github.com/nebari-dev/javo/internal/controller/workspace TestHarfWorksInTheChosenFolder 0
+github.com/nebari-dev/javo/internal/controller/workspace TestHeldAppRequeuesAtItsReleaseTime 0.21
+github.com/nebari-dev/javo/internal/controller/workspace TestHerdrTemplateStartsInTheChosenFolder 0
+github.com/nebari-dev/javo/internal/controller/workspace TestImageFromARegistryNoLongerAllowedDoesNotStart 0.29
+github.com/nebari-dev/javo/internal/controller/workspace TestInvalidTemplateFailsWithTemplateInvalid 0.31
+github.com/nebari-dev/javo/internal/controller/workspace TestJobOnlyTemplateBuildsNoPod 0.16
+github.com/nebari-dev/javo/internal/controller/workspace TestJupyterLabOpensTheChosenFolder 0.07
+github.com/nebari-dev/javo/internal/controller/workspace TestKeptAppNeverGetsTheOwnersFiles 0
+github.com/nebari-dev/javo/internal/controller/workspace TestLeaderOnly 1.61
+github.com/nebari-dev/javo/internal/controller/workspace TestLeavingAGroupReplacesTheAppPodWithoutItsFolder 0.78
+github.com/nebari-dev/javo/internal/controller/workspace TestLinuxOnlyEnvironmentsAreTheOnesNotLockedForMacOS 0
+github.com/nebari-dev/javo/internal/controller/workspace TestLockFolders 0
+github.com/nebari-dev/javo/internal/controller/workspace TestLockLeavesOtherTemplatesAlone 0
+github.com/nebari-dev/javo/internal/controller/workspace TestLockPlacesSayWhatTheyHold 0
+github.com/nebari-dev/javo/internal/controller/workspace TestLockedAgentIsLockedInsideTheHomeWhateverItsFolder 0.01
+github.com/nebari-dev/javo/internal/controller/workspace TestLockedAgentIsToldTheFoldersItsOwnerAdded 0.02
+github.com/nebari-dev/javo/internal/controller/workspace TestLockedAgentOnAHostNeedsLinux 0
+github.com/nebari-dev/javo/internal/controller/workspace TestLockedAgentWithoutAFolderGetsItsOwnProject 0
+github.com/nebari-dev/javo/internal/controller/workspace TestLockedAgentsStartThroughTheLockInTheirFolder 0
+github.com/nebari-dev/javo/internal/controller/workspace TestLockedChatAppReadsTheUploads 0.01
+github.com/nebari-dev/javo/internal/controller/workspace TestLockedHarfWorksInTheFolderItIsLockedTo 0.01
+github.com/nebari-dev/javo/internal/controller/workspace TestLoginlessAppWaitsForEnforcedNetworkPolicy 0.3
+github.com/nebari-dev/javo/internal/controller/workspace TestMCPAddressOnlyWhereTheHelperRuns 0
+github.com/nebari-dev/javo/internal/controller/workspace TestManagedAppClonesFromTheGateway 0
+github.com/nebari-dev/javo/internal/controller/workspace TestManagedAppGetsACloneToken 0.39
+github.com/nebari-dev/javo/internal/controller/workspace TestManagedOnlyIgnoresAppsInOtherNamespaces 0.24
+github.com/nebari-dev/javo/internal/controller/workspace TestManagedOnlyRetriesUntilTheNamespaceIsLabelled 0.22
+github.com/nebari-dev/javo/internal/controller/workspace TestMissingTemplateFails 0.17
+github.com/nebari-dev/javo/internal/controller/workspace TestNebiNeverGivesAUserImageThePlatformsPullSecrets 0
+github.com/nebari-dev/javo/internal/controller/workspace TestNewTokenValueReplacesThePodOnce 0.36
+github.com/nebari-dev/javo/internal/controller/workspace TestNoAPITokenWithoutTheTemplateField 0
+github.com/nebari-dev/javo/internal/controller/workspace TestNoEvidenceKeepsTitle 0
+github.com/nebari-dev/javo/internal/controller/workspace TestNoHelperWithoutCredentialsOrOutsideAgents 0
+github.com/nebari-dev/javo/internal/controller/workspace TestNoMCPAddressWithMCPOff 0
+github.com/nebari-dev/javo/internal/controller/workspace TestNoNebiTokenUnlessTheTemplateAsksAndNeverForAPreview 0.3
+github.com/nebari-dev/javo/internal/controller/workspace TestNoTokenForOtherTemplates 0.23
+github.com/nebari-dev/javo/internal/controller/workspace TestNoWarningOpensThePlatformsPlacesOrWhatIsOpenAlready 0
+github.com/nebari-dev/javo/internal/controller/workspace TestOnlyWholeWordsOfATemplateAreMovedToTheHost 0
+github.com/nebari-dev/javo/internal/controller/workspace TestOtherTemplatesGetNoSSHAgent 0.01
+github.com/nebari-dev/javo/internal/controller/workspace TestOwnAgentKeyReachesOnlyTheOwnersAgentApps 0.49
+github.com/nebari-dev/javo/internal/controller/workspace TestPastedTokenMovesIntoASecret 0.25
+github.com/nebari-dev/javo/internal/controller/workspace TestPastedTokenWorksWithoutTheSecretsKey 0.09
+github.com/nebari-dev/javo/internal/controller/workspace TestPauseDeletesPodKeepsServiceAndClaim 0.32
+github.com/nebari-dev/javo/internal/controller/workspace TestPiTemplateIsTheCodingAgent 0
+github.com/nebari-dev/javo/internal/controller/workspace TestPlatformInitContainersHaveAReadOnlyRoot 0
+github.com/nebari-dev/javo/internal/controller/workspace TestPlatformVariablesAreReserved 0.15
+github.com/nebari-dev/javo/internal/controller/workspace TestPlutoOpensTheChosenNotebook 0
+github.com/nebari-dev/javo/internal/controller/workspace TestPodEventsReachStatus 0.22
+github.com/nebari-dev/javo/internal/controller/workspace TestPodMountsGroupFoldersWithoutFSGroup 0.38
+github.com/nebari-dev/javo/internal/controller/workspace TestPodWithoutSizeAnnotationIsKeptForAppWithoutSize 0.26
+github.com/nebari-dev/javo/internal/controller/workspace TestPreviewGetsNoSecrets 0.27
+github.com/nebari-dev/javo/internal/controller/workspace TestPreviewPodHasNoHomeClaim 0
+github.com/nebari-dev/javo/internal/controller/workspace TestPreviewPodMountsNoGroupFolder 0
+github.com/nebari-dev/javo/internal/controller/workspace TestReconcileTwiceMakesNoWrites 0.72
+github.com/nebari-dev/javo/internal/controller/workspace TestReconcilerGivesFramesAppsTheFramesGuide 0
+github.com/nebari-dev/javo/internal/controller/workspace TestReconcilerLocksCodingAgentsWhenAsked 0.27
+github.com/nebari-dev/javo/internal/controller/workspace TestReconcilerMovesAgentCredentialsToTheHelper 0.32
+github.com/nebari-dev/javo/internal/controller/workspace TestRemovingTheTokenDeletesTheSecretAndReplacesThePod 0.38
+github.com/nebari-dev/javo/internal/controller/workspace TestRestartClearsTheDeployedCommit 0.42
+github.com/nebari-dev/javo/internal/controller/workspace TestRestartRequest 0.52
+github.com/nebari-dev/javo/internal/controller/workspace TestRestartRequestReplacesASourceAppsPodOnce 0.66
+github.com/nebari-dev/javo/internal/controller/workspace TestRestoredAppIsHeldAndCreatesNoClaim 0.27
+github.com/nebari-dev/javo/internal/controller/workspace TestRevokedAppTokenIsReplaced 0.33
+github.com/nebari-dev/javo/internal/controller/workspace TestRunFingerprint 0
+github.com/nebari-dev/javo/internal/controller/workspace TestRunFingerprintChangesWithTheSource 0
+github.com/nebari-dev/javo/internal/controller/workspace TestRunFingerprintOfAnAppWithoutASourceIsUnchanged 0
+github.com/nebari-dev/javo/internal/controller/workspace TestRunOfIsWhatThePodRuns 0.6
+github.com/nebari-dev/javo/internal/controller/workspace TestRunningButNotReadyFailsAfterTimeout 0.24
+github.com/nebari-dev/javo/internal/controller/workspace TestSampleFile 0
+github.com/nebari-dev/javo/internal/controller/workspace TestScratchHomeKeepsTheHomeForAStepThatReadsIt 0
+github.com/nebari-dev/javo/internal/controller/workspace TestScratchHomeKeepsTheOwnersHomeAwayFromTheApp 0
+github.com/nebari-dev/javo/internal/controller/workspace TestSecretHoldsBothGuidesAndReplacesAnOldOne 0.31
+github.com/nebari-dev/javo/internal/controller/workspace TestServerConfigFolderIsNeverShell 0
+github.com/nebari-dev/javo/internal/controller/workspace TestServerConfigGoesToTheTemplatesFolder 0
+github.com/nebari-dev/javo/internal/controller/workspace TestSharingAnAppReplacesItsPodWithAReadOnlyHome 0.47
+github.com/nebari-dev/javo/internal/controller/workspace TestShippedAgentsGetFrames 0
+github.com/nebari-dev/javo/internal/controller/workspace TestShippedAppsShareUpToTheirKindsLimit 0.04
+github.com/nebari-dev/javo/internal/controller/workspace TestShippedBackends 0
+github.com/nebari-dev/javo/internal/controller/workspace TestShippedContainerTemplate 0
+github.com/nebari-dev/javo/internal/controller/workspace TestShippedCustomCommandRunsInAChosenFolder 0.12
+github.com/nebari-dev/javo/internal/controller/workspace TestShippedStaticSite 0
+github.com/nebari-dev/javo/internal/controller/workspace TestShippedStaticSiteBuildsOnlyWithAPackageJSON 0.04
+github.com/nebari-dev/javo/internal/controller/workspace TestShippedTemplateDescriptionsAreOneShortLine 0.02
+github.com/nebari-dev/javo/internal/controller/workspace TestShippedTemplatesKeepTheirFingerprint 0.04
+github.com/nebari-dev/javo/internal/controller/workspace TestShippedTemplatesTakeRepositoriesWhereTheyShould 0.02
+github.com/nebari-dev/javo/internal/controller/workspace TestSiteAppHasABuildStepBeforeItsPod 0.18
+github.com/nebari-dev/javo/internal/controller/workspace TestSourceAppNeedsTheImages 0
+github.com/nebari-dev/javo/internal/controller/workspace TestSourceCommitReachesTheStatus 0.39
+github.com/nebari-dev/javo/internal/controller/workspace TestStaleEventFromDeletedPodIsIgnored 0.32
+github.com/nebari-dev/javo/internal/controller/workspace TestStaticSiteSampleIsCopiedBeforeItIsServed 0
+github.com/nebari-dev/javo/internal/controller/workspace TestStaticSiteServesWithRelativeRedirects 0
+github.com/nebari-dev/javo/internal/controller/workspace TestStaticTemplateBuildsInTheClonesThenCopiesTheSite 0
+github.com/nebari-dev/javo/internal/controller/workspace TestStaticTemplateFromAHomeFileCopiesOnlyThatFile 0
+github.com/nebari-dev/javo/internal/controller/workspace TestStaticTemplateWithoutABuildCommandSkipsBuildAndServesTheFolder 0
+github.com/nebari-dev/javo/internal/controller/workspace TestStatusWriteKeepsSpecEdit 0.22
+github.com/nebari-dev/javo/internal/controller/workspace TestStepFactsOutliveTheirEvents 0.31
+github.com/nebari-dev/javo/internal/controller/workspace TestStreamlitPlannedForAHost 0.01
+github.com/nebari-dev/javo/internal/controller/workspace TestSubdomainExposureSetsHostURLAndRootBase 0.2
+github.com/nebari-dev/javo/internal/controller/workspace TestSweepDeletesOrphansOnly 0.64
+github.com/nebari-dev/javo/internal/controller/workspace TestSwitchingToSubdomainsRestartsRunningApps 0.02
+github.com/nebari-dev/javo/internal/controller/workspace TestTemplateCapsAPIAccess 0.34
+github.com/nebari-dev/javo/internal/controller/workspace TestTemplateCreatedLaterRecoversApp 0.33
+github.com/nebari-dev/javo/internal/controller/workspace TestTemplateHostIsTheHostTheAppIsServedOn 0.47
+github.com/nebari-dev/javo/internal/controller/workspace TestTemplateWithoutServerConfigAddsNoConfigStep 0
+github.com/nebari-dev/javo/internal/controller/workspace TestTemplatesWithTheAgentGuideMayDeploy 0.03
+github.com/nebari-dev/javo/internal/controller/workspace TestTerminalTemplateRunsAShellInTheChosenFolder 0
+github.com/nebari-dev/javo/internal/controller/workspace TestTheChatBridgeListensOnLoopbackOnAHost 0
+github.com/nebari-dev/javo/internal/controller/workspace TestTheLockChangesOnlyTheCommandOfAnAgentsPod 0
+github.com/nebari-dev/javo/internal/controller/workspace TestTheMainUnitNamesTheHomeAndTheOwner 0
+github.com/nebari-dev/javo/internal/controller/workspace TestTheSSHAgentSeesNodeEnvironments 0
+github.com/nebari-dev/javo/internal/controller/workspace TestTheStoredNebiTokenReachesTheAppsSecretAndIsRenewedInPlace 0.3
+github.com/nebari-dev/javo/internal/controller/workspace TestTheTerminalProgramChecksTheOriginOnlyOnAHost 0.01
+github.com/nebari-dev/javo/internal/controller/workspace TestTheTerminalProgramListensOnLoopbackOnAHost 0
+github.com/nebari-dev/javo/internal/controller/workspace TestTmuxKeepsItsSocketInTheWorkloadOnAHost 0
+github.com/nebari-dev/javo/internal/controller/workspace TestTokenFromASecretReachesTheCloneAsAFile 0.34
+github.com/nebari-dev/javo/internal/controller/workspace TestURLUsesShortName 0.25
+github.com/nebari-dev/javo/internal/controller/workspace TestUnknownSizeFailsWithSizeUnknown 0.27
+github.com/nebari-dev/javo/internal/controller/workspace TestUnreadableSecretsFailTheApp 0.13
+github.com/nebari-dev/javo/internal/controller/workspace TestUpgradeMovesAnAppToItsNewSecretNames 0.78
+github.com/nebari-dev/javo/internal/controller/workspace TestUsageIntervalNamesDefaultSize 0.3
+github.com/nebari-dev/javo/internal/controller/workspace TestUsageIntervalOpenClose 0.29
+github.com/nebari-dev/javo/internal/controller/workspace TestUserImageRunsAsItsOwner 0
+github.com/nebari-dev/javo/internal/controller/workspace TestWhatAHostCannotRunIsRefused 0
+github.com/nebari-dev/javo/internal/controller/workspace TestWhatRunsWithoutContainersCountsJobsToo 0
+github.com/nebari-dev/javo/internal/controller/workspace TestWhichShippedTemplatesRunAsProcesses 0.08
+github.com/nebari-dev/javo/internal/controller/workspace TestWhybookOpensTheChosenNotebook 0.08
+github.com/nebari-dev/javo/internal/controller/workspace TestWithGitTokenMountsTheSecretOnlyIntoClone 0
+github.com/nebari-dev/javo/internal/controller/workspace TestWithGitTokenNeverReachesAForkPreview 0
+github.com/nebari-dev/javo/internal/core/registry 0.003
+github.com/nebari-dev/javo/internal/diagnose 0.012
+github.com/nebari-dev/javo/internal/egressproxy 0.92
+github.com/nebari-dev/javo/internal/execstack 0.002
+github.com/nebari-dev/javo/internal/executor/docker 0.106
+github.com/nebari-dev/javo/internal/executor/kube 0.441
+github.com/nebari-dev/javo/internal/executor/process 3.408
+github.com/nebari-dev/javo/internal/executor/startup 0.006
+github.com/nebari-dev/javo/internal/executor/supervise 0.918
+github.com/nebari-dev/javo/internal/executor/vault 0.269
+github.com/nebari-dev/javo/internal/features/authlocal 0.017
+github.com/nebari-dev/javo/internal/features/authoidc 3.642
+github.com/nebari-dev/javo/internal/features/codehostgithub 0.028
+github.com/nebari-dev/javo/internal/features/envnebi 0.007
+github.com/nebari-dev/javo/internal/features/exposurepath 0.016
+github.com/nebari-dev/javo/internal/features/exposuresubdomain 0.007
+github.com/nebari-dev/javo/internal/features/placementperteam 0.005
+github.com/nebari-dev/javo/internal/features/placementperuser 0.01
+github.com/nebari-dev/javo/internal/features/placementshared 0.007
+github.com/nebari-dev/javo/internal/features/storage/peruser 0.007
+github.com/nebari-dev/javo/internal/features/storage/shared 0.011
+github.com/nebari-dev/javo/internal/files 4.178
+github.com/nebari-dev/javo/internal/frames 0.016
+github.com/nebari-dev/javo/internal/gateway 35.689
+github.com/nebari-dev/javo/internal/gateway TestABadRequestNamesItsField 0.09
+github.com/nebari-dev/javo/internal/gateway TestAChangeMadeAtOnceIsAuditedAsOne 0.05
+github.com/nebari-dev/javo/internal/gateway TestACodingAgentCannotProposeAnAppThatGetsAToken 0.05
+github.com/nebari-dev/javo/internal/gateway TestAConnectorWriteIsAppliedOnceAfterApproval 0.14
+github.com/nebari-dev/javo/internal/gateway TestACopyAsksOthersOnlyWhenItsVersionSaysSo 0.08
+github.com/nebari-dev/javo/internal/gateway TestACreateAppPlanOfAnAgentThatIsGoneIsRefused 0.09
+github.com/nebari-dev/javo/internal/gateway TestADisabledConnectorFailsItsPlans 0.16
+github.com/nebari-dev/javo/internal/gateway TestAFramesChangeIsSentOnceAfterApproval 0.17
+github.com/nebari-dev/javo/internal/gateway TestAJobPlanWhileConnectorsAreOffSaysSo 0
+github.com/nebari-dev/javo/internal/gateway TestAJobPlanWhileJobPlansAreOffSaysSo 0
+github.com/nebari-dev/javo/internal/gateway TestAJobsCallWithoutARunOfItsJobIsRefusedUnrecorded 0
+github.com/nebari-dev/javo/internal/gateway TestAJobsConnectorsTokenWorksOnlyOnMCP 0.1
+github.com/nebari-dev/javo/internal/gateway TestALockedAgentCannotProposeAnAppWithFiles 0.07
+github.com/nebari-dev/javo/internal/gateway TestALogStreamOutlivesTheBodyDeadline 0.6
+github.com/nebari-dev/javo/internal/gateway TestAPausedJobTokenRecordsOwnerSignInNeededForItsRun 0
+github.com/nebari-dev/javo/internal/gateway TestAPausedTokenReachesNoFrames 0.12
+github.com/nebari-dev/javo/internal/gateway TestAPersonTheProviderRevokedLosesTheirAppSession 0.07
+github.com/nebari-dev/javo/internal/gateway TestAReadInFlightDuringSeenIsNotKept 0
+github.com/nebari-dev/javo/internal/gateway TestAReadOnlyAgentReadsFrames 0.14
+github.com/nebari-dev/javo/internal/gateway TestAReadTokenCannotProposeAWrite 0.05
+github.com/nebari-dev/javo/internal/gateway TestARefusedCallerLeavesTheOwnersJobPlanLimitUntouched 0
+github.com/nebari-dev/javo/internal/gateway TestARejectedFramesChangeIsNeverSent 0.12
+github.com/nebari-dev/javo/internal/gateway TestARuleCanDenyFramesChanges 0.12
+github.com/nebari-dev/javo/internal/gateway TestARunAsksAPersonWhoAnswersOnTheirPage 0.14
+github.com/nebari-dev/javo/internal/gateway TestARunSetsItsResult 0.07
+github.com/nebari-dev/javo/internal/gateway TestARunStartedByAnAnswerReadsIt 0.07
+github.com/nebari-dev/javo/internal/gateway TestARunTellsAPersonSomething 0.07
+github.com/nebari-dev/javo/internal/gateway TestARunTokenReachesTheModelOnlyForACopyThatUsesOne 0.09
+github.com/nebari-dev/javo/internal/gateway TestARunUsesTheRunToolsOverMCP 0.12
+github.com/nebari-dev/javo/internal/gateway TestASecondChatAppIsRefused 0.09
+github.com/nebari-dev/javo/internal/gateway TestASlackFileIsSavedAsAChatUpload 0.12
+github.com/nebari-dev/javo/internal/gateway TestASlackMessageRunsAsItsSenderAndItsChangesWaitForApproval 0.21
+github.com/nebari-dev/javo/internal/gateway TestASlowRequestBodyIsCutOff 0.78
+github.com/nebari-dev/javo/internal/gateway TestASlowRequestBodyToMcpIsCutOff 0.87
+github.com/nebari-dev/javo/internal/gateway TestATicketIsRedeemedOnlyByTheBrowserThatAskedForIt 0.06
+github.com/nebari-dev/javo/internal/gateway TestAToolErrorFailsTheApproval 0.06
+github.com/nebari-dev/javo/internal/gateway TestAWorkflowsStateIsReadByItsOwnerInTheBrowser 0.08
+github.com/nebari-dev/javo/internal/gateway TestAWriteProposedThroughThePlansAPINamesItsPlan 0.04
+github.com/nebari-dev/javo/internal/gateway TestAdminSwitchEndsTrust 0.04
+github.com/nebari-dev/javo/internal/gateway TestAgentDeployIsTheTemplatesCapability 0.03
+github.com/nebari-dev/javo/internal/gateway TestAgentModelCallsCarryTheOwnersMemories 0.03
+github.com/nebari-dev/javo/internal/gateway TestAgentProposesASecretTheOwnerApproves 0.05
+github.com/nebari-dev/javo/internal/gateway TestAgentTokenDeploysPlainApps 0.23
+github.com/nebari-dev/javo/internal/gateway TestAgentTokenListsSecretNamesOnly 0.12
+github.com/nebari-dev/javo/internal/gateway TestAgentTokenNeverReachesCredentials 0.03
+github.com/nebari-dev/javo/internal/gateway TestAgentTokenProposesWhatItMayNotDo 0.04
+github.com/nebari-dev/javo/internal/gateway TestAgentTokenSetsACardPicture 0.09
+github.com/nebari-dev/javo/internal/gateway TestAgentsGuideNamesRealCalls 0.04
+github.com/nebari-dev/javo/internal/gateway TestAgentsGuideTeachesScheduledWorkWithConnectors 0
+github.com/nebari-dev/javo/internal/gateway TestAnAgentProposesAChangeToAGrantedJobButChangesItOnlyThroughAPlan 0
+github.com/nebari-dev/javo/internal/gateway TestAnAgentProposesAJobPlanThroughProposePlan 0
+github.com/nebari-dev/javo/internal/gateway TestAnAgentsAppNeverWritesOverAFolder 0.05
+github.com/nebari-dev/javo/internal/gateway TestAnAgentsIncompleteReportIsRefusedWhenProposed 0.07
+github.com/nebari-dev/javo/internal/gateway TestAnAgentsJobPlanIsWrittenOnlyWhenItsOwnerApprovesInTheBrowser 0
+github.com/nebari-dev/javo/internal/gateway TestAnAgentsReportIsFiledOnlyOnceThePersonApprovesIt 0.06
+github.com/nebari-dev/javo/internal/gateway TestAnAppACodingAgentProposesIsMarkedAsIts 0.08
+github.com/nebari-dev/javo/internal/gateway TestAnAppAddressWithoutItsTrailingSlashOpens 0.03
+github.com/nebari-dev/javo/internal/gateway TestAnAppGetsNoServiceWorkerScriptAtTheRoot 0.14
+github.com/nebari-dev/javo/internal/gateway TestAnAppPageWithAbsolutePathsWorksOnAnAppsHost 0.11
+github.com/nebari-dev/javo/internal/gateway TestAnAppTokenGetsNoExport 0.02
+github.com/nebari-dev/javo/internal/gateway TestAnAppTokenWithoutDeployCannotProposeAnApp 0.05
+github.com/nebari-dev/javo/internal/gateway TestAnotherPersonsTokenSeesNothingOfAlices 0.16
+github.com/nebari-dev/javo/internal/gateway TestAppAnswersKeepTheirOwnHeaders 0.07
+github.com/nebari-dev/javo/internal/gateway TestAppApprovalsAreOffByDefault 0.11
+github.com/nebari-dev/javo/internal/gateway TestAppModelAccessNeedsEverySwitch 0.13
+github.com/nebari-dev/javo/internal/gateway TestAppModelCheckIsAskedOnlyForTheModel 0.1
+github.com/nebari-dev/javo/internal/gateway TestAppURLCarriesTheUIAddress 0
+github.com/nebari-dev/javo/internal/gateway TestAppWithModelAccessCallsTheModel 0.03
+github.com/nebari-dev/javo/internal/gateway TestApprovingAJobPlanWhileJobPlansAreOffSaysSo 0.57
+github.com/nebari-dev/javo/internal/gateway TestAskRefusesWhatItCannotAsk 0.07
+github.com/nebari-dev/javo/internal/gateway TestAskingIsRateLimitedPerWorkflow 0.11
+github.com/nebari-dev/javo/internal/gateway TestAttachSecretRefusals 0.03
+github.com/nebari-dev/javo/internal/gateway TestAuditAccessThroughTheGateway 0.14
+github.com/nebari-dev/javo/internal/gateway TestAuditAdmissionsKept 0
+github.com/nebari-dev/javo/internal/gateway TestAuditAdmittedAtTheSameTime 0.11
+github.com/nebari-dev/javo/internal/gateway TestAuditAdmittedKeepsOnlyAnAnswer 0.1
+github.com/nebari-dev/javo/internal/gateway TestAuditAdmittedSharesOneRequest 0.08
+github.com/nebari-dev/javo/internal/gateway TestAuditNamesLogAFailedLookupUnlessTheCallerLeft 0
+github.com/nebari-dev/javo/internal/gateway TestAuditNamesPersonAnswersAFailedLookup 0.01
+github.com/nebari-dev/javo/internal/gateway TestAuditPlatformExportFiguresFromTheStore 0
+github.com/nebari-dev/javo/internal/gateway TestAuditPlatformNamesFromTheStore 0.13
+github.com/nebari-dev/javo/internal/gateway TestAuditPlatformPagesReachTheOldest 0.14
+github.com/nebari-dev/javo/internal/gateway TestAuditReaderAsksWithTheCallersToken 0
+github.com/nebari-dev/javo/internal/gateway TestAuditReadsThePlatformAsTheCaller 0.67
+github.com/nebari-dev/javo/internal/gateway TestBodyDeadlineEndsWhenTheBodyIsRead 0.52
+github.com/nebari-dev/javo/internal/gateway TestBrokenRulesFailClosed 0.15
+github.com/nebari-dev/javo/internal/gateway TestCalendarEventsAreReadThroughThePersonsConnector 0.11
+github.com/nebari-dev/javo/internal/gateway TestCalendarEventsRefuseATokenAndABadRange 0.06
+github.com/nebari-dev/javo/internal/gateway TestCalendarEventsSayWhenNoCalendarIsThere 0.09
+github.com/nebari-dev/javo/internal/gateway TestCalendarEventsSayWhereToConnect 0.1
+github.com/nebari-dev/javo/internal/gateway TestCalendarEventsWithConnectorsOff 0.1
+github.com/nebari-dev/javo/internal/gateway TestChatBridgeErrors 0.4
+github.com/nebari-dev/javo/internal/gateway TestChatCommandsListPisOwn 0.13
+github.com/nebari-dev/javo/internal/gateway TestChatDeleteReachesTheCallersOwnPod 0.07
+github.com/nebari-dev/javo/internal/gateway TestChatDeleteRemovesItsUploads 0.04
+github.com/nebari-dev/javo/internal/gateway TestChatDeleteTriesABusyHomeAgain 2.03
+github.com/nebari-dev/javo/internal/gateway TestChatFramesCommandsWhereFramesIsOn 0.17
+github.com/nebari-dev/javo/internal/gateway TestChatHistoryLeavesOutWhatTheBrowserDoesNotShow 0.06
+github.com/nebari-dev/javo/internal/gateway TestChatHistoryShowsAMessagesFiles 0.04
+github.com/nebari-dev/javo/internal/gateway TestChatImageRefusals 0.1
+github.com/nebari-dev/javo/internal/gateway TestChatMessageListsDocumentsWithTheirText 0.04
+github.com/nebari-dev/javo/internal/gateway TestChatMessageListsItsFiles 0.04
+github.com/nebari-dev/javo/internal/gateway TestChatMessageNamesAnAllowedModel 0.17
+github.com/nebari-dev/javo/internal/gateway TestChatMessageSendsItsImages 0.09
+github.com/nebari-dev/javo/internal/gateway TestChatMessageTurnsConnectorsOff 0.05
+github.com/nebari-dev/javo/internal/gateway TestChatPassesOnACommandsNote 0.11
+github.com/nebari-dev/javo/internal/gateway TestChatPassesOnANoAnswerNote 0.09
+github.com/nebari-dev/javo/internal/gateway TestChatReachesOnlyTheCallersOwnPod 0.04
+github.com/nebari-dev/javo/internal/gateway TestChatRefusesAPodAnswerThatIsNotAStream 0.05
+github.com/nebari-dev/javo/internal/gateway TestChatRefusesAnAppsToken 0.07
+github.com/nebari-dev/javo/internal/gateway TestChatRefusesCommandsItCannotRun 0.07
+github.com/nebari-dev/javo/internal/gateway TestChatReplyKeepsTheAppInUse 0.06
+github.com/nebari-dev/javo/internal/gateway TestChatReplyNobodyFollowsKeepsTheAppInUse 0.05
+github.com/nebari-dev/javo/internal/gateway TestChatResumeFollowsTheReply 0.04
+github.com/nebari-dev/javo/internal/gateway TestChatResumeWithoutARunningChatApp 0.04
+github.com/nebari-dev/javo/internal/gateway TestChatStatus 0.04
+github.com/nebari-dev/javo/internal/gateway TestChatStatusWithoutAChatTemplateToUse 0.03
+github.com/nebari-dev/javo/internal/gateway TestChatStatusWithoutStartOnHome 0.06
+github.com/nebari-dev/javo/internal/gateway TestChatStreamPassesOnlyKnownChunks 0.12
+github.com/nebari-dev/javo/internal/gateway TestChatStreamThatBreaksOffIsEnded 0.07
+github.com/nebari-dev/javo/internal/gateway TestChatStreamsAreCappedPerPerson 0.06
+github.com/nebari-dev/javo/internal/gateway TestChatTurnedOff 0.04
+github.com/nebari-dev/javo/internal/gateway TestChatUploadAnswersTheNameTheFileGot 0.03
+github.com/nebari-dev/javo/internal/gateway TestChatUploadAuditRowCarriesNoPath 0.03
+github.com/nebari-dev/javo/internal/gateway TestChatUploadHomeErrors 0.12
+github.com/nebari-dev/javo/internal/gateway TestChatUploadIsOnlyForThePerson 0.07
+github.com/nebari-dev/javo/internal/gateway TestChatUploadMakesTheNameSafe 0.22
+github.com/nebari-dev/javo/internal/gateway TestChatUploadOverTheLimit 0.02
+github.com/nebari-dev/javo/internal/gateway TestChatUploadReadsTheTextOfDocuments 0.04
+github.com/nebari-dev/javo/internal/gateway TestChatUploadSavesTheFileInTheConversationsFolder 0.03
+github.com/nebari-dev/javo/internal/gateway TestChatUploadSaysWhenTheTextIsNotRead 0.04
+github.com/nebari-dev/javo/internal/gateway TestChatUploadToAFullHome 0.03
+github.com/nebari-dev/javo/internal/gateway TestChatUploadWithoutAChatAppSkipsTheText 0.03
+github.com/nebari-dev/javo/internal/gateway TestChatValidatesTheRequest 0.07
+github.com/nebari-dev/javo/internal/gateway TestChatWithAPersonalToken 0.1
+github.com/nebari-dev/javo/internal/gateway TestChatWithoutARunningChatApp 0.08
+github.com/nebari-dev/javo/internal/gateway TestCommittedSpecMatchesServer 0.46
+github.com/nebari-dev/javo/internal/gateway TestConfigAgentTokensReachesSignIn 0.09
+github.com/nebari-dev/javo/internal/gateway TestConfigRefusesTrust 0.03
+github.com/nebari-dev/javo/internal/gateway TestConnectedAccountsThroughMCP 0.12
+github.com/nebari-dev/javo/internal/gateway TestConnectorCallerDecidesAgentFromCaps 0
+github.com/nebari-dev/javo/internal/gateway TestConnectorCallsAuditAndLogNoSecrets 0.05
+github.com/nebari-dev/javo/internal/gateway TestConnectorToolsThroughMCP 0.29
+github.com/nebari-dev/javo/internal/gateway TestDecidedPlansAreListedApart 0.04
+github.com/nebari-dev/javo/internal/gateway TestDetachSecretPlan 0.03
+github.com/nebari-dev/javo/internal/gateway TestDeviceApproveGivesToken 0.04
+github.com/nebari-dev/javo/internal/gateway TestDeviceApproveRefusesToken 0.03
+github.com/nebari-dev/javo/internal/gateway TestDeviceClientNameIsPlainText 0.03
+github.com/nebari-dev/javo/internal/gateway TestDeviceDecidedOnce 0.03
+github.com/nebari-dev/javo/internal/gateway TestDeviceDeny 0.03
+github.com/nebari-dev/javo/internal/gateway TestDeviceExpires 0.03
+github.com/nebari-dev/javo/internal/gateway TestDeviceLoginTurnedOff 0.04
+github.com/nebari-dev/javo/internal/gateway TestDevicePollAfterSuccessIsSpent 0.02
+github.com/nebari-dev/javo/internal/gateway TestDevicePollPending 0.04
+github.com/nebari-dev/javo/internal/gateway TestDeviceStartRateLimited 0.06
+github.com/nebari-dev/javo/internal/gateway TestDeviceStartReturnsCodes 0.03
+github.com/nebari-dev/javo/internal/gateway TestDeviceStartWithoutPublicURL 0.03
+github.com/nebari-dev/javo/internal/gateway TestDeviceStartsFromManyAddressesAreBoundedTogether 0.05
+github.com/nebari-dev/javo/internal/gateway TestDeviceStartsThroughAnUntrustedProxyShareOnlyTheWideLimit 0.05
+github.com/nebari-dev/javo/internal/gateway TestDeviceTokenLifetimeCapped 0.04
+github.com/nebari-dev/javo/internal/gateway TestDeviceUnknownCode 0.02
+github.com/nebari-dev/javo/internal/gateway TestDeviceViewSaysWhoAsked 0.04
+github.com/nebari-dev/javo/internal/gateway TestDiagnosisToolMatchesTheAPI 0.08
+github.com/nebari-dev/javo/internal/gateway TestDocsOffByDefault 0.04
+github.com/nebari-dev/javo/internal/gateway TestDocsServedWithCSP 0.07
+github.com/nebari-dev/javo/internal/gateway TestDocumentOffersBearerAuthorization 0.15
+github.com/nebari-dev/javo/internal/gateway TestEndingTheUISessionSendsTheNextRequestToTheTicketFlow 0.07
+github.com/nebari-dev/javo/internal/gateway TestEveryUIOperationAcceptsToken 0.1
+github.com/nebari-dev/javo/internal/gateway TestEveryWriteRouteRefusesWorkloadTokensUnlessListed 0.11
+github.com/nebari-dev/javo/internal/gateway TestForwardedForNeedsTheProxySecret 0
+github.com/nebari-dev/javo/internal/gateway TestFramesReadsRunAsEachPerson 0.12
+github.com/nebari-dev/javo/internal/gateway TestFramesRefusingTheTokenIsAConnectorFailure 0.13
+github.com/nebari-dev/javo/internal/gateway TestFramesToolsOnMCP 0.09
+github.com/nebari-dev/javo/internal/gateway TestFramesWithoutAnAgentTokenSaysSignInAgain 0.14
+github.com/nebari-dev/javo/internal/gateway TestGapReportFromTheFormToGitHubSlackAndBack 0.07
+github.com/nebari-dev/javo/internal/gateway TestGapReportsAReporterSeesOnlyTheirOwn 0.05
+github.com/nebari-dev/javo/internal/gateway TestGapReportsAreFiledInTheBrowserOnly 0.04
+github.com/nebari-dev/javo/internal/gateway TestGapReportsAreNotReadFromAnAppsPage 0.1
+github.com/nebari-dev/javo/internal/gateway TestGapReportsAreNotReadWithAReviewersToken 0.08
+github.com/nebari-dev/javo/internal/gateway TestGapReportsAreNotReadWithAnAppsToken 0.08
+github.com/nebari-dev/javo/internal/gateway TestGapReportsAreReadByTheReporterAndReviewersOnly 0.05
+github.com/nebari-dev/javo/internal/gateway TestGapReportsCapIsCheckedBeforeChatsAreRead 0.11
+github.com/nebari-dev/javo/internal/gateway TestGapReportsCarryTheScreenshotsTheReporterAttached 0.07
+github.com/nebari-dev/javo/internal/gateway TestGapReportsChatsNameFilesWithoutTheirAddress 0.08
+github.com/nebari-dev/javo/internal/gateway TestGapReportsKeepACopyOfTheChosenMessages 0.05
+github.com/nebari-dev/javo/internal/gateway TestGapReportsKeepToolOutputWhenTheReporterSharesIt 0.05
+github.com/nebari-dev/javo/internal/gateway TestGapReportsLimitsHowManyAPersonFilesADay 0.05
+github.com/nebari-dev/javo/internal/gateway TestGapReportsOffSaysSoAndRefusesReports 0.08
+github.com/nebari-dev/javo/internal/gateway TestGapReportsRefuseASixthWaitingPictureBeforeDecodingIt 0.1
+github.com/nebari-dev/javo/internal/gateway TestGapReportsRefuseChatsThatCannotBeCopied 0.08
+github.com/nebari-dev/javo/internal/gateway TestGapReportsRefuseFilesThatAreNotTheReportersPictures 0.1
+github.com/nebari-dev/javo/internal/gateway TestGapReportsRefusesAReportMissingItsKindsFields 0.02
+github.com/nebari-dev/javo/internal/gateway TestGapReportsSayWhereTheyAreFiled 0.07
+github.com/nebari-dev/javo/internal/gateway TestGapReportsShowTheirIssuesUpdatesToTheReporter 0.06
+github.com/nebari-dev/javo/internal/gateway TestGatewayAnswersCarrySecurityHeaders 0.04
+github.com/nebari-dev/javo/internal/gateway TestHealthzAnswersWhateverHostTheProbeSends 0.08
+github.com/nebari-dev/javo/internal/gateway TestHiddenTemplateIsListedAsHidden 0.04
+github.com/nebari-dev/javo/internal/gateway TestHomeFramesAppsOnlyWhereEachHasItsOwnOrigin 0.16
+github.com/nebari-dev/javo/internal/gateway TestHomeIsSavedWithAnAPIToken 0.04
+github.com/nebari-dev/javo/internal/gateway TestHomeIsTheStandardLayoutUntilOneIsSaved 0.03
+github.com/nebari-dev/javo/internal/gateway TestHomeReadsALayoutSavedBeforePages 0.06
+github.com/nebari-dev/javo/internal/gateway TestHomeRefusesALayoutThatDoesNotFit 0.04
+github.com/nebari-dev/javo/internal/gateway TestHomeSaveAndReset 0.03
+github.com/nebari-dev/javo/internal/gateway TestJobPlansAreLimitedPerPerson 0
+github.com/nebari-dev/javo/internal/gateway TestJobTokensReachTheModelProxyOnlyInPersonMode 0.24
+github.com/nebari-dev/javo/internal/gateway TestKnowledgeFramesAreForTheBrowserOnly 0.06
+github.com/nebari-dev/javo/internal/gateway TestKnowledgeFramesAreOffWithFramesOff 0.03
+github.com/nebari-dev/javo/internal/gateway TestKnowledgeFramesFailingIsAGatewayError 0.11
+github.com/nebari-dev/javo/internal/gateway TestKnowledgeFramesSayToSignInAgain 0.09
+github.com/nebari-dev/javo/internal/gateway TestKnowledgeListsNoFramesWhenThereAreNone 0.05
+github.com/nebari-dev/javo/internal/gateway TestKnowledgeListsTheFramesThePersonMayRead 0.13
+github.com/nebari-dev/javo/internal/gateway TestKnowledgeListsWhatEachFrameInheritsFrom 0.1
+github.com/nebari-dev/javo/internal/gateway TestKnowledgeReadsOneFrame 0.05
+github.com/nebari-dev/javo/internal/gateway TestKnowledgeRefusesAFrameNameFramesNeverHas 0.1
+github.com/nebari-dev/javo/internal/gateway TestKnowledgeSaysAFrameIsNotFound 0.06
+github.com/nebari-dev/javo/internal/gateway TestKnowledgeSaysTheHierarchyIsIncomplete 0.12
+github.com/nebari-dev/javo/internal/gateway TestLLMsTxtNamesNoFramework 0.08
+github.com/nebari-dev/javo/internal/gateway TestLLMsTxtNamesRealCalls 0.14
+github.com/nebari-dev/javo/internal/gateway TestLLMsTxtNeverPrintsTheToken 0.07
+github.com/nebari-dev/javo/internal/gateway TestLLMsTxtPassesNoSecretInline 0.09
+github.com/nebari-dev/javo/internal/gateway TestLLMsTxtRetriesAnUploadWhileTheHomeOpens 0.03
+github.com/nebari-dev/javo/internal/gateway TestLLMsTxtRunsEachCallOnce 0.06
+github.com/nebari-dev/javo/internal/gateway TestLLMsTxtServedWithPublicURL 0.06
+github.com/nebari-dev/javo/internal/gateway TestLLMsTxtStartsAStoppedApp 0.09
+github.com/nebari-dev/javo/internal/gateway TestLLMsTxtUploadsLeaveOutSecrets 0.08
+github.com/nebari-dev/javo/internal/gateway TestLLMsTxtWithoutPublicURL 0.06
+github.com/nebari-dev/javo/internal/gateway TestLimitStatusIsCachedUntilTheProxyRelaysALimit 0.03
+github.com/nebari-dev/javo/internal/gateway TestLosingTheGroupAtTheProviderReachesRunningApps 0.07
+github.com/nebari-dev/javo/internal/gateway TestLosingTheTemplateStopsTheAgentsRights 0.04
+github.com/nebari-dev/javo/internal/gateway TestLosingTheTemplateStopsTheAppsModelAccess 0.04
+github.com/nebari-dev/javo/internal/gateway TestMCPGivesAnAppTokenNoHomeFiles 0.05
+github.com/nebari-dev/javo/internal/gateway TestMCPMetadataNamesTheBrand 0.09
+github.com/nebari-dev/javo/internal/gateway TestMCPNeedsABearerToken 0.12
+github.com/nebari-dev/javo/internal/gateway TestMCPRefusesAJobsConnectorsTokenWhileConnectorsAreOff 0.11
+github.com/nebari-dev/javo/internal/gateway TestMCPRefusesATokenTheAPIRefuses 0.09
+github.com/nebari-dev/javo/internal/gateway TestMCPRefusesOtherOrigins 0.08
+github.com/nebari-dev/javo/internal/gateway TestMCPSessionsPerPersonAreCapped 0.11
+github.com/nebari-dev/javo/internal/gateway TestMCPStillAnswers401ForEveryOtherRefusedToken 0
+github.com/nebari-dev/javo/internal/gateway TestMalformedOldPathAddressIsNotFound 0.06
+github.com/nebari-dev/javo/internal/gateway TestMemoriesDeleteIsBrowserSessionOnly 0.2
+github.com/nebari-dev/javo/internal/gateway TestMemoriesDeleteRemovesYoursAndForgetsTheRecallCache 0.07
+github.com/nebari-dev/javo/internal/gateway TestMemoriesListsOnlyYourOwnNewestFirst 0.06
+github.com/nebari-dev/javo/internal/gateway TestMemoriesRefusesAnotherPersonsID 0.04
+github.com/nebari-dev/javo/internal/gateway TestMemoriesRefusesAppTokens 0.1
+github.com/nebari-dev/javo/internal/gateway TestMemoriesWhenMemFailsIs502 0.09
+github.com/nebari-dev/javo/internal/gateway TestMemoriesWhenOffSaysSo 0.03
+github.com/nebari-dev/javo/internal/gateway TestModelCallsCarryThePersonsTokenOnlyInPersonMode 0.09
+github.com/nebari-dev/javo/internal/gateway TestModelCredentialsAccessStates 0.16
+github.com/nebari-dev/javo/internal/gateway TestModelCredentialsEmptyTokenFailsClosed 0.14
+github.com/nebari-dev/javo/internal/gateway TestModelCredentialsLogTheUnknownAccessCause 0.08
+github.com/nebari-dev/javo/internal/gateway TestModelCredentialsModelChoice 0.09
+github.com/nebari-dev/javo/internal/gateway TestModelCredentialsModelsAskTheBrokerFirst 0.31
+github.com/nebari-dev/javo/internal/gateway TestModelCredentialsPerCaller 0.13
+github.com/nebari-dev/javo/internal/gateway TestModelCredentialsRefuseOtherCallers 0.06
+github.com/nebari-dev/javo/internal/gateway TestModelCredentialsUnknownAccessIsUnavailable 0.05
+github.com/nebari-dev/javo/internal/gateway TestMountedHandlerTakesPrecedenceOverUI 0.11
+github.com/nebari-dev/javo/internal/gateway TestMutatingToolNeverApplies 0.41
+github.com/nebari-dev/javo/internal/gateway TestNoAppTokenReachesTheHomeThroughTheFilesAPI 0.07
+github.com/nebari-dev/javo/internal/gateway TestNoHSTSOverPlainHTTP 0.04
+github.com/nebari-dev/javo/internal/gateway TestOAuthCallerIsRefusedOnSessionOnlyRoutes 0.1
+github.com/nebari-dev/javo/internal/gateway TestOAuthConnectorCallsAreAuditedAsOAuth 0.05
+github.com/nebari-dev/javo/internal/gateway TestOAuthIssuerDownIsNot401 0.06
+github.com/nebari-dev/javo/internal/gateway TestOAuthMetadataNamesTheIssuerOnlyWhenOn 0.14
+github.com/nebari-dev/javo/internal/gateway TestOAuthOffRefusesAccessTokens 0.09
+github.com/nebari-dev/javo/internal/gateway TestOAuthOnKeepsPersonalTokens 0.09
+github.com/nebari-dev/javo/internal/gateway TestOAuthScopesDecideWhatTheClientMayDo 0.09
+github.com/nebari-dev/javo/internal/gateway TestOAuthTokenDoesNotOpenTheAPI 0.07
+github.com/nebari-dev/javo/internal/gateway TestOAuthTokenGroupsAreThePersons 0.07
+github.com/nebari-dev/javo/internal/gateway TestOAuthTokenTheIssuerRefusesIs401 0.06
+github.com/nebari-dev/javo/internal/gateway TestOAuthTokenWithoutGroupsNeedsARecentSignIn 0.11
+github.com/nebari-dev/javo/internal/gateway TestOAuthTokenWorksOnMCPAsThePerson 0.08
+github.com/nebari-dev/javo/internal/gateway TestOldAddressOfMissingAppAnswersLikeAnExistingOne 0.08
+github.com/nebari-dev/javo/internal/gateway TestOldPathAddressRedirectsToSubdomain 0.05
+github.com/nebari-dev/javo/internal/gateway TestOneHostAppNeverSeesTheHostSessionCookie 0.07
+github.com/nebari-dev/javo/internal/gateway TestOneHostIgnoresAPlainNamedSessionCookie 0.08
+github.com/nebari-dev/javo/internal/gateway TestOneHostRefusesAdminOpensAndPreviews 0.11
+github.com/nebari-dev/javo/internal/gateway TestOneHostRefusesTemplateAdminOpeningAnotherPersonsApp 0.05
+github.com/nebari-dev/javo/internal/gateway TestOneHostRootRequestsNeverShadowTheGatewaysRoutes 0.12
+github.com/nebari-dev/javo/internal/gateway TestOneHostSharesOpenOnlyWithAllowOneHost 0.06
+github.com/nebari-dev/javo/internal/gateway TestOneHostViewerWithTheUISessionOpensASharedApp 0.06
+github.com/nebari-dev/javo/internal/gateway TestOnlyAPersonsTokenOrTheirCodingAgentProposesAJobPlan 0
+github.com/nebari-dev/javo/internal/gateway TestOnlyARunAsksAndOnlyThePersonsBrowserAnswers 0.07
+github.com/nebari-dev/javo/internal/gateway TestOnlyATrustedAgentProposesAJobWhoseRunsGetAnAPIToken 0
+github.com/nebari-dev/javo/internal/gateway TestOnlyAgentAppTokensReachConnectors 0.06
+github.com/nebari-dev/javo/internal/gateway TestOnlyAgentAppsReachTheModelEndpoint 0.04
+github.com/nebari-dev/javo/internal/gateway TestOnlyAgentsCanBeTrusted 0.03
+github.com/nebari-dev/javo/internal/gateway TestOnlyAnAppsOwnTokenAsksForApproval 0.06
+github.com/nebari-dev/javo/internal/gateway TestOnlyFramesAgentsReachFrames 0.38
+github.com/nebari-dev/javo/internal/gateway TestOnlyOperationsThatAnswerJSONAreTools 0.14
+github.com/nebari-dev/javo/internal/gateway TestOnlyTheAskingAppAndNamedPeopleReadARequest 0.09
+github.com/nebari-dev/javo/internal/gateway TestOnlyTheOwnerTurnsModelAccessOn 0.04
+github.com/nebari-dev/javo/internal/gateway TestOnlyTheOwnersSessionTrustsAnAgent 0.05
+github.com/nebari-dev/javo/internal/gateway TestOnlyThePersonsOwnAgentRunsAtOnce 0.1
+github.com/nebari-dev/javo/internal/gateway TestOwnToolNamesNeverHoldTheSeparator 0.05
+github.com/nebari-dev/javo/internal/gateway TestOwnerTurnsModelAccessOnAndOff 0.08
+github.com/nebari-dev/javo/internal/gateway TestPathModeServesAppsWithoutRedirect 0.09
+github.com/nebari-dev/javo/internal/gateway TestPathModeWithAppsHostRefusesAdminOpensAndPreviews 0.1
+github.com/nebari-dev/javo/internal/gateway TestPendingPlansInbox 0.05
+github.com/nebari-dev/javo/internal/gateway TestPerPersonCapsRefuseEveryRouteThatAdds 0.06
+github.com/nebari-dev/javo/internal/gateway TestPersonModeAgentStatusAndChatUseThePersonsList 0.1
+github.com/nebari-dev/javo/internal/gateway TestPersonModeAgentStatusAsksTheBrokerFirst 0.16
+github.com/nebari-dev/javo/internal/gateway TestPersonModeAgentStatusNamesTheImageModels 0.11
+github.com/nebari-dev/javo/internal/gateway TestPersonModeAgentStatusRefusesAnAppTokenWithoutModelCaps 0.2
+github.com/nebari-dev/javo/internal/gateway TestPersonModeAgentStatusWithNoAllowedModel 0.16
+github.com/nebari-dev/javo/internal/gateway TestPersonModeNeverAnswersOwnKey 0.32
+github.com/nebari-dev/javo/internal/gateway TestPiSetupAppToolsAreTheServersReadTools 0.16
+github.com/nebari-dev/javo/internal/gateway TestPlainAppTokenCannotProposeSecrets 0.04
+github.com/nebari-dev/javo/internal/gateway TestPlatformAdminDoesNotOpenAnotherPersonsCodeRunningApp 0.07
+github.com/nebari-dev/javo/internal/gateway TestPlatformAdminLosesAnAppWhoseTemplateBecomesPrivate 0.05
+github.com/nebari-dev/javo/internal/gateway TestPlatformAdminOpeningAnotherPersonsAppIsRecorded 0.05
+github.com/nebari-dev/javo/internal/gateway TestPrivateAndMissingAppsLookTheSameToAnonymous 0.12
+github.com/nebari-dev/javo/internal/gateway TestProposePlanProposesANewApp 0.13
+github.com/nebari-dev/javo/internal/gateway TestProposePlanProposesANewAppWithItsFiles 0.04
+github.com/nebari-dev/javo/internal/gateway TestProposePlanRefusals 0
+github.com/nebari-dev/javo/internal/gateway TestProposePlanSendsMarkupAsItIs 0.15
+github.com/nebari-dev/javo/internal/gateway TestProposePlanStoresAPlanAndAppliesNothing 0.13
+github.com/nebari-dev/javo/internal/gateway TestProposePlanTakesFilesUpToTheUploadLimits 3.3
+github.com/nebari-dev/javo/internal/gateway TestPublicAppIsProxiedToAnonymousWithoutCookies 0.11
+github.com/nebari-dev/javo/internal/gateway TestPublicAppsHaveNoModelAccess 0.06
+github.com/nebari-dev/javo/internal/gateway TestPurchaseRequestIsApprovedByBobThenFinance 0.06
+github.com/nebari-dev/javo/internal/gateway TestReadTokenCannotPropose 0.1
+github.com/nebari-dev/javo/internal/gateway TestReadyzFollowsTheDatabase 0.09
+github.com/nebari-dev/javo/internal/gateway TestRejectedWritesNeverReachTheConnector 0.15
+github.com/nebari-dev/javo/internal/gateway TestRemovingTheGroupFromTheShareEndsAccessOnTheNextRequest 0.09
+github.com/nebari-dev/javo/internal/gateway TestReportGapToolIsOfferedOnlyWhenReportsAreOn 0.06
+github.com/nebari-dev/javo/internal/gateway TestReportGapToolProposesAReportForThePersonToApprove 0.06
+github.com/nebari-dev/javo/internal/gateway TestReportGapToolRefusalNamesTheMissingField 0.05
+github.com/nebari-dev/javo/internal/gateway TestReviewersListEveryReport 0.09
+github.com/nebari-dev/javo/internal/gateway TestRulesDecideConnectorCallsThroughMCP 0.11
+github.com/nebari-dev/javo/internal/gateway TestSharedModeAgentStatusIgnoresPersonLists 0.11
+github.com/nebari-dev/javo/internal/gateway TestSignInRefreshesModelsOnlyInPersonMode 0.2
+github.com/nebari-dev/javo/internal/gateway TestSignInRefreshesThePersonsModels 0
+github.com/nebari-dev/javo/internal/gateway TestSlackEventsAreOffByDefault 0.09
+github.com/nebari-dev/javo/internal/gateway TestSubdomainAppCookieIsHostOnly 0.09
+github.com/nebari-dev/javo/internal/gateway TestSubdomainAppsLetTheWebUIFrameThem 0.04
+github.com/nebari-dev/javo/internal/gateway TestSubdomainFlow 0.06
+github.com/nebari-dev/javo/internal/gateway TestSubdomainModeRefusesRequestsFromSiblingApps 0.06
+github.com/nebari-dev/javo/internal/gateway TestSubdomainWebsocketKeepsHostAndOrigin 0.06
+github.com/nebari-dev/javo/internal/gateway TestTheAgentAsksBeforeItDeletesOrStopsASharedApp 0.07
+github.com/nebari-dev/javo/internal/gateway TestTheAgentsPlansRunAtOnceOrAsk 0
+github.com/nebari-dev/javo/internal/gateway TestTheGuidesCreateAppExampleWorks 0.04
+github.com/nebari-dev/javo/internal/gateway TestTheGuidesCreateAppWithFilesExampleWorks 0.08
+github.com/nebari-dev/javo/internal/gateway TestTheInternalHostServesMCP 0.04
+github.com/nebari-dev/javo/internal/gateway TestTheInternalHostServesTheAPI 0.08
+github.com/nebari-dev/javo/internal/gateway TestTheJobActionIsNoProposeToolOfItsOwn 0
+github.com/nebari-dev/javo/internal/gateway TestTheMCPToolsSayAChangeWasMade 0.08
+github.com/nebari-dev/javo/internal/gateway TestTheOwnerSeesWhyTheConnectorRefusedAnApprovedCall 0.09
+github.com/nebari-dev/javo/internal/gateway TestThePurchaseAppIsCalledBackAndReadsTheOutcome 0.04
+github.com/nebari-dev/javo/internal/gateway TestTheSamplePurchasesAppRunsTheWholeFlow 0.38
+github.com/nebari-dev/javo/internal/gateway TestTheUIHostIsNotAnAppsHost 0.07
+github.com/nebari-dev/javo/internal/gateway TestTicketFlowGivesAnAppCookieAndTheApp 0.03
+github.com/nebari-dev/javo/internal/gateway TestTicketForOneAppIsRefusedAtAnother 0.06
+github.com/nebari-dev/javo/internal/gateway TestTicketIgnoresAPlainNamedSessionCookie 0.07
+github.com/nebari-dev/javo/internal/gateway TestTicketIsNotMintedForAPersonWhoLostTheGroupAtTheProvider 0.09
+github.com/nebari-dev/javo/internal/gateway TestTicketNeedsASession 0.06
+github.com/nebari-dev/javo/internal/gateway TestTicketRefusesTargetsThatAreNotOurAppUrls 0.05
+github.com/nebari-dev/javo/internal/gateway TestTicketWorksOnceAndOnlyForSixtySeconds 0.08
+github.com/nebari-dev/javo/internal/gateway TestTicketsPerSessionAreRateLimited 0.08
+github.com/nebari-dev/javo/internal/gateway TestToolsComeFromTheAPIDocument 0.13
+github.com/nebari-dev/javo/internal/gateway TestTrustExpires 0.03
+github.com/nebari-dev/javo/internal/gateway TestTrustedAgentActsWithoutAsking 0.05
+github.com/nebari-dev/javo/internal/gateway TestTrustedAgentCannotTurnModelAccessOn 0.08
+github.com/nebari-dev/javo/internal/gateway TestTrustedAgentCannotWidenSharingOfAnAppWithModelAccess 0.07
+github.com/nebari-dev/javo/internal/gateway TestTrustedAgentDoesNotChangeEditors 0.05
+github.com/nebari-dev/javo/internal/gateway TestTrustedAgentDoesNotPublish 0.03
+github.com/nebari-dev/javo/internal/gateway TestTurningModelAccessOffStopsTheAppAtOnce 0.02
+github.com/nebari-dev/javo/internal/gateway TestTurningModelAccessOnIsRefusedWhereItCannotWork 0.15
+github.com/nebari-dev/javo/internal/gateway TestTwoApproversRaceOnAMiddleStep 0.06
+github.com/nebari-dev/javo/internal/gateway TestUICSPAllowsOnlyTheBrandingImageHosts 0.08
+github.com/nebari-dev/javo/internal/gateway TestUICallsOnlyDocumentedOperations 0.38
+github.com/nebari-dev/javo/internal/gateway TestUIFramesOnlyRawFiles 0.08
+github.com/nebari-dev/javo/internal/gateway TestUIServesFilesThatAreNotAFolder 0.13
+github.com/nebari-dev/javo/internal/gateway TestUIServesFilesWithSPAFallbackAndCSP 0.12
+github.com/nebari-dev/javo/internal/gateway TestUIServesShippedFaviconsAsImages 0.08
+github.com/nebari-dev/javo/internal/gateway TestUpgradeIsRefusedOnceTheShareIsGone 0.09
+github.com/nebari-dev/javo/internal/gateway TestViewerWebsocketUpgradePassesAndRecordsActivity 0.09
+github.com/nebari-dev/javo/internal/gateway TestWhatAnAgentMakesOrChangesIsMarkedUntilItsOwnerChangesIt 0.08
+github.com/nebari-dev/javo/internal/gateway TestWorkloadTokensCannotWriteTheHomeOrCreateWhatRuns 0.03
+github.com/nebari-dev/javo/internal/gateway/admin 2.959
+github.com/nebari-dev/javo/internal/gateway/agenttoken 11.321
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestAConfirmedTokenDoesNotAge 0.01
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestConfirmAll 0.06
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestKeepAfterARevokeThatWaits 0
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestKeepBlocked 0.01
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestKeepReplacesWithoutRevoking 0
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestMovedTokenDeleteFailsAfterFinalAnswer 0.01
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestMovedTokenSentAfterCallerCancels 0.01
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestNewRefuses 0.09
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestNilBrokerMethods 0
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestOnlyAuthnBuildsARequest 0.28
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestPurge 0.04
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestPurgeContextEnded 0.07
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestPurgeCountsARowWhoseDeleteFailedAsKept 0.01
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestPurgeDeletesByGen 0.01
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestPurgeKeepsRowsPastTheWait 0.29
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestPurgeOptionsDefaults 0
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestPurgeRowAlreadyGone 0
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestPurgeWaitsForTheMinter 0.09
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestRequestLiteralsFindsEveryForm 0
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestRevokeNothingStored 0.01
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestRevokeProviderAnswers 0.02
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestRevokeStopsAgents 0.01
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestRevokeStopsAnotherReplica 0.01
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestRevokeValueDoesNotOpen 0.01
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestRunJanitor 0.57
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestSealedColumnHoldsOnlySealedValues 0
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestSealedValueIsBoundToPersonAndKey 0.01
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestStatus 0.02
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestSweepKeepsARowASignInReplaced 0
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestSweepKeptRowGoesNextRun 0.01
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestSweepLiveRows 0.02
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestSweepTwoReplicasOneAuditRow 0
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestSweepWaitingAnyAge 0
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestSweepWaitingRevocations 0.02
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenAudience 0.09
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenCacheHitAfterRotation 0.01
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenCancelledCallerIsNotMintFailed 0
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenCancelledCallerKeepsRotatedToken 0
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenLeaseHeldPastWait 5.01
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenLeavesNoLease 0.02
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenLogsEachAgentKind 0.02
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenLogsEachTokenHandedOut 0.02
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenMintDeadlineCountsFromTheLease 0.31
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenMintFailed 0.1
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenNearExpiryIsNotCached 0.02
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenNewGenDuringMintStartsOver 0
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenNoRowSignsInAgain 0.01
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenOffOnNilBroker 0
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenPastMaxAge 0.02
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenPostMintWriteIsBounded 0.51
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenRevokeDuringMint 0.02
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenRevokedByProvider 0.04
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenRotateConflict 0
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenScope 0.02
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenTakesALeaseThatPassed 0.51
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenTwoBrokersOneLease 2.79
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenTwoPeopleAtOnce 0.02
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestTokenUnlistedService 0.01
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestUnblock 0
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestVaultAssociatedDataIsTheSpecs 0
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestVaultOpen 0
+github.com/nebari-dev/javo/internal/gateway/agenttoken TestWanted 0.01
+github.com/nebari-dev/javo/internal/gateway/apps 15.555
+github.com/nebari-dev/javo/internal/gateway/apps TestACreateAppPlanChecksItsFiles 0
+github.com/nebari-dev/javo/internal/gateway/apps TestACreateAppPlanCreatesTheAppOnlyOnceApproved 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestACreateAppPlanIsBoundByTheUploadLimitsOnly 0.71
+github.com/nebari-dev/javo/internal/gateway/apps TestACreateAppPlanIsCheckedAsACreate 0
+github.com/nebari-dev/javo/internal/gateway/apps TestACreateAppPlanIsForTheProposerOnly 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestACreateAppPlanListsItsFilesAndServesTheirTextOnRequest 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestACreateAppPlanPastTheLimitSaysSo 0.1
+github.com/nebari-dev/javo/internal/gateway/apps TestACreateAppPlanSaysWhenTheAppGetsATokenThatActsAsYou 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestACreateAppPlanThatFailsAfterWritingSaysWhereTheFilesAre 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestACreateAppPlanWithFilesWritesThemOnlyOnceApproved 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestAIOffAnswersWithTheCatalogAndBuildsNothing 0.11
+github.com/nebari-dev/javo/internal/gateway/apps TestAIStatusShowsTheProviderErrorToAdminsOnly 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestAIStatusWhenOn 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestANebiTokenCountsAsASecret 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestAPIAccessCountsAsASecret 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestAPIResponsesAreNoSniff 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestAPendingPlanWaitsForItsOwnerWithoutExpiring 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestAPersonCannotMarkAnAppAsAnAgents 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestAPlanDecisionRecordsWhoProposedIt 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestAPlanFromAnAppSaysWhichAppAndKindAskedForIt 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestAPlanSaysWhichTokenAskedForIt 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestATokenCannotApprove 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestAdminFixOfAnotherPersonsAppTargetsThatApp 0
+github.com/nebari-dev/javo/internal/gateway/apps TestAdminMayTurnIdleStopOff 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestAdminRemovesButDoesNotAddEditors 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestAdminReportAndAskAreForAdminsOnly 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestAgentModeFollowsThePrecedence 0.15
+github.com/nebari-dev/javo/internal/gateway/apps TestAgentStatusListsTheAllowedModels 0.24
+github.com/nebari-dev/javo/internal/gateway/apps TestAgentTokensCarryTheTemplatesAgentAndChatKind 0.12
+github.com/nebari-dev/javo/internal/gateway/apps TestAgentTokensGiveFramesFromAgentFrames 0.21
+github.com/nebari-dev/javo/internal/gateway/apps TestAnAppShowsTheImageAndCommandItRuns 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestAnotherPersonsPlanIsNotFound 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestAppEnvHoldsPlainValuesAndSecrets 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestAppTokenOfAnotherScopeIsRefused 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestApprovalListsTheFilesOnce 0.29
+github.com/nebari-dev/javo/internal/gateway/apps TestApproveChecksTheChangeAgain 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestApproveFromAnAppPageIsRefused 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestApprovingACreateAppPlanChecksAgain 0.11
+github.com/nebari-dev/javo/internal/gateway/apps TestApprovingACreateAppPlanKeepsAFolderMadeSince 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestApprovingACreateAppPlanRefusesAChangedTemplate 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestApprovingACreateAppPlanRefusesFilesChangedSinceProposed 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestApprovingACreateAppPlanWaitsForTheHomeToOpen 0.69
+github.com/nebari-dev/javo/internal/gateway/apps TestAppsOpenToEveryoneAreListedSayingHow 0.27
+github.com/nebari-dev/javo/internal/gateway/apps TestAuthIsDefaultOnForAPI 0.14
+github.com/nebari-dev/javo/internal/gateway/apps TestBadCommandMessageQuotesTheParser 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestBobCannotReadOrChangeAlicesSharing 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestBuildFallsBackWhenTheModelGivesNoTitle 0.19
+github.com/nebari-dev/javo/internal/gateway/apps TestBuildNamesTheAppWithTheModelsTitle 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestBuildStepIsShownOnlyOnAnAppThatBuilds 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestBuildStepLogIsTheBuildContainers 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestBuildWithTheAgent 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestBuiltAppCarriesItsPrompt 0.11
+github.com/nebari-dev/javo/internal/gateway/apps TestBuiltinTemplateReadOnly 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestBusyProviderSetsRetryAfter 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestChangeSize 0.13
+github.com/nebari-dev/javo/internal/gateway/apps TestChangeToAndFromCustomAmount 0.1
+github.com/nebari-dev/javo/internal/gateway/apps TestChangeWhatAnAppRuns 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestChangingAPIAccess 0.11
+github.com/nebari-dev/javo/internal/gateway/apps TestChangingAPIAccessEndsTheOldToken 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestChangingIdleStop 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestChatAgentFollowsTheGuideToEditAnApp 7.03
+github.com/nebari-dev/javo/internal/gateway/apps TestChatAgentPutsItsOwnersChangeLive 5.65
+github.com/nebari-dev/javo/internal/gateway/apps TestCodeEditorsShareOnlyWithChosenPeople 0
+github.com/nebari-dev/javo/internal/gateway/apps TestCodeSignInAsksUnderTheBrandsName 0
+github.com/nebari-dev/javo/internal/gateway/apps TestCommandDraftCarriesTheFieldErrorsCreateWouldGive 0.12
+github.com/nebari-dev/javo/internal/gateway/apps TestCommandForANewAppAnswersWithADraftAndCreatesNothing 0.11
+github.com/nebari-dev/javo/internal/gateway/apps TestCommandTurnsProposalsIntoPlansAndChangesNothing 0.1
+github.com/nebari-dev/javo/internal/gateway/apps TestConcurrentChangeIsAConflict 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestContainerEventsFollowTheStepMapping 0
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateAcceptsProductPrefixInName 0.02
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateAppWithItsOwnLoginIgnoresNetworkPolicy 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateChecksFileAgainstTemplate 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateFromAnImage 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateFromRepoRefusesWhatTheModelRefuses 0.16
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateFromRepoSkipsTheHomeFileRules 0.15
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateFromRepoWithoutTokenStoresNoTokenRow 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateLoginlessAppFailsClosedWhenPolicyCannotBeRead 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateLoginlessAppNeedsEnforcedNetworkPolicy 0.18
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateLoginlessAppWorksWhenNetworkPolicyIsEnforced 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateMapsModelValidationAndCreatesNothing 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateOnJobOnlyTemplateIs422OnTemplate 0.11
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateRefusesABadCommandAndCreatesNothing 0.29
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateRefusesABadImageAndCreatesNothing 0.33
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateRefusesAPIAccessAboveTheTemplateCap 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateRefusesAnIdleStopThePolicyForbids 0.11
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateRejectsFileOutsideHome 0.11
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateReleasesTheFilePickerHome 0.02
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateStopStartDelete 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateStoresTheChosenOrDefaultSize 0.1
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateWithAPIAccess 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateWithATypedCommand 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateWithCustomAmount 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateWithIdleStop 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateWithSampleOnTemplateWithoutOneIs422 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateWithSampleRunsTheSampleUnderTheChosenName 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateWithTakenNameIs422AndCreatesNothing 0.13
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateWithTemplateOutsideGroupsIs422 0.11
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateWithUnknownSizeIs422AndCreatesNothing 0.14
+github.com/nebari-dev/javo/internal/gateway/apps TestCreateWithoutASizeUsesTheTemplatesDefault 0
+github.com/nebari-dev/javo/internal/gateway/apps TestCreatingOrStartingAnAppStoresTheOwnersNebiToken 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestCustomAmountRefusals 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestDefaultThatDoesNotFitFallsBackToTheLargestThatFits 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestDeletedAppIsNotCloned 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestDiagnosisFindsTheCauseInTheLog 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestDiagnosisOfARunningAppHasNoProposals 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestDiagnosisOfAnotherPersonsAppIsNotFound 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestDiagnosisReadsColoredLogLines 0
+github.com/nebari-dev/javo/internal/gateway/apps TestDiagnosisReadsThePreviousRunOnlyAfterARestart 0.11
+github.com/nebari-dev/javo/internal/gateway/apps TestDiagnosisWithoutAPodStillAnswers 0.13
+github.com/nebari-dev/javo/internal/gateway/apps TestDirectory 0.15
+github.com/nebari-dev/javo/internal/gateway/apps TestDirectoryAnswersOnlyMembersInPerson 0.26
+github.com/nebari-dev/javo/internal/gateway/apps TestDirectoryReturnsAtMostTenPeople 0.17
+github.com/nebari-dev/javo/internal/gateway/apps TestDirectorySearchesAreRateLimited 0.12
+github.com/nebari-dev/javo/internal/gateway/apps TestDraftAndCreateGiveTheSameFieldErrors 0.1
+github.com/nebari-dev/javo/internal/gateway/apps TestDraftFillsTheFormAndCreatesNothing 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestDraftWithAIOff 0.12
+github.com/nebari-dev/javo/internal/gateway/apps TestEditorGetsNoneOfTheOwnersRights 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestEditorPushesADraft 0.28
+github.com/nebari-dev/javo/internal/gateway/apps TestEditorsAgentPushesADraft 0.21
+github.com/nebari-dev/javo/internal/gateway/apps TestEditorsAreSetByThePersonOnly 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestEditorsNeedAnOriginPerApp 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestEditorsPublishWaitsForTheOwner 0.21
+github.com/nebari-dev/javo/internal/gateway/apps TestEditorsRefusedWhereTheyCannotBe 0.33
+github.com/nebari-dev/javo/internal/gateway/apps TestEventStepMapping 0
+github.com/nebari-dev/javo/internal/gateway/apps TestEventsAreTheLivePodsAndHomeClaimsMappedToSteps 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestEventsAreThoseOfTheHomesCurrentClaim 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestEventsInTheSameSecondKeepStartupOrder 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestExplainBundleIsShownOnlyToTheOwner 0.21
+github.com/nebari-dev/javo/internal/gateway/apps TestExplainForAnAdminSendsNoSecretNames 0.24
+github.com/nebari-dev/javo/internal/gateway/apps TestExplainIsRateLimitedPerPerson 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestExplainKeepsOnlyWhatThePersonMayDo 0.13
+github.com/nebari-dev/javo/internal/gateway/apps TestExplainOfAHealthyAppIsRefused 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestExplainOfAnotherPersonsAppIsNotFound 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestExplainPreviewCallsNoModel 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestExportAndImportCarryTheEnvironment 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestExportImportRoundTrip 0.11
+github.com/nebari-dev/javo/internal/gateway/apps TestExportOnlyCallersApps 0.13
+github.com/nebari-dev/javo/internal/gateway/apps TestFeedbackIsAccepted 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestGPUSizeListedAndFitChecked 0.23
+github.com/nebari-dev/javo/internal/gateway/apps TestGetSharingMarksStaleAndMissingPeopleInactive 0.2
+github.com/nebari-dev/javo/internal/gateway/apps TestHomeStepStreamsThePrepareJob 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestHomeStepStreamsTheStorageCopy 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestIdleStopPolicy 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestImageSampleFromAForbiddenRegistryIsRefused 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestImageSampleRunsTheSampleImage 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestImageSampleViewNamesImageAndPort 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestImportForcesCallerAsOwner 0.1
+github.com/nebari-dev/javo/internal/gateway/apps TestImportRejectsOversizeAndBadFiles 0.22
+github.com/nebari-dev/javo/internal/gateway/apps TestInjectedLogTextChangesNothing 0.41
+github.com/nebari-dev/javo/internal/gateway/apps TestJobEnvHoldsPlainValuesAndSecrets 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestKeptAppTakesNoRepositoryToken 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestListSizes 0.14
+github.com/nebari-dev/javo/internal/gateway/apps TestListSizesEmpty 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestListSizesMarksSizesNoMachineCanHold 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestListSizesWithoutNodesOffersAll 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestLogStreamSendsLinesAndStopsWhenTheClientLeaves 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestLoginEndsThePreviousSession 0.02
+github.com/nebari-dev/javo/internal/gateway/apps TestLoginGuessesLimitOnlyTheGuessingAddress 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestLoginIsRateLimitedPerClientIP 1.1
+github.com/nebari-dev/javo/internal/gateway/apps TestLoginLimitRunsOnTheGatewaysClock 0.76
+github.com/nebari-dev/javo/internal/gateway/apps TestLoginLimitUsesClientBehindTrustedProxy 1.7
+github.com/nebari-dev/javo/internal/gateway/apps TestLoginSetsSessionCookieAndLogoutEndsIt 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestLogsAndEventsAreOwnerScoped 0.12
+github.com/nebari-dev/javo/internal/gateway/apps TestLogsAreEmptyBeforeTheContainerStartsOrWithoutAPreviousRun 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestLogsOfACrashLoopingContainerAreItsLastRun 0.02
+github.com/nebari-dev/javo/internal/gateway/apps TestLogsReturnsTheAppContainersRecentLinesAsText 0.02
+github.com/nebari-dev/javo/internal/gateway/apps TestLogsTailIsBounded 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestMakeEditableRefusals 0.25
+github.com/nebari-dev/javo/internal/gateway/apps TestMakeEditableSaysTheHomeIsStillStarting 0.55
+github.com/nebari-dev/javo/internal/gateway/apps TestMakeEditableWaitsForTheHomeToOpen 1.66
+github.com/nebari-dev/javo/internal/gateway/apps TestMeHasDisplayNameAndRoles 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestMePicture 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestMyAILimit 0.35
+github.com/nebari-dev/javo/internal/gateway/apps TestNewAppFormIsToldWhatItsAgentWouldOpen 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestNoAPIAccessWhileCollaborating 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestNoTokenCreatesAnAgentWithFolders 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestNonMemberCannotCreate 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestOneHostSharesAreNotListedWithoutAllowOneHost 0.22
+github.com/nebari-dev/javo/internal/gateway/apps TestOnePersonMayFollowOnlySoManyLogsAtOnce 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestOnlyALockedAgentHasFolders 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestOnlyTheOwnerChangesTheEnvironment 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestOnlyTheOwnerChangesWhatAnAppRuns 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestOnlyTheOwnerChangesWhatRunsNextToSecrets 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestOnlyTheOwnerInTheBrowserChangesFolders 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestOnlyTheOwnerPicksTheRepoToken 0.15
+github.com/nebari-dev/javo/internal/gateway/apps TestOnlyTheOwnerSharesAnAppWithMorePeople 0.15
+github.com/nebari-dev/javo/internal/gateway/apps TestOnlyTheOwnerTurnsOnPreviewsThatGetTheRepoToken 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestOpenAPIDocument 0.24
+github.com/nebari-dev/javo/internal/gateway/apps TestOtherUsersWorkspaceIsNotFound 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestOwnAgentKeyIsSealedAndWriteOnly 0.12
+github.com/nebari-dev/javo/internal/gateway/apps TestOwnAgentKeyStaysWithTheServerItWasSavedFor 0.15
+github.com/nebari-dev/javo/internal/gateway/apps TestOwnAppCarriesWhenItWasLastUsed 0.11
+github.com/nebari-dev/javo/internal/gateway/apps TestOwnerAddsAEditor 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestOwnerAddsFoldersToALockedAgent 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestOwnerAllowsAHiddenPlaceAfterItsWarning 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestOwnerCreatesALockedAgentWithItsFolders 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestOwnerMakesAnAppEditable 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestOwnerPublishesADraft 0.17
+github.com/nebari-dev/javo/internal/gateway/apps TestOwnerSetsThumbnailAndItIsServedAsAnImageOnly 0.16
+github.com/nebari-dev/javo/internal/gateway/apps TestPausedAppStillRunningShowsStopping 0.13
+github.com/nebari-dev/javo/internal/gateway/apps TestPerTeamCreateAsksForATeamWhenThereAreSeveral 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestPerTeamNameIsUniqueAcrossTheirTeams 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestPerTeamOwnerKeepsTheirAppAfterChangingTeam 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestPerTeamRefusals 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestPerTeamSingleTeamNeedsNoChoice 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestPerUserAppLandsInThePersonsNamespace 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestPerUserCreateBeforeTheNamespaceIsReadyIsRetryable 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestPerUserDeleteRemovesFromThePersonsNamespace 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestPerUserNamespaceLabelledAfterTheCacheFilled 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestPerUserSharedListFindsAppsInOtherNamespaces 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestPerUserSharedListFindsEveryOwnersApp 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestPictureDecodesAreBoundedAcrossTheGateway 0.75
+github.com/nebari-dev/javo/internal/gateway/apps TestPlainValuesAreChecked 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestPlanForAnotherOwnerIsCheckedAgainAtApprove 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestPlanThenApproveRestartsTheAppAndIsAudited 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestPlatformAdminManagesOthersApps 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestPodClonesWithTheAppsToken 0.49
+github.com/nebari-dev/javo/internal/gateway/apps TestPreviewLeavesTheSharedListWhenTheParentStopsSharing 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestPreviewLimitFollowsThePlatformCap 0.2
+github.com/nebari-dev/javo/internal/gateway/apps TestPreviewSettingsAreReadAndSavedOnTheApp 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestPreviewSettingsRefuseWhatCannotWork 0.14
+github.com/nebari-dev/javo/internal/gateway/apps TestPreviewSpecIsManagedByTheParent 0.11
+github.com/nebari-dev/javo/internal/gateway/apps TestPreviewSyncResultCarriesTheCatalogsWords 0.12
+github.com/nebari-dev/javo/internal/gateway/apps TestPreviewsAreHiddenUnlessAsked 0.12
+github.com/nebari-dev/javo/internal/gateway/apps TestPrivateOnlyKindsRefuseSharingWhateverTheTemplateAllows 0
+github.com/nebari-dev/javo/internal/gateway/apps TestProposalForAnotherOwnerIsNotFoundForAMember 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestPublishNeverBypassed 0.44
+github.com/nebari-dev/javo/internal/gateway/apps TestPublishRefusals 0.22
+github.com/nebari-dev/javo/internal/gateway/apps TestPushRules 0.75
+github.com/nebari-dev/javo/internal/gateway/apps TestPutAndDeleteTheRepoToken 0.12
+github.com/nebari-dev/javo/internal/gateway/apps TestReadTokenCannotRedeploy 0.13
+github.com/nebari-dev/javo/internal/gateway/apps TestRedeployAsksForOneRestart 0.1
+github.com/nebari-dev/javo/internal/gateway/apps TestRefusedFolderIsNotSaved 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestRejectChangesNothing 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestRemovedDraftLeavesNothingBehind 0.18
+github.com/nebari-dev/javo/internal/gateway/apps TestRemovingBobEndsHisSharedListing 0.11
+github.com/nebari-dev/javo/internal/gateway/apps TestReplacingATemplateAuditsWhatChanged 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestRepoTokenComesFromASecret 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestReportedPreviewLimitNeverExceedsThePlatformCap 0.12
+github.com/nebari-dev/javo/internal/gateway/apps TestRestartAsksTheControllerAndDoesNotTouchThePod 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestRestoreAVersion 0.14
+github.com/nebari-dev/javo/internal/gateway/apps TestRunningAppWithUnobservedChangeShowsStarting 0.15
+github.com/nebari-dev/javo/internal/gateway/apps TestSampleRunsWithTheSampleCommand 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestSchemaValidationUsesCatalogCopy 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestSessionCookieFollowsTheURLScheme 0.36
+github.com/nebari-dev/javo/internal/gateway/apps TestShareAboveTemplateCapIsRefusedNamingTheCap 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestShareableKindsSayWhatSharingExposes 0
+github.com/nebari-dev/javo/internal/gateway/apps TestSharedAgentAppCarriesItsPrompt 0.12
+github.com/nebari-dev/javo/internal/gateway/apps TestSharedAppCarriesItsCreationDate 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestSharedListSaysSoWhenNothingIsShared 0.13
+github.com/nebari-dev/javo/internal/gateway/apps TestSharedShowsOwnerIDWhenOwnerIdentityIsGone 0.11
+github.com/nebari-dev/javo/internal/gateway/apps TestSharedViaGroupNamesTheGroup 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestSharingNeedsAnAppsHostUnlessOneHostIsAllowed 0.74
+github.com/nebari-dev/javo/internal/gateway/apps TestSharingSaysTheAppActsAsItsOwner 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestSharingViewCarriesTheWordsTheUIShows 0.25
+github.com/nebari-dev/javo/internal/gateway/apps TestSharingWithBobShowsInBobsSharedList 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestShownName 0
+github.com/nebari-dev/javo/internal/gateway/apps TestSiteStepEventsBelongToTheBuildStep 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestSizeNoMachineCanHoldIsRefused 0.17
+github.com/nebari-dev/javo/internal/gateway/apps TestSizesListIsPerPerson 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestSourceViewLinksToTheCommitAndSaysWhenPreviewsAreAvailable 0.27
+github.com/nebari-dev/javo/internal/gateway/apps TestStartClearsTheIdleStop 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestStartSampleCreatesNumberedWorkspacePerUser 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestStartSampleGivesUpAfterTwentyNames 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestStartSampleOfLoginlessAppNeedsEnforcedNetworkPolicy 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestStartSampleRefusals 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestStartSampleSkipsTakenNamesAndTwoAtOnceGetTwo 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestStartSampleUsesTheDefaultSize 0.12
+github.com/nebari-dev/javo/internal/gateway/apps TestStartingAStoppedAppShowsStarting 0.1
+github.com/nebari-dev/javo/internal/gateway/apps TestStepContainers 0
+github.com/nebari-dev/javo/internal/gateway/apps TestStepStreamFollowsEachContainerInTurn 0.1
+github.com/nebari-dev/javo/internal/gateway/apps TestStepStreamOfAFailedInstall 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestStepStreamOfAStepWithoutContainers 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestStepStreamShowsCrashesAndRestarts 0.1
+github.com/nebari-dev/javo/internal/gateway/apps TestStepsCarryTransitionTimes 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestStopStartStopInARowDoNotConflict 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestSuggestCompletesTheDescription 0.1
+github.com/nebari-dev/javo/internal/gateway/apps TestSuggestIsEmptyWhenThereIsNothingToAsk 0.2
+github.com/nebari-dev/javo/internal/gateway/apps TestSuggestIsRefusedToAnonymousAndAppTokens 0.12
+github.com/nebari-dev/javo/internal/gateway/apps TestSuggestionsCarryNoHiddenCharacters 0.13
+github.com/nebari-dev/javo/internal/gateway/apps TestTemplateAdminManagesTemplates 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestTemplateAdminSetsIdleStopDefault 0.05
+github.com/nebari-dev/javo/internal/gateway/apps TestTemplateGatingByUserAndGroup 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestTemplateIdleStopDefault 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestTemplateIdleStopDefaultKeptInRange 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestTemplateListCarriesMaxSharing 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestTemplateViewSaysWhetherItTakesARepoAndItsBuild 0.11
+github.com/nebari-dev/javo/internal/gateway/apps TestTemplateWithAnInvalidNameIsRefused 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestTemplatesFilteredByGroups 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestTemplatesGatedByAProviderRole 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestTemplatesMarkJobOnlyAndKeepJobs 0.1
+github.com/nebari-dev/javo/internal/gateway/apps TestTemplatesReportTheSampleFile 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestTemplatesReportTheirCategory 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestTemplatesReportTheirSample 0.08
+github.com/nebari-dev/javo/internal/gateway/apps TestTemplatesSayTheirAPIAccess 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestTemplatesSayWhatAppsTake 0.04
+github.com/nebari-dev/javo/internal/gateway/apps TestTemplatesShowTheDefaultResources 0.11
+github.com/nebari-dev/javo/internal/gateway/apps TestTemplatesShowTheirRunWithPlaceholders 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestTheHomeStepShowsThePrepareJobsEventsWarningsFirst 0.06
+github.com/nebari-dev/javo/internal/gateway/apps TestThumbnailFollowsTheAppsSharing 0.13
+github.com/nebari-dev/javo/internal/gateway/apps TestThumbnailRefusesWhatIsNotAPNGOrJPEG 0.21
+github.com/nebari-dev/javo/internal/gateway/apps TestThumbnailsOffChangesNothing 0.21
+github.com/nebari-dev/javo/internal/gateway/apps TestTransientIdentityErrorIsNotShownAsInactive 0.11
+github.com/nebari-dev/javo/internal/gateway/apps TestTwoApprovalsApplyOnce 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestTwoUsersCanUseTheSameName 0.11
+github.com/nebari-dev/javo/internal/gateway/apps TestUnauthenticatedIsSignInRequired 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestUnknownAPIRouteAndMethodUseCatalogText 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestUnknownActionIsRefused 0.03
+github.com/nebari-dev/javo/internal/gateway/apps TestUnknownUserIsRefusedOnItsEntry 0.07
+github.com/nebari-dev/javo/internal/gateway/apps TestUpToDateDraftKeepsItsTitle 0.6
+github.com/nebari-dev/javo/internal/gateway/apps TestWhoPublishes 0.11
+github.com/nebari-dev/javo/internal/gateway/apps TestWhoReachesTheCode 0.19
+github.com/nebari-dev/javo/internal/gateway/apps TestWorkspaceSaysWhetherItCanBeRedeployed 0.13
+github.com/nebari-dev/javo/internal/gateway/apps TestWorkspaceStepsComeFromCatalog 0.09
+github.com/nebari-dev/javo/internal/gateway/apps TestWorkspaceWithoutSizeShowsTheDefault 0.1
+github.com/nebari-dev/javo/internal/gateway/audit 11.158
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditAccess 1.67
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditAccessCallerWhoWentAway 0.09
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditCallerWhoWentAwayIsNoFailureAnywhere 0.23
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditEventFilters 0.11
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditEventItemsShowTheRow 0.13
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditEventItemsShowWhatTheFormatTakesFromADetail 0.08
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditEventPagesReachTheOldest 0.28
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditEventSubjectsAreOfTheConfiguredIssuer 0
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditEventsAdmitWhoTheAdminAuditLogAdmits 0
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditEventsFailWhenTheSubjectCannotBeLookedUp 0.09
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditEventsFilterByTheActionOfADecidedPlan 0.09
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditEventsRefuseABadQueryWithoutRepeatingIt 0.11
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditEventsRefuseAQueryThatCannotBeReadWhole 0.26
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditEventsWithNoRouteAnswerAsBefore 0.07
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditInfoSaysWhetherThePageIsOn 0
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditItemsAskOncePerPersonAndObjectOfAPage 0
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditPageLeavesTheAdminAuditLogAsItWas 0
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditPlatformCallerWhoWentAway 0.04
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditPlatformCursor 0.09
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditPlatformCursorComesBackAsItWas 0
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditPlatformCursorRefusesWhatWasNotWritten 0.01
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditPlatformEmptyPageAsksWhetherTheCallerIsAdmitted 0
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditPlatformExportFigures 0.26
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditPlatformFailedPersonLookupIsNotNobody 0
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditPlatformGate 0
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditPlatformItems 0
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditPlatformItemsAskOnce 0.09
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditPlatformPersonNobodyHas 0
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditPlatformQuery 0
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditPlatformReadByCallerAndAnswer 5.07
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditPlatformRefusesABadFilterBeforeAsking 0.08
+github.com/nebari-dev/javo/internal/gateway/audit TestAuditSubjectFilterTellsNobodyFromAFailedLookup 0
+github.com/nebari-dev/javo/internal/gateway/authn 4.88
+github.com/nebari-dev/javo/internal/gateway/branding 0.331
+github.com/nebari-dev/javo/internal/gateway/calendar 0.049
+github.com/nebari-dev/javo/internal/gateway/chat 4.39
+github.com/nebari-dev/javo/internal/gateway/connectors 1.922
+github.com/nebari-dev/javo/internal/gateway/environments 0.65
+github.com/nebari-dev/javo/internal/gateway/frames 0.007
+github.com/nebari-dev/javo/internal/gateway/hooks 1.478
+github.com/nebari-dev/javo/internal/gateway/jobs 4.196
+github.com/nebari-dev/javo/internal/gateway/nebi 0.192
+github.com/nebari-dev/javo/internal/gateway/personmodels 0.409
+github.com/nebari-dev/javo/internal/gateway/podlogs 0.01
+github.com/nebari-dev/javo/internal/gateway/problem 0.014
+github.com/nebari-dev/javo/internal/gateway/proxy 2.272
+github.com/nebari-dev/javo/internal/gateway/ratelimit 0.143
+github.com/nebari-dev/javo/internal/gateway/secrets 0.518
+github.com/nebari-dev/javo/internal/gateway/slackbot 6.957
+github.com/nebari-dev/javo/internal/gateway/slackbot TestABadButtonPressDecidesNothing 0
+github.com/nebari-dev/javo/internal/gateway/slackbot TestABrokenConnectionToTheAgentIsNotSeen 0.04
+github.com/nebari-dev/javo/internal/gateway/slackbot TestACallIsShownInItsAgentsWords 0
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAChangeDecidedElsewhereUpdatesItsCard 0.04
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAChangeTheCardCannotShowIsNotApprovedInSlack 0
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAChangeTheReplyDoesNotNameGetsItsCard 0
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAChatThatCannotAnswerSaysWhy 0.03
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAChoiceIsAnsweredWithOnePress 0.04
+github.com/nebari-dev/javo/internal/gateway/slackbot TestADisconnectedPersonIsUnmapped 0
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAFailedDecisionKeepsTheButtons 0.04
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAFailedDownloadStillDeliversTheRest 0.08
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAFailedPostIsNotSentAgain 0.04
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAFileGoesOnlyToSlack 0.07
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAFileNameStaysOnItsLine 0.08
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAFileNotSharedHereIsNotFetched 0.05
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAFileSentInADirectMessageGoesToTheAgent 0.05
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAFileSlackDoesNotTakeIsSaid 0.07
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAFileThatFailsLogsNoTokenOrAddress 0.21
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAFileTheAgentSendsIsPostedInTheThread 0.07
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAFileWithoutTheScopeIsSaid 0.07
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAForgedAnswerIsNotTaken 0.05
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAForgedThreadIsNotShared 0.06
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAFormIsSentWhole 0.03
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAFormsOptionsFitSlack 0.05
+github.com/nebari-dev/javo/internal/gateway/slackbot TestALaterAnswerIsSharedToo 0.1
+github.com/nebari-dev/javo/internal/gateway/slackbot TestALongAnswerIsCutCleanly 0.05
+github.com/nebari-dev/javo/internal/gateway/slackbot TestALongMessageFitsTheChat 0.11
+github.com/nebari-dev/javo/internal/gateway/slackbot TestALongThreadKeepsItsNewestMessages 0.09
+github.com/nebari-dev/javo/internal/gateway/slackbot TestALongVoiceClipIsReadWhole 0.09
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAMentionByNoPersonRunsNothing 0.06
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAMentionInAThreadBringsItsFiles 0.06
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAMentionInAThreadThatCannotBeRead 0.03
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAMentionIsAnsweredInTheChannel 0.06
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAMentionIsAnsweredPrivatelyWithItsThread 0.04
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAMentionKeepsItsThreadAcrossARestart 0.05
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAMentionOutsideAThreadHasNoContext 0.06
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAMessageDoesNotOvertakeOneHandedOver 0.77
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAMessageWithNothingToReadIsAnswered 0.07
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAPersonWhoMayNotActNowRunsNothing 0.06
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAPersonsThreadsRunAtTheSameTime 0.06
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAPictureIsShownToTheModel 0.04
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAPrivateAnswerIsSharedByItsPerson 0.07
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAPrivateAnswerIsToldToItsPersonWhereTheChannelTakesNoPost 0.03
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAProposedChangeIsDecidedWithButtons 0
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAQuestionHandedOverSurvivesARestart 0.06
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAQuestionIsSharedWithItsChoices 0.06
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAQuestionThatEndedElsewhereLosesItsButtons 0.05
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAQuestionThatNeverArrivedIsAsked 0.07
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAQuestionWaitsForSlack 0.18
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAQuestionWithoutBlocksIsAskedInWords 0.04
+github.com/nebari-dev/javo/internal/gateway/slackbot TestARateLimitedReplyIsSentAgain 0.02
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAReplayedEventIsIgnored 0.08
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAReplyCutOffEveryTimeEnds 0.03
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAReplyTakesThePlaceOfADecision 0
+github.com/nebari-dev/javo/internal/gateway/slackbot TestARequestWithoutAGoodSignatureIsRefused 0.07
+github.com/nebari-dev/javo/internal/gateway/slackbot TestARestartInTheMiddleOfAnAnswerIsNotSeen 0.05
+github.com/nebari-dev/javo/internal/gateway/slackbot TestARestartOfTheChatAppIsNotSeen 0
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAThreadsMessagesRunInOrder 0.05
+github.com/nebari-dev/javo/internal/gateway/slackbot TestATimeIsShownInEveryonesZone 0.09
+github.com/nebari-dev/javo/internal/gateway/slackbot TestATooLargeFileIsNotFetched 0.04
+github.com/nebari-dev/javo/internal/gateway/slackbot TestATooLargeRequestIsRefused 0.05
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAVoiceClipGoesWithSlacksTranscript 0.06
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAVoiceClipWithoutATranscriptIsStillSaved 0
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAWaitingMessageIsCheckedAgainBeforeItRuns 0.03
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAWorkflowsLongChoicesAreShownWhole 0.05
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAWorkflowsQuestionIsAnsweredInSlack 0.08
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAWorkflowsQuestionIsAnsweredInWords 0.08
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAWorkflowsQuestionTakesNoOneElsesPress 0.1
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAnAccountTwoPeopleConnectedRunsAsNeither 0.05
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAnAnswerSlackCannotShowIsPostedAsText 0.04
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAnAnswerThatRunsOutOfTimeIsStillReported 1.07
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAnAskedEventIsAnsweredAfterARestart 0
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAnEventKeepsOnlyWhatIsRead 0.05
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAnOpenAnswerSurvivesARestart 0.04
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAnUnfinishedEventIsAnsweredLater 0.12
+github.com/nebari-dev/javo/internal/gateway/slackbot TestAnUnmappedSenderIsOnlyToldToConnect 0.05
+github.com/nebari-dev/javo/internal/gateway/slackbot TestApprovingADestructiveChangeAsksAgain 0.04
+github.com/nebari-dev/javo/internal/gateway/slackbot TestEachSlackAccountRunsAsItsOwnPerson 0.06
+github.com/nebari-dev/javo/internal/gateway/slackbot TestEventsThatAreNotAPersonsDirectMessageAreIgnored 0.04
+github.com/nebari-dev/javo/internal/gateway/slackbot TestGoingOnSurvivesARestart 0.03
+github.com/nebari-dev/javo/internal/gateway/slackbot TestNothingElseIsShared 0
+github.com/nebari-dev/javo/internal/gateway/slackbot TestOffAnswersNotFound 0.06
+github.com/nebari-dev/javo/internal/gateway/slackbot TestOnlySlacksFileHostIsAsked 0.07
+github.com/nebari-dev/javo/internal/gateway/slackbot TestOnlyTheAnswerAboveTheButtonIsShared 0.06
+github.com/nebari-dev/javo/internal/gateway/slackbot TestOnlyTheHomesOwnFilesAreSent 0.05
+github.com/nebari-dev/javo/internal/gateway/slackbot TestOthersPicturesGoByPath 0.06
+github.com/nebari-dev/javo/internal/gateway/slackbot TestSecretsNotThereYetAnswerUnavailable 0.15
+github.com/nebari-dev/javo/internal/gateway/slackbot TestSecretsThatAppearLaterAreTaken 0.04
+github.com/nebari-dev/javo/internal/gateway/slackbot TestTheAnswerIsShownAsMarkdown 0.05
+github.com/nebari-dev/javo/internal/gateway/slackbot TestTheCardSaysWhoAskedAndWhatHappens 0.04
+github.com/nebari-dev/javo/internal/gateway/slackbot TestTheNoteCountsTheSeconds 0
+github.com/nebari-dev/javo/internal/gateway/slackbot TestTheNoteSaysWhatIsHappening 0
+github.com/nebari-dev/javo/internal/gateway/slackbot TestTheNotesKeepToSlacksLimit 0
+github.com/nebari-dev/javo/internal/gateway/slackbot TestTheReadersOwnZoneIsNamed 0.05
+github.com/nebari-dev/javo/internal/gateway/slackbot TestTheScopesAreCompleteAndDocumented 0
+github.com/nebari-dev/javo/internal/gateway/slackbot TestTooManyWaitingMessagesAreRefused 0.3
+github.com/nebari-dev/javo/internal/gateway/slackbot TestTwoGatewaysKeepAThreadsOrder 1.07
+github.com/nebari-dev/javo/internal/gateway/slackbot TestTwoGatewaysPostOneCard 0.09
+github.com/nebari-dev/javo/internal/gateway/slackbot TestTwoGatewaysShareAPersonsLimit 0.1
+github.com/nebari-dev/javo/internal/gateway/slackbot TestWhatCannotBeAnsweredInTheOpenIsAnsweredInPrivate 0
+github.com/nebari-dev/javo/internal/gateway/slackbot TestWhatCannotBePostedIsSaid 0.06
+github.com/nebari-dev/javo/internal/gateway/storage 6.271
+github.com/nebari-dev/javo/internal/gateway/storage TestARunningAndAFailedMoveHaveTheirOwnBanner 0.25
+github.com/nebari-dev/javo/internal/gateway/storage TestAScheduleForAnotherModeIsNotShown 0.14
+github.com/nebari-dev/javo/internal/gateway/storage TestAScheduledMoveIsTheFirstNoticeEvenOnSeveralMachines 0.1
+github.com/nebari-dev/javo/internal/gateway/storage TestAScheduledMoveShowsItsDateFromTheMomentItIsSet 0.09
+github.com/nebari-dev/javo/internal/gateway/storage TestArchiveUploadDropsCachedListings 0.06
+github.com/nebari-dev/javo/internal/gateway/storage TestArchiveUploadExplainsABadArchive 0.7
+github.com/nebari-dev/javo/internal/gateway/storage TestArchiveUploadHasItsOwnReadTimeout 2.04
+github.com/nebari-dev/javo/internal/gateway/storage TestArchiveUploadMakesTheFolderAndAuditsIt 0.08
+github.com/nebari-dev/javo/internal/gateway/storage TestArchiveUploadNeedsAWriteToken 0.08
+github.com/nebari-dev/javo/internal/gateway/storage TestArchiveUploadNeedsTheAPIHeader 0.04
+github.com/nebari-dev/javo/internal/gateway/storage TestArchiveUploadRefusesABodyOverTheLimit 0.07
+github.com/nebari-dev/javo/internal/gateway/storage TestArchiveUploadReplacesOnlyWhenAsked 0.22
+github.com/nebari-dev/javo/internal/gateway/storage TestArchiveUploadStaysInTheCallersHome 0.08
+github.com/nebari-dev/javo/internal/gateway/storage TestFileAuditRowsCarryNoPath 0
+github.com/nebari-dev/javo/internal/gateway/storage TestFilesAnswersAColdOpenAsSoonAsTheHomeOpens 0.44
+github.com/nebari-dev/javo/internal/gateway/storage TestFilesAnswersARepeatOpenFromTheCacheAndRefreshesIt 0.1
+github.com/nebari-dev/javo/internal/gateway/storage TestFilesDropsAListingThatCannotBeReadAnyMore 0.06
+github.com/nebari-dev/javo/internal/gateway/storage TestFilesEmptyFolderIsEmptyArray 0.1
+github.com/nebari-dev/javo/internal/gateway/storage TestFilesFillsTheCacheOnceAStartingHomeOpens 2.09
+github.com/nebari-dev/javo/internal/gateway/storage TestFilesForgetsTheListingsOfAUserWhoseHomeAnAppIsAboutToChange 0.08
+github.com/nebari-dev/javo/internal/gateway/storage TestFilesHidesAGroupFolderFromANonMember 0.1
+github.com/nebari-dev/javo/internal/gateway/storage TestFilesHomeNotReady 3.35
+github.com/nebari-dev/javo/internal/gateway/storage TestFilesInternalErrorHidesDetail 0.12
+github.com/nebari-dev/javo/internal/gateway/storage TestFilesListsAGroupFolderForAMember 0.06
+github.com/nebari-dev/javo/internal/gateway/storage TestFilesListsCallersHomeSorted 0.1
+github.com/nebari-dev/javo/internal/gateway/storage TestFilesMissingFolder 0.12
+github.com/nebari-dev/javo/internal/gateway/storage TestFilesNeverAnswersOneUserWithAnothersListing 0.11
+github.com/nebari-dev/javo/internal/gateway/storage TestFilesOnlyGet 0.04
+github.com/nebari-dev/javo/internal/gateway/storage TestFilesRefusePathsWithTooManyFolders 0.17
+github.com/nebari-dev/javo/internal/gateway/storage TestFilesRefusesABadPlaceAndExplainsAFolderNotReady 0.06
+github.com/nebari-dev/javo/internal/gateway/storage TestFilesRejectsPathsOutsideHome 0.3
+github.com/nebari-dev/javo/internal/gateway/storage TestFilesReportsTruncatedFolder 0.18
+github.com/nebari-dev/javo/internal/gateway/storage TestFilesRequiresSignIn 0.05
+github.com/nebari-dev/javo/internal/gateway/storage TestHomeRoutesNeedTheMemberRole 0.11
+github.com/nebari-dev/javo/internal/gateway/storage TestHomeStartingReadsAreRefusedFromAppsAndOtherSites 0.1
+github.com/nebari-dev/javo/internal/gateway/storage TestPlacementCarriesTheCatalogNoticeForFitsAndWaits 0.1
+github.com/nebari-dev/javo/internal/gateway/storage TestPlacementCountsEveryAppNamespaceWhenEachPersonHasOne 0.09
+github.com/nebari-dev/javo/internal/gateway/storage TestPlacementHasNoNoticeWhenAppsAreFreeToRunAnywhere 0.14
+github.com/nebari-dev/javo/internal/gateway/storage TestPlacementIgnoresTheOwnersPodsInOtherNamespaces 0.12
+github.com/nebari-dev/javo/internal/gateway/storage TestPlacementIsOnlyMeaningfulForPerUserHomesOnSeveralMachines 0.28
+github.com/nebari-dev/javo/internal/gateway/storage TestPlacementListsOnlyThePodsOfTheOwnersNodeInAppNamespaces 0.12
+github.com/nebari-dev/javo/internal/gateway/storage TestPlacementSaysWhereAnAppWouldRunNextToTheOthers 0.17
+github.com/nebari-dev/javo/internal/gateway/storage TestPlacementUsesTheSizeWhenOneIsPicked 0.11
+github.com/nebari-dev/javo/internal/gateway/storage TestRawActiveDocumentsShowOnlyInAFrame 1.03
+github.com/nebari-dev/javo/internal/gateway/storage TestRawContentTypesComeFromAnAllowList 2.2
+github.com/nebari-dev/javo/internal/gateway/storage TestRawHTMLAndSVGCannotReachTheNetwork 0.9
+github.com/nebari-dev/javo/internal/gateway/storage TestRawHTMLCannotReachTheNetwork 0.49
+github.com/nebari-dev/javo/internal/gateway/storage TestRawHomeStatesAndMissingFile 0.45
+github.com/nebari-dev/javo/internal/gateway/storage TestRawLogsStreamThatBreaksPartway 0.23
+github.com/nebari-dev/javo/internal/gateway/storage TestRawOnlyGet 0.11
+github.com/nebari-dev/javo/internal/gateway/storage TestRawOnlyReadsTheCallersHome 0.16
+github.com/nebari-dev/javo/internal/gateway/storage TestRawReadIsAudited 0.05
+github.com/nebari-dev/javo/internal/gateway/storage TestRawRejectsPathsOutsideHomeAndEmptyPath 0.38
+github.com/nebari-dev/javo/internal/gateway/storage TestRawSendsNotebooksAndUnknownTypesAsAttachments 0.38
+github.com/nebari-dev/javo/internal/gateway/storage TestRawSendsTheFilesVersionAsItsETag 0.1
+github.com/nebari-dev/javo/internal/gateway/storage TestRawServesHTMLSandboxed 0.59
+github.com/nebari-dev/javo/internal/gateway/storage TestRawTooLargeIs413 0.15
+github.com/nebari-dev/javo/internal/gateway/storage TestSaveCreatesANewFileWithIfNoneMatch 0.08
+github.com/nebari-dev/javo/internal/gateway/storage TestSaveDropsCachedListings 0.09
+github.com/nebari-dev/javo/internal/gateway/storage TestSaveExplainsAConflict 0.13
+github.com/nebari-dev/javo/internal/gateway/storage TestSaveNeedsTheUIsHeaderAndASession 0.1
+github.com/nebari-dev/javo/internal/gateway/storage TestSaveNeedsTheVersionItReplaces 0.07
+github.com/nebari-dev/javo/internal/gateway/storage TestSaveRefusesABodyOverTheCapUnread 0.07
+github.com/nebari-dev/javo/internal/gateway/storage TestSaveRefusesWhatCannotBeEdited 0.54
+github.com/nebari-dev/javo/internal/gateway/storage TestSaveStaysInTheCallersHome 0.08
+github.com/nebari-dev/javo/internal/gateway/storage TestSaveWritesTheVersionTheEditorReadAndAuditsIt 0.09
+github.com/nebari-dev/javo/internal/gateway/storage TestStorageBeforeTheFirstHomeUsesTheClustersChoice 0.08
+github.com/nebari-dev/javo/internal/gateway/storage TestStorageListsTheCallersGroupFoldersAndWhyOneIsNotReady 0.08
+github.com/nebari-dev/javo/internal/gateway/storage TestStorageOnAKindLikeClusterIsOneMachineAndUnsized 0.07
+github.com/nebari-dev/javo/internal/gateway/storage TestStorageOnSeveralMachinesWithoutSharedStorageSaysNothing 0.07
+github.com/nebari-dev/javo/internal/gateway/storage TestStorageOnSharedStorageSaysAppsRunAnywhere 0.07
+github.com/nebari-dev/javo/internal/gateway/storage TestStorageWithoutAnInspectedClusterStillAnswers 0.08
+github.com/nebari-dev/javo/internal/gateway/storage TestTheAdminReportIsRefusedToEveryoneElse 0.09
+github.com/nebari-dev/javo/internal/gateway/storage TestTheAdminReportListsFactsWithProvenanceAttentionFirst 0.08
+github.com/nebari-dev/javo/internal/gateway/storage TestTheAdminReportShowsHomesThatCannotBeMounted 0.06
+github.com/nebari-dev/javo/internal/gateway/storage TestTheAdminReportStartsWithWhereFilesAre 0.13
+github.com/nebari-dev/javo/internal/gateway/storage TestTheStoragePageCannotChangeStorage 0.12
+github.com/nebari-dev/javo/internal/gateway/storage TestUsageErrorsAreLoggedUnlessTheHomeIsJustStarting 0.12
+github.com/nebari-dev/javo/internal/gateway/storage TestUsageIsFetchedOnlyWhenAskedForAndOnlyWhereTheSizeIsEnforced 0.1
+github.com/nebari-dev/javo/internal/gateway/storage TestUsageIsReadInTheCallersNamespace 0.1
+github.com/nebari-dev/javo/internal/gateway/storage TestUsageThatCannotBeReadYetIsLeftOut 0.22
+github.com/nebari-dev/javo/internal/gateway/storage TestUsingTheAPIKeepsTheUsersHomeOpen 0.14
+github.com/nebari-dev/javo/internal/gateway/storage TestWarmAfterAnAppTookTheHomeIsNotHeldBack 0.08
+github.com/nebari-dev/javo/internal/gateway/storage TestWarmListsTheHomeFolderAheadOfThePickerAtMostOnceInAWhile 0.11
+github.com/nebari-dev/javo/internal/gateway/storage TestWarmRequiresSignIn 0.14
+github.com/nebari-dev/javo/internal/gateway/templates 0.016
+github.com/nebari-dev/javo/internal/gateway/workflows 1.401
+github.com/nebari-dev/javo/internal/httpx 0.012
+github.com/nebari-dev/javo/internal/identity 0.194
+github.com/nebari-dev/javo/internal/imageref 0.005
+github.com/nebari-dev/javo/internal/jobs/engine 0.003
+github.com/nebari-dev/javo/internal/jobs/engines/bash 0.005
+github.com/nebari-dev/javo/internal/jobs/engines/command 0.003
+github.com/nebari-dev/javo/internal/jobs/engines/marimo 0.002
+github.com/nebari-dev/javo/internal/jobs/engines/papermill 0.005
+github.com/nebari-dev/javo/internal/jobs/engines/quarto 0.004
+github.com/nebari-dev/javo/internal/jobs/engines/workflow 0.006
+github.com/nebari-dev/javo/internal/jobs/notify 3.114
+github.com/nebari-dev/javo/internal/jobs/runner 0.366
+github.com/nebari-dev/javo/internal/jobs/schedule 0.039
+github.com/nebari-dev/javo/internal/jobs/status 0.012
+github.com/nebari-dev/javo/internal/local 0.548
+github.com/nebari-dev/javo/internal/mcp 0.464
+github.com/nebari-dev/javo/internal/memory 0.148
+github.com/nebari-dev/javo/internal/model 0.028
+github.com/nebari-dev/javo/internal/naming 0.009
+github.com/nebari-dev/javo/internal/netprobe 1.094
+github.com/nebari-dev/javo/internal/netprobe/dockerprobe 0.009
+github.com/nebari-dev/javo/internal/netprobe/kubeprobe 0.993
+github.com/nebari-dev/javo/internal/pixienv 0.622
+github.com/nebari-dev/javo/internal/podfiles 0.274
+github.com/nebari-dev/javo/internal/podspec 0.017
+github.com/nebari-dev/javo/internal/policy/detect 0.006
+github.com/nebari-dev/javo/internal/reasons 0.034
+github.com/nebari-dev/javo/internal/repo 0.674
+github.com/nebari-dev/javo/internal/secrets 0.641
+github.com/nebari-dev/javo/internal/secrets/keyfile 0.02
+github.com/nebari-dev/javo/internal/sizes 0.034
+github.com/nebari-dev/javo/internal/source 0.011
+github.com/nebari-dev/javo/internal/status 0.015
+github.com/nebari-dev/javo/internal/storage/capability 0.008
+github.com/nebari-dev/javo/internal/storage/choose 0.004
+github.com/nebari-dev/javo/internal/storage/dockerhome 0.013
+github.com/nebari-dev/javo/internal/storage/homecopy 0.009
+github.com/nebari-dev/javo/internal/storage/hosthome 0.008
+github.com/nebari-dev/javo/internal/storage/ids 0.016
+github.com/nebari-dev/javo/internal/storage/inventory 0.083
+github.com/nebari-dev/javo/internal/storage/migrate 0.005
+github.com/nebari-dev/javo/internal/storage/placement 0.004
+github.com/nebari-dev/javo/internal/storage/podstorage 0.005
+github.com/nebari-dev/javo/internal/storage/prepare 0.019
 github.com/nebari-dev/javo/internal/storage/probestep 0.005
-github.com/nebari-dev/javo/internal/storage/report 0.012
-github.com/nebari-dev/javo/internal/storage/storageadmin 0.082
-github.com/nebari-dev/javo/internal/store 7.99
-github.com/nebari-dev/javo/internal/store/dbtime 0.003
-github.com/nebari-dev/javo/internal/store/storetest 0.075
-github.com/nebari-dev/javo/internal/templates 0.145
-github.com/nebari-dev/javo/internal/thumbnail 0.169
-github.com/nebari-dev/javo/internal/transfer 0.048
-github.com/nebari-dev/javo/internal/usage 0.009
-github.com/nebari-dev/javo/test/devenv 0.382
-github.com/nebari-dev/javo/test/e2e/fakegithub 0.313
-github.com/nebari-dev/javo/test/gocachetrim 0.161
-github.com/nebari-dev/javo/test/helm 16.085
-github.com/nebari-dev/javo/test/imagetag 3.406
-github.com/nebari-dev/javo/test/shard 3.455
+github.com/nebari-dev/javo/internal/storage/report 0.009
+github.com/nebari-dev/javo/internal/storage/storageadmin 0.402
+github.com/nebari-dev/javo/internal/store 12.116
+github.com/nebari-dev/javo/internal/store TestABackupThatCannotBeReadIsNotKept 0.33
+github.com/nebari-dev/javo/internal/store TestACallbackIsClaimedOnceAndAChangeWhileSendingKeepsItDue 0.01
+github.com/nebari-dev/javo/internal/store TestACheckedBackupRestoresEveryRow 0.56
+github.com/nebari-dev/javo/internal/store TestAIAgentModelsPutGetReset 0.02
+github.com/nebari-dev/javo/internal/store TestAISettingsPutGetReset 0.01
+github.com/nebari-dev/javo/internal/store TestAIUsageHoldsTheLimitAcrossCallers 0.02
+github.com/nebari-dev/javo/internal/store TestAJobKeepsTheEnvironmentFilesItWasCreatedWith 0.01
+github.com/nebari-dev/javo/internal/store TestAJobsOpenQuestionsAreCapped 0.02
+github.com/nebari-dev/javo/internal/store TestANoticeIsKeptForItsPersonAndAudited 0.01
+github.com/nebari-dev/javo/internal/store TestAPersonsOpenQuestionsAreCappedAcrossWorkflows 0.19
+github.com/nebari-dev/javo/internal/store TestAPlanIsCardedOnce 0.02
+github.com/nebari-dev/javo/internal/store TestAPlansFilesAreKeptApartAndSweptWithIt 0.03
+github.com/nebari-dev/javo/internal/store TestAQuestionIsAskedAnsweredOnceAndAudited 0.02
+github.com/nebari-dev/javo/internal/store TestARecordedRunHoldsItsSlot 0.03
+github.com/nebari-dev/javo/internal/store TestAReleasedSlackEventIsTakenAtOnceWithItsProgress 0.01
+github.com/nebari-dev/javo/internal/store TestARunsResultIsKeptOnTheRun 0.02
+github.com/nebari-dev/javo/internal/store TestASlotIsClaimedOnce 0.02
+github.com/nebari-dev/javo/internal/store TestAStepIsDecidedOnceUnderRace 0.02
+github.com/nebari-dev/javo/internal/store TestAddRunCallCountsOnlyFromTheCountItRead 0
+github.com/nebari-dev/javo/internal/store TestAddRunCallOneOfTwoConcurrentWins 0
+github.com/nebari-dev/javo/internal/store TestAdoptPastedGitToken 0.02
+github.com/nebari-dev/javo/internal/store TestAgentSettingsPutGetDelete 0.01
+github.com/nebari-dev/javo/internal/store TestAnAnswerWakesACopyWithTheAnswerTrigger 0.04
+github.com/nebari-dev/javo/internal/store TestAnAppKeepsTheEnvironmentFilesItWasCreatedWith 0.02
+github.com/nebari-dev/javo/internal/store TestAnUnfinishedSlackEventIsTakenAgain 0.01
+github.com/nebari-dev/javo/internal/store TestAppCustomResourcesRoundTrip 0.02
+github.com/nebari-dev/javo/internal/store TestAppIdleStopMayNotBeNegative 0.01
+github.com/nebari-dev/javo/internal/store TestAppIdleStopRoundTrip 0.04
+github.com/nebari-dev/javo/internal/store TestAppIsFoundByItsObjectName 0.01
+github.com/nebari-dev/javo/internal/store TestAppKeepsItsPlainVariables 0.01
+github.com/nebari-dev/javo/internal/store TestAppRoundTrip 0.01
+github.com/nebari-dev/javo/internal/store TestAppSourceRoundTrip 0.01
+github.com/nebari-dev/javo/internal/store TestAppTokenNamesItsApp 0.01
+github.com/nebari-dev/javo/internal/store TestApprovalRequestIsStoredAndAuditedAsTheAppsOwner 0.01
+github.com/nebari-dev/javo/internal/store TestAppsPastTheCapAreRefusedAndOthersAreNotCounted 0.02
+github.com/nebari-dev/javo/internal/store TestAuditExportAnswersWithoutALeaseRow 0
+github.com/nebari-dev/javo/internal/store TestAuditExportDiscardWaitingBefore 0
+github.com/nebari-dev/javo/internal/store TestAuditExportLease 0
+github.com/nebari-dev/javo/internal/store TestAuditExportLeaseRace 0.02
+github.com/nebari-dev/javo/internal/store TestAuditExportQueriesUseThePartialIndexes 0
+github.com/nebari-dev/javo/internal/store TestAuditExportRetryAndDiscard 0
+github.com/nebari-dev/javo/internal/store TestAuditExportSentAndSetAside 0
+github.com/nebari-dev/javo/internal/store TestAuditExportSentIsOneStatement 0.05
+github.com/nebari-dev/javo/internal/store TestAuditExportSetAsideList 0.02
+github.com/nebari-dev/javo/internal/store TestAuditExportStats 0.01
+github.com/nebari-dev/javo/internal/store TestAuditExportSwitch 0
+github.com/nebari-dev/javo/internal/store TestAuditExportSwitchBacklog 0.01
+github.com/nebari-dev/javo/internal/store TestAuditExportSwitchChangesNoOtherRow 0
+github.com/nebari-dev/javo/internal/store TestAuditExportSwitchReplicas 0
+github.com/nebari-dev/javo/internal/store TestAuditExportSwitchUnchangedWritesNothing 0
+github.com/nebari-dev/javo/internal/store TestAuditExportWaitingBefore 0
+github.com/nebari-dev/javo/internal/store TestAuditNamesTheActorAndHowTheyActed 0.01
+github.com/nebari-dev/javo/internal/store TestAuditPageComparesTimesFinerThanAMillisecond 0.03
+github.com/nebari-dev/javo/internal/store TestAuditPageIsNotMovedByEventsWrittenBetweenPages 0.2
+github.com/nebari-dev/javo/internal/store TestAuditPageReturnsEveryMatchOnceNewestFirst 0.2
+github.com/nebari-dev/javo/internal/store TestAuditPageReturnsWholeEvents 0.01
+github.com/nebari-dev/javo/internal/store TestAuditRecordsDeniedActions 0.01
+github.com/nebari-dev/javo/internal/store TestAuditTellsApartSameNamedAppsOfDifferentOwners 0.02
+github.com/nebari-dev/javo/internal/store TestBackupAfterHandOffHoldsNoToken 0.17
+github.com/nebari-dev/javo/internal/store TestBackupAtAnyNameHoldsNoOfflineToken 0
+github.com/nebari-dev/javo/internal/store TestBackupFromBeforeTheTokenTables 0.09
+github.com/nebari-dev/javo/internal/store TestBackupHoldsNoOfflineToken 0.57
+github.com/nebari-dev/javo/internal/store TestBackupPlanRejectsABadSchedule 0.02
+github.com/nebari-dev/javo/internal/store TestBackupRemovesStalePartials 0.57
+github.com/nebari-dev/javo/internal/store TestBackupRetention 0
+github.com/nebari-dev/javo/internal/store TestBackupThatCannotBeEmptiedIsNotWritten 0.37
+github.com/nebari-dev/javo/internal/store TestBackupThatFailsBeforeWritingReleasesItsName 0
+github.com/nebari-dev/javo/internal/store TestBackupUnderWriteLoad 0.34
+github.com/nebari-dev/javo/internal/store TestBindingsResolveOnlyTheAppOwnersSecrets 0.01
+github.com/nebari-dev/javo/internal/store TestBulkTokenRevocationsNameTheirObject 0
+github.com/nebari-dev/javo/internal/store TestBundleOfAnotherWorkloadIsLeftAlone 0.01
+github.com/nebari-dev/javo/internal/store TestBundlePutGetReplaceDelete 0.02
+github.com/nebari-dev/javo/internal/store TestBundleResealLosesToANewerBundle 0.01
+github.com/nebari-dev/javo/internal/store TestByIDFindsThePersonTheChangeNamed 0.02
+github.com/nebari-dev/javo/internal/store TestByLoginAndBySubject 0.01
+github.com/nebari-dev/javo/internal/store TestChangeAfterCommit 0.11
+github.com/nebari-dev/javo/internal/store TestCheckNoOfflineTokens 0
+github.com/nebari-dev/javo/internal/store TestCheckNoOfflineTokensAtARelativePath 0.29
+github.com/nebari-dev/javo/internal/store TestCheckNoOfflineTokensAtAnyName 0
+github.com/nebari-dev/javo/internal/store TestCheckNoOfflineTokensReadsOnlyTheMainFile 0
+github.com/nebari-dev/javo/internal/store TestConcurrentBackupsKeepEachOthersPartial 0.46
+github.com/nebari-dev/javo/internal/store TestConcurrentCreatesDoNotPassTheCap 0.02
+github.com/nebari-dev/javo/internal/store TestConcurrentMigrateOneWins 0.26
+github.com/nebari-dev/javo/internal/store TestConnectorAuthServerIsPinnedOnce 0.03
+github.com/nebari-dev/javo/internal/store TestConnectorConnectionPutNeedsTheSignInsConfiguration 0.04
+github.com/nebari-dev/javo/internal/store TestConnectorConnectionRefreshClaimAndTokens 0.02
+github.com/nebari-dev/javo/internal/store TestConnectorConnectionWritesAreAuditedWithoutTokens 0.03
+github.com/nebari-dev/javo/internal/store TestConnectorConnectionsDeleteForSubject 0.04
+github.com/nebari-dev/javo/internal/store TestConnectorConnectionsForAccount 0.06
+github.com/nebari-dev/javo/internal/store TestConnectorConnectionsHaveAPerson 0.03
+github.com/nebari-dev/javo/internal/store TestConnectorConnectionsPutGetListDelete 0.04
+github.com/nebari-dev/javo/internal/store TestConnectorOAuthStatesAreSingleUse 0.02
+github.com/nebari-dev/javo/internal/store TestConnectorWritesAreAuditedWithFieldNamesOnly 0.05
+github.com/nebari-dev/javo/internal/store TestConnectorsCreateGetListUpdateDelete 0.03
+github.com/nebari-dev/javo/internal/store TestCreateAppRejectsInvalidAndDuplicate 0.01
+github.com/nebari-dev/javo/internal/store TestCreateAppWithSecretsIsOneTransaction 0.02
+github.com/nebari-dev/javo/internal/store TestCreateFromRepoStoresAppAndTokenTogether 0.03
+github.com/nebari-dev/javo/internal/store TestCreateFromRepoStoresTheWebhookWithTheApp 0.02
+github.com/nebari-dev/javo/internal/store TestCreateJobWithSecretsIsOneTransaction 0.01
+github.com/nebari-dev/javo/internal/store TestCreateSecretSealsForTheNewRowAndListsWithoutValues 0.02
+github.com/nebari-dev/javo/internal/store TestCreateWithConnectors 0
+github.com/nebari-dev/javo/internal/store TestDecidedListsTheOwnersPlansDecidedSinceTheCutoff 0.03
+github.com/nebari-dev/javo/internal/store TestDeleteForIsAudited 0.02
+github.com/nebari-dev/javo/internal/store TestDeleteForOwnerRemovesOnlyTheirSecrets 0.01
+github.com/nebari-dev/javo/internal/store TestDeleteForPersonEndsEverySession 0.02
+github.com/nebari-dev/javo/internal/store TestDeleteForRemovesOnlyThatPersonsTokens 0.03
+github.com/nebari-dev/javo/internal/store TestDeleteHomesOfAnOwner 0.03
+github.com/nebari-dev/javo/internal/store TestDeletingASecretAJobUsesIsRefused 0.02
+github.com/nebari-dev/javo/internal/store TestDeletingASecretAnAppUsesIsRefused 0.02
+github.com/nebari-dev/javo/internal/store TestDeletingAnAppEndsItsTokens 0.03
+github.com/nebari-dev/javo/internal/store TestDeletingTheJobWithdrawsItsQuestions 0.02
+github.com/nebari-dev/javo/internal/store TestDeviceLoginIsDecidedAndSpentOnce 0.01
+github.com/nebari-dev/javo/internal/store TestDraftsAreNumberedOnce 0.01
+github.com/nebari-dev/javo/internal/store TestDropConnectors 0
+github.com/nebari-dev/javo/internal/store TestDueQuestionsGoOverdueAndWake 0.01
+github.com/nebari-dev/javo/internal/store TestEditorsAreKeptAndAudited 0.02
+github.com/nebari-dev/javo/internal/store TestEditorsRefused 0.01
+github.com/nebari-dev/javo/internal/store TestEnsureAllocatesUniqueUIDs 0.23
+github.com/nebari-dev/javo/internal/store TestEnsureFailsWhenRangeIsUsedUp 0.02
+github.com/nebari-dev/javo/internal/store TestEnsureGroupAllocatesStableUniqueGIDs 0.05
+github.com/nebari-dev/javo/internal/store TestEnsureHomeOncePerOwner 0.01
+github.com/nebari-dev/javo/internal/store TestEnsureKeepsNameAndUIDAndRefreshesLogin 0.02
+github.com/nebari-dev/javo/internal/store TestEnsureKeepsTheProviderRolesSnapshot 0.02
+github.com/nebari-dev/javo/internal/store TestEnsureSamePersonConcurrentlyCreatesOne 0.09
+github.com/nebari-dev/javo/internal/store TestEnsureSeparatesIssuers 0.01
+github.com/nebari-dev/javo/internal/store TestEnsureSkipsUIDsAlreadyInUse 0.03
+github.com/nebari-dev/javo/internal/store TestEnsureTruncatesTheGroupsSnapshot 0.02
+github.com/nebari-dev/javo/internal/store TestEnsureWithoutRangeAllocatesNoUID 0.02
+github.com/nebari-dev/javo/internal/store TestEnvironmentFilesMustMatchTheDigestTheSpecNames 0.01
+github.com/nebari-dev/javo/internal/store TestFactsKeepTheLatestValue 0.02
+github.com/nebari-dev/javo/internal/store TestFailedAuditRollsBackTheWrite 0.66
+github.com/nebari-dev/javo/internal/store TestFailedWriteLeavesNoAuditRowAndNoChange 0.26
+github.com/nebari-dev/javo/internal/store TestFingerprintsFollowTheKeyAndTheValue 0.02
+github.com/nebari-dev/javo/internal/store TestGapReportsAddFileCapsAndDropsStaleWaitingFiles 0.02
+github.com/nebari-dev/javo/internal/store TestGapReportsCreateGetAndListTheReportersOwnNewestFirst 0.02
+github.com/nebari-dev/javo/internal/store TestGapReportsCreateRefusesOverTheReportersLimit 0.02
+github.com/nebari-dev/javo/internal/store TestGapReportsDeleteClosed 0.02
+github.com/nebari-dev/javo/internal/store TestGapReportsDeleteForTakesTheReportersFiles 0.01
+github.com/nebari-dev/javo/internal/store TestGapReportsKeepTheirChats 0.03
+github.com/nebari-dev/javo/internal/store TestGapReportsKeepTheirIssuesUpdates 0.02
+github.com/nebari-dev/javo/internal/store TestGapReportsRecordTakesAnEditedComment 0.04
+github.com/nebari-dev/javo/internal/store TestGapReportsTakeTheReportersWaitingFiles 0.01
+github.com/nebari-dev/javo/internal/store TestGapReportsToAnnounce 0.03
+github.com/nebari-dev/javo/internal/store TestGapReportsToFileAsIssues 0.01
+github.com/nebari-dev/javo/internal/store TestGitTokenFromASecret 0.51
+github.com/nebari-dev/javo/internal/store TestGrantRefusesAMissingOrDeletedJob 0
+github.com/nebari-dev/javo/internal/store TestGrantRefusesAStaleVersion 0
+github.com/nebari-dev/javo/internal/store TestGrantRefusesInvalidConnectors 0
+github.com/nebari-dev/javo/internal/store TestGrantSetsTheRunsDigest 0
+github.com/nebari-dev/javo/internal/store TestGrantWritesSpecAndConnectorsTogether 0
+github.com/nebari-dev/javo/internal/store TestGroupsEnsureSkipsGIDsAlreadyInUse 0.01
+github.com/nebari-dev/javo/internal/store TestHandedOffClearsOnlyTheGenerationItWasGiven 0.02
+github.com/nebari-dev/javo/internal/store TestHoldAllHoldsLiveApps 0.02
+github.com/nebari-dev/javo/internal/store TestHomeLayoutWritesAreAudited 0.03
+github.com/nebari-dev/javo/internal/store TestHomeLayouts 0
+github.com/nebari-dev/javo/internal/store TestHomeWritesAreAnnounced 0.14
+github.com/nebari-dev/javo/internal/store TestHomesByOwner 0.02
+github.com/nebari-dev/javo/internal/store TestIDsListsEveryPerson 0.01
+github.com/nebari-dev/javo/internal/store TestJobBindingsResolveOnlyTheJobOwnersSecrets 0.01
+github.com/nebari-dev/javo/internal/store TestJobReview 0
+github.com/nebari-dev/javo/internal/store TestJobRoundTripAndSpecUpdate 0.02
+github.com/nebari-dev/javo/internal/store TestJobSetStatusKeepsSpec 0.02
+github.com/nebari-dev/javo/internal/store TestJobSizeRoundTrip 0.02
+github.com/nebari-dev/javo/internal/store TestJobsPastTheCapAreRefused 0.03
+github.com/nebari-dev/javo/internal/store TestKeysetIsWrittenOnce 0.01
+github.com/nebari-dev/javo/internal/store TestLeaseClockIsTheDatabaseNowInMillis 0.01
+github.com/nebari-dev/javo/internal/store TestListBackupsNewestFirst 0
+github.com/nebari-dev/javo/internal/store TestListOwnerNewestFirstWithoutDeleted 0.01
+github.com/nebari-dev/javo/internal/store TestListSharedByGroup 0.02
+github.com/nebari-dev/javo/internal/store TestListSharedFindsEditings 0.01
+github.com/nebari-dev/javo/internal/store TestListSharedIncludesAppsOpenToEveryone 0.02
+github.com/nebari-dev/javo/internal/store TestListsHidePreviewRowsUnlessAsked 0.01
+github.com/nebari-dev/javo/internal/store TestLocalAccounts 0.02
+github.com/nebari-dev/javo/internal/store TestMadeByAfterGrantFollowsTheExistingRule 0
+github.com/nebari-dev/javo/internal/store TestMadeByKeptThroughGrant 0
+github.com/nebari-dev/javo/internal/store TestMarkDeletedOnAParentMarksItsPreviewsInTheSameTransaction 0.24
+github.com/nebari-dev/javo/internal/store TestMetaRoundTrip 0.06
+github.com/nebari-dev/javo/internal/store TestMigrateTwiceIsNoop 0.04
+github.com/nebari-dev/javo/internal/store TestMigration00029 0.06
+github.com/nebari-dev/javo/internal/store TestMigrationBlanksThePathsOfFileRows 0.19
+github.com/nebari-dev/javo/internal/store TestMutatePersonRunsTheWrite 0
+github.com/nebari-dev/javo/internal/store TestNebiTokenPutGetReplace 0.34
+github.com/nebari-dev/javo/internal/store TestNewAuditRowsWaitWhoeverWroteThem 0
+github.com/nebari-dev/javo/internal/store TestNewValueAnnouncesTheJobsThatUseIt 0.3
+github.com/nebari-dev/javo/internal/store TestNewValueMovesTheVersionAndAnnouncesTheAppsThatUseIt 0.29
+github.com/nebari-dev/javo/internal/store TestNoEditorsNobodyPublishes 0.01
+github.com/nebari-dev/javo/internal/store TestNoLimitsSetMeansNoCap 0.02
+github.com/nebari-dev/javo/internal/store TestNoteActivityKeepsTheLatest 0.03
+github.com/nebari-dev/javo/internal/store TestOfflineTokensAddRevokingBesideTheSameGen 0.01
+github.com/nebari-dev/javo/internal/store TestOfflineTokensBlock 0
+github.com/nebari-dev/javo/internal/store TestOfflineTokensBlockedIsPerPerson 0.01
+github.com/nebari-dev/javo/internal/store TestOfflineTokensConcurrentMarkRevokingMovesOnce 0.11
+github.com/nebari-dev/javo/internal/store TestOfflineTokensConcurrentPutsLeaveOneRow 0.02
+github.com/nebari-dev/javo/internal/store TestOfflineTokensDelete 0
+github.com/nebari-dev/javo/internal/store TestOfflineTokensDeleteGen 0
+github.com/nebari-dev/javo/internal/store TestOfflineTokensDeleteRevoking 0
+github.com/nebari-dev/javo/internal/store TestOfflineTokensLease 0
+github.com/nebari-dev/javo/internal/store TestOfflineTokensLeaseIsTheDatabaseNowPlusTheLength 0
+github.com/nebari-dev/javo/internal/store TestOfflineTokensListAndExpired 0.02
+github.com/nebari-dev/javo/internal/store TestOfflineTokensMarkRevoking 0
+github.com/nebari-dev/javo/internal/store TestOfflineTokensMarkRevokingFailingPartWayChangesNothing 0.01
+github.com/nebari-dev/javo/internal/store TestOfflineTokensMarkRevokingRacingPutNeverLosesTheNewToken 0.16
+github.com/nebari-dev/javo/internal/store TestOfflineTokensPutAfterMarkRevokingKeepsTheWaitingRow 0.01
+github.com/nebari-dev/javo/internal/store TestOfflineTokensPutForABlockedPerson 0.01
+github.com/nebari-dev/javo/internal/store TestOfflineTokensPutStoresTheValueGiven 0.01
+github.com/nebari-dev/javo/internal/store TestOfflineTokensRecollectAfterDeleteHasNewRevAndGen 0.02
+github.com/nebari-dev/javo/internal/store TestOfflineTokensReleaseAfterAMoveDoesNothing 0.01
+github.com/nebari-dev/javo/internal/store TestOfflineTokensReleaseAndRotateClearTheLease 0
+github.com/nebari-dev/javo/internal/store TestOfflineTokensRevokingAnswersOnlyWaitingRows 0.01
+github.com/nebari-dev/javo/internal/store TestOfflineTokensRotate 0
+github.com/nebari-dev/javo/internal/store TestOfflineTokensRotateClearsTheLease 0.01
+github.com/nebari-dev/javo/internal/store TestOfflineTokensUnblock 0
+github.com/nebari-dev/javo/internal/store TestOneQuerySetRunsOnBothEngines 0
+github.com/nebari-dev/javo/internal/store TestOneSlackTurnAtATimeUnderARace 0.03
+github.com/nebari-dev/javo/internal/store TestOnlyStoreImportsSQL 0.13
+github.com/nebari-dev/javo/internal/store TestOnlyUISessionsAreAudited 0.01
+github.com/nebari-dev/javo/internal/store TestOpenDBUnknownEngine 0
+github.com/nebari-dev/javo/internal/store TestOpenMigratesEmpty 0.23
+github.com/nebari-dev/javo/internal/store TestOpenUnknownEngine 0
+github.com/nebari-dev/javo/internal/store TestPastExpiryListsPendingRequestsOnly 0.01
+github.com/nebari-dev/javo/internal/store TestPendingAndNewestOrder 0.01
+github.com/nebari-dev/javo/internal/store TestPendingListsOnlyTheOwnersUndecidedPlans 0.01
+github.com/nebari-dev/javo/internal/store TestPendingPlansPastTheCapAreRefused 0.02
+github.com/nebari-dev/javo/internal/store TestPendingRequestsPerAppAreCapped 0.03
+github.com/nebari-dev/javo/internal/store TestPendingResolvesIdentifiers 0
+github.com/nebari-dev/javo/internal/store TestPersonLockKeyIsStable 0
+github.com/nebari-dev/javo/internal/store TestPersonModelsDelete 0.02
+github.com/nebari-dev/javo/internal/store TestPersonModelsMissingIsNotFound 0.01
+github.com/nebari-dev/javo/internal/store TestPersonModelsPutGet 0
+github.com/nebari-dev/javo/internal/store TestPersonalTokensPastTheCapAreRefused 0.06
+github.com/nebari-dev/javo/internal/store TestPlaceholdersFirstAppearInAscendingOrder 0.01
+github.com/nebari-dev/javo/internal/store TestPlanDecisionIsAuditedWithItsSource 0.01
+github.com/nebari-dev/javo/internal/store TestPlanIsDecidedOnceUnderRace 0.01
+github.com/nebari-dev/javo/internal/store TestPreviewsPastTheOwnersCapAreRefused 0.05
+github.com/nebari-dev/javo/internal/store TestPruneRunsAnnouncesTheJob 0.38
+github.com/nebari-dev/javo/internal/store TestPruneRunsIsAudited 0.02
+github.com/nebari-dev/javo/internal/store TestPruneRunsKeepsNewest 0.04
+github.com/nebari-dev/javo/internal/store TestPruneRunsKeepsRunsOfLiveJobs 0.03
+github.com/nebari-dev/javo/internal/store TestPruneRunsOrdersByRunTimeNotInsertOrder 0.02
+github.com/nebari-dev/javo/internal/store TestPurgeJobRemovesRuns 0.03
+github.com/nebari-dev/javo/internal/store TestPurgeNeedsMarkedDeleted 0.02
+github.com/nebari-dev/javo/internal/store TestPurgedAppTakesItsBindings 0.02
+github.com/nebari-dev/javo/internal/store TestPurgingTheAppRemovesItsTokenRow 0.02
+github.com/nebari-dev/javo/internal/store TestPurgingTheParentRemovesItsPreviewTables 0.02
+github.com/nebari-dev/javo/internal/store TestPutAuditsAsTheController 0.01
+github.com/nebari-dev/javo/internal/store TestPutKeepsOneRowPerPullRequestAndBumpsOnANewSHA 0.27
+github.com/nebari-dev/javo/internal/store TestPutRacingTheParentsDeletionLeavesNoLivePreview 0.11
+github.com/nebari-dev/javo/internal/store TestPutRefusesARowWithoutAParent 0.02
+github.com/nebari-dev/javo/internal/store TestQueriesAvoidPostgresOnlySyntax 0.03
+github.com/nebari-dev/javo/internal/store TestReadBackupLeavesTheFileAlone 0.44
+github.com/nebari-dev/javo/internal/store TestReadOnlyRejectsWrites 0.14
+github.com/nebari-dev/javo/internal/store TestRecordRunAgainKeepsNotifiedTimeOutputsAndTimes 0.03
+github.com/nebari-dev/javo/internal/store TestRecordRunCreatesScheduledRun 0.02
+github.com/nebari-dev/javo/internal/store TestRecordRunTwiceForTheSameHandleKeepsOneRun 0.03
+github.com/nebari-dev/javo/internal/store TestRecordSyncIsNotAnnouncedAndIsBounded 0.31
+github.com/nebari-dev/javo/internal/store TestRedeemUsesATicketOnce 0.01
+github.com/nebari-dev/javo/internal/store TestRefuseRunKeepsTwentyWhenWrittenAtOnce 0.1
+github.com/nebari-dev/javo/internal/store TestReleaseStaggersAppsThatWereRunning 0.03
+github.com/nebari-dev/javo/internal/store TestReleaseStoppedStopsEverything 0.02
+github.com/nebari-dev/javo/internal/store TestRemoveMarksOnlyPreviewRows 0.01
+github.com/nebari-dev/javo/internal/store TestRemoveThenSetNeverReusesAGeneration 0.02
+github.com/nebari-dev/javo/internal/store TestRepoBranchMovesOnlyFromWhatWasSeen 0.01
+github.com/nebari-dev/javo/internal/store TestRepoCloneTokens 0.01
+github.com/nebari-dev/javo/internal/store TestRepoSavesAndLoads 0.02
+github.com/nebari-dev/javo/internal/store TestRepoSizeLimit 0.02
+github.com/nebari-dev/javo/internal/store TestRequestBackupRunMarksEveryHomeAndFolder 0.02
+github.com/nebari-dev/javo/internal/store TestRequestHomeRestoreAudited 0.02
+github.com/nebari-dev/javo/internal/store TestRequestRunAndCancel 0.02
+github.com/nebari-dev/javo/internal/store TestResealKeepsTheVersionAndLosesToANewValue 0.01
+github.com/nebari-dev/javo/internal/store TestRestoreErrorsAfterAHeldStrip 1.17
+github.com/nebari-dev/javo/internal/store TestRestoreFromABackupAtAnyName 0
+github.com/nebari-dev/javo/internal/store TestRestoreFromAPlainCopyBringsNoTokenBack 0
+github.com/nebari-dev/javo/internal/store TestRestoreKeepsNoOfflineTokenAside 0
+github.com/nebari-dev/javo/internal/store TestRestoreRefusesADatabaseWithoutTheJavoSchema 0.18
+github.com/nebari-dev/javo/internal/store TestRestoreRefusesAFileThatIsNotADatabase 0
+github.com/nebari-dev/javo/internal/store TestRestoreRefusesOpenDatabase 0.4
+github.com/nebari-dev/javo/internal/store TestRevokeIsTheOwnersAndAudited 0.02
+github.com/nebari-dev/javo/internal/store TestRevokedAppTokenIsRecordedAndAnnounced 0.33
+github.com/nebari-dev/javo/internal/store TestRoomIsTheCapACreateWouldMeet 0.02
+github.com/nebari-dev/javo/internal/store TestRowsFromBeforeTheMigrationAreNotForExport 0.18
+github.com/nebari-dev/javo/internal/store TestRunCallLogKeepsARunsCallsOldestFirstUpToItsCap 0.07
+github.com/nebari-dev/javo/internal/store TestRunConnectorRowsGoWithTheirRun 0
+github.com/nebari-dev/javo/internal/store TestRunRefusalsAreKeptPerRunAndAttempt 0
+github.com/nebari-dev/javo/internal/store TestRunRequestsAreAnnounced 0.4
+github.com/nebari-dev/javo/internal/store TestRunRequestsPastTheJobAndPersonCapsAreRefused 0.05
+github.com/nebari-dev/javo/internal/store TestRunningAppsPastTheCapAreRefusedOnCreateAndOnStart 0.02
+github.com/nebari-dev/javo/internal/store TestScheduledBackupsAreHandedOn 1.68
+github.com/nebari-dev/javo/internal/store TestScheduledBackupsRunAndPrune 3.77
+github.com/nebari-dev/javo/internal/store TestSealedValuesForAJob 0.02
+github.com/nebari-dev/javo/internal/store TestSealedValuesForAnApp 0.02
+github.com/nebari-dev/javo/internal/store TestSearchMatchesUsernameOrEmailPrefixIgnoringCase 0.03
+github.com/nebari-dev/javo/internal/store TestSessionCascade 0.01
+github.com/nebari-dev/javo/internal/store TestSessionCreateWithUnknownParentFails 0.01
+github.com/nebari-dev/javo/internal/store TestSessionRoundTripAndVersionedUpdate 0.01
+github.com/nebari-dev/javo/internal/store TestSetAndRemoveAnnounceAndNeedAnApp 0.53
+github.com/nebari-dev/javo/internal/store TestSetAppEnvIsOneChange 0.02
+github.com/nebari-dev/javo/internal/store TestSetConditionKeepsNewerPhase 0.02
+github.com/nebari-dev/javo/internal/store TestSetEnvKeepsConnectors 0
+github.com/nebari-dev/javo/internal/store TestSetHomeSizeAudited 0.01
+github.com/nebari-dev/javo/internal/store TestSetJobEnvIsOneChange 0.01
+github.com/nebari-dev/javo/internal/store TestSetStatusKeepsSpec 0.01
+github.com/nebari-dev/javo/internal/store TestSetStatusKeepsStoredNotifiedCondition 0.01
+github.com/nebari-dev/javo/internal/store TestSetStatusOpensAndClosesUsageIntervals 0.01
+github.com/nebari-dev/javo/internal/store TestSharedFolders 0.18
+github.com/nebari-dev/javo/internal/store TestSlackEventsAreSeenOnce 0.02
+github.com/nebari-dev/javo/internal/store TestSlackEventsMoveAndWait 0.01
+github.com/nebari-dev/javo/internal/store TestSlackEventsTakeTurns 0.01
+github.com/nebari-dev/javo/internal/store TestSlackTurnsOfOneSenderUnderARace 0.11
+github.com/nebari-dev/javo/internal/store TestStateIsBounded 0.14
+github.com/nebari-dev/javo/internal/store TestStateKeepsJSONPerJobWithRevisions 0.01
+github.com/nebari-dev/javo/internal/store TestStatusWriteIsNotAnnounced 0.4
+github.com/nebari-dev/javo/internal/store TestStopIdleRefusesAChangedApp 0.02
+github.com/nebari-dev/javo/internal/store TestStorageCluster 0.01
+github.com/nebari-dev/javo/internal/store TestStorageRequests 0.15
+github.com/nebari-dev/javo/internal/store TestStorageStatusParts 0.14
+github.com/nebari-dev/javo/internal/store TestStoreTestFailsWithoutPostgres 0
+github.com/nebari-dev/javo/internal/store TestSweepDeletesEndedRequestsOnly 0.01
+github.com/nebari-dev/javo/internal/store TestSweepDeletesExpired 0.01
+github.com/nebari-dev/javo/internal/store TestSweepDeletesOnlyPlansDecidedBeforeTheCutoff 0.02
+github.com/nebari-dev/javo/internal/store TestSweepRemovesExpiredAndTokensOfDeletedApps 0.02
+github.com/nebari-dev/javo/internal/store TestTemplatesBuiltinPutDoesNotOverwriteAdminTemplate 0.02
+github.com/nebari-dev/javo/internal/store TestTemplatesPutCreateOnlyAndMissing 0.02
+github.com/nebari-dev/javo/internal/store TestTemplatesPutCreatesThenUpdatesByVersion 0.04
+github.com/nebari-dev/javo/internal/store TestTemplatesPutRejectsStaleVersion 0.02
+github.com/nebari-dev/javo/internal/store TestTemplatesPutRejectsUnknownSource 0.01
+github.com/nebari-dev/javo/internal/store TestThumbnailRefusedForMissingOrDeletedApp 0.02
+github.com/nebari-dev/javo/internal/store TestThumbnailSetGetReplaceRemove 0.02
+github.com/nebari-dev/javo/internal/store TestTimeColumnsUseDBTime 0
+github.com/nebari-dev/javo/internal/store TestTokenListIsOwnersNewestFirst 0.02
+github.com/nebari-dev/javo/internal/store TestTokenNeverReachesTheAuditLog 0.02
+github.com/nebari-dev/javo/internal/store TestTokenOfUnknownPersonIsRefused 0.02
+github.com/nebari-dev/javo/internal/store TestTokenRoundTripAndLookupByID 0.01
+github.com/nebari-dev/javo/internal/store TestTouchWritesAtMostOncePerInterval 0.02
+github.com/nebari-dev/javo/internal/store TestTwoBackupsToOneNameLeaveNoToken 0.1
+github.com/nebari-dev/javo/internal/store TestTwoOwnersMayUseTheSameAppName 0.02
+github.com/nebari-dev/javo/internal/store TestTwoOwnersMayUseTheSameJobName 0.02
+github.com/nebari-dev/javo/internal/store TestUnnotifiedFailedRunsListsOnlyFailuresNotYetTold 0.02
+github.com/nebari-dev/javo/internal/store TestUpdateHomeConflict 0.01
+github.com/nebari-dev/javo/internal/store TestUpdateSpecConflict 0.01
+github.com/nebari-dev/javo/internal/store TestUpdateSpecKeepsConnectors 0
+github.com/nebari-dev/javo/internal/store TestUpdateSpecStaleVersionAndCallbackError 0.01
+github.com/nebari-dev/javo/internal/store TestUpgradeEndsSessionsWithTokensInClear 0.2
+github.com/nebari-dev/javo/internal/store TestUpgradeKeepsRunsReadable 0.19
+github.com/nebari-dev/javo/internal/store TestUsageSinceKeepsOverlappingIntervals 0.01
+github.com/nebari-dev/javo/internal/store TestUsageStopClosesOnlyOpenIntervals 0.02
+github.com/nebari-dev/javo/internal/store TestWaitingListsOnlyTheCurrentStepsApprovers 0.01
+github.com/nebari-dev/javo/internal/store TestWebhookHookSecretAndPoke 0.3
+github.com/nebari-dev/javo/internal/store TestWebhookSecretInClearIsSealedOnFirstUse 0.17
+github.com/nebari-dev/javo/internal/store TestWebhookSecretIsSealedAtRest 0.18
+github.com/nebari-dev/javo/internal/store TestWithdrawnPlansAreNotListedAsDecided 0.02
+github.com/nebari-dev/javo/internal/store TestWorkflowImportKeepsItsSource 0.01
+github.com/nebari-dev/javo/internal/store TestWorkflowImportUnchanged 0.01
+github.com/nebari-dev/javo/internal/store TestWorkflowPublishAddsVersionsAndKeepsEarlierOnes 0.01
+github.com/nebari-dev/javo/internal/store TestWorkflowPublishRefusesTheSameFilesAsTheLatest 0.01
+github.com/nebari-dev/javo/internal/store TestWorkflowPublishRefusesWhatTheCatalogueMayNotHold 0
+github.com/nebari-dev/javo/internal/store TestWorkflowPublishersHaveTheirOwnWorkflows 0.01
+github.com/nebari-dev/javo/internal/store TestWorkflowSourceIsFixed 0.02
+github.com/nebari-dev/javo/internal/store TestWorkflowWithdrawForRemovesOnlyThePublishersWorkflows 0.01
+github.com/nebari-dev/javo/internal/store TestWorkflowWithdrawRemovesItAndItsVersions 0.01
+github.com/nebari-dev/javo/internal/store TestWriteAudited 0.03
+github.com/nebari-dev/javo/internal/store TestWritersWait 0.04
+github.com/nebari-dev/javo/internal/store/dbtime 0.002
+github.com/nebari-dev/javo/internal/store/storetest 0.172
+github.com/nebari-dev/javo/internal/telemetry 0.195
+github.com/nebari-dev/javo/internal/templates 0.48
+github.com/nebari-dev/javo/internal/thumbnail 0.337
+github.com/nebari-dev/javo/internal/transfer 0.079
+github.com/nebari-dev/javo/internal/usage 0.01
+github.com/nebari-dev/javo/internal/workflow 0.05
+github.com/nebari-dev/javo/internal/workflow/gitsrc 1.18
+github.com/nebari-dev/javo/internal/workflow/oci 1.995
+github.com/nebari-dev/javo/internal/workload 0.005
+github.com/nebari-dev/javo/test/branchtag 0.061
+github.com/nebari-dev/javo/test/cacheprune 0.039
+github.com/nebari-dev/javo/test/chartpush 0.077
+github.com/nebari-dev/javo/test/chateval 0.006
+github.com/nebari-dev/javo/test/devenv 0.355
+github.com/nebari-dev/javo/test/dockerfile 0.016
+github.com/nebari-dev/javo/test/e2e/fakegithub 0.316
+github.com/nebari-dev/javo/test/gocachetrim 0.164
+github.com/nebari-dev/javo/test/helm 18.668
+github.com/nebari-dev/javo/test/helm TestAIKeyComesFromItsSecretOnlyWhenAIIsOn 0.47
+github.com/nebari-dev/javo/test/helm TestAnExplicitRulesDirIsWhereTheRulesAreMounted 0.27
+github.com/nebari-dev/javo/test/helm TestAppWritesAreBoundPerNamespace 1.21
+github.com/nebari-dev/javo/test/helm TestAuditExportValuesReachTheConfigFile 0.21
+github.com/nebari-dev/javo/test/helm TestAuditPageValueReachesTheConfigFile 0.43
+github.com/nebari-dev/javo/test/helm TestAuditReadValuesReachTheConfigFile 0.27
+github.com/nebari-dev/javo/test/helm TestBackupJobTemplateComesWithTheBucketForAdminsOnly 0.27
+github.com/nebari-dev/javo/test/helm TestBackupKeepMustBePositive 0.3
+github.com/nebari-dev/javo/test/helm TestBrandingImageTakesOneSource 0.17
+github.com/nebari-dev/javo/test/helm TestBrandingValuesReachTheConfigAndTheGatewaysFiles 0.62
+github.com/nebari-dev/javo/test/helm TestBucketIsConfiguredAndItsSecretsMounted 0.29
+github.com/nebari-dev/javo/test/helm TestBucketIsOffByDefault 0.08
+github.com/nebari-dev/javo/test/helm TestBucketNeedsItsKey 0.15
+github.com/nebari-dev/javo/test/helm TestBucketPasswordFromAnExistingSecret 0.36
+github.com/nebari-dev/javo/test/helm TestBuiltInTemplatesAreMountedWhereTheGatewayReadsThem 0.02
+github.com/nebari-dev/javo/test/helm TestCNPGDisruptionBudgetNeedsASecondInstance 0.54
+github.com/nebari-dev/javo/test/helm TestCNPGIsAskedForAndAlone 0.49
+github.com/nebari-dev/javo/test/helm TestCNPGMakesTheDatabaseTheComponentsUse 0.31
+github.com/nebari-dev/javo/test/helm TestChangingSizesRollsThePods 1.09
+github.com/nebari-dev/javo/test/helm TestChartNeedsAnImage 0.09
+github.com/nebari-dev/javo/test/helm TestChartRBACMatchesMarkers 1.86
+github.com/nebari-dev/javo/test/helm TestCloneImageReachesTheConfigFile 0.25
+github.com/nebari-dev/javo/test/helm TestComponentsCannotMintServiceAccountTokens 0.08
+github.com/nebari-dev/javo/test/helm TestConfigIsMountedAndRollsTheDeployments 0.52
+github.com/nebari-dev/javo/test/helm TestConfigValuesReachTheConfigFile 0.23
+github.com/nebari-dev/javo/test/helm TestConnectorRulesFromAnExistingConfigMap 0.32
+github.com/nebari-dev/javo/test/helm TestConnectorsNeedOneSourceOfRules 0.22
+github.com/nebari-dev/javo/test/helm TestConnectorsOffRenderNoRules 0.49
+github.com/nebari-dev/javo/test/helm TestContainerImagesValues 0.36
+github.com/nebari-dev/javo/test/helm TestControllerAdmissionPoliciesNeedTheAPI 3.55
+github.com/nebari-dev/javo/test/helm TestControllerBindsAppRolesOnlyToTheChartsAccounts 0.05
+github.com/nebari-dev/javo/test/helm TestControllerBindsOnlyItsAppRolesInManagedNamespaces 0.07
+github.com/nebari-dev/javo/test/helm TestControllerCanReadTheSecretsKey 0.03
+github.com/nebari-dev/javo/test/helm TestControllerCannotListSecretsInReleaseNamespace 0.05
+github.com/nebari-dev/javo/test/helm TestControllerCreatesOnlyRestrictedJavoNamespaces 0.07
+github.com/nebari-dev/javo/test/helm TestControllerIsToldToKeepNetworkPolicies 0.01
+github.com/nebari-dev/javo/test/helm TestControllerPatchesOnlyJavoKeysOnItsNamespaces 0
+github.com/nebari-dev/javo/test/helm TestControllerReadsTheNotificationsSecretOnlyWhenOn 0.21
+github.com/nebari-dev/javo/test/helm TestCustomSizesReachTheSizesFile 0.62
+github.com/nebari-dev/javo/test/helm TestDatabaseIsBackedUpNightlyByDefault 0.07
+github.com/nebari-dev/javo/test/helm TestDefaultRenderHasNoBrandingFiles 0.04
+github.com/nebari-dev/javo/test/helm TestDefaultRenderInstallsBuiltInTemplatesWithBaseURLIntact 0.01
+github.com/nebari-dev/javo/test/helm TestDefaultRenderIsALoadableConfig 0.02
+github.com/nebari-dev/javo/test/helm TestDefaultSizesReachControllerAndGateway 0.19
+github.com/nebari-dev/javo/test/helm TestDevEditingOverlayIsALoadableConfig 2.6
+github.com/nebari-dev/javo/test/helm TestDisablingNetworkPolicyNeedsAcknowledgement 0.11
+github.com/nebari-dev/javo/test/helm TestEgressValuesReachTheController 0.68
+github.com/nebari-dev/javo/test/helm TestEmptyScheduleTurnsBackupsOff 0.54
+github.com/nebari-dev/javo/test/helm TestExampleNotificationConfigSendsAFailedRun 0.13
+github.com/nebari-dev/javo/test/helm TestFingerprintKeyIsMadeByTheComponentsNotTheChart 0.37
+github.com/nebari-dev/javo/test/helm TestGapReportsRepositoryNeedsItsSecret 0.11
+github.com/nebari-dev/javo/test/helm TestGapReportsSecretReachesOnlyTheController 0.39
+github.com/nebari-dev/javo/test/helm TestGapReportsSlackTokenComesFromTheSecret 0.24
+github.com/nebari-dev/javo/test/helm TestGatewayCreatesOnlyFilePods 5.17
+github.com/nebari-dev/javo/test/helm TestGatewayRBACHasNoWrites 0.47
+github.com/nebari-dev/javo/test/helm TestHostAndOIDCValuesAreTemplates 0.34
+github.com/nebari-dev/javo/test/helm TestImagePullSecretsReachEveryPodAndTheController 0.38
+github.com/nebari-dev/javo/test/helm TestIngressRoutesTheAppsHostOrTheWildcardAppsDomain 0.85
+github.com/nebari-dev/javo/test/helm TestInlineConnectorRulesAreMountedWhereTheConfigSays 0.68
+github.com/nebari-dev/javo/test/helm TestJobConnectorPlansAreOffUnlessTurnedOn 0
+github.com/nebari-dev/javo/test/helm TestMemoryConfigReachesTheConfigFile 0.17
+github.com/nebari-dev/javo/test/helm TestMirrorReachesTheController 0
+github.com/nebari-dev/javo/test/helm TestNoCustomResourcesAreRendered 0.03
+github.com/nebari-dev/javo/test/helm TestNoImagePullSecretsByDefault 0.66
+github.com/nebari-dev/javo/test/helm TestNoRoleChangesSecretsInReleaseNamespace 0.01
+github.com/nebari-dev/javo/test/helm TestNoRoleCreatesPodsInReleaseNamespace 0.01
+github.com/nebari-dev/javo/test/helm TestNodeEnvironmentsReachTheController 0
+github.com/nebari-dev/javo/test/helm TestNotificationsOffByDefault 0
+github.com/nebari-dev/javo/test/helm TestOIDCClientSecretIsMountedFromASecret 0.43
+github.com/nebari-dev/javo/test/helm TestOIDCNeedsTheUIHost 0.12
+github.com/nebari-dev/javo/test/helm TestPostgresBackupClaimIsMadeByTheControllerNotTheRelease 0.37
+github.com/nebari-dev/javo/test/helm TestPostgresBackupCronJobCopiesTheDumpToTheBucket 0.34
+github.com/nebari-dev/javo/test/helm TestPostgresBackupsAreACronJobWithThePinnedImage 0.29
+github.com/nebari-dev/javo/test/helm TestPostgresBackupsHoldNoOfflineToken 0
+github.com/nebari-dev/javo/test/helm TestPostgresBackupsToABucketUseScratchSpace 0.07
+github.com/nebari-dev/javo/test/helm TestPostgresGatewayAnswersWhileItIsTakenOutOfTheService 0.01
+github.com/nebari-dev/javo/test/helm TestPostgresNeedsItsConnectionSecret 0.34
+github.com/nebari-dev/javo/test/helm TestPostgresRendersTwoDeploymentsAndNoClaim 0.31
+github.com/nebari-dev/javo/test/helm TestPreviewSettingsReachTheConfigFile 0.31
+github.com/nebari-dev/javo/test/helm TestPublicHostDefaultsToTheUIHost 1.16
+github.com/nebari-dev/javo/test/helm TestReleaseNamespaceAdmitsTheGatewayAndHealthPortsOnly 0.86
+github.com/nebari-dev/javo/test/helm TestReleasedChartPullsTheImageByDigest 0.67
+github.com/nebari-dev/javo/test/helm TestSQLiteBackupClaimStaysInTheRelease 0.32
+github.com/nebari-dev/javo/test/helm TestSQLiteBackupsRunInTheServerIntoTheirOwnKeptClaim 0.03
+github.com/nebari-dev/javo/test/helm TestSQLiteRefusesMoreThanOneReplica 0.22
+github.com/nebari-dev/javo/test/helm TestSQLiteRendersOneDeploymentWithRecreateAndAKeptClaim 0.03
+github.com/nebari-dev/javo/test/helm TestSecretsKeyFromAnExistingSecret 0.26
+github.com/nebari-dev/javo/test/helm TestSecretsKeyIsMadeByTheControllerNotTheChart 0.04
+github.com/nebari-dev/javo/test/helm TestSessionsKeyIsMadeByTheGatewayNotTheChart 0.33
+github.com/nebari-dev/javo/test/helm TestSetChartReleaseTakesABranchVersion 0.32
+github.com/nebari-dev/javo/test/helm TestSlackSecretsAreMountedFromASecret 1.63
+github.com/nebari-dev/javo/test/helm TestTemplateCanBeDisabledAndItsImageOverridden 0.25
+github.com/nebari-dev/javo/test/helm TestTemplateCanBeGatedByGroupsAndProviderRoles 0.19
+github.com/nebari-dev/javo/test/helm TestTheCollectorReachesEveryJavoContainerOnlyWhenNamed 1.1
+github.com/nebari-dev/javo/test/helm TestTheControllerMayReadOnlyTheMirrorsAuthSecret 0.68
+github.com/nebari-dev/javo/test/helm TestTheExampleNoticeShowsTheReconnectLink 0.18
+github.com/nebari-dev/javo/test/helm TestTheGatewayGetsThePublicHost 0.41
+github.com/nebari-dev/javo/test/helm TestTrustedProxySecretIsMountedForTheGateway 0.5
+github.com/nebari-dev/javo/test/helm TestTwoBucketRendersAreIdentical 0.43
+github.com/nebari-dev/javo/test/helm TestTwoRendersAreIdentical 0.74
+github.com/nebari-dev/javo/test/helm TestUpgradeKeepsSharedPoliciesUntilTheControllerOwnsThem 0.01
+github.com/nebari-dev/javo/test/helm TestUpgradeRunsBeforeTheComponentsStart 0.03
+github.com/nebari-dev/javo/test/helm TestWorkflowsRegistryAccountFromADockerConfigSecret 2.72
+github.com/nebari-dev/javo/test/helm TestWorkflowsRegistryAccountIsMountedWhereTheConfigSays 0.76
+github.com/nebari-dev/javo/test/helm TestWorkflowsRegistryRefusesAnUnknownSecretFormat 2.42
+github.com/nebari-dev/javo/test/helm TestWorkflowsRegistrySecretNeedsARegistry 0.31
+github.com/nebari-dev/javo/test/helm TestWorkflowsRegistryWithoutASecretIsAnonymous 0.36
+github.com/nebari-dev/javo/test/helm TestWorkspaceNamespaceMustNotBeTheReleaseNamespace 0.14
+github.com/nebari-dev/javo/test/helm TestWorkspaceRulesAreNamespacedOnlyInSharedMode 0.72
+github.com/nebari-dev/javo/test/imagetag 2.49
+github.com/nebari-dev/javo/test/releasecheck 0.165
+github.com/nebari-dev/javo/test/shard 5.387
+github.com/nebari-dev/javo/test/shard TestAFailingTestFailsTheShard 0.47
+github.com/nebari-dev/javo/test/shard TestAHeavyPackageIsSplitAndEveryTestRunsOnce 1.43
+github.com/nebari-dev/javo/test/shard TestAPackageMissingFromTheTimingsStillRuns 0.09
+github.com/nebari-dev/javo/test/shard TestAShardRunsOnlyItsPackagesAndReportsTheirTimes 1.97
+github.com/nebari-dev/javo/test/shard TestEveryTestedPackageIsInExactlyOneShard 0.14
+github.com/nebari-dev/javo/test/shard TestShardsAreCutByPackageTime 0.13
+github.com/nebari-dev/javo/test/shard TestVetCoversEveryPackageOnce 1.15
+github.com/nebari-dev/javo/test/workflows 0.019

@@ -1,8 +1,8 @@
 #!/bin/sh
 # Run shard <index> of <count> of the Go test packages in <packages>, so CI
 # can run them as parallel jobs. Each package with test files goes to exactly
-# one shard, whole (its test binary is built once), unless it takes more
-# than half a shard: then it is cut into parts, each running some of its
+# one shard, whole (its test binary is built once), unless it runs longer
+# than half a shard lasts: then it is cut into parts, each running some of its
 # top-level tests by the letter after "Test" (-run '^Test[A-F]', ...; the
 # last part runs every other name, examples and fuzz targets), so each test
 # still runs exactly once and no package is longer than the shards. A package
@@ -65,12 +65,15 @@ plan=$({ printf '%s\n' "$linked"; printf '%s\n' "$untested" | awk 'NF { print $1
     }
   }
   NF == 2 && $2 == "vet" { u[++rows] = $1; wt[rows] = 0.05; re[rows] = "vet"; next }
-  NF == 2 { pk[++np] = $1; pw[np] = $2 * 0.003 + (($1 in w) ? w[$1] : 1); link[np] = $2 * 0.003; total += pw[np] }
+  NF == 2 { pk[++np] = $1; rt[np] = ($1 in w) ? w[$1] : 1; link[np] = $2 * 0.003; pw[np] = link[np] + rt[np]; total += pw[np] }
   END {
-    half = (n > 1) ? total / n / 2 : 0
+    # A shard runs about four packages at a time (the runners have four
+    # cores), so it lasts about a quarter of its weight; a package that runs
+    # longer than half that is cut.
+    half = total / n / 4 / 2
     for (i = 1; i <= np; i++) {
       p = pk[i]
-      if (half == 0 || pw[i] <= half || !(p in tests)) { u[++rows] = p; wt[rows] = pw[i]; re[rows] = ""; continue }
+      if (rt[i] <= half || !(p in tests)) { u[++rows] = p; wt[rows] = pw[i]; re[rows] = ""; continue }
       # Its tests by the character after "Test"; any other name goes last.
       delete gw; nk = 0; sum = 0
       m = split(substr(tests[p], 2), names, " ")
@@ -80,7 +83,7 @@ plan=$({ printf '%s\n' "$linked"; printf '%s\n' "$untested" | awk 'NF { print $1
         gw[c] += tw[p, names[j]]; sum += tw[p, names[j]]
       }
       for (a = 2; a <= nk; a++) { c = keys[a]; for (b = a - 1; b >= 1 && keys[b] > c; b--) keys[b + 1] = keys[b]; keys[b + 1] = c }
-      parts = int(pw[i] / half) + 1
+      parts = int(rt[i] / half) + 1
       if (parts > nk) parts = nk
       acc = 0; chars = ""; seen = ""; made = 0
       for (a = 1; a <= nk; a++) {
@@ -88,13 +91,13 @@ plan=$({ printf '%s\n' "$linked"; printf '%s\n' "$untested" | awk 'NF { print $1
         if (c == "~") continue
         chars = chars c; acc += gw[c]
         if (made < parts - 1 && acc >= sum / parts) {
-          u[++rows] = p; re[rows] = "^Test[" chars "]"; wt[rows] = link[i] + (pw[i] - link[i]) * acc / sum
+          u[++rows] = p; re[rows] = "^Test[" chars "]"; wt[rows] = link[i] + rt[i] * acc / sum
           seen = seen chars; chars = ""; acc = 0; made++
         }
       }
       if (seen == "") { u[++rows] = p; wt[rows] = pw[i]; re[rows] = ""; continue }
       rest = sum; for (a = 1; a <= nk; a++) if (index(seen, keys[a]) && keys[a] != "~") rest -= gw[keys[a]]
-      u[++rows] = p; re[rows] = "^(Test$|Test[^" seen "]|Example|Fuzz)"; wt[rows] = link[i] + (pw[i] - link[i]) * (sum > 0 ? rest / sum : 1)
+      u[++rows] = p; re[rows] = "^(Test$|Test[^" seen "]|Example|Fuzz)"; wt[rows] = link[i] + rt[i] * (sum > 0 ? rest / sum : 1)
     }
     # Heaviest first (ties by import path, then pattern), each to the
     # lightest shard (ties by shard number).
