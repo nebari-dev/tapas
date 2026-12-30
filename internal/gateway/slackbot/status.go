@@ -87,6 +87,58 @@ func (s *status) note(n int) message {
 	return message{text: working, blocks: blocks}
 }
 
+// theNote is the note in a channel of a message being answered there.
+type theNote struct {
+	mu        sync.Mutex
+	ts        string
+	wake      func()
+	stopWaits func()
+}
+
+// now has the note posted without more waiting.
+func (n *theNote) now() { n.wake() }
+
+// posted is the note's ts, "" until it is posted.
+func (n *theNote) posted() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.ts
+}
+
+// stop ends the changes of the note, and its posting: it returns once
+// neither is on its way.
+func (n *theNote) stop() { n.stopWaits() }
+
+// noteOf keeps the note ts of m up to date with s until it is stopped. With
+// ts "" and a wait it posts the note first, after that long or when told to
+// (now).
+func (h *Handler) noteOf(ctx context.Context, m Message, ts string, s *status, wait time.Duration) *theNote {
+	if ts != "" || wait == 0 {
+		return &theNote{ts: ts, wake: func() {}, stopWaits: h.follow(m, ts, s)}
+	}
+	woken, end, ended := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	n := &theNote{wake: sync.OnceFunc(func() { close(woken) }), stopWaits: func() { close(end); <-ended }}
+	go func() {
+		defer close(ended)
+		t := time.NewTimer(wait)
+		defer t.Stop()
+		select {
+		case <-end:
+			return
+		case <-woken:
+		case <-t.C:
+		}
+		ts := h.post(ctx, m, s.note(0))
+		n.mu.Lock()
+		n.ts = ts
+		n.mu.Unlock()
+		stop := h.follow(m, ts, s)
+		<-end
+		stop()
+	}()
+	return n
+}
+
 // follow keeps the note ts of m up to date with s until stop is called,
 // which returns once no change of it is on its way.
 func (h *Handler) follow(m Message, ts string, s *status) (stop func()) {
