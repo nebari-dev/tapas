@@ -31,3 +31,19 @@ When a [workflow](/using/workflows/) asks you something, the app sends you the q
 In a channel the app was invited to, mention it. A question that takes nothing private, such as how the platform works or what the thread says, is answered in the thread, for everyone there. That answer comes from an agent that has nothing of yours: it reads the thread and public GitHub repositories, and cannot open your files, connected accounts, apps, memory or earlier chats. Anything else goes to your own agent, which reads the thread too and answers in your direct messages, so only you see the answer; the thread is told that it did, and why (such as "needs connector access"). **Share in channel** under it, and under each later answer there, posts it in the thread, after asking you once more; files that came with it are not shared. Disconnecting Slack stops it.
 
 Send files the same way: a PDF, a document, a spreadsheet, a picture or a voice clip. Each is saved in your home folder, under the conversation's uploads, as a file you attach in the chat, and your agent opens it there. A voice or video clip goes with Slack's transcript of it, when Slack made one, and you are shown what Slack heard. Mention the app in a thread where someone shared a file and ask about it: your agent gets the thread's files too. A file that cannot be used (too large, for one) is named in a reply with why.
+
+## Apps that use your accounts
+
+When your admin turned it on, an app someone else made can use your connected accounts while you use it. It asks first: its page links you to **Connected accounts**, which shows the app, who made it, and each thing it may do as you, such as "Read with list_issues in GitHub". Nothing happens until you click **Allow**.
+
+When you click **Allow**, you agree to exactly this, and nothing more:
+
+- The app may make the calls listed, and no others, with your own connection to each service, while you are signed in and using it. A call is checked each time: that you can still open the app, that you have not taken it back, and that the list is still the one you read. It never gets your password or the service's token.
+- A call that only reads runs straight away.
+- A call that changes something runs straight away only within the limits listed with it (such as "Only to repository docs"). One with no limits waits for you to approve it, as an agent's change does.
+- Your organization's rules still apply and win: a call they refuse is refused, and one they hold waits for you.
+- Every call is recorded with your name, the app and the tool.
+
+The app can call only as the signed-in person using it, never for a visitor nobody signed in as or for its own background work, and not after you leave: what it gets lasts two minutes and ends when you sign out. When its owner changes what it may do, or the app's code changes, it asks you again. **Apps that use your accounts**, lower on the page, lists each app you allowed: **Take back** stops it at once.
+
+The app shows you a short note with a link when it cannot call: you have not connected the service, you have not agreed yet, or the call is not on its list.

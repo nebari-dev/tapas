@@ -152,6 +152,20 @@ kubectl -n <namespace> logs deploy/javo-gateway | grep slack.secrets_missing   #
 
 Every request to `/slack/events` and `/slack/interactions` must carry Slack's signature made with the signing secret within the last five minutes, or it is refused before it is read. Each event is taken once, also when Slack retries it. Off, both addresses answer 404.
 
+## Apps that call connectors as the person using them
+
+Off by default. When on, a person's coding agent can propose the connector calls their app may make, the owner approves the list in the browser, and each signed-in person who opens the app agrees before its first call as them, with their own connection ([what they agree to](/using/connected-accounts/#apps-that-use-your-accounts)).
+
+```yaml
+connectors:
+  appCalls:
+    enabled: true
+```
+
+It needs apps on a host of their own (`urls.appsHost` or `urls.mode: subdomain`): with apps on the UI's host every call is refused, because a page there could agree for the person. Only an app whose code only its owner writes can have calls (no editors, kept code or previews). A change to what the app runs, a new owner, or a change of a listed tool's mode or a connector's address ends the owner's approval until they approve again.
+
+Your organisation's rules see each such call with `input.app` (`id`, `name`, `owner`, `plan`) and `input.who` the person using the app. A deny refuses it; `require_approval` makes the person approve it. Nobody signed in, a public visitor, or the app's own background work cannot call. Each call is recorded as `connector.call` with the person, the app (`app`, `appName`, `appOwner`, `appPlan`) and the tool; agreeing and taking back are recorded as `app.call_consent.agree` and `app.call_consent.withdraw`.
+
 ## What is recorded
 
 Every call through a connector, every proposed write and every approved one adds a row to the audit log with the person, the agent, the connector, the tool and the outcome. Never the values sent, the answer or a token.
