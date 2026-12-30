@@ -71,7 +71,8 @@ function prefixOf(name: string) {
 
 /** The tools the app offers, as you get them in chat: each name agents call and whether it asks for approval first. */
 export function ToolsCard({ ws }: { ws: Workspace }) {
-  const tools = useAppTools(ws.name, ws.toolsPath, ws.phase)
+  const running = ws.phase === 'Running'
+  const tools = useAppTools(ws.name, ws.toolsPath, running)
   if (!ws.toolsPath) return null
   return (
     <Card className="pad">
@@ -79,7 +80,9 @@ export function ToolsCard({ ws }: { ws: Workspace }) {
         <PartIcon part="connectors" />
         Tools in chat
       </div>
-      {tools.isError ? (
+      {!running ? (
+        <p className="tight muted small">Start the app to see its tools.</p>
+      ) : tools.isError ? (
         <p className="tight muted small">{problemText(tools.error)}</p>
       ) : tools.isPending ? (
         <p className="tight muted small">Asking the app for its tools.</p>

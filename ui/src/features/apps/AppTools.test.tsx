@@ -71,6 +71,13 @@ describe('App page tools', () => {
     expect(await screen.findByText(/Notes is not running/)).toBeTruthy()
   })
 
+  it('asks a stopped app nothing and says to start it', async () => {
+    const api = open({ toolsAvailable: true, toolsPath: '/mcp', phase: 'Stopped' })
+    renderApp('/apps/notes')
+    expect(await screen.findByText('Start the app to see its tools.')).toBeTruthy()
+    expect(api.count('GET', '/api/workspaces/notes/tools')).toBe(0)
+  })
+
   it('shows nothing where apps cannot offer tools', async () => {
     open({ toolsAvailable: false })
     renderApp('/apps/notes')

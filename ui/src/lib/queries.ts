@@ -424,12 +424,12 @@ export function useSetTools(name: string) {
   })
 }
 
-/** The app's tools as the caller gets them in chat, asked of the app again when its path or phase changes. */
-export function useAppTools(name: string, path: string, phase: string) {
+/** The running app's tools as the caller gets them in chat, asked again when its path changes or it starts. */
+export function useAppTools(name: string, path: string, running: boolean) {
   return useQuery({
-    queryKey: [...keys.workspace(name), 'tools', path, phase] as const,
+    queryKey: [...keys.workspace(name), 'tools', path, running] as const,
     queryFn: async () => (await listWorkspaceTools({ path: { name }, throwOnError: true })).data.tools ?? [],
-    enabled: path !== '',
+    enabled: path !== '' && running,
     retry: false,
   })
 }
