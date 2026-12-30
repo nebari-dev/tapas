@@ -77,7 +77,7 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	if !m.goesOn {
 		doing.chat = chatLink
 	}
-	if first := doing.note(0, 0); m.at.Note == "" {
+	if first := doing.note(0); m.at.Note == "" {
 		m.at.Note = h.post(ctx, m, first)
 		h.keep(ctx, m)
 	} else if !m.asked {

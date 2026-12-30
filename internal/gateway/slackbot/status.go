@@ -3,7 +3,6 @@ package slackbot
 import (
 	"context"
 	"log/slog"
-	"strconv"
 	"sync"
 	"time"
 
@@ -31,9 +30,9 @@ var hourglass = [2]string{":hourglass_flowing_sand:", ":hourglass:"}
 // maxDone is how many of the things the agent did before a note shows.
 const maxDone = 3
 
-// status is what the note of a running answer says: how long it has taken
-// and what the agent says it is doing (chat.Step), the last things
-// it said before that, and whether it waits for the person.
+// status is what the note of a running answer says: what the agent says it is doing
+// (chat.Step), the last things it said before that, and whether it waits
+// for the person.
 type status struct {
 	mu      sync.Mutex
 	doing   string
@@ -64,25 +63,14 @@ func (s *status) set(step chat.Step) {
 	s.doing = doing
 }
 
-// noteHead is the note's first line at its nth change: how long the answer
-// has taken.
-func noteHead(n int, took time.Duration) string {
-	head, sep := hourglass[n%2]+" *Working on it*", " · "
-	m, sec := int(took/time.Minute), int(took%time.Minute/time.Second)
-	if m > 0 {
-		head, sep = head+sep+strconv.Itoa(m)+" min", " "
-	}
-	if sec > 0 {
-		head += sep + strconv.Itoa(sec) + " s"
-	}
-	return head
-}
+// noteHead is the note's first line at its nth change.
+func noteHead(n int) string { return hourglass[n%2] + " *Working on it*" }
 
-// note is what the note shows at its nth change, after took.
-func (s *status) note(n int, took time.Duration) message {
+// note is what the note shows at its nth change.
+func (s *status) note(n int) message {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	blocks := []any{map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": noteHead(n, took)}}}
+	blocks := []any{map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": noteHead(n)}}}
 	// A line each: Slack shows a line break in one as a space.
 	for _, d := range s.done {
 		blocks = append(blocks, footnote(plain("• "+d)))
@@ -111,7 +99,6 @@ func (h *Handler) follow(m Message, ts string, s *status) (stop func()) {
 		defer close(ended)
 		h.notes.Add(1)
 		defer h.notes.Add(-1)
-		start := time.Now()
 		tick := time.NewTicker(h.c.StatusEvery)
 		defer tick.Stop()
 		n := 0
@@ -127,7 +114,7 @@ func (h *Handler) follow(m Message, ts string, s *status) (stop func()) {
 			n++
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			// Tried once: the next change says it all again.
-			if err := h.api.once(ctx, keys.token, "chat.update", updateArgs(m.Channel, ts, s.note(n, time.Since(start))), nil); err != nil {
+			if err := h.api.once(ctx, keys.token, "chat.update", updateArgs(m.Channel, ts, s.note(n)), nil); err != nil {
 				slog.Warn("slack.status_failed", "channel", m.Channel, "err", err)
 			}
 			cancel()

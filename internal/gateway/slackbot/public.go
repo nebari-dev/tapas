@@ -176,7 +176,7 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 	there := m.open()
 	doing := &status{}
 	if m.at.Note == "" {
-		m.at.Public, m.at.Note = true, h.post(ctx, there, doing.note(0, 0))
+		m.at.Public, m.at.Note = true, h.post(ctx, there, doing.note(0))
 		h.keep(ctx, m)
 	}
 	stop := h.follow(there, m.at.Note, doing)
