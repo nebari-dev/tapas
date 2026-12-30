@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/connectors"
@@ -25,9 +26,9 @@ import (
 // group "team".
 const teamKey = "team-key-1"
 
-// shared is a fixture whose connector, open to "sales", has a shared key
+// sharedFixture is a fixture whose connector, open to "sales", has a shared key
 // for "team" sent in X-Api-Key.
-func shared(t *testing.T) *fixture {
+func sharedFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := newFixture(t, options{vault: true})
 	f.fake.AcceptKey("X-Api-Key", teamKey)
@@ -70,7 +71,7 @@ func lastCall(t *testing.T, db *store.Store) (store.AuditEvent, map[string]any) 
 // and says the shared connection was used.
 func TestTheSharedConnectionServesItsGroupAsEachPerson(t *testing.T) {
 	t.Parallel()
-	f := shared(t)
+	f := sharedFixture(t)
 	bob := person("bob", "sales", "team")
 	if tools := names(f.b.Tools(ctx, bob)); tools["fake__echo"] == nil {
 		t.Fatalf("bob is offered %v", tools)
@@ -112,7 +113,7 @@ func TestTheSharedConnectionServesItsGroupAsEachPerson(t *testing.T) {
 // shared one, and the audit row says which.
 func TestTheOwnConnectionIsUsedUntilTheSharedOneIsChosen(t *testing.T) {
 	t.Parallel()
-	f := shared(t)
+	f := sharedFixture(t)
 	if err := f.vault.Put(ctx, admin, f.conn, "alice", vault.Tokens{Access: bearer}); err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +139,7 @@ func TestTheOwnConnectionIsUsedUntilTheSharedOneIsChosen(t *testing.T) {
 // what one person's connection lists is not what another is offered.
 func TestToolListsAreKeptPerPersonAndConnection(t *testing.T) {
 	t.Parallel()
-	f := shared(t)
+	f := sharedFixture(t)
 	f.b.Tools(ctx, person("bob", "sales", "team"))
 	f.b.Tools(ctx, person("carol", "sales", "team"))
 	if n := f.fake.Lists(); n != 2 {
@@ -163,7 +164,7 @@ func TestToolListsAreKeptPerPersonAndConnection(t *testing.T) {
 // person's calls moved to another connection sends nothing.
 func TestAWriteThroughTheSharedConnectionIsPinnedToIt(t *testing.T) {
 	t.Parallel()
-	f := shared(t)
+	f := sharedFixture(t)
 	if err := f.vault.Put(ctx, admin, f.conn, "alice", vault.Tokens{Access: bearer}); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +220,7 @@ func TestAWriteThroughTheSharedConnectionIsPinnedToIt(t *testing.T) {
 // out with the new key.
 func TestReplacingTheSharedKeyKeepsCallsWorking(t *testing.T) {
 	t.Parallel()
-	f := shared(t)
+	f := sharedFixture(t)
 	bob := person("bob", "sales", "team")
 	call(t, f, bob, "fake__echo", `{}`)
 	f.fake.AcceptKey("X-Api-Key", "team-key-2")
@@ -306,7 +307,7 @@ func TestAJobPlanIsPinnedToTheConnectionItUses(t *testing.T) {
 // calls move to the shared one.
 func TestAJobUsesTheConnectionItWasGranted(t *testing.T) {
 	t.Parallel()
-	f := shared(t)
+	f := sharedFixture(t)
 	if err := f.vault.Put(ctx, admin, f.conn, "alice", vault.Tokens{Access: bearer}); err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +354,7 @@ func TestAJobUsesTheConnectionItWasGranted(t *testing.T) {
 // people of the group: it is masked in the result, as text and as JSON.
 func TestTheSharedKeyIsMaskedInAnswers(t *testing.T) {
 	t.Parallel()
-	f := shared(t)
+	f := sharedFixture(t)
 	f.fake.AddAnswer("echo", `{"whoami":"key `+teamKey+`","escaped":"`+strings.ReplaceAll(teamKey, "-", `\u002d`)+`"}`)
 	res := call(t, f, person("bob", "sales", "team"), "fake__echo", `{}`)
 	got := text(t, res)
@@ -366,10 +367,51 @@ func TestTheSharedKeyIsMaskedInAnswers(t *testing.T) {
 // through the shared account: without their own, it is not connected.
 func TestAPagesReadNeverUsesTheSharedAccount(t *testing.T) {
 	t.Parallel()
-	f := shared(t)
+	f := sharedFixture(t)
 	bob := person("bob", "sales", "team")
 	bob.Token, bob.Client = token.Token{}, ""
 	if r := f.b.Read(ctx, bob, "fake__echo", json.RawMessage(`{}`)); r.Outcome != broker.ReadNotConnected || len(f.fake.Calls()) != 0 {
 		t.Fatalf("read %v, calls %d", r.Outcome, len(f.fake.Calls()))
 	}
+}
+
+// A change through the shared account reaches everyone who shares it, so
+// it is never made at once as one that reaches only the person: an event
+// only "they" are in is in the shared calendar.
+func TestAChangeThroughTheSharedAccountIsNeverMadeAtOnce(t *testing.T) {
+	t.Parallel()
+	f := eventsFixture(t, options{vault: true}, soloEvent, nil)
+	cal, err := f.reg.Get(ctx, calID(t, f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.fake.AcceptKey("X-Api-Key", teamKey)
+	if err := f.vault.PutSharedKey(ctx, admin, cal, []string{"team"}, teamKey, "X-Api-Key"); err != nil {
+		t.Fatal(err)
+	}
+	caller := ownAgent(f)
+	caller.Principal.Groups = []string{"sales", "team"}
+	caller.Propose = func(context.Context, actions.Proposal) (connectors.Proposed, error) {
+		return connectors.Proposed{ID: "h-1", ApproveURL: "https://tapas.example.org/approvals/h-1"}, nil
+	}
+	res := call(t, f, caller, "cal__create_event", newEvent)
+	if got := f.made(); res.IsError || len(got) != 0 || !strings.Contains(text(t, res), "awaiting_approval") {
+		t.Fatalf("made %v, answered %+v", got, res)
+	}
+}
+
+// calID is the id of eventsFixture's calendar connector.
+func calID(t *testing.T, f *fixture) string {
+	t.Helper()
+	all, err := f.reg.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range all {
+		if c.Slug == "cal" {
+			return c.ID
+		}
+	}
+	t.Fatal("no cal connector")
+	return ""
 }
