@@ -20,6 +20,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/reasons"
 )
 
 // appModelSetup is what an app with model access needs: the platform
@@ -343,5 +344,78 @@ func TestAppModelCheckIsAskedOnlyForTheModel(t *testing.T) {
 	})
 	if asked != 1 {
 		t.Fatalf("asked %d times for one request, want once", asked)
+	}
+}
+
+// modelAccessRefusalOf is the app's modelAccessRefusal in a workspace answer.
+func modelAccessRefusalOf(t *testing.T, w *httptest.ResponseRecorder) string {
+	t.Helper()
+	var v struct {
+		ModelAccessRefusal string `json:"modelAccessRefusal"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
+		t.Fatalf("workspace %s: %v", w.Body, err)
+	}
+	return v.ModelAccessRefusal
+}
+
+// The app page says which condition keeps model access from being turned on,
+// worded with who can change it, the admin's conditions first; turning it on
+// is refused with the same words.
+func TestTheAppSaysWhyModelAccessCannotBeTurnedOn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		s      appModelSetup
+		change func(*model.App)
+		want   reasons.MessageCode
+	}{
+		"the platform switch off": {s: appModelSetup{appOff: true, platformOff: true}, want: reasons.MsgModelAccessPlatformOff},
+		"the platform switch off before the template": {s: appModelSetup{platformOff: true, templateOff: true},
+			want: reasons.MsgModelAccessPlatformOff},
+		"a template without it": {s: appModelSetup{templateOff: true}, want: reasons.MsgModelAccessTemplate},
+		"its code is kept for editors": {s: appModelSetup{appOff: true}, want: reasons.MsgModelAccessOthersCode,
+			change: func(a *model.App) { a.Source = &model.Source{Managed: true} }},
+		"a public app": {s: appModelSetup{appOff: true, access: model.APIAccessRead}, want: reasons.MsgModelAccessPublic,
+			change: func(a *model.App) { a.Sharing = model.Sharing{Access: model.AccessPublic} }},
+		"read API access": {s: appModelSetup{appOff: true, access: model.APIAccessRead}, want: reasons.MsgModelAccessNeedsReadWrite},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newAppModelFixture(t, tc.s)
+			if tc.change != nil {
+				if _, err := f.Db.Apps().UpdateSpec(context.Background(), model.Actor{Person: apitest.LocalAlice()}, f.app.ID, f.app.Version, func(a *model.App) error {
+					tc.change(a)
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := reasons.Msg(tc.want)
+			if got := modelAccessRefusalOf(t, f.Do("GET", "/api/workspaces/approvals", "", f.alice)); got != want {
+				t.Fatalf("refusal %q, want %q", got, want)
+			}
+			if tc.s.appOff {
+				w := f.Do("PUT", "/api/workspaces/approvals/model-access", `{"modelAccess":true}`, f.alice)
+				wantCode(t, "turn it on", w, http.StatusUnprocessableEntity)
+				if !strings.Contains(w.Body.String(), want) {
+					t.Fatalf("turning it on was refused with %s, want %q", w.Body, want)
+				}
+			}
+		})
+	}
+}
+
+// Nothing is said where nothing is missing, nor where the app's template does
+// not offer model access and it is off; to anyone but the owner it says that
+// only the owner turns it on.
+func TestTheAppSaysNothingWhereModelAccessIsNotOffered(t *testing.T) {
+	f := newAppModelFixture(t, appModelSetup{appOff: true})
+	if got := modelAccessRefusalOf(t, f.Do("GET", "/api/workspaces/approvals", "", f.alice)); got != "" {
+		t.Fatalf("all conditions hold, refusal %q", got)
+	}
+	if got := modelAccessRefusalOf(t, f.Do("GET", "/api/workspaces/bobs-form?owner=bob-0000", "", f.alice)); got != reasons.Msg(reasons.MsgModelAccessOwnerOnly) {
+		t.Fatalf("admin alice on bob's app: refusal %q", got)
+	}
+	f = newAppModelFixture(t, appModelSetup{appOff: true, templateOff: true})
+	if got := modelAccessRefusalOf(t, f.Do("GET", "/api/workspaces/approvals", "", f.alice)); got != "" {
+		t.Fatalf("a template without it, switch off: refusal %q", got)
 	}
 }

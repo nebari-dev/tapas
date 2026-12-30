@@ -4759,6 +4759,10 @@ export type Workspace = {
      * The platform and the template let the owner turn modelAccess on, and the app is not public
      */
     modelAccessAvailable: boolean;
+    /**
+     * Why the caller cannot turn modelAccess on now, or why the app's model calls are refused while it is on, with who can change it; absent when nothing is missing, and while it is off on an app whose template does not offer it
+     */
+    modelAccessRefusal?: string;
     name: string;
     phase: string;
     port: number;
@@ -5077,6 +5081,10 @@ export type WorkspaceWritable = {
      * The platform and the template let the owner turn modelAccess on, and the app is not public
      */
     modelAccessAvailable: boolean;
+    /**
+     * Why the caller cannot turn modelAccess on now, or why the app's model calls are refused while it is on, with who can change it; absent when nothing is missing, and while it is off on an app whose template does not offer it
+     */
+    modelAccessRefusal?: string;
     name: string;
     phase: string;
     port: number;

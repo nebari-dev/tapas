@@ -67,8 +67,8 @@ func (s *Workspaces) registerModelAccess(api huma.API) {
 
 // mayTurnModelAccessOn refuses turning app's model access on unless the
 // caller is its owner in person (never with an app's or job's own token,
-// not even a trusted coding agent's), the platform and the template allow
-// it, the app is not public, and the app's token may POST.
+// not even a trusted coding agent's) and no condition is missing
+// (modelAccessRefusal).
 func (s *Workspaces) mayTurnModelAccessOn(ctx context.Context, app *model.App) error {
 	if authn.ViaAppToken(ctx) || authn.User(ctx).ID != app.Owner {
 		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgModelAccessOwnerOnly))
@@ -76,18 +76,50 @@ func (s *Workspaces) mayTurnModelAccessOn(ctx context.Context, app *model.App) e
 	t, err := s.db.Templates().Get(ctx, app.Template)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return problem.FieldError("modelAccess", reasons.MsgModelAccessNotAllowed)
+		return problem.FieldError("modelAccess", reasons.MsgModelAccessTemplate)
 	case err != nil:
 		return problem.Internal("read template", err)
 	}
-	if model.RunsOthersCode(app) {
-		return problem.FieldError("modelAccess", reasons.MsgEditingModelAccess)
-	}
-	if !s.modelAccessAllowed(app, &t) {
-		return problem.FieldError("modelAccess", reasons.MsgModelAccessNotAllowed)
-	}
-	if model.APIAccessOf(app, &t) != model.APIAccessReadWrite {
-		return problem.FieldError("modelAccess", reasons.MsgModelAccessNeedsReadWrite)
+	if code := s.modelAccessRefusal(app, &t); code != "" {
+		return problem.FieldError("modelAccess", code)
 	}
 	return nil
+}
+
+// modelAccessRefusal is the first condition app, from template t (nil when
+// gone), misses to call the model, worded with who can change it: the
+// admin's (the platform, the template) before the owner's (no one else's
+// code, not public, the app's token may POST). Empty when none is missing.
+func (s *Workspaces) modelAccessRefusal(app *model.App, t *model.Template) reasons.MessageCode {
+	switch {
+	case !s.cfg.AppModels:
+		return reasons.MsgModelAccessPlatformOff
+	case t == nil || !t.Spec.ModelAccess:
+		return reasons.MsgModelAccessTemplate
+	case model.RunsOthersCode(app):
+		return reasons.MsgModelAccessOthersCode
+	case !ModelAccessAllowed(app, t):
+		return reasons.MsgModelAccessPublic
+	case model.APIAccessOf(app, t) != model.APIAccessReadWrite:
+		return reasons.MsgModelAccessNeedsReadWrite
+	}
+	return ""
+}
+
+// modelAccessRefusalText is modelAccessRefusal for the app page, and while
+// model access is off, that only the owner turns it on for anyone else.
+// It is empty while model access is off and t does not offer it: there is
+// nothing to turn on for this kind of app.
+func (s *Workspaces) modelAccessRefusalText(ctx context.Context, app *model.App, t *model.Template) string {
+	if !app.ModelAccess && (t == nil || !t.Spec.ModelAccess) {
+		return ""
+	}
+	code := s.modelAccessRefusal(app, t)
+	if code == "" && !app.ModelAccess && (authn.ViaAppToken(ctx) || authn.User(ctx).ID != app.Owner) {
+		code = reasons.MsgModelAccessOwnerOnly
+	}
+	if code == "" {
+		return ""
+	}
+	return reasons.Msg(code)
 }

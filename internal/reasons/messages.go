@@ -59,7 +59,10 @@ const (
 	MsgAPIAccessRead        MessageCode = "APIAccessRead"
 	MsgAPIAccessReadWrite   MessageCode = "APIAccessReadWrite"
 	// Model access of a regular app (PUT /api/workspaces/{name}/model-access).
-	MsgModelAccessNotAllowed     MessageCode = "ModelAccessNotAllowed"
+	MsgModelAccessPlatformOff    MessageCode = "ModelAccessPlatformOff"
+	MsgModelAccessTemplate       MessageCode = "ModelAccessTemplate"
+	MsgModelAccessOthersCode     MessageCode = "ModelAccessOthersCode"
+	MsgModelAccessPublic         MessageCode = "ModelAccessPublic"
 	MsgModelAccessNeedsReadWrite MessageCode = "ModelAccessNeedsReadWrite"
 	MsgModelAccessOwnerOnly      MessageCode = "ModelAccessOwnerOnly"
 	MsgModelAccessShareOwnerOnly MessageCode = "ModelAccessShareOwnerOnly"
@@ -775,7 +778,10 @@ var messages = map[MessageCode]string{
 	MsgAPIAccessNone:             "no",
 	MsgAPIAccessRead:             "read",
 	MsgAPIAccessReadWrite:        "read and write",
-	MsgModelAccessNotAllowed:     "This app cannot call the model: your admin does not allow it for this kind of app, or the app is public.",
+	MsgModelAccessPlatformOff:    "Your admin has not turned on model access for apps.",
+	MsgModelAccessTemplate:       "Apps of this kind cannot call the model. Your admin can allow it on the app's template.",
+	MsgModelAccessOthersCode:     "An app others can edit cannot call the model as you: their changes would spend as you.",
+	MsgModelAccessPublic:         "A public app cannot call the model. Share it with fewer people to turn it on.",
 	MsgModelAccessNeedsReadWrite: "Model access needs Read and write API access first: model calls are POST requests.",
 	MsgModelAccessOwnerOnly:      "Only the app's owner can turn its model access on, in the browser or with a personal token: its model calls count as theirs.",
 	MsgModelAccessShareOwnerOnly: "Only the app's owner can share it with more people while it can call the model, in the browser or with a personal token: its model calls count as theirs.",
