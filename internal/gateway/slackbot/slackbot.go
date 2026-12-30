@@ -301,7 +301,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), recordFor)
 	defer cancel()
 	answer := make(chan int, 1)
-	h.wg.Go(func() {
+	h.wg.Go("take a message", func() {
 		holder, first, err := h.take(ctx, m, env)
 		switch {
 		case err != nil:
@@ -314,7 +314,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			m.event, m.holder = env.EventID, holder
 			h.start(m, env.Event.User, func() { answer <- http.StatusOK })
 		}
-	})
+	}, nil) // not answered, Slack sends the event again
 	status := http.StatusServiceUnavailable
 	select {
 	case status = <-answer:
@@ -375,7 +375,7 @@ func (h *Handler) start(m Message, user string, taken func()) {
 	}
 	place, mayWait := h.line.join(user)
 	taken()
-	h.wg.Go(func() {
+	h.wg.Go("answer a message", func() {
 		defer h.line.leave(place)
 		ctx, stop := h.hold(m)
 		defer stop()
@@ -386,6 +386,12 @@ func (h *Handler) start(m Message, user string, taken func()) {
 		if err := h.c.DB.SlackEvents().Release(context.Background(), m.event, m.holder); err != nil {
 			slog.Error("slack.event_record", "err", err)
 		}
+	}, func() {
+		// Not begun again: it would panic again.
+		h.done(m)
+		ctx, cancel := context.WithTimeout(context.Background(), replyTimeout)
+		defer cancel()
+		h.giveUp(ctx, m, user, askedBefore)
 	})
 }
 
@@ -393,7 +399,7 @@ func (h *Handler) start(m Message, user string, taken func()) {
 // until the func is called, or the hold is lost.
 func (h *Handler) hold(m Message) (context.Context, func()) {
 	ctx, cancel := context.WithCancel(h.working)
-	go func() {
+	go guarded("hold a message", func() {
 		t := time.NewTicker(holdFor / 4)
 		defer t.Stop()
 		for {
@@ -410,7 +416,7 @@ func (h *Handler) hold(m Message) (context.Context, func()) {
 				}
 			}
 		}
-	}()
+	}, cancel)
 	return ctx, cancel
 }
 
@@ -440,8 +446,9 @@ func (h *Handler) Run(ctx context.Context) {
 	if !h.c.Enabled || h.c.DB == nil {
 		return
 	}
-	h.wg.Go(func() { h.showQuestions(ctx) })
-	h.Resume(ctx)
+	h.wg.Go("show questions", func() { h.showQuestions(ctx) }, nil)
+	resume := func() { guarded("take up messages", func() { h.Resume(ctx) }, nil) }
+	resume()
 	t := time.NewTicker(resumeEvery)
 	defer t.Stop()
 	for {
@@ -450,7 +457,7 @@ func (h *Handler) Run(ctx context.Context) {
 			h.drain()
 			return
 		case <-t.C:
-			h.Resume(ctx)
+			resume()
 		}
 	}
 }
@@ -460,10 +467,10 @@ func (h *Handler) Run(ctx context.Context) {
 func (h *Handler) drain() {
 	h.stop()
 	ended := make(chan struct{})
-	go func() {
+	go guarded("wait for the work", func() {
 		defer close(ended)
 		h.wg.Wait()
-	}()
+	}, nil)
 	select {
 	case <-ended:
 	case <-time.After(drainFor):
@@ -503,10 +510,10 @@ func (h *Handler) Resume(ctx context.Context) {
 			continue
 		}
 		slog.Warn("slack.event_not_run_again", "tries", ev.Tries, "asked", ev.Asked)
-		h.wg.Go(func() {
+		h.wg.Go("give up a message", func() {
 			h.giveUp(context.Background(), m, env.Event.User, tell)
 			h.done(m)
-		})
+		}, nil)
 	}
 }
 

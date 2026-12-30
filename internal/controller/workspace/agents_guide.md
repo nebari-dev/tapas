@@ -555,8 +555,8 @@ When the person asks for work on a schedule, or a job, that uses a connector
 (their GitHub, their Gmail, any connector in `tools/list` of this app's MCP
 server), propose one `job-connectors` plan. Examples: "every night at 3am,
 refresh my checklist with my GitHub reviews", "every Monday at 8am, email me
-my focus areas for the week". The person approves it once, in the browser, and
-the job then makes exactly those calls on every run, with no further approval.
+my focus areas for the week". The person approves it once, in the browser or
+on its card in Slack, and the job then makes exactly those calls on every run, with no further approval.
 It is an ordinary job: run history, retries and failure notices work as for
 any job.
 
@@ -652,22 +652,24 @@ until they approve the plan.
    Use the tool names the connectors list, not these.
 
 4. Send it as one plan. `params.job` is the file's text as a string, which this
-   one-liner builds. The `target` is the job's short name, and `source` is
-   always `mcp:agent`:
+   one-liner builds. `params.words` is what the job does, in one to three
+   sentences (at most 500 characters) for someone who does not code: what it
+   does, with what, and who gets the result. The person decides from it. The
+   `target` is the job's short name, and `source` is always `mcp:agent`:
 
    ```sh
-   javo-api POST /api/plans "$(node -e 'process.stdout.write(JSON.stringify({source:"mcp:agent",proposal:{action:"job-connectors",target:process.argv[1],params:{job:require("fs").readFileSync(process.argv[2],"utf8")}}}))' nightly-review-checklist job.json)"
+   javo-api POST /api/plans "$(node -e 'process.stdout.write(JSON.stringify({source:"mcp:agent",proposal:{action:"job-connectors",target:process.argv[1],params:{job:require("fs").readFileSync(process.argv[2],"utf8"),words:process.argv[3]}}}))' nightly-review-checklist job.json "Every night, updates the checklist in your files with the pull requests that wait for your review.")"
    ```
 
    With `propose_plan`, send the same three fields as its arguments:
-   `action` `job-connectors`, `target` the job's short name, and `params.job`
-   the file's text as a string.
+   `action` `job-connectors`, `target` the job's short name, and `params` with
+   `job`, the file's text as a string, and `words`.
 
    The answer's `approveURL` (`approveUrl` from `propose_plan`) is where the
    owner approves it: print it and ask them to open it, unless you proposed
    with `propose_plan` in the chat, where they approve it on a card. Nothing is
    written until they do. The approval page shows
-   the schedule, the command, each call, each rule's title and description
+   your words, the schedule, the command, each call, each rule's title and description
    with allowed and refused cases, and that the job runs as them. A refused
    proposal answers 422 with what to fix, for example a tool that is not
    listed or a parameter that is wrong. Fix it and propose again, at most five

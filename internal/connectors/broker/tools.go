@@ -148,6 +148,7 @@ func (b *Broker) Tools(ctx context.Context, caller connectors.Caller) []*sdk.Too
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer caught("list a connector's tools", nil)
 			each[i] = b.toolsOf(ctx, caller, conn, keep)
 		}()
 	}

@@ -145,6 +145,8 @@ type call struct {
 	// proposer is the agent that proposed an approved plan, as JSON
 	// (policy.Agent), for the policy's input when it is applied.
 	proposer string
+	// sent is set once the connector is about to be given the call.
+	sent bool
 	// hold is set when the call became a plan its caller waits on.
 	hold *hold
 	// upstreamCalls is how many calls a narrowed call made to the
@@ -205,8 +207,10 @@ func (b *Broker) Call(ctx context.Context, caller connectors.Caller, name string
 }
 
 // run passes c through the steps of its phase; the first that answers ends
-// it. Planning ends after the checks, with nil when they all passed.
-func (b *Broker) run(ctx context.Context, c *call) *sdk.CallToolResult {
+// it. Planning ends after the checks, with nil when they all passed. A
+// panic of a step ends it too (panicked), so the call is still audited.
+func (b *Broker) run(ctx context.Context, c *call) (res *sdk.CallToolResult) {
+	defer caught("call a tool", func(error) { res = b.panicked(c) })
 	steps := []func(context.Context, *call) *sdk.CallToolResult{b.identify, b.authorize, b.token, b.resolve, b.checkPolicy}
 	switch {
 	case c.phase == phaseCall && c.caller.Job != nil:

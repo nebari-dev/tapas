@@ -195,6 +195,11 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 		h.update(ctx, there, m.at.Note, first)
 	}
 	var note *theNote
+	defer func() {
+		if note != nil {
+			note.stop()
+		}
+	}()
 	if !m.unnamed {
 		note = h.noteOf(ctx, there, m.at.Note, doing, 0)
 	}

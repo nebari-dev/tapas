@@ -88,6 +88,7 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 		h.update(ctx, m, m.at.Note, first)
 	}
 	stop := h.follow(m, m.at.Note, doing)
+	defer stop()
 	give := h.giveWay(pctx, m, id)
 	// given are the files saved for the question, once it is made: those of
 	// earlier messages are tried again until the agent had one that names
