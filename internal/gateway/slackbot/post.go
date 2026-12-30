@@ -100,12 +100,14 @@ func (h *Handler) prepare(ctx, pctx context.Context, m Message, p chat.Post, pla
 		return out, fmt.Sprintf("it is longer than %d characters", maxPost)
 	case hides(p.Text):
 		return out, "its text has characters that do not show"
+	case padded(p.Text):
+		return out, "its text has blank space that does not show"
 	case len(p.Files) > maxShared:
 		return out, fmt.Sprintf("a post takes at most %d files", maxShared)
 	}
 	var unsent []string
 	for _, f := range p.Files {
-		if !sendable(f) || hides(path.Base(f)) {
+		if name := path.Base(f); !sendable(f) || hides(name) || padded(name) {
 			return out, nameOf(f) + " is not a file I may send"
 		}
 		if sent[f] == "" {
@@ -197,11 +199,15 @@ func postCard(out outgoing, id, channel string, key []byte) message {
 	if out.Thread != "" {
 		head = "Post this in " + where + ", in the thread you asked in?"
 	}
+	text, whole := cut(quiet(out.Text), maxAnswer)
+	what := "This is all of the text"
+	if !whole {
+		what = "The text is too long for one message: this is its first part, all that is posted,"
+	}
 	blocks := []any{
 		map[string]any{"type": "section", "text": mrkdwn("*" + head + "*")},
-		footnote(mrkdwn("This is all of the text as written, with every address in full. If Slack folds it, press _See more_ and read it to the end before you post.")),
+		footnote(mrkdwn(what + " as written, with every address in full. If Slack folds it, press _See more_ and read it to the end before you post.")),
 	}
-	text, _ := cut(quiet(out.Text), maxAnswer)
 	if text != "" {
 		blocks = append(blocks, richText("rich_text_preformatted", text))
 	}

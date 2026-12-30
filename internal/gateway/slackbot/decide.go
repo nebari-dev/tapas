@@ -113,10 +113,14 @@ func richText(kind, text string) map[string]any {
 }
 
 // unseen are the characters that show as nothing, or change how those around
-// them do: Unicode's default ignorable ones, and blank letters and symbols.
+// them do: Unicode's default ignorable ones, and blank letters and symbols
+// (U+2800, U+13441, U+13442, U+16FE4, U+1D159).
 var unseen = []*unicode.RangeTable{
 	unicode.Cf, unicode.Zl, unicode.Zp, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point,
-	{R16: []unicode.Range16{{Lo: 0x2800, Hi: 0x2800, Stride: 1}}},
+	{
+		R16: []unicode.Range16{{Lo: 0x2800, Hi: 0x2800, Stride: 1}},
+		R32: []unicode.Range32{{Lo: 0x13441, Hi: 0x13442, Stride: 1}, {Lo: 0x16fe4, Hi: 0x16fe4, Stride: 1}, {Lo: 0x1d159, Hi: 0x1d159, Stride: 1}},
+	},
 }
 
 // hides reports whether s has characters that do not show, or that change
@@ -143,6 +147,53 @@ func hides(s string) bool {
 		case r == '\u200d' && symbol(next) && (symbol(prev) || prev == '\ufe0f' && symbol(at(i-2))):
 		case unicode.IsControl(r), unicode.In(r, unseen...):
 			return true
+		}
+	}
+	return false
+}
+
+// padded reports whether s has blank space that nobody would see is there,
+// which could say something: more than two spaces, or a tab, at a line's end,
+// more than two blank lines in a row, a run of more than 40 spaces or 10
+// tabs, or that mixes them more than once, and a space other than U+0020, but
+// for 16 no-break ones (U+00A0, U+202F), each between two characters. It is
+// for what is posted for others: a change to approve may hold any of it.
+func padded(s string) bool {
+	blank, unbroken := 0, 0
+	for line := range strings.SplitSeq(s, "\n") {
+		text := strings.TrimRight(line, " \t")
+		end := line[len(text):]
+		blank++
+		if text != "" {
+			blank = 0
+		}
+		if blank > 2 || len(end) > 2 || strings.Contains(end, "\t") {
+			return true
+		}
+		rs := []rune(text)
+		spaces, tabs, turns := 0, 0, 0
+		for i, r := range rs {
+			switch {
+			case r == ' ' || r == '\t':
+				if spaces+tabs > 0 && rs[i-1] != r {
+					turns++
+				}
+				if r == ' ' {
+					spaces++
+				} else {
+					tabs++
+				}
+				if spaces > 40 || tabs > 10 || turns > 1 {
+					return true
+				}
+				continue
+			case unicode.Is(unicode.Zs, r):
+				unbroken++
+				if r != '\u00a0' && r != '\u202f' || unbroken > 16 || i == 0 || i == len(rs)-1 || unicode.IsSpace(rs[i-1]) || unicode.IsSpace(rs[i+1]) {
+					return true
+				}
+			}
+			spaces, tabs, turns = 0, 0, 0
 		}
 	}
 	return false

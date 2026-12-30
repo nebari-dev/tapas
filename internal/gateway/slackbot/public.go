@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -294,15 +295,16 @@ func (h *Handler) offer(ctx context.Context, m Message, answer chat.Answer, sums
 	h.post(ctx, m, offerCard(channel, id, names, m.Channel, keys.signing))
 }
 
-// concealed reports whether a, or what it asks, has characters that do not
-// show (hides).
+// concealed reports whether a, what it asks or a file of it has characters
+// or blank space that do not show (hides, padded).
 func concealed(a chat.Answer) bool {
-	if a.Question == nil {
-		return hides(a.Text)
+	unseen := func(s string) bool { return hides(s) || padded(s) }
+	if unseen(a.Text) || slices.ContainsFunc(sharedPaths(a), func(p string) bool { return unseen(path.Base(p)) }) {
+		return true
 	}
-	return hides(a.Text) || hides(a.Question.Question) || slices.ContainsFunc(a.Question.Fields, func(f chat.AskedField) bool {
-		return slices.ContainsFunc(f.Options, func(o chat.AskedOption) bool { return hides(o.Label) })
-	})
+	return a.Question != nil && (unseen(a.Question.Question) || slices.ContainsFunc(a.Question.Fields, func(f chat.AskedField) bool {
+		return slices.ContainsFunc(f.Options, func(o chat.AskedOption) bool { return unseen(o.Label) })
+	}))
 }
 
 // sharedPaths are the files of a that share posts, which may go with it.

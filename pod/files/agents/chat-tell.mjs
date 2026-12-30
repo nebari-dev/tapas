@@ -28,10 +28,29 @@ export function problems(paths, home = homedir()) {
   return out
 }
 
+// What does not show, and is no part of an emoji, and blank space nobody would
+// see: the gateway refuses both (hides, padded in slackbot/decide.go), so the
+// agent is told here to write the text again.
+const SYMBOL = String.raw`(?:(?![\u2800\u{1d159}])[\p{So}\p{Sm}\p{Sk}\u203c\u2049\u3030])(?<![\0-\u00a8\u00aa-\u00ad\u00af-\u00ff])`
+const EMOJI = new RegExp(String.raw`(?<=${SYMBOL})[\ufe0e\ufe0f]|(?<=[0-9#*])[\ufe0e\ufe0f](?=\u20e3)|(?<=${SYMBOL}\ufe0f?)\u200d(?=${SYMBOL})`, 'gu')
+const UNSEEN = /(?![\n\t])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800\u{13441}\u{13442}\u{16fe4}\u{1d159}]/u
+const PADDED = [/ {3}$/m, /\t *$/m, /(?:^|\n)[ \t]*\n[ \t]*\n[ \t]*(?:\n|$)/, / {41}|\t{11}/, / \t+ |\t +\t/, /(?![ \u00a0\u202f])\p{Zs}/u, /(?<!\S)[\u00a0\u202f]|[\u00a0\u202f](?!\S)/]
+
+/** What in text does not show, a line each, for pi to fix. */
+function unseen(text) {
+  const out = []
+  if (UNSEEN.test(text.replace(EMOJI, ''))) out.push('text: it has characters that do not show. Write it again without them.')
+  if (PADDED.some((re) => re.test(text)) || (text.match(/[\u00a0\u202f]/g) ?? []).length > 16) {
+    out.push('text: it has blank space that does not show. Write it again with plain spaces, at most 2 at the end of a line and 40 in a row, no tab at the end of a line, and at most 2 blank lines in a row.')
+  }
+  return out
+}
+
 /** What is wrong with a post for the channel, a line each; none when the person can be shown it. */
 export function postProblems({ text, files = [], place }, home = homedir()) {
   const out = []
   if (typeof text !== 'string' || text.trim() === '' || [...text].length > MAX.text) out.push(`text: write 1 to ${MAX.text} characters.`)
+  else out.push(...unseen(text))
   if (place !== 'channel' && place !== 'thread') out.push('place: say channel or thread.')
   return !Array.isArray(files) || files.length > 0 ? [...out, ...problems(files, home)] : out
 }

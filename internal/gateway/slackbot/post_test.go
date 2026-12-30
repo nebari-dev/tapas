@@ -326,6 +326,9 @@ func TestWhatCannotBePostedHasNoCard(t *testing.T) {
 		"too long":          {chat.Post{Text: strings.Repeat("x", 3001)}, "longer than 3000 characters"},
 		"hidden characters": {chat.Post{Text: "Hi\U000e0041"}, "characters that do not show"},
 		"a hidden name":     {chat.Post{Text: "x", Files: []string{"a\U000e0101.csv"}}, "is not a file I may send"},
+		"blank space":       {chat.Post{Text: "Hi" + strings.Repeat("\u2003\u00a0", 9)}, "blank space"},
+		"trailing spaces":   {chat.Post{Text: "Hi" + strings.Repeat(" \t", 9)}, "blank space"},
+		"a padded name":     {chat.Post{Text: "x", Files: []string{"a\u2003.csv"}}, "is not a file I may send"},
 		"hidden selectors":  {chat.Post{Text: "Hi\U000e0101"}, "characters that do not show"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -485,7 +488,11 @@ func TestAnAnswerWithHiddenCharactersIsNotShared(t *testing.T) {
 	const why = "characters that do not show"
 	for name, a := range map[string]chat.Answer{
 		"text":     {Text: "Hi\U000e0101"},
+		"blanks":   {Text: "Hi\u2003 there"},
+		"trailing": {Text: "Hi \t \t"},
+		"file":     {Text: "Hi", Files: []string{"a\U000e0101.csv"}},
 		"question": {Text: "Hi", Question: ask("Which\u034f?", "a")},
+		"padding":  {Text: "Hi", Question: ask("Which?", "a\u2003b")},
 		"option":   {Text: "Hi", Question: ask("Which?", "a\ufe01")},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -660,5 +667,22 @@ func TestAPostIsAudited(t *testing.T) {
 				t.Errorf("detail %v, want %v", got, want)
 			}
 		})
+	}
+}
+
+// An answer too long for one message is posted in part, and the card says
+// so.
+func TestACutAnswerSaysSo(t *testing.T) {
+	t.Parallel()
+	f, _ := shareable(t)
+	for n, part := range map[int]bool{100: false, 10001: true} {
+		f.answer = chat.Answer{Text: strings.Repeat("x", n)}
+		f.late = f.answer
+		f.goOn("Ev"+strconv.Itoa(n), "hi")
+		f.pressOn(slackbot.ShareAction)
+		card := strings.Join(f.changed[len(f.changed)-1].Notes, "\n")
+		if strings.Contains(card, "This is all of the text") == part || strings.Contains(card, "too long") != part {
+			t.Errorf("%d characters: %.300q", n, card)
+		}
 	}
 }

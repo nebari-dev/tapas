@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -37,6 +37,12 @@ test('a post for the channel has words, a place, and only files that can be sent
     assert.match(postProblems(post, home).join(), re)
   }
   await assert.rejects(tools.post_in_channel.execute('c1', { text: '', place: 'channel' }), /No post was prepared/)
+  // What the gateway refuses (slackbot's hides_test.go) the agent is told first.
+  const { hidden, padded, fine } = JSON.parse(readFileSync(new URL('../../../internal/gateway/slackbot/testdata/unseen.json', import.meta.url), 'utf8'))
+  for (const [texts, re] of [[hidden, /do not show/], [padded, /blank space/], [fine, /^$/]]) {
+    assert.notEqual(texts.length, 0)
+    for (const text of texts) assert.match(postProblems({ text: `x\n${text}`, place: 'channel' }, home).join(), re, JSON.stringify(text))
+  }
   // The agent must not say that it is posted: the person has yet to press.
   const { content } = await tools.post_in_channel.execute('c1', { text: 'Hello', place: 'channel' })
   assert.match(content[0].text, /not posted yet/i)
