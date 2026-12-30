@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -65,8 +66,11 @@ func plan(t *testing.T, dir string, count string) map[string][]string {
 	got := map[string][]string{}
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		f := strings.Fields(line)
-		if len(f) != 2 {
-			t.Fatalf("line %q, want \"<shard> <package>\" (all:\n%s)", line, out)
+		if len(f) != 2 && len(f) != 3 && !(len(f) == 4 && f[2] == "-run") {
+			t.Fatalf("line %q, want \"<shard> <package> [vet | -run <regexp>]\" (all:\n%s)", line, out)
+		}
+		if len(f) == 3 {
+			continue // vet only
 		}
 		got[f[0]] = append(got[f[0]], strings.TrimPrefix(f[1], "example.com/m/"))
 	}
@@ -138,5 +142,90 @@ func TestAFailingTestFailsTheShard(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "boom") {
 		t.Fatalf("the failure is not shown:\n%s", out)
+	}
+}
+
+// run runs every shard of count and returns each one's output and whether it passed.
+func runShards(t *testing.T, dir string, count int, args ...string) (outs []string, passed []bool) {
+	t.Helper()
+	for i := 1; i <= count; i++ {
+		a := append(append([]string{}, args...), strconv.Itoa(i), strconv.Itoa(count), "./...")
+		out, err := shardCmd(dir, a...).CombinedOutput()
+		outs = append(outs, string(out))
+		passed = append(passed, err == nil)
+	}
+	return outs, passed
+}
+
+// A package that takes longer than half a shard is cut into parts, each
+// running some of its top-level tests (-run): every test, example and fuzz
+// target still runs exactly once, whatever its name.
+func TestAHeavyPackageIsSplitAndEveryTestRunsOnce(t *testing.T) {
+	names := []string{"TestAlpha", "TestBeta", "TestGamma", "TestMu", "TestZeta", "Test_under", "Test9", "TestÉté", "Test"}
+	timings := "example.com/m/big 60\nexample.com/m/a 1\nexample.com/m/b 1\n" +
+		"example.com/m/big TestAlpha 20\nexample.com/m/big TestBeta 10\nexample.com/m/big TestGamma 10\nexample.com/m/big TestMu 10\nexample.com/m/big TestZeta 10\n"
+	dir := newModule(t, []string{"a", "b"}, timings)
+	marks := t.TempDir()
+	src := "package big\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\t\"path/filepath\"\n\t\"testing\"\n)\n\n" +
+		"func mark(name string) {\n\tf, _ := os.OpenFile(filepath.Join(os.Getenv(\"MARKS\"), name), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)\n\tf.WriteString(\"x\")\n\tf.Close()\n}\n\n"
+	for _, n := range names {
+		src += "func " + n + "(t *testing.T) { mark(\"" + n + "\") }\n\n"
+	}
+	src += "func Example() {\n\tmark(\"Example\")\n\tfmt.Println(\"hi\")\n\t// Output: hi\n}\n\n"
+	src += "func FuzzThing(f *testing.F) {\n\tf.Add(1)\n\tf.Fuzz(func(t *testing.T, n int) { mark(\"FuzzThing\") })\n}\n"
+	write(t, dir, "big/big.go", "package big\n")
+	write(t, dir, "big/big_test.go", src)
+	t.Setenv("MARKS", marks)
+
+	parts := 0
+	for _, pkgs := range plan(t, dir, "3") {
+		for _, p := range pkgs {
+			if p == "big" {
+				parts++
+			}
+		}
+	}
+	if parts < 2 {
+		t.Fatalf("big is in %d shards, want it cut into parts", parts)
+	}
+	outs, passed := runShards(t, dir, 3)
+	for i, ok := range passed {
+		if !ok {
+			t.Fatalf("shard %d failed:\n%s", i+1, outs[i])
+		}
+	}
+	for _, n := range append(names, "Example", "FuzzThing") {
+		b, err := os.ReadFile(filepath.Join(marks, n))
+		if err != nil || len(b) != 1 {
+			t.Errorf("%s ran %d times, want 1", n, len(b))
+		}
+	}
+}
+
+// With --vet the shards also run go vet, between them on every package
+// exactly once, those without tests included, and a vet finding fails the
+// shard.
+func TestVetCoversEveryPackageOnce(t *testing.T) {
+	dir := newModule(t, []string{"a", "b", "c"}, "")
+	bad := func(pkg string) string {
+		return "package " + pkg + "\n\nimport \"fmt\"\n\nfunc Bad" + pkg + "() { fmt.Printf(\"%d\\n\", \"vet-" + pkg + "\") }\n"
+	}
+	for _, p := range []string{"a", "b", "c", "notests"} {
+		write(t, dir, p+"/bad.go", bad(p))
+	}
+	outs, passed := runShards(t, dir, 2, "--vet")
+	for _, p := range []string{"a", "b", "c", "notests"} {
+		n := 0
+		for i, out := range outs {
+			if strings.Contains(out, "Bad"+p+" ") || strings.Contains(out, "\"vet-"+p+"\"") {
+				n++
+				if passed[i] {
+					t.Errorf("shard %d passed with a vet finding in %s:\n%s", i+1, p, out)
+				}
+			}
+		}
+		if n != 1 {
+			t.Errorf("the vet finding in %s is in %d shards' output, want 1:\n%s", p, n, strings.Join(outs, "\n----\n"))
+		}
 	}
 }
