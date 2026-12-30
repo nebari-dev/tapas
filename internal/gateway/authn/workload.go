@@ -39,7 +39,8 @@ var WorkloadTokenWrites = []string{
 // (ViaAgentToken) may call besides WorkloadTokenWrites: creating, changing
 // and deleting its owner's apps and jobs, and setting an app's card picture
 // (where thumbnails are on; the gateway stores only the pixels it encodes
-// again). Each handler refuses it on an app
+// again). Deleting an app is refused until the owner trusts the agent: it
+// asks for it as a plan (internal/consent). Each handler refuses it on an app
 // or job that holds a secret, an API token or a Nebi token, and refuses to
 // give one any (envvars.AgentTarget, envvars.AgentCreate); sharing, API
 // access, secrets and tokens stay off this list.

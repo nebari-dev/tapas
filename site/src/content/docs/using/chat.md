@@ -10,7 +10,7 @@ Home is a chat with pi, the same coding agent as the pi coding agent app, with t
 - The first message opens the conversation at its own address (`/chat/<id>`), so reloading the page or going back keeps it.
 - The reply streams in: pi's text, and under **Working…** each tool call it makes as a row you can open to see what it sent and what came back. All of its reasoning is one **Thought** row; open it to read. Pi is asked to say nothing between steps and to answer with the result in a few sentences. When a reply made or changed an app, the app is last, under the answer, as a card with its status and an **Open** button; an app that is not running has **View app** instead, which goes to its page.
 - A call to a connector names the service and the action, with the service's logo, and says whether it reads or writes.
-- A change pi asks to make through Tapas or a connector waits for you: the chat shows the same card as **Activity**, and you approve or decline it there. When you decide on the card, the chat tells pi what you decided, and pi goes on. A decision made on the Activity page or in another tab shows on the card too, but pi isn't told: send a message to go on. If pi stops waiting before you decide (you stop its reply, for example), the request is withdrawn and can't be approved; ask pi again.
+- A change pi asks to make through Tapas or a connector waits for you, unless it is one [pi makes without asking](#what-pi-does-without-asking): the chat shows the same card as **Activity**, and you approve or decline it there. When you decide on the card, the chat tells pi what you decided, and pi goes on. A decision made on the Activity page or in another tab shows on the card too, but pi isn't told: send a message to go on. If pi stops waiting before you decide (you stop its reply, for example), the request is withdrawn and can't be approved; ask pi again.
 - With two or more routine requests waiting (connector calls not marked as impossible to undo), **Approve N routine requests** at the top of **Activity** lists them with what each one sends and, once you confirm, approves each one in turn; a request that arrives while the list is open is not added to it. A message or email approved this way is sent as shown and cannot be called back. Anything else, such as giving an app a secret or a call that cannot be undone, is still decided on its own card.
 - A call the platform's policy blocked says so, with the policy's reason, apart from calls that failed. Asking again gets the same answer: change the request, or ask an admin about the policy.
 - While a reply streams the box is locked, and its button stops pi. Stop ends the reply where it is.
@@ -18,6 +18,27 @@ Home is a chat with pi, the same coding agent as the pi coding agent app, with t
 - **Conversations** in the header lists your past conversations, the most recent first. Pick one to reopen it where you left off.
 - Reloading the page while a reply streams, or losing the connection, does not lose the reply: pi goes on, and the chat shows what pi wrote so far and follows the rest.
 - **Build with Pi**, beside the empty box, takes what you typed and starts a pi coding agent app instead, so you can watch pi work in a terminal. It is also in New app and the search palette.
+
+## What pi does without asking
+
+Tapas decides this from what the change is and whom it affects, never from what pi says about it. The same list holds for every coding agent app of yours (the chat, pi, Claude Code).
+
+| Just happens, and pi tells you | Asks you first |
+|---|---|
+| Create an app | Delete an app |
+| Put a change to an app of yours live, when the app holds no secret and no access to Tapas as you | The same for an app that does, and an editor's draft |
+| Start, restart or resize an app | Stop an app other people can open |
+| Stop an app only you can open | Give an app one of your secrets, or take one away |
+| Add or move an event on your main calendar with only you in it | Add, move or cancel a meeting with other people in it; cancel any event |
+| Save a new draft of an email or a Slack message | Send either |
+| | Anything else through a connector, such as a change on GitHub or sharing a Drive file |
+
+- Anything not on the left asks, and so does anything Tapas cannot tell. Before an event is moved, Tapas looks up who is in it; when it cannot, or someone else organizes it, it asks.
+- Sharing an app and giving it access to Tapas as you are not things pi can ask for: you do them on the app's page.
+- An admin's [connector policy](/admin/connector-policy/) still wins: a call it denies is not made, and one it wants approved asks.
+- When a connector itself wants your confirmation, you are asked.
+- What was done this way shows on **Activity** as done, and in the audit log.
+- An agent on your computer, a job, or an app that is not a coding agent asks for every change, as before.
 
 ## Commands
 
@@ -91,7 +112,7 @@ When you upload a PDF, Word (DOCX) or Excel (XLSX) file, your chat app reads its
 - When the text cannot be read, the box says why: the file may be scanned, protected by a password, or damaged. The file is still uploaded, and the chat can still open it as a file. Text in pictures, such as a scanned page, is not read.
 - Only uploads are read this way, not files you choose from your home folder. Documents of up to 100 MiB are read.
 
-Pi reads a file the way it reads any file in your home folder, and it runs its tool calls without asking. A file can hold instructions pi may follow, so add only files you trust, as you would put in your home folder. A change through Tapas or a connector still waits for your approval.
+Pi reads a file the way it reads any file in your home folder, and it runs its tool calls without asking. A file can hold instructions pi may follow, so add only files you trust, as you would put in your home folder. A change that deletes something, reaches someone else or uses your secrets still waits for your approval; the changes [pi makes without asking](#what-pi-does-without-asking) do not, so such a file could have pi make one of those.
 
 Everything Home used to show is on the **Apps** page: what needs your attention, the running count, storage notices and your apps on **Yours**, and the samples to start from on **Discover**. A search looks in both. The Apps item in the sidebar counts what needs you. Jobs are on the **Workflows** page.
 

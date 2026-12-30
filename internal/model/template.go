@@ -245,9 +245,9 @@ type TemplateSpec struct {
 
 	// AgentDeploy lets the own API token of an app from this template, a
 	// coding agent working for its owner, do more than the read-only
-	// workload allow-list: create, change, start, restart and delete the
-	// owner's apps and jobs that hold no secret, API token or Nebi token
-	// (authn.AgentDeployWrites). Anything else stays refused and is left to
+	// workload allow-list: create, change, start and restart the owner's
+	// apps and jobs, and delete jobs, that hold no secret, API token or Nebi
+	// token (authn.AgentDeployWrites, internal/consent). Anything else stays refused and is left to
 	// the person in the browser. Needs apiToken and apps that are never
 	// shared (maxSharing Private).
 	AgentDeploy bool `json:"agentDeploy,omitempty"`

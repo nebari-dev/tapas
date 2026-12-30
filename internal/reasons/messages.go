@@ -473,6 +473,7 @@ const (
 	MsgChatTitleInvalid       MessageCode = "ChatTitleInvalid" // arg: the most characters a title may have
 	MsgChatFramesOff          MessageCode = "ChatFramesOff"
 	MsgAgentNeedsPerson       MessageCode = "AgentNeedsPerson"
+	MsgAgentMustAsk           MessageCode = "AgentMustAsk"
 	MsgAgentBrowserOnly       MessageCode = "AgentBrowserOnly"
 	MsgAgentBaseURLInvalid    MessageCode = "AgentBaseURLInvalid"
 	MsgAgentModelInvalid      MessageCode = "AgentModelInvalid"
@@ -1151,6 +1152,7 @@ var messages = map[MessageCode]string{
 	MsgAgentAccessSessionOnly: "Agent access can only be seen or changed in the browser, signed in. No API token can, not even an admin's.",
 	MsgAISettingsOff:          "AI is off in the platform config (ai.enabled), so there is nothing to set here.",
 	MsgAgentPromptNotTaken:    "This kind of app takes no first prompt.",
+	MsgAgentMustAsk:           "A coding agent asks the person before it deletes an app, or stops one other people can open. Propose it as a plan (POST /api/plans) for them to approve.",
 	MsgAgentNeedsPerson:       "A coding agent cannot do this itself: the app or job holds a secret, an API token or a Nebi token, belongs to someone else, or the change would give it one. Ask the person to do it in the browser, or propose it as a plan (POST /api/plans) for them to approve.",
 	MsgFilesNotForAppTokens:   "An app's or job's own API token cannot read or change files through the API. The app or job reads and writes its owner's home folder directly, as far as it is let into it.",
 	MsgAgentAppChatOnly:       "Only the chat's own agent, with full API access, can use apps through this address. In the browser, open the app itself.",

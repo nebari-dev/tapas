@@ -59,7 +59,7 @@ Everyone who can edit, you included, changes the app in **drafts**, never the li
 
 Two people can work on two drafts at the same time; neither draft changes the other.
 
-Coding agents in Tapas (the chat, pi, Claude Code) do this with `javo-draft`, which runs Git through the agent's own credential helper as you: `javo-draft list` finds the apps you can change, `open` starts or brings back a draft, `save "what it does"` saves it and prints its preview link, `update` brings it up to date with the live app, and `keep draft|live FILE` settles a file both changed, as you chose. A draft's title is its latest change of its own: bringing it up to date does not rename it.
+Coding agents in Tapas (the chat, pi, Claude Code) do this with `javo-draft`, which runs Git through the agent's own credential helper as you: `javo-draft list` finds the apps you can change, `open` starts or brings back a draft, `save "what it does"` saves it and prints its preview link, `update` brings it up to date with the live app, `keep draft|live FILE` settles a file both changed, as you chose, and `publish` puts a draft of your own app live (see below). A draft's title is its latest change of its own: bringing it up to date does not rename it.
 
 People with their own Git tools can do the same with Git: the address is `/api/code/<owner>/<app>.git` on Tapas, signing in with a personal API token as the password. Drafts are branches named `drafts/<your name>/<draft>`. Nobody can push to the live version or to someone else's drafts; you, the owner, may remove anyone's draft. A push refuses a file over 10 MB, links and submodules. Platform admins do not read the code of an app they do not edit.
 
@@ -72,7 +72,7 @@ People with their own Git tools can do the same with Git: the address is `/api/c
 - A draft by someone who no longer edits the app cannot be published.
 - What is published is what the publisher saw: if the draft changed since, the publish is refused and they look again.
 - If the draft and the live app both changed the same file since the draft began, the publish is refused and nothing is overwritten. The draft shows which files. Its author sees **Bring it up to date**, which opens their chat with the request filled in; the chat asks them, in plain words, which version to keep. Anyone else asks the author.
-- Only a person publishes, in the browser or with a personal token. No app's own token can, not even a coding agent you trust.
+- A person publishes, in the browser or with a personal token. Your own coding agent in Tapas can put your own draft of your own app live when you ask it to change the app: at once, or, when the app holds a secret or has access to Tapas as you, once you approve it. No other app's token can, and an agent never publishes to someone else's app.
 
 ## History and Restore
 
