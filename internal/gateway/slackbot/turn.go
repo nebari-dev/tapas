@@ -45,7 +45,7 @@ type Asker interface {
 // waits for an earlier message's.
 const (
 	working = "Working on it."
-	upNext  = "Up next: I am still on your earlier messages."
+	upNext  = "Up next: I start on this as soon as I am free."
 	// wentWrong is said for an error of the gateway's own.
 	wentWrong = "Something went wrong. Try again in a minute."
 )

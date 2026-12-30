@@ -82,6 +82,7 @@ func (s *status) waitsOn(on string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.over()
+	s.waiting = false
 	s.on = brief(on, maxDoing)
 }
 
