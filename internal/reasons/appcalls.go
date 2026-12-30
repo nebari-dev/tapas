@@ -63,7 +63,7 @@ var appCallMessages = map[MessageCode]string{
 	MsgAppCallDeniedByAppRuleNoReason: "%s was not called: the limits the app's owner approved do not allow it.",
 
 	MsgAppCallsOff:               "Apps cannot use connected accounts on this install.",
-	MsgAppCallsNeedAppsHost:      "Apps cannot use connected accounts while they are served on the same host as the platform. An admin must serve apps on a host of their own first.",
+	MsgAppCallsNeedAppsHost:      "Apps cannot use connected accounts while they share an address with the platform or with each other. An admin must give each app a host of its own first (urls.mode subdomain).",
 	MsgAppCallFromBrowser:        "Make this call from the app's server, not from a browser: the call token is for the server only.",
 	MsgAppCallTokenInvalid:       "The call token is missing or has expired, or you signed out. Reload the page, then try again.",
 	MsgAppCallBodyInvalid:        "Send one JSON object with tool (a connector__tool name on the app's list) and, optionally, arguments (an object).",

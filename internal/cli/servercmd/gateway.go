@@ -25,6 +25,7 @@ import (
 	"github.com/nebari-dev/javo/internal/approvals"
 	"github.com/nebari-dev/javo/internal/auth/local"
 	"github.com/nebari-dev/javo/internal/auth/token"
+	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/cli/wiring"
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/connectors"
@@ -414,10 +415,9 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		// Every replica has the sessions key, so any of them reads the
 		// route cookie another one set.
 		Seal: sessionsKey,
-		// Only where apps have a host of their own: on the UI's, an app's
-		// page could act in the UI as whoever opens it.
+		// Only where each app has an origin of its own (appcalls.Possible).
 		CallHeaders: (&appcalls.Minter{
-			Enabled: platform.Connectors.AppCalls.Enabled && conns.Registry != nil && exp.SeparateHost(),
+			Enabled: platform.Connectors.AppCalls.Enabled && conns.Registry != nil && appcalls.Possible(authz.OriginOf(exp, platform.Sharing.AllowOneHost)),
 			Tokens:  callTokens, PublicURL: platform.MCP.PublicURL,
 		}).Headers,
 	}))

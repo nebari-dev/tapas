@@ -25,6 +25,7 @@ import (
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/plans"
 	"github.com/nebari-dev/javo/internal/reasons"
+	"github.com/nebari-dev/javo/internal/store"
 )
 
 // appCalls is a gateway with connectors, the job rules and app calls
@@ -43,7 +44,7 @@ type appCalls struct {
 
 func newAppCalls(t *testing.T, on bool) *appCalls {
 	t.Helper()
-	return newAppCallsOn(t, on, config.URLs{Mode: "path", UIHost: "example.com", AppsHost: "apps.example.com", Scheme: "https"})
+	return newAppCallsOn(t, on, apitest.Subdomains)
 }
 
 // newAppCallsAt is newAppCalls on, with apps served at urls.
@@ -304,19 +305,33 @@ func TestAppCallsAreOffByDefault(t *testing.T) {
 	}
 }
 
-// Where apps are served on the UI's own host, an app's page could act in
-// the UI as whoever opens it, agreeing for them too: app calls are refused.
-func TestAppCallsNeedAppsOnAHostOfTheirOwn(t *testing.T) {
+// Where an app shares its origin with the UI or with other apps, a page
+// there could act as whoever opens it, agreeing for them too, or make
+// another app call as them: app calls and the ask are refused.
+func TestAppCallsNeedAnOriginForEachApp(t *testing.T) {
 	t.Parallel()
-	f := newAppCallsAt(t, config.URLs{})
-	p := f.grantBoard(t)
-	bob := apitest.PersonID("bob")
-	if err := f.Db.AppCallConsents().Agree(context.Background(), model.Actor{Person: bob}, bob, f.board.ID, plans.StoredID(p.ID)); err != nil {
-		t.Fatal(err)
-	}
-	w, a := f.call(t, f.mint(t, bob, f.bob, plans.StoredID(p.ID)), "fake__echo", `{}`)
-	if w.Code != http.StatusForbidden || a.Outcome != appcalls.OutcomeOneHost {
-		t.Fatalf("a call on one host: %d %s", w.Code, w.Body)
+	for name, urls := range map[string]config.URLs{
+		"one host": {},
+		// Every app on one apps host shares an origin: another app's page
+		// there could make board call as whoever opens it.
+		"paths on an apps host": {Mode: "path", UIHost: "example.com", AppsHost: "apps.example.com", Scheme: "https"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newAppCallsAt(t, urls)
+			p := f.grantBoard(t)
+			bob := apitest.PersonID("bob")
+			if err := f.Db.AppCallConsents().Agree(context.Background(), model.Actor{Person: bob}, bob, f.board.ID, plans.StoredID(p.ID)); err != nil {
+				t.Fatal(err)
+			}
+			w, a := f.call(t, f.mint(t, bob, f.bob, plans.StoredID(p.ID)), "fake__echo", `{}`)
+			if w.Code != http.StatusForbidden || a.Outcome != appcalls.OutcomeSharedOrigin {
+				t.Fatalf("a call: %d %s", w.Code, w.Body)
+			}
+			if w := f.Do("GET", f.consentPath(), "", f.bob); w.Code != http.StatusForbidden {
+				t.Fatalf("the ask: %d %s", w.Code, w.Body)
+			}
+		})
 	}
 }
 
@@ -382,5 +397,38 @@ func TestAPersonAgreesToAnAppsCallsInTheBrowser(t *testing.T) {
 	}
 	if w, a := f.call(t, f.mint(t, bob, f.bob, plans.StoredID(p2.ID)), "fake__echo", `{}`); w.Code != http.StatusForbidden || a.Outcome != appcalls.OutcomeNotAgreed {
 		t.Fatalf("after taking it back: %d %s", w.Code, w.Body)
+	}
+}
+
+// A call refused before it reaches the connector still leaves an audit
+// line naming the person, the app and the tool, so an app that keeps
+// calling for someone who never agreed, or who lost access, shows.
+func TestAnAppsRefusedCallIsAudited(t *testing.T) {
+	t.Parallel()
+	f := newAppCalls(t, true)
+	p := f.grantBoard(t)
+	bob := apitest.PersonID("bob")
+	if w, a := f.call(t, f.mint(t, bob, f.bob, plans.StoredID(p.ID)), "fake__echo", `{}`); a.Outcome != appcalls.OutcomeNotAgreed {
+		t.Fatalf("a call bob never agreed to: %d %s", w.Code, w.Body)
+	}
+	events, err := f.Db.Audit().List(context.Background(), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []store.AuditEvent
+	for _, e := range events {
+		if e.Action == "app.call.refuse" {
+			found = append(found, e)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("refusal rows %+v", found)
+	}
+	e := found[0]
+	var d map[string]string
+	_ = json.Unmarshal(e.Detail, &d)
+	if e.Actor != bob || e.ObjectID != f.board.ID || e.ObjectOwner != apitest.LocalAlice() || e.Allowed ||
+		d["tool"] != "fake__echo" || d["outcome"] != appcalls.OutcomeNotAgreed {
+		t.Fatalf("row %+v detail %v", e, d)
 	}
 }

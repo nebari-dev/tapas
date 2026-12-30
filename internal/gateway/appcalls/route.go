@@ -35,6 +35,10 @@ var CallLimit = ratelimit.Spec{Every: time.Second, Burst: 20}
 // for the tool's name.
 const maxBody = broker.MaxArguments + 4<<10
 
+// auditTimeout bounds writing a refused call's audit row, which outlives
+// the request.
+const auditTimeout = 10 * time.Second
+
 // consentPath and connectionsPath are the pages a person agrees to an app's
 // calls at, and connects their accounts at.
 const (
@@ -119,7 +123,7 @@ const (
 	OutcomeRefused          = "refused"
 	OutcomeTooMany          = "too_many"
 	OutcomeUnavailable      = "unavailable"
-	OutcomeOneHost          = "one_host"
+	OutcomeSharedOrigin     = "shared_origin"
 )
 
 // request is a call's body: the tool, slug__tool as on the app's list, and
@@ -134,10 +138,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.answer(w, http.StatusNotFound, Answer{Outcome: OutcomeOff, Message: reasons.Msg(reasons.MsgAppCallsOff)})
 		return
 	}
-	if h.Origin.OneHost {
-		// An app's page on the UI's host can act in the UI as whoever
-		// opens it, its yes included.
-		h.answer(w, http.StatusForbidden, Answer{Outcome: OutcomeOneHost, Message: reasons.Msg(reasons.MsgAppCallsNeedAppsHost)})
+	if !Possible(h.Origin) {
+		h.answer(w, http.StatusForbidden, Answer{Outcome: OutcomeSharedOrigin, Message: reasons.Msg(reasons.MsgAppCallsNeedAppsHost)})
 		return
 	}
 	if fromBrowser(r) {
@@ -157,20 +159,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.answer(w, http.StatusBadRequest, Answer{Outcome: OutcomeBadRequest, Message: reasons.Msg(reasons.MsgAppCallBodyInvalid)})
 		return
 	}
+	// Before anything is read for it: a token names one app and person,
+	// so its calls, refused ones included, are limited as theirs.
+	if wait, ok := h.Limiter.Take(ratelimit.Bucket{Key: "app-call:" + claims.App + "|" + claims.Person, Spec: CallLimit}); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		h.answer(w, http.StatusTooManyRequests, Answer{Outcome: OutcomeTooMany, Message: reasons.Msg(reasons.MsgAppCallTooOften)})
+		return
+	}
 	ctx := r.Context()
 	who, ok := h.person(ctx, claims)
 	if !ok {
-		h.answer(w, http.StatusUnauthorized, Answer{Outcome: OutcomeInvalidToken, Message: reasons.Msg(reasons.MsgAppCallTokenInvalid)})
+		h.refuse(ctx, w, claims, nil, in.Tool, http.StatusUnauthorized, Answer{Outcome: OutcomeInvalidToken, Message: reasons.Msg(reasons.MsgAppCallTokenInvalid)})
 		return
 	}
 	app, status, a := h.app(ctx, claims, who)
 	if status != 0 {
-		h.answer(w, status, a)
-		return
-	}
-	if wait, ok := h.Limiter.Take(ratelimit.Bucket{Key: "app-call:" + app.ID + "|" + who.ID, Spec: CallLimit}); !ok {
-		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-		h.answer(w, http.StatusTooManyRequests, Answer{Outcome: OutcomeTooMany, Message: reasons.Msg(reasons.MsgAppCallTooOften)})
+		h.refuse(ctx, w, claims, &app, in.Tool, status, a)
 		return
 	}
 	caller := connectors.Caller{
@@ -184,6 +188,26 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	res, end := h.Broker.AppCall(ctx, caller, in.Tool, args)
 	h.answerCall(w, res, end)
+}
+
+// refuse answers a call refused before it reached the broker, for a token
+// that opened, and audits it as app.call.refuse: the token's person, the
+// app (app, when it was read) and the tool asked for, with the outcome. The
+// broker audits every call it gets as connector.call. A row that cannot be
+// written is logged; the call stays refused.
+func (h *Handler) refuse(ctx context.Context, w http.ResponseWriter, claims Claims, app *model.App, tool string, status int, a Answer) {
+	who, via := store.ActorStrings(model.Actor{Person: claims.Person})
+	e := store.AuditEvent{Actor: who, Via: via, Action: "app.call.refuse", ObjectKind: "app", ObjectID: claims.App}
+	if app != nil && app.ID == claims.App {
+		e.ObjectName, e.ObjectNamespace, e.ObjectOwner = app.Name, app.Namespace, app.Owner
+	}
+	e.Detail, _ = json.Marshal(map[string]string{"tool": tool, "outcome": a.Outcome, "plan": claims.Plan})
+	actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditTimeout)
+	defer cancel()
+	if err := h.DB.Audit().Append(actx, e); err != nil {
+		slog.Error("audit a refused app call", "app", claims.App, "outcome", a.Outcome, "err", err)
+	}
+	h.answer(w, status, a)
 }
 
 // fromBrowser is true for a request a browser sent: it names an origin or

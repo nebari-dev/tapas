@@ -34,7 +34,7 @@ type Connectors interface {
 // ConsentAPI is the routes a person agrees to an app's calls with. Each is
 // for the person in their browser only: no token reads or gives a yes, and
 // the API's same-origin check keeps other sites from sending one. Nothing
-// answers while apps share the UI's host, where an app's own page could.
+// answers while apps share an origin, where an app's own page could.
 type ConsentAPI struct {
 	Enabled    bool
 	DB         *store.Store
@@ -183,7 +183,7 @@ func (a *ConsentAPI) Register(api huma.API) {
 	})
 }
 
-// mayAsk refuses a token, app calls off, and apps on the UI's host.
+// mayAsk refuses a token, app calls off, and apps that share an origin.
 func (a *ConsentAPI) mayAsk(ctx context.Context) error {
 	if err := authn.NoTokens(ctx); err != nil {
 		return err
@@ -191,7 +191,7 @@ func (a *ConsentAPI) mayAsk(ctx context.Context) error {
 	switch {
 	case !a.Enabled:
 		return problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgAppCallsOff))
-	case a.Origin.OneHost:
+	case !Possible(a.Origin):
 		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgAppCallsNeedAppsHost))
 	}
 	return nil

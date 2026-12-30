@@ -8,6 +8,14 @@ import (
 	"github.com/nebari-dev/javo/internal/model"
 )
 
+// Possible is whether apps served at origin may call as the people using
+// them: only where each app has an origin of its own. Where an app's page
+// shares its origin with the UI, it could act in the UI as whoever opens
+// it, a yes included; where it shares one with other apps (paths on an
+// apps host), another app's page could fetch it as whoever opens that page
+// and read what it called as them.
+func Possible(origin authz.Origin) bool { return !origin.Shared && !origin.OneHost }
+
 // Minter gives the app proxy the headers an app gets with a signed-in
 // person's request: a call token for that person, their ui session and the
 // app (TokenHeader), and where to call (URLHeader). Only an app whose owner

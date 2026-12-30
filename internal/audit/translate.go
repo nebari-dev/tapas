@@ -67,6 +67,7 @@ var actions = map[string]mapping{
 	"ai.settings.update": {},
 
 	"app.admin_open":            {},
+	"app.call.refuse":           {}, // nothing is exported from its detail until decided safe
 	"app.call_consent.agree":    {}, // nothing is exported from its detail until decided safe
 	"app.call_consent.withdraw": {},
 	"app.connectors.grant":      {}, // nothing is exported from its detail until decided safe

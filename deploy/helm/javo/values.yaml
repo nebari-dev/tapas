@@ -1091,8 +1091,8 @@ config:
   # Apps that call connectors as the person using them: an app's owner
   # approves the calls it may make, and each signed-in person agrees before
   # its first call as them, with their own connection. Off by default. Works
-  # only with apps on a host of their own (urls.appsHost or urls.mode
-  # subdomain); on one host every call is refused.
+  # only with a host for each app (urls.mode subdomain); while apps share an
+  # address with the UI or with each other, every call is refused.
   # connectors:
   #   appCalls:
   #     enabled: true

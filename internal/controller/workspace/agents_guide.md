@@ -719,8 +719,8 @@ agrees before its first call as them. They can take it back at any time on
 Connected accounts.
 
 These plans are off unless the install turns them on
-(`connectors.appCalls.enabled` in the platform config), and they need apps on a
-host of their own. While they are off, the proposal is refused with "Apps that
+(`connectors.appCalls.enabled` in the platform config), and they need a host
+for each app (`urls.mode` `subdomain`). While they are off, the proposal is refused with "Apps that
 call connectors are not turned on on this install". Tell the person their
 admin has to turn it on, and do not work around it with a token.
 
