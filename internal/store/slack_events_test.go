@@ -154,18 +154,18 @@ func TestSlackEventsTakeTurns(t *testing.T) {
 	t.Parallel()
 	ev := storetest.New(t).SlackEvents()
 	now := time.Now()
-	holders := map[string]string{}
+	holders, senders := map[string]string{}, map[string]string{}
 	take := func(id, conversation, sender string, at time.Time) {
 		t.Helper()
 		h, _, err := ev.Take(ctx, id, []byte("body"), store.SlackTurn{Conversation: conversation, Sender: sender}, at, time.Minute)
 		if err != nil {
 			t.Fatal(err)
 		}
-		holders[id] = h
+		holders[id], senders[id] = h, sender
 	}
 	begins := func(id string, want bool) {
 		t.Helper()
-		if got, err := ev.Begin(ctx, id, holders[id], 2); err != nil || got != want {
+		if got, err := ev.Begin(ctx, id, holders[id], senders[id], 2); err != nil || got != want {
 			t.Fatalf("Begin(%s) = %v, %v; want %v", id, got, err, want)
 		}
 	}
@@ -198,7 +198,7 @@ func TestSlackEventsTakeTurns(t *testing.T) {
 	begins("Ev0004", true)
 	// Not whoever does not hold it.
 	take("Ev0005", "c5", "bob", now)
-	if ok, err := ev.Begin(ctx, "Ev0005", "someone else", 2); ok || err != nil {
+	if ok, err := ev.Begin(ctx, "Ev0005", "someone else", "bob", 2); ok || err != nil {
 		t.Fatalf("Begin by another = %v, %v", ok, err)
 	}
 }
@@ -220,7 +220,7 @@ func TestOneSlackTurnAtATimeUnderARace(t *testing.T) {
 				if err != nil {
 					t.Error(err)
 				}
-				ok, err := ev.Begin(ctx, id, h, 2)
+				ok, err := ev.Begin(ctx, id, h, id, 2)
 				if err != nil {
 					t.Error(err)
 				}
@@ -273,7 +273,7 @@ func TestSlackEventsMoveAndWait(t *testing.T) {
 		}
 	}
 	mention := take("Ev0001", "channel", now)
-	if ok, err := ev.Begin(ctx, "Ev0001", mention, 3); !ok || err != nil {
+	if ok, err := ev.Begin(ctx, "Ev0001", mention, "alice", 3); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
 	if err := ev.Move(ctx, "Ev0001", mention, "thread"); err != nil {
@@ -282,14 +282,47 @@ func TestSlackEventsMoveAndWait(t *testing.T) {
 	waits(false)
 	reply := take("Ev0002", "thread", now.Add(time.Second))
 	waits(true)
-	if ok, err := ev.Begin(ctx, "Ev0002", reply, 3); ok || err != nil {
+	if ok, err := ev.Begin(ctx, "Ev0002", reply, "alice", 3); ok || err != nil {
 		t.Fatalf("the reply began beside the mention: %v", err)
 	}
 	if err := ev.Done(ctx, "Ev0001", mention, now); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := ev.Begin(ctx, "Ev0002", reply, 3); !ok || err != nil {
+	if ok, err := ev.Begin(ctx, "Ev0002", reply, "alice", 3); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
 	waits(false)
+}
+
+// Nor do more of one sender's messages than the limit, begun at once in
+// different conversations.
+func TestSlackTurnsOfOneSenderUnderARace(t *testing.T) {
+	t.Parallel()
+	ev := storetest.New(t).SlackEvents()
+	now := time.Now()
+	for round := range 10 {
+		sender := "s" + strconv.Itoa(round)
+		var began atomic.Int32
+		var wg sync.WaitGroup
+		for i := range 6 {
+			id := sender + "-" + strconv.Itoa(i)
+			h, _, err := ev.Take(ctx, id, nil, store.SlackTurn{Conversation: id, Sender: sender}, now, time.Minute)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wg.Go(func() {
+				ok, err := ev.Begin(ctx, id, h, sender, 3)
+				if err != nil {
+					t.Error(err)
+				}
+				if ok {
+					began.Add(1)
+				}
+			})
+		}
+		wg.Wait()
+		if began.Load() != 3 {
+			t.Fatalf("%d began, want 3", began.Load())
+		}
+	}
 }

@@ -104,7 +104,7 @@ func (l *line) next() <-chan struct{} {
 // begin reports whether it is m's turn, which it then keeps.
 func (h *Handler) begin(ctx context.Context, m Message, p *place) bool {
 	return p.began || h.line.begin(p, func() bool {
-		ok, err := h.c.DB.SlackEvents().Begin(ctx, m.event, m.holder, maxPersonTurns)
+		ok, err := h.c.DB.SlackEvents().Begin(ctx, m.event, m.holder, p.person, maxPersonTurns)
 		if err != nil && ctx.Err() == nil {
 			slog.Error("slack.event_record", "err", err)
 		}

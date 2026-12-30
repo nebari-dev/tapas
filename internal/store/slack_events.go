@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -62,16 +63,24 @@ func (x *SlackEvents) Take(ctx context.Context, id string, payload []byte, turn 
 // a time, so there the query itself tells.
 const uniqueViolation = "23505"
 
-// Begin reports whether it is the turn of the event id, held by holder: on
-// any replica, the messages of one conversation have their turn one at a
-// time, in the order they were taken, and one sender's at most atOnce. An
-// event that had its turn keeps it until it is Done, whoever holds it.
-func (x *SlackEvents) Begin(ctx context.Context, id, holder string, atOnce int) (bool, error) {
-	n, err := x.s.q.BeginSlackEvent(ctx, sqlcgen.BeginSlackEventParams{EventID: id, Holder: holder, Column3: int64(atOnce)})
+// Begin reports whether it is the turn of the event id, held by holder and
+// sent by sender: on any replica, the messages of one conversation have their
+// turn one at a time, in the order they were taken, and one sender's at most
+// atOnce. An event that had its turn keeps it until it is Done, whoever
+// holds it.
+func (x *SlackEvents) Begin(ctx context.Context, id, holder, sender string, atOnce int) (bool, error) {
+	var n int64
+	// One sender's messages begin one after the other, so that two at the
+	// same moment cannot both count the turns before either.
+	err := x.s.inTxFirst(ctx, func(tx *sql.Tx) error { return x.s.lockPerson(ctx, tx, "slack/"+sender) },
+		func(q *sqlcgen.Queries) (_ []Change, err error) {
+			n, err = q.BeginSlackEvent(ctx, sqlcgen.BeginSlackEventParams{EventID: id, Holder: holder, Column3: int64(atOnce)})
+			return nil, err
+		})
 	if pg := (interface{ SQLState() string })(nil); errors.As(err, &pg) && pg.SQLState() == uniqueViolation {
 		return false, nil
 	}
-	return n == 1, err
+	return n == 1 && err == nil, err
 }
 
 // Move makes the event id, held by holder, part of conversation, where the
