@@ -68,6 +68,21 @@ pi mcp remove apps                                                  # back to yo
 
 Your server is kept when the chat app restarts. Restart the chat app (Apps) for a change to apply.
 
+## Use your apps from the chat
+
+Ask the chat to do something in a web app of yours, such as "upload this to the videos app". It sends the app the requests the app's page would send, and the app sees you, as when you open it yourself. It needs no approval, and no password or key of yours.
+
+- **Only apps you own.** An app someone shared with you stays yours to open in the browser.
+- **Not** terminals, notebooks, code editors, coding agents or previews of pull requests.
+- **A shell or editor you run on a general template** (Custom, Container image or a backend) is not recognised as one: the chat can use it over plain HTTP, and so run what that app runs. Do not keep such an app running if the chat should not have it, or lower the chat's API access as below.
+- The app must be running. An app that works only over a live connection, such as a Streamlit form, cannot be used this way.
+- Each request is recorded before the app gets it, and again when it ended. The [Audit log](/admin/audit/) page shows your admins which app was used, when, and whether it answered. The path in the app and its answer's status are kept only in Tapas's database.
+- An agent that asks far too often, or keeps too many requests open, is told to wait.
+
+This is the chat's alone: your other apps, jobs and API tokens cannot do it. To take it away from the chat, lower the chat app's API access.
+
+The chat acts on what it reads, so a file or page with hidden instructions could try to have it use one of your apps. Keep that in mind for an app whose own page deletes or sends things.
+
 ## Files
 
 Add files to a message with **+** beside the message box: **Upload from your computer**, or **Choose from your home folder**. You can also drop files on the box, or paste them into it. A message takes up to 10 files.

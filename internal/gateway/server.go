@@ -20,6 +20,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/activity"
+	"github.com/nebari-dev/javo/internal/agenthelper"
 	"github.com/nebari-dev/javo/internal/ai"
 	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/ai/aisettings"
@@ -629,6 +630,10 @@ func NewServer(cfg Config) *Server {
 			return authn.ViaRunModelToken(ctx) || others != nil && others(ctx) || open.any(ctx)
 		}
 	}
+	var srv *Server
+	openApps := openApp(a, func() http.Handler { return srv.apps })
+	apiMux.Handle(agenthelper.OpenRoute+"{app}", openApps)
+	apiMux.Handle(agenthelper.OpenRoute+"{app}/{path...}", openApps)
 	mux.Handle("/api/", noSniff(authn.SameOrigin(a.RequireUser(open.guard(api.OpenAPI(), catalogFallback(apiMux))))))
 	// The clone steps of app pods read the repositories Tapas keeps with
 	// each app's clone token, not a person's sign-in.
@@ -674,7 +679,7 @@ func NewServer(cfg Config) *Server {
 		}
 		bodies.ServeHTTP(w, r)
 	})
-	srv := &Server{API: api, mux: mux, handler: handler, exp: cfg.Exposure, uiHost: cfg.URLs.UIHost, internalHost: cfg.InternalHost, https: cfg.URLs.URLScheme() == "https", ui: ui, refreshes: refreshes, slack: bot,
+	srv = &Server{API: api, mux: mux, handler: handler, exp: cfg.Exposure, uiHost: cfg.URLs.UIHost, internalHost: cfg.InternalHost, https: cfg.URLs.URLScheme() == "https", ui: ui, refreshes: refreshes, slack: bot,
 		old: newOldAppAddresses(cfg.URLs, cfg.Exposure)}
 	return srv
 }

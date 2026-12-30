@@ -435,6 +435,12 @@ const (
 	MsgSecretsHeldOwnerOnly   MessageCode = "SecretsHeldOwnerOnly"
 	MsgWorkloadTokenReadOnly  MessageCode = "WorkloadTokenReadOnly"
 	MsgFilesNotForAppTokens   MessageCode = "FilesNotForAppTokens"
+	MsgAgentAppChatOnly       MessageCode = "AgentAppChatOnly"
+	MsgAgentAppRefused        MessageCode = "AgentAppRefused"
+	MsgAgentAppStopped        MessageCode = "AgentAppStopped"
+	MsgAgentAppNoAnswer       MessageCode = "AgentAppNoAnswer"
+	MsgAgentAppNoUpgrade      MessageCode = "AgentAppNoUpgrade"
+	MsgAgentAppTooMany        MessageCode = "AgentAppTooMany"
 	MsgChatNotForAppTokens    MessageCode = "ChatNotForAppTokens"
 	MsgChatOff                MessageCode = "ChatOff"
 	MsgChatNoApp              MessageCode = "ChatNoApp"
@@ -1150,6 +1156,12 @@ var messages = map[MessageCode]string{
 	MsgAgentMustAsk:           "A coding agent asks the person before it deletes an app, or stops one other people can open. Propose it as a plan (POST /api/plans) for them to approve.",
 	MsgAgentNeedsPerson:       "A coding agent cannot do this itself: the app or job holds a secret, an API token or a Nebi token, belongs to someone else, or the change would give it one. Ask the person to do it in the browser, or propose it as a plan (POST /api/plans) for them to approve.",
 	MsgFilesNotForAppTokens:   "An app's or job's own API token cannot read or change files through the API. The app or job reads and writes its owner's home folder directly, as far as it is let into it.",
+	MsgAgentAppChatOnly:       "Only the chat's own agent, with full API access, can use apps through this address. In the browser, open the app itself.",
+	MsgAgentAppRefused:        "The chat cannot use this app: terminals, notebooks, code editors, coding agents and previews of pull requests are for the person alone. Ask them to open it.",
+	MsgAgentAppStopped:        "This app is stopped. Start it with POST /api/workspaces/NAME/start, wait until its phase is Running, then try again.",
+	MsgAgentAppNoAnswer:       "The app did not answer. Check its phase and its logs.",
+	MsgAgentAppNoUpgrade:      "Only plain HTTP requests reach an app through this address, not websockets.",
+	MsgAgentAppTooMany:        "Too many requests to apps, in a short time or at once. Wait as many seconds as the Retry-After header says, then try again.",
 	MsgChatNotForAppTokens:    "An app's or job's own API token cannot use chat. Chat is for the person, in the browser or with a personal API token.",
 	MsgChatOff:                "Chat is turned off on this platform.",
 	MsgChatNoApp:              "You have no chat app. Open Home to create one, then try again.",

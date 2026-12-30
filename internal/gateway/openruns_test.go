@@ -17,6 +17,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store"
+	"github.com/nebari-dev/javo/internal/store/storetest"
 )
 
 // openRun has alice's agent answer the conversation c1 in the open.
@@ -37,7 +38,7 @@ func openRun(t *testing.T, f agentFixture) func() store.OpenRun {
 	}
 }
 
-// openFixture is an agentFixture whose platform locks agents in, with
+// channelFixture is an agentFixture whose platform locks agents in, with
 // alice's apps:
 //
 //	plain      a dashboard in agents/plain
@@ -49,12 +50,12 @@ func openRun(t *testing.T, f agentFixture) func() store.OpenRun {
 //	top        a file at the top of her home
 //	whole      one whose folder is around the agent's own
 //	nightly    a dashboard whose folder a job of hers runs
-type openFixture struct {
+type channelFixture struct {
 	agentFixture
 	run func() store.OpenRun
 }
 
-func newOpenFixture(t *testing.T, o apitest.Options) openFixture {
+func newChannelFixture(t *testing.T, o apitest.Options) channelFixture {
 	t.Helper()
 	o.LockAgents = true
 	f := newAgentFixtureWith(t, true, o)
@@ -107,12 +108,12 @@ func newOpenFixture(t *testing.T, o apitest.Options) openFixture {
 	if err := errors.Join(runs.Open(ctx, "c2", store.OpenRunApp(pi.Namespace, pi.ObjectName()), time.Now()), runs.PrivateRun(ctx, "c2", "your files", time.Now())); err != nil {
 		t.Fatal(err)
 	}
-	return openFixture{f, openRun(t, f)}
+	return channelFixture{f, openRun(t, f)}
 }
 
 // controller replaces the pods of confined apps, as the controller does,
 // until the test ends.
-func (f openFixture) controller(t *testing.T) {
+func (f channelFixture) controller(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -213,7 +214,7 @@ func TestOnlyWorkOnAppsLeavesARunOpen(t *testing.T) {
 	} {
 		t.Run(c.request+" "+c.body, func(t *testing.T) {
 			t.Parallel()
-			f := newOpenFixture(t, apitest.Options{})
+			f := newChannelFixture(t, apitest.Options{})
 			f.controller(t)
 			method, path, _ := strings.Cut(c.request, " ")
 			w := f.agent(method, path, c.body)
@@ -234,7 +235,7 @@ func TestOnlyWorkOnAppsLeavesARunOpen(t *testing.T) {
 // before the request is answered.
 func TestAnAppThatIsNotConfinedInTimeIsPrivate(t *testing.T) {
 	t.Parallel()
-	f := newOpenFixture(t, apitest.Options{ConfineSettle: time.Millisecond})
+	f := newChannelFixture(t, apitest.Options{ConfineSettle: time.Millisecond})
 	wantCode(t, "restart", f.agent("POST", "/api/workspaces/plain/restart", ""), http.StatusOK)
 	if got := f.run(); got.Open(time.Now()) || !strings.Contains(got.Needs, "Restart an app") {
 		t.Errorf("open %v, %q", got.Open(time.Now()), got.Needs)
@@ -249,7 +250,7 @@ func TestAnAppLetOutIsPrivateToLaterRuns(t *testing.T) {
 	for name, body := range map[string]string{
 		"let out": `{"env":[{"name":"A","value":"2"}]}`, "given a secret": `{"env":[{"name":"K","secret":"API_KEY"}]}`,
 	} {
-		f := newOpenFixture(t, apitest.Options{})
+		f := newChannelFixture(t, apitest.Options{})
 		f.controller(t)
 		wantCode(t, "restart", f.agent("POST", "/api/workspaces/plain/restart", ""), http.StatusOK)
 		f.agent("GET", "/api/workspaces/plain/logs", "")
@@ -261,6 +262,37 @@ func TestAnAppLetOutIsPrivateToLaterRuns(t *testing.T) {
 		if f.run().Open(time.Now()) {
 			t.Errorf("%s: its log was read in the open", name)
 		}
+	}
+}
+
+// What the agent asks one of the person's apps for is private: the app gives
+// it what they would see. The run is marked before the app gets any of it,
+// an upload as well, and when it cannot be marked the app is not asked.
+func TestARequestToTheirAppIsPrivateBeforeItIsSent(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"/api/open/videos/", "/api/open/videos", "/api/open/videos/upload", "/api/open/videos/a%2Fb"} {
+		f := newOpenFixture(t, openURLs)
+		runs := f.Db.OpenRuns()
+		if err := runs.Open(context.Background(), "c1", store.OpenRunApp(f.chat.Namespace, f.chat.ObjectName()), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		var asked store.OpenRun
+		f.app = func(w http.ResponseWriter, _ *http.Request) {
+			asked, _ = runs.Get(context.Background(), "c1")
+			_, _ = io.WriteString(w, "her films")
+		}
+		w := f.ask("POST", path, strings.NewReader("a film"))
+		if f.asked.Load() != 1 || !asked.Private() || !strings.HasSuffix(asked.Needs, "(Use one of your apps)") {
+			t.Errorf("%s: answered %d; the app was asked %d times, private %v, needs %q", path, w.Code, f.asked.Load(), asked.Private(), asked.Needs)
+		}
+	}
+	f := newOpenFixture(t, openURLs)
+	if err := f.Db.OpenRuns().Open(context.Background(), "c1", store.OpenRunApp(f.chat.Namespace, f.chat.ObjectName()), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	storetest.Exec(t, f.Db, "ALTER TABLE chat_open_runs RENAME COLUMN needs TO gone")
+	if w := f.ask("GET", "/api/open/videos/", nil); w.Code != http.StatusInternalServerError || f.asked.Load() != 0 {
+		t.Errorf("not marked: answered %d, asked %d times", w.Code, f.asked.Load())
 	}
 }
 
@@ -302,7 +334,7 @@ func TestWhatTheShellOfAnOpenAnswerReaches(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			f := newOpenFixture(t, apitest.Options{})
+			f := newChannelFixture(t, apitest.Options{})
 			f.controller(t)
 			w := f.agent("POST", "/api/chat/open", `{"conversation":"c1",`+c.ask+`}`)
 			wantCode(t, c.name, w, http.StatusOK)

@@ -14,6 +14,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/agenthelper"
 	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/gateway/apps"
@@ -265,7 +266,9 @@ func (o openRuns) guard(doc *huma.OpenAPI, next http.Handler) http.Handler {
 		// The mux fills in the path's values only for its own handlers.
 		routes.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { w.(*decision).ask(open, r) })
 	}
-	said := map[string]string{}
+	// Not in doc: openApp's route.
+	said := map[string]string{agenthelper.OpenRoute: "Use one of your apps"}
+	summaries.HandleFunc(agenthelper.OpenRoute, func(http.ResponseWriter, *http.Request) {})
 	for path, item := range doc.Paths {
 		for method, op := range map[string]*huma.Operation{
 			http.MethodGet: item.Get, http.MethodPost: item.Post, http.MethodPut: item.Put, http.MethodPatch: item.Patch, http.MethodDelete: item.Delete,
