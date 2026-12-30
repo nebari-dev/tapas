@@ -627,7 +627,8 @@ func NewServer(cfg Config) *Server {
 	if p := cfg.AgentModel; p != nil {
 		others := p.NoMemory
 		p.NoMemory = func(ctx context.Context) bool {
-			return authn.ViaRunModelToken(ctx) || others != nil && others(ctx) || open.any(ctx)
+			_, live := open.any(ctx)
+			return live || authn.ViaRunModelToken(ctx) || others != nil && others(ctx)
 		}
 	}
 	var srv *Server

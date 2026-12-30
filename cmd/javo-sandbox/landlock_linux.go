@@ -14,6 +14,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/nebari-dev/javo/internal/leftover"
 )
 
 // options is the parsed command line.
@@ -26,11 +28,13 @@ type options struct {
 	noLinks []string
 	minABI  int
 	// noUnix refuses the command unix sockets (--no-unix-sockets).
-	noUnix  bool
+	noUnix bool
+	// mark is the mark of the command (--mark), 0 for none.
+	mark    int
 	command []string
 }
 
-const usage = "usage: javo-sandbox [--no-links-under DIR]... [--rw DIR]... [--rw-make DIR]... [--ro DIR]... [--no-unix-sockets] [--min-abi N] -- COMMAND ARGS..."
+const usage = "usage: javo-sandbox [--no-links-under DIR]... [--rw DIR]... [--rw-make DIR]... [--ro DIR]... [--no-unix-sockets] [--mark N] [--min-abi N] -- COMMAND ARGS..."
 
 func parse(args []string) (options, error) {
 	// Version 3 is the first that can refuse truncating a file, so a
@@ -70,6 +74,12 @@ func parse(args []string) (options, error) {
 			o.noLinks = append(o.noLinks, dir)
 		case "--ro":
 			o.ro = append(o.ro, value)
+		case "--mark":
+			n, err := strconv.Atoi(value)
+			if err != nil || n < 1 {
+				return o, fmt.Errorf("--mark %q is not a number from 1", value)
+			}
+			o.mark = n
 		case "--min-abi":
 			n, err := strconv.Atoi(value)
 			if err != nil || n < 1 {
@@ -112,6 +122,11 @@ func run(args []string) error {
 	}
 	if o.noUnix {
 		if err := refuseUnixSockets(); err != nil {
+			return err
+		}
+	}
+	if o.mark != 0 {
+		if err := leftover.Mark(o.mark); err != nil {
 			return err
 		}
 	}

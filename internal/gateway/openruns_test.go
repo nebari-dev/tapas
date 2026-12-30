@@ -14,6 +14,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
+	"github.com/nebari-dev/javo/internal/gateway/confine"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store"
@@ -41,8 +42,9 @@ func openRun(t *testing.T, f agentFixture) func() store.OpenRun {
 // channelFixture is an agentFixture whose platform locks agents in, with
 // alice's apps:
 //
-//	plain      a dashboard in agents/plain
-//	page       a page in agents/page
+//	plain      a dashboard in agents/plain, which her agent made
+//	page       a page in agents/page, which her agent made
+//	hers       a dashboard in agents/hers, which she made
 //	kept       one whose code Tapas keeps
 //	keyed      one that holds a secret of hers
 //	lifted     one she let out in the browser after it was confined
@@ -86,16 +88,17 @@ func newChannelFixture(t *testing.T, o apitest.Options) channelFixture {
 			t.Fatal(name, err)
 		}
 	}
-	add("page", "static-site", "agents/page/index.html", nil)
+	add("page", "static-site", "agents/page/index.html", func(a *model.App) { a.MadeBy = "pi" })
+	add("hers", "streamlit", "agents/hers/app.py", nil)
 	add("kept", "streamlit", "app.py", func(a *model.App) { a.Source = &model.Source{Managed: true} })
-	add("lifted", "streamlit", "agents/lifted/app.py", func(a *model.App) { a.Confined = model.ConfinedNoMore })
+	add("lifted", "streamlit", "agents/lifted/app.py", func(a *model.App) { a.MadeBy, a.Confined = "pi", model.ConfinedNoMore })
 	add("image", "container", "", func(a *model.App) { a.Image = "registry.example.com/a/b:1" })
-	add("top", "streamlit", "app.py", nil)
-	add("whole", "streamlit", "projects/app.py", nil)
-	add("nightly", "streamlit", "reports/app.py", nil) // plainjob runs reports/sales.ipynb
+	add("top", "streamlit", "app.py", func(a *model.App) { a.MadeBy = "pi" })
+	add("whole", "streamlit", "projects/app.py", func(a *model.App) { a.MadeBy = "pi" })
+	add("nightly", "streamlit", "reports/app.py", func(a *model.App) { a.MadeBy = "pi" }) // plainjob runs reports/sales.ipynb
 	for name, file := range map[string]string{"plain": "agents/plain/app.py", "keyed": "agents/keyed/app.py"} {
 		app := f.GetWorkspace(apitest.LocalAlice(), name)
-		if _, err := f.Db.Apps().UpdateSpec(ctx, by, app.ID, app.Version, func(a *model.App) error { a.File = file; return nil }); err != nil {
+		if _, err := f.Db.Apps().UpdateSpec(ctx, model.Actor{Person: apitest.LocalAlice(), Token: "t", Agent: "pi"}, app.ID, app.Version, func(a *model.App) error { a.File = file; return nil }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -152,10 +155,11 @@ func TestOnlyWorkOnAppsLeavesARunOpen(t *testing.T) {
 		// confines is the app that is held to its own folder after.
 		confines string
 	}{
-		{request: "GET /api/templates", open: true}, {request: "GET /api/sizes", open: true}, {request: "GET /api/environments", open: true},
+		{request: "GET /api/templates", open: true}, {request: "GET /api/sizes", open: true}, {request: "GET /api/environments"},
 		{request: "GET /api/me", open: true}, {request: "GET /api/workspaces", open: true}, {request: "GET /api/workspaces/plain", open: true},
 		{request: "GET /api/jobs", open: true}, {request: "POST /api/workspaces/plain/stop", open: true},
 		{request: "GET /api/workspaces/nobodys/logs", open: true}, // there is none
+		{request: "GET /api/me?full=true"}, {request: "GET /api/workspaces?full=true"}, {request: "GET /api/workspaces/plain?full=true"}, {request: "GET /api/jobs?full=true"},
 
 		// The person's apps, changed, started or restarted.
 		{request: "POST /api/workspaces/plain/restart", open: true, confines: "plain"},
@@ -172,6 +176,9 @@ func TestOnlyWorkOnAppsLeavesARunOpen(t *testing.T) {
 		{request: "GET /api/workspaces/kept/logs", open: true}, {request: "GET /api/workspaces/kept/thumbnail", open: true},
 		{request: "GET /api/code/" + apitest.LocalAlice() + "/kept.git/info/refs?service=git-upload-pack", open: true},
 
+		// The platform confines no app that she made: it may need more.
+		{request: "POST /api/workspaces/hers/restart"}, {request: "PUT /api/workspaces/hers/launch", body: `{}`}, {request: "POST /api/plans", body: plan("resize", "hers")},
+		{request: "GET /api/workspaces/hers/logs"},
 		// What the platform cannot hold to a folder of its own.
 		{request: "POST /api/workspaces/keyed/restart"}, {request: "POST /api/workspaces/lifted/restart"}, {request: "POST /api/workspaces/image/restart"},
 		{request: "POST /api/workspaces/top/restart"}, {request: "POST /api/workspaces/whole/restart"}, {request: "POST /api/workspaces/nightly/restart"},
@@ -230,6 +237,96 @@ func TestOnlyWorkOnAppsLeavesARunOpen(t *testing.T) {
 	}
 }
 
+// What is said of an app or a job in the open is which it is, how it is and
+// where: nothing of what it runs with, was asked or found out. Asked for all
+// of it, the run is private first.
+func TestAnOpenRunIsToldOnlyWhichAppsThereAre(t *testing.T) {
+	t.Parallel()
+	const hers = "acme-merger"
+	f := newChannelFixture(t, apitest.Options{})
+	f.controller(t)
+	ctx, by := context.Background(), model.Actor{System: model.SystemController}
+	app := f.GetWorkspace(apitest.LocalAlice(), "plain")
+	if _, err := f.Db.Apps().UpdateSpec(ctx, by, app.ID, app.Version, func(a *model.App) error {
+		a.Env, a.AgentPrompt, a.Command = []model.EnvVar{{Name: "CUSTOMER", Value: hers}}, hers, "python "+hers
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := f.Db.Jobs().List(ctx, apitest.LocalAlice())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, j := range jobs {
+		r, err := f.Db.Jobs().RecordRun(ctx, model.Run{Handle: j.Name + "-1", JobID: j.ID, Trigger: "manual", StartTime: time.Now(), FinishTime: time.Now(), Outcome: "Succeeded", Parameters: map[string]string{"who": hers}})
+		if err == nil {
+			err = f.Db.Jobs().SetRunResult(ctx, r.ID, hers)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	allowed := []string{"items", "name", "displayName", "template", "phase", "url", "id", "state", "approveURL"}
+	var check func(what string, v any)
+	check = func(what string, v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			for field, value := range v {
+				if !slices.Contains(allowed, field) {
+					t.Errorf("%s says %s: %v", what, field, value)
+				}
+				check(what, value)
+			}
+		case []any:
+			for _, item := range v {
+				check(what, item)
+			}
+		}
+	}
+	for _, c := range [][3]string{
+		{"GET", "/api/me"}, {"GET", "/api/workspaces"}, {"GET", "/api/workspaces/plain"}, {"GET", "/api/jobs"},
+		{"POST", "/api/workspaces/plain/stop"}, {"POST", "/api/workspaces/plain/restart"}, {"PUT", "/api/workspaces/plain/launch", `{}`},
+		{"PUT", "/api/workspaces/plain/idle-stop", `{"idleStopMinutes":60}`}, {"POST", "/api/plans", plan("start", "plain")},
+	} {
+		w := f.agent(c[0], c[1], c[2])
+		var got any
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code >= 300 || strings.Contains(w.Body.String(), hers) || !strings.Contains(w.Body.String(), "ame") && c[1] != "/api/plans" {
+			t.Errorf("%s %s: %d %s", c[0], c[1], w.Code, w.Body)
+		}
+		check(c[1], got)
+		if !f.run().Open(time.Now()) {
+			t.Fatalf("%s %s: private (%q)", c[0], c[1], f.run().Needs)
+		}
+	}
+	// A refusal is said, and what was filled in in it is not.
+	if w := f.agent("POST", "/api/plans", plan("start", "plain")); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"... is already like that`) {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	if w := f.agent("GET", "/api/workspaces/plain?full=true", ""); f.run().Open(time.Now()) || !strings.Contains(w.Body.String(), hers) {
+		t.Errorf("in full: open %v, %s", f.run().Open(time.Now()), w.Body)
+	}
+}
+
+// What the app asks for between two answers, when the shell left something
+// running, is in no later answer that others read.
+func TestARunIsPrivateAfterSomethingWasAskedForSinceItEnded(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"/api/memories", "/api/chat/conversations", "/api/jobs/plainjob", "/api/home", "/api/plans", "/api/workspaces"} {
+		f := newChannelFixture(t, apitest.Options{})
+		ctx, runs, pi := context.Background(), f.Db.OpenRuns(), f.GetWorkspace(apitest.LocalAlice(), "pi")
+		if err := runs.End(ctx, "c1", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		f.agent("GET", path, "")
+		if err := runs.Open(ctx, "c1", store.OpenRunApp(pi.Namespace, pi.ObjectName()), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := f.run().Open(time.Now()), path == "/api/workspaces"; got != want {
+			t.Errorf("%s: open again %v", path, got)
+		}
+	}
+}
+
 // An app is worked on in the open only once nothing of it runs with more
 // than its folder: a pod that does not end in time makes the run private,
 // before the request is answered.
@@ -262,6 +359,39 @@ func TestAnAppLetOutIsPrivateToLaterRuns(t *testing.T) {
 		if f.run().Open(time.Now()) {
 			t.Errorf("%s: its log was read in the open", name)
 		}
+	}
+}
+
+// The owner takes the hold off an app in the browser, and no token does. The
+// agent does not confine it again.
+func TestTheOwnerLetsAnAppOutOfItsFolder(t *testing.T) {
+	t.Parallel()
+	const route = "/api/workspaces/plain/confined"
+	f := newChannelFixture(t, apitest.Options{})
+	f.controller(t)
+	began := time.Now()
+	wantCode(t, "restart", f.agent("POST", "/api/workspaces/plain/restart", ""), http.StatusOK)
+	apps := confine.Apps{DB: f.Db, Lock: true}
+	if held, err := apps.Since(context.Background(), apitest.LocalAlice(), began); err != nil || !slices.Equal(held, []string{"Plain"}) {
+		t.Errorf("confined since: %q %v", held, err)
+	}
+	if held, _ := apps.Since(context.Background(), apitest.LocalAlice(), time.Now()); held != nil {
+		t.Errorf("confined after: %q", held)
+	}
+	if w := f.agent("DELETE", route, ""); w.Code != http.StatusForbidden {
+		t.Errorf("the agent: %d %s", w.Code, w.Body)
+	}
+	w := f.Do("DELETE", route, "", f.alice)
+	if app := f.GetWorkspace(apitest.LocalAlice(), "plain"); w.Code != http.StatusOK || strings.Contains(w.Body.String(), `"confined":true`) || app.Confined != model.ConfinedNoMore {
+		t.Errorf("the owner: %d, confined %q", w.Code, app.Confined)
+	}
+	pi := f.GetWorkspace(apitest.LocalAlice(), "pi")
+	if err := f.Db.OpenRuns().Open(context.Background(), "c9", store.OpenRunApp(pi.Namespace, pi.ObjectName()), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	f.agent("POST", "/api/workspaces/plain/restart", "")
+	if r, _ := f.Db.OpenRuns().Get(context.Background(), "c9"); r.Open(time.Now()) || f.GetWorkspace(apitest.LocalAlice(), "plain").Confined != model.ConfinedNoMore {
+		t.Errorf("worked on in the open again: %+v", r)
 	}
 }
 
@@ -308,35 +438,36 @@ func TestWithoutTheLockAppsArePrivate(t *testing.T) {
 	}
 }
 
-// The chat asks what its shell may open before each command: the uploads
-// and the folder of the conversation, and the folder of an app of theirs
-// that a command or a file names, once that app is held to it.
+// The chat asks what its shell may open before each command, and whether a
+// file may be: the uploads and the folder of the conversation, and those of
+// the apps that are confined. Asking confines none.
 func TestWhatTheShellOfAnOpenAnswerReaches(t *testing.T) {
 	t.Parallel()
 	base := []string{"chat-uploads/c1", "projects/pi/channels/c1"}
+	plain := append(slices.Clone(base), "agents/plain")
 	for _, c := range []struct {
-		name, ask string
-		folders   []string // nil: private
+		name, ask, changed string
+		folders            []string // nil: private
 	}{
-		{"a command", `"command":"ls"`, base},
-		{"its own folder", `"command":"ls ~/projects/pi/channels/c1/x"`, base},
-		{"its own file", `"file":"projects/pi/channels/c1/x"`, base},
-		{"a folder that is no app's", `"command":"cat ~/taxes/2025.txt"`, base}, // which the shell is refused
-		{"the agent's project", `"command":"ls ~/projects/pi"`, base},
-		{"an app's folder", `"command":"cd ~/agents/plain && sed -i s/a/b/ app.py"`, append(base, "agents/plain")},
-		{"by its whole path", `"command":"cat '/home/user/agents/plain/app.py'"`, append(base, "agents/plain")},
-		{"an app's file", `"file":"agents/plain/app.py"`, append(base, "agents/plain")},
-		{"an app that holds a secret", `"command":"cat $HOME/agents/keyed/app.py"`, nil},
-		{"an app that was let out", `"file":"agents/lifted/app.py"`, nil},
-		{"a file of theirs", `"file":"taxes/2025.txt"`, nil},
-		{"another conversation's", `"file":"projects/pi/channels/c2/x"`, nil},
-		{"out of an app's folder", `"file":"agents/plain/../../taxes/2025.txt"`, nil},
+		{"a command", ``, "", base},
+		{"its own file", `,"file":"projects/pi/channels/c1/x"`, "", base},
+		{"after a change of an app", ``, "plain", plain},
+		{"a file of that app", `,"file":"agents/plain/app.py"`, "plain", plain},
+		{"a file of an app before any", `,"file":"agents/plain/app.py"`, "", nil},
+		{"an app that holds a secret", `,"file":"agents/keyed/app.py"`, "", nil},
+		{"an app she made", `,"file":"agents/hers/app.py"`, "", nil},
+		{"a file of theirs", `,"file":"taxes/2025.txt"`, "", nil},
+		{"another conversation's", `,"file":"projects/pi/channels/c2/x"`, "", nil},
+		{"out of an app's folder", `,"file":"agents/plain/../../taxes/2025.txt"`, "plain", nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			f := newChannelFixture(t, apitest.Options{})
 			f.controller(t)
-			w := f.agent("POST", "/api/chat/open", `{"conversation":"c1",`+c.ask+`}`)
+			if c.changed != "" {
+				wantCode(t, "restart", f.agent("POST", "/api/workspaces/"+c.changed+"/restart", ""), http.StatusOK)
+			}
+			w := f.agent("POST", "/api/chat/open", `{"conversation":"c1"`+c.ask+`}`)
 			wantCode(t, c.name, w, http.StatusOK)
 			var got struct {
 				Private bool
@@ -348,6 +479,9 @@ func TestWhatTheShellOfAnOpenAnswerReaches(t *testing.T) {
 			}
 			if got.Private != (c.folders == nil) || !slices.Equal(got.Folders, c.folders) && c.folders != nil || got.Project != base[1] || f.run().Open(time.Now()) == got.Private {
 				t.Errorf("%+v, open %v; want %v", got, f.run().Open(time.Now()), c.folders)
+			}
+			if app := f.GetWorkspace(apitest.LocalAlice(), "plain"); (app.Confined != "") != (c.changed != "") {
+				t.Errorf("confined %q", app.Confined)
 			}
 		})
 	}

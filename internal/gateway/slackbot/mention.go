@@ -83,6 +83,7 @@ func (h *Handler) toDirect(ctx context.Context, m Message, user string) (Message
 	m.ThreadTS = ""
 	m.ThreadTS = h.post(ctx, m, aboutMessage(keys.signing, m, "About "+where+" in <#"+m.from.channel+">:"))
 	if m.ThreadTS == "" {
+		tell("I could not write to " + who + " in a direct message to answer this in private. Send me a direct message instead.")
 		return m, false
 	}
 	why := m.at.Why

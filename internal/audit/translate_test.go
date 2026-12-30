@@ -109,7 +109,7 @@ func TestTranslateEveryAction(t *testing.T) {
 		"ai.models.reset", "ai.models.update", "ai.settings.reset", "ai.settings.update",
 		"app.admin_open", "app.confine", "app.create", "app.delete", "app.editors.set", "app.git_token_adopt", "app.git_token_remove", "app.git_token_set",
 		"app.preview_hook_set", "app.purge", "app.repo.update", "app.set_env", "app.stop_idle", "app.thumbnail_remove", "app.thumbnail_set",
-		"app.token_revoked", "app.trust.expire", "app.trust.off", "app.trust.on", "app.update",
+		"app.token_revoked", "app.trust.expire", "app.trust.off", "app.trust.on", "app.unconfine", "app.update",
 		"approval.approve", "approval.cancel", "approval.create", "approval.decline", "approval.expire",
 		"audit.export.disabled", "audit.export.enabled", "audit.set_aside.discard", "audit.set_aside.retry",
 		"connector.connect", "connector.create", "connector.delete", "connector.update", "device.approve", "device.deny",

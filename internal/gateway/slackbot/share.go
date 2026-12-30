@@ -71,7 +71,17 @@ func (h *Handler) share(ctx, pctx context.Context, m Message, paths []string) {
 	ctx, cancel := context.WithTimeout(ctx, shareTimeout)
 	defer cancel()
 	for _, p := range paths[:min(len(paths), maxShared)] {
-		body, size, err := h.c.Chat.OpenFile(pctx, p)
+		at, ok := h.here(ctx, m)
+		if !ok {
+			return
+		}
+		open := h.c.Chat.OpenFile
+		if at.inRoom() {
+			open = func(ctx context.Context, p string) (io.ReadCloser, int64, error) {
+				return h.c.Chat.OpenShown(ctx, m.stage.conversation, p)
+			}
+		}
+		body, size, err := open(pctx, p)
 		if err != nil {
 			slog.Warn("slack.file_unread", "person", m.Person, "err", err)
 			continue
@@ -84,8 +94,7 @@ func (h *Handler) share(ctx, pctx context.Context, m Message, paths []string) {
 		case size > maxSharedBytes:
 			err, why = errors.New("file too large"), ": it is over 50 MiB. "
 		default:
-			at, ok := h.here(ctx, m)
-			if !ok {
+			if at, ok = h.here(ctx, m); !ok {
 				body.Close()
 				return
 			}

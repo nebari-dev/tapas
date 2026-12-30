@@ -145,7 +145,7 @@ type Workspace struct {
 	// for any other app, and while the platform does not lock agents in.
 	Folders *FoldersView `json:"folders,omitempty"`
 	// Confined is model.App.Confined, while it holds.
-	Confined bool `json:"confined,omitempty" doc:"It opens the folder of its file and nothing else of the home, because a coding agent worked on it from a channel others read. It stays so until its owner, in the browser, changes what it runs"`
+	Confined bool `json:"confined,omitempty" doc:"It opens the folder of its file and nothing else of the home, because a coding agent worked on it from a channel others read. It stays so until its owner, in the browser, ends it (DELETE /api/workspaces/{name}/confined) or changes what it runs"`
 	// AgentMade is model.App.MadeBy as a yes or no.
 	AgentMade bool `json:"agentMade,omitempty" doc:"A coding agent made it or last changed what it runs: it gets no private SSH key and, where agents start locked in, opens only what that agent can. It stays so until its owner, in the browser, changes what it runs"`
 	// ModelAccess is the owner's switch that lets the app call the model
@@ -446,10 +446,14 @@ func (s *Workspaces) byName(ctx context.Context, in *nameInput) (*model.App, err
 // the app changed since, the answer is the 409 "app changed". The result is
 // the stored app.
 func (s *Workspaces) updateApp(ctx context.Context, app *model.App, fn func(*model.App)) (*model.App, error) {
-	next, err := s.db.Apps().UpdateSpec(ctx, authn.Actor(ctx), app.ID, app.Version, func(a *model.App) error {
+	return updated(s.db.Apps().UpdateSpec(ctx, authn.Actor(ctx), app.ID, app.Version, func(a *model.App) error {
 		fn(a)
 		return nil
-	})
+	}))
+}
+
+// updated is the answer of a write of an app's spec.
+func updated(next model.App, err error) (*model.App, error) {
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgAppChanged))
@@ -703,7 +707,7 @@ func (s *Workspaces) prepare(ctx context.Context, u authz.Principal, b appReques
 	}
 	app.Namespace = ns
 	if confine.Asks(ctx) || b.confined {
-		app.Confined = model.Confined
+		app.Confined, app.ConfinedAt = model.Confined, time.Now()
 	}
 	return app, nil
 }

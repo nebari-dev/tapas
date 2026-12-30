@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"errors"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -146,9 +145,10 @@ func (l *look) is(ctx context.Context, app *model.App) bool {
 	return (own || workspace.WithoutOwnerFiles(app)) && envvars.HoldsNone(ctx, l.DB, app)
 }
 
-// can is whether it may once app is confined.
+// can is whether it may once app is confined. The platform confines no app
+// the person made: it may need more of the home than its folder.
 func (l *look) can(ctx context.Context, app *model.App) bool {
-	return app.Confined != model.ConfinedNoMore && workspace.CanConfine(app, l.tpls[app.Template], l.Lock) &&
+	return (app.Confined == model.Confined || app.Confined == "" && app.MadeBy != "") && workspace.CanConfine(app, l.tpls[app.Template], l.Lock) &&
 		l.alone(workspace.OwnFolder(app), app.ID) && envvars.HoldsNone(ctx, l.DB, app)
 }
 
@@ -300,45 +300,17 @@ func (a Apps) Folders(ctx context.Context, agent *model.App, conversation string
 	return append(out, l.folders(ctx)...), nil
 }
 
-// inHome finds the paths of the home a command names in full.
-var inHome = regexp.MustCompile(`(?:~|\$HOME|\$\{HOME\}|/home/user)/([^\s'"` + "`" + `;|&<>()$*?]+)`)
-
-// Reach has the answer to conversation reach file, a path of the home, and
-// the apps whose folders command names, confining those apps as actor; it
-// reports false when file or one of them is private to it.
-func (a Apps) Reach(ctx context.Context, actor model.Actor, agent *model.App, conversation, file, command string) (bool, error) {
-	open, err := a.Folders(ctx, agent, conversation)
+// Since are the names of owner's apps that were confined since at, as shown.
+func (a Apps) Since(ctx context.Context, owner string, at time.Time) ([]string, error) {
+	l, err := a.look(ctx, owner)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	l, err := a.look(ctx, agent.Owner)
-	if err != nil {
-		return false, err
-	}
-	paths := []string{}
-	if file != "" {
-		paths = append(paths, path.Clean(file))
-	}
-	for _, m := range inHome.FindAllStringSubmatch(command, -1) {
-		paths = append(paths, path.Clean(m[1]))
-	}
-	for i, p := range paths {
-		if slices.ContainsFunc(open, func(dir string) bool { return within(dir, p) }) {
-			continue
-		}
-		app := l.named(func(app *model.App) bool {
-			folder := workspace.OwnFolder(app)
-			return folder != "" && within(folder, p) && !within(folder, workspace.ProjectOf(agent)) && !l.agent(app)
-		})
-		if app == nil {
-			if i == 0 && file != "" {
-				return false, nil
-			}
-			continue // the shell is refused it
-		}
-		if ok, err := a.ensure(ctx, actor, l, app); err != nil || !ok {
-			return false, err
+	var out []string
+	for _, app := range l.apps {
+		if app.Confined == model.Confined && !app.ConfinedAt.Before(at) {
+			out = append(out, app.DisplayName)
 		}
 	}
-	return true, nil
+	return out, nil
 }

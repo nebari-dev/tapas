@@ -3495,10 +3495,6 @@ export type QuestionThread = {
 };
 
 export type ReachInputBody = {
-    /**
-     * The shell command asked for
-     */
-    command?: string;
     conversation: string;
     /**
      * The file asked for, relative to the home folder
@@ -4779,7 +4775,7 @@ export type Workspace = {
     canShare: boolean;
     command: string;
     /**
-     * It opens the folder of its file and nothing else of the home, because a coding agent worked on it from a channel others read. It stays so until its owner, in the browser, changes what it runs
+     * It opens the folder of its file and nothing else of the home, because a coding agent worked on it from a channel others read. It stays so until its owner, in the browser, ends it (DELETE /api/workspaces/{name}/confined) or changes what it runs
      */
     confined?: boolean;
     createdAt?: string;
@@ -5101,7 +5097,7 @@ export type WorkspaceWritable = {
     canShare: boolean;
     command: string;
     /**
-     * It opens the folder of its file and nothing else of the home, because a coding agent worked on it from a channel others read. It stays so until its owner, in the browser, changes what it runs
+     * It opens the folder of its file and nothing else of the home, because a coding agent worked on it from a channel others read. It stays so until its owner, in the browser, ends it (DELETE /api/workspaces/{name}/confined) or changes what it runs
      */
     confined?: boolean;
     createdAt?: string;
@@ -13694,6 +13690,58 @@ export type SetWorkspaceApiAccessResponses = {
 };
 
 export type SetWorkspaceApiAccessResponse = SetWorkspaceApiAccessResponses[keyof SetWorkspaceApiAccessResponses];
+
+export type UnconfineWorkspaceData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/confined';
+};
+
+export type UnconfineWorkspaceErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type UnconfineWorkspaceError = UnconfineWorkspaceErrors[keyof UnconfineWorkspaceErrors];
+
+export type UnconfineWorkspaceResponses = {
+    /**
+     * OK
+     */
+    200: Workspace;
+};
+
+export type UnconfineWorkspaceResponse = UnconfineWorkspaceResponses[keyof UnconfineWorkspaceResponses];
 
 export type GetDiagnosisData = {
     body?: never;

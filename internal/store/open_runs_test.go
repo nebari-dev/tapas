@@ -2,6 +2,8 @@ package store_test
 
 import (
 	"errors"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,8 +29,8 @@ func TestARunThatTurnedPrivateStaysPrivate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if any, err := runs.Any(ctx, "ns/alice", now); err != nil || !any || !open("c1", now) {
-		t.Fatalf("not open: %v %v", any, err)
+	if kept, live, err := runs.Any(ctx, "ns/alice", now); err != nil || !kept || !live || !open("c1", now) {
+		t.Fatalf("not open: %v %v %v", kept, live, err)
 	}
 	if err := runs.End(ctx, "c2", now); err != nil {
 		t.Fatal(err)
@@ -45,8 +47,15 @@ func TestARunThatTurnedPrivateStaysPrivate(t *testing.T) {
 	if open("c1", now) || r.Needs != "Google Calendar (list events)" {
 		t.Errorf("c1 is %+v", r)
 	}
-	if any, _ := runs.Any(ctx, "ns/alice", now); any {
+	if kept, live, _ := runs.Any(ctx, "ns/alice", now); kept || live {
 		t.Error("the app still has an open run")
+	}
+	// c2 had ended: what was read since is not for the channel either.
+	if err := runs.Open(ctx, "c2", "ns/alice", now); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := runs.Get(ctx, "c2"); r.Open(now) || r.Needs != "what you asked for in private since" {
+		t.Errorf("c2 is %+v", r)
 	}
 	if !open("c3", now) {
 		t.Error("another person's run turned private")
@@ -71,6 +80,9 @@ func TestAnAnsweredRunIsOpenAgain(t *testing.T) {
 		}
 		if err := runs.End(ctx, "c1", now); err != nil {
 			t.Fatal(err)
+		}
+		if kept, live, err := runs.Any(ctx, "ns/alice", now); err != nil || !kept || live {
+			t.Errorf("ended: kept %v, live %v, %v", kept, live, err)
 		}
 		if private {
 			if err := runs.PrivateRun(ctx, "c1", "", now); err != nil {
@@ -121,5 +133,38 @@ func TestAnAppsBridgeKeyStays(t *testing.T) {
 	}
 	if had["ns/alice"] == had["ns/bob"] {
 		t.Error("two apps share a key")
+	}
+}
+
+// The way back that the admin guide gives leaves the database as the version
+// before knows it, and the next upgrade brings it up to date again.
+func TestTheGuidesWayBackWorks(t *testing.T) {
+	t.Parallel()
+	guide, err := os.ReadFile("../../site/src/content/docs/admin/upgrades.mdx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, after, _ := strings.Cut(string(guide), "```sql\n")
+	statements, _, ok := strings.Cut(after, "```")
+	if !ok {
+		t.Fatal("the guide has no SQL")
+	}
+	s := storetest.New(t)
+	if err := s.OpenRuns().Open(ctx, "c1", "ns/alice", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for q := range strings.SplitSeq(strings.TrimSpace(statements), ";") {
+		if q = strings.TrimSpace(q); q != "" {
+			storetest.Exec(t, s, q)
+		}
+	}
+	if err := s.Ready(ctx); err == nil || !strings.Contains(err.Error(), "schema at version 74,") {
+		t.Errorf("after the way back: %v", err)
+	}
+	if err := errors.Join(s.Migrate(ctx), s.Ready(ctx)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.OpenRuns().Get(ctx, "c1"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a run is on record: %v", err)
 	}
 }

@@ -809,13 +809,13 @@ func (a *API) deliver(ctx context.Context, id string, body chatbridge.SendBody, 
 	body.RequestCap = a.RequestCap
 	to := "/v1/conversations/"
 	if open {
-		still, err := a.openRun(ctx, id, t)
+		still, first, err := a.openRun(ctx, id, t)
 		if err != nil {
 			a.Log.Error("open run", "app", t.app.ID, "err", err)
 			return target{}, nil, ErrNotOpen
 		}
 		if still {
-			to = openRoute
+			to, body.First = openRoute, first
 		}
 	}
 	if to != openRoute {

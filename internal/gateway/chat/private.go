@@ -2,6 +2,8 @@ package chat
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net/http"
 	"path"
 	"slices"
@@ -57,7 +59,6 @@ type reachInput struct {
 	Body struct {
 		Conversation string `json:"conversation" pattern:"^[A-Za-z0-9-]{1,64}$" maxLength:"64"`
 		File         string `json:"file,omitempty" maxLength:"4096" doc:"The file asked for, relative to the home folder"`
-		Command      string `json:"command,omitempty" doc:"The shell command asked for"`
 	}
 }
 
@@ -73,8 +74,7 @@ func (a *API) registerReach(api huma.API, tags []string) {
 	huma.Register(api, huma.Operation{
 		OperationID: "chatReaches", Method: http.MethodPost, Path: OpenRoute,
 		Summary: "Ask what the shell of a chat app may open while others read its answer", Tags: tags,
-		Description: "For a chat app's own token. An app of the person's that the file or the command is in is held to its own folder first " +
-			"(it restarts, once); one that cannot be, and any other file, has the answer go on in the person's direct messages.",
+		Description: "For a chat app's own token. A file outside these folders has the answer go on in the person's direct messages.",
 	}, func(ctx context.Context, in *reachInput) (*reachOutput, error) {
 		out := &reachOutput{}
 		out.Body.Private, out.Body.Folders = true, []string{}
@@ -87,20 +87,17 @@ func (a *API) registerReach(api huma.API, tags []string) {
 			return nil, problem.Internal("read the asking app", err)
 		}
 		out.Body.Project = confine.RunFolder(&app, in.Body.Conversation)
-		open, err := a.Confine.Reach(ctx, authn.Actor(ctx), &app, in.Body.Conversation, in.Body.File, in.Body.Command)
+		folders, err := a.Confine.Folders(ctx, &app, in.Body.Conversation)
 		if err != nil {
 			return nil, problem.Internal("what an open answer may reach", err)
 		}
-		if !open {
+		if in.Body.File != "" && !inside(folders, in.Body.File) {
 			if err := a.DB.OpenRuns().Private(ctx, store.OpenRunApp(tok.App.Namespace, tok.App.Name), privately["files"], time.Now()); err != nil {
 				return nil, problem.Internal("marking a run private", err)
 			}
 			return out, nil
 		}
-		out.Body.Private = false
-		if out.Body.Folders, err = a.Confine.Folders(ctx, &app, in.Body.Conversation); err != nil {
-			return nil, problem.Internal("what an open answer may reach", err)
-		}
+		out.Body.Private, out.Body.Folders = false, folders
 		return out, nil
 	})
 }
@@ -111,14 +108,21 @@ const openRoute = "/v1/open/"
 
 // openRun records that others read what t's app answers in the conversation
 // id, before it is asked, and reports whether they still may: not one that
-// asked for anything private before it was asked again.
-func (a *API) openRun(ctx context.Context, id string, t target) (bool, error) {
+// asked for anything private before it was asked again. first is whether
+// there was no record of it.
+func (a *API) openRun(ctx context.Context, id string, t target) (still, first bool, err error) {
 	runs, now := a.DB.OpenRuns(), time.Now()
-	if err := runs.Open(ctx, id, runApp(t), now); err != nil {
-		return false, err
+	if _, err = runs.Get(ctx, id); errors.Is(err, store.ErrNotFound) {
+		first, err = true, nil
+	}
+	if err == nil {
+		err = runs.Open(ctx, id, runApp(t), now)
+	}
+	if err != nil {
+		return false, first, err
 	}
 	r, err := runs.Get(ctx, id)
-	return r.Open(now), err
+	return r.Open(now), first, err
 }
 
 // Within reports whether the file rel of the caller's home is one the agent
@@ -130,7 +134,38 @@ func (a *API) Within(ctx context.Context, id, rel string) (bool, error) {
 		return false, err
 	}
 	folders, err := a.Confine.Folders(ctx, app, id)
-	return slices.ContainsFunc(folders, func(dir string) bool { return strings.HasPrefix(path.Clean(rel), dir+"/") }), err
+	return inside(folders, rel), err
+}
+
+// OpenShown opens the file rel of the caller's home for others to read, sent
+// by the answer in the conversation id: a copy the chat app made of it from
+// the folders Within goes by, not what its name leads to by now.
+func (a *API) OpenShown(ctx context.Context, id, rel string) (io.ReadCloser, int64, error) {
+	t, err := a.chatApp(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	folders, err := a.Confine.Folders(ctx, &t.app, id)
+	if err != nil {
+		return nil, 0, err
+	}
+	resp, err := a.call(ctx, t, http.MethodPost, openRoute+id+"/file", chatbridge.OpenFileBody{Path: rel, Folders: folders})
+	if err != nil {
+		return nil, 0, err
+	}
+	a.audit(ctx, "file.read", id, t.app.Namespace, resp.ContentLength)
+	return resp.Body, resp.ContentLength, nil
+}
+
+// ConfinedSince are the names of the caller's apps that the platform held to
+// their own folder since at (confine.Apps.Since).
+func (a *API) ConfinedSince(ctx context.Context, at time.Time) ([]string, error) {
+	return a.Confine.Since(ctx, authn.User(ctx).ID, at)
+}
+
+// inside is whether the file rel is in one of folders.
+func inside(folders []string, rel string) bool {
+	return slices.ContainsFunc(folders, func(dir string) bool { return strings.HasPrefix(path.Clean(rel), dir+"/") })
 }
 
 // runApp is t's app as its own token names it.

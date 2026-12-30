@@ -2,16 +2,19 @@ package chat_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/chatbridge"
 	"github.com/nebari-dev/javo/internal/gateway/chat"
+	"github.com/nebari-dev/javo/internal/gateway/confine"
 	"github.com/nebari-dev/javo/internal/workload"
 )
 
@@ -39,11 +42,15 @@ func TestAnOpenQuestionIsOnRecordBeforeItIsAsked(t *testing.T) {
 	t.Parallel()
 	var a *chat.API
 	var paths, keys []string
+	var firsts []bool
 	a, alice := openFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		run, err := a.DB.OpenRuns().Get(context.Background(), conv)
 		if err != nil || len(paths) == 0 && !run.Open(time.Now()) {
 			t.Errorf("asked with the run %+v, %v", run, err)
 		}
+		var body chatbridge.SendBody
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		firsts = append(firsts, body.First)
 		paths, keys = append(paths, r.URL.Path), append(keys, r.Header.Get(chatbridge.KeyHeader))
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, answered)
@@ -59,6 +66,9 @@ func TestAnOpenQuestionIsOnRecordBeforeItIsAsked(t *testing.T) {
 	}
 	if len(paths) != 2 || paths[0] != "/v1/open/"+conv+"/messages" || paths[1] != "/v1/conversations/"+conv+"/messages" {
 		t.Errorf("asked at %q", paths)
+	}
+	if !slices.Equal(firsts, []bool{true, false}) {
+		t.Errorf("no record of it: %v", firsts)
 	}
 	if keys[0] == "" || keys[0] != keys[1] {
 		t.Errorf("the bridge was given %q", keys)
@@ -82,5 +92,28 @@ func TestAnAppThatCannotAnswerInTheOpenIsNotAsked(t *testing.T) {
 		if _, err := a.Ask(alice, conv, chat.Question{Text: "hi", Open: true}, chat.Watch{}); !errors.Is(err, chat.ErrNotOpen) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// A file that others are to read is the chat app's copy of it, from the
+// folders of that answer.
+func TestAFileForOthersIsTheChatAppsCopy(t *testing.T) {
+	t.Parallel()
+	var path string
+	var body chatbridge.OpenFileBody
+	a, alice := openFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = io.WriteString(w, "the copy")
+	})
+	a.Confine = confine.Apps{DB: a.DB}
+	f, size, err := a.OpenShown(alice, conv, "chat-uploads/"+conv+"/a.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	b, _ := io.ReadAll(f)
+	if string(b) != "the copy" || size != 8 || path != "/v1/open/"+conv+"/file" || body.Path != "chat-uploads/"+conv+"/a.csv" || !slices.Contains(body.Folders, "chat-uploads/"+conv) {
+		t.Errorf("%q, %d bytes, asked %s for %+v", b, size, path, body)
 	}
 }

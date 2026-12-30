@@ -3,7 +3,9 @@ package reasons
 import (
 	"fmt"
 	"maps"
+	"regexp"
 	"strconv"
+	"strings"
 )
 
 // MessageCode names a short request or form message: a problem title or
@@ -496,6 +498,7 @@ const (
 	MsgFoldersNotLocked MessageCode = "FoldersNotLocked"
 	MsgFolderRefused    MessageCode = "FolderRefused" // arg: why, a sentence without its full stop
 	MsgTrustSessionOnly MessageCode = "TrustSessionOnly"
+	MsgConfineSession   MessageCode = "ConfineSession"
 	MsgTrustOwnerOnly   MessageCode = "TrustOwnerOnly"
 	MsgTrustNotAgent    MessageCode = "TrustNotAgent"
 	MsgTrustHours       MessageCode = "TrustHours"
@@ -1136,6 +1139,7 @@ var messages = map[MessageCode]string{
 	MsgFoldersOwnerOnly:       "Only the owner, signed in in the browser, can change what an agent can open. No API token can, not even the agent's own.",
 	MsgFoldersNotLocked:       "Only a coding agent that starts locked to its project has a list of what it can open.",
 	MsgFolderRefused:          "Not added. %s.",
+	MsgConfineSession:         "Only the owner, signed in in the browser, can let an app open more than its own folder. No API token can.",
 	MsgTrustSessionOnly:       "Only the owner, signed in in the browser, can let an agent act without asking. No API token can, not even the agent's own.",
 	MsgTrustOwnerOnly:         "Only the app's owner can let its agent act without asking: the agent would act as them.",
 	MsgTrustNotAgent:          "Only a coding agent that can read and change your apps through the API can act without asking.",
@@ -1421,6 +1425,41 @@ func Msg(code MessageCode, args ...any) string {
 		return t
 	}
 	return fmt.Sprintf(t, args...)
+}
+
+// verb is a place in a message where something is filled in.
+var verb = regexp.MustCompile(`%[a-z]`)
+
+// Unfilled is the message text was made from, with "..." where something was
+// filled in; "" for a text that is no message. It says nothing but what the
+// catalog does.
+func Unfilled(text string) string {
+	best, words := "", -1
+	for _, m := range messages {
+		parts := verb.Split(m, -1)
+		if n := len(strings.Join(parts, "")); n > words && inOrder(text, parts) {
+			best, words = strings.Join(parts, "..."), n
+		}
+	}
+	return best
+}
+
+// inOrder is whether text is parts with anything between them.
+func inOrder(text string, parts []string) bool {
+	rest, ok := strings.CutPrefix(text, parts[0])
+	if !ok || len(parts) == 1 {
+		return ok && rest == ""
+	}
+	last := len(parts) - 1
+	if rest, ok = strings.CutSuffix(rest, parts[last]); !ok {
+		return false
+	}
+	for _, p := range parts[1:last] {
+		if _, rest, ok = strings.Cut(rest, p); !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // AllMessages returns a copy of every message, keyed by code.

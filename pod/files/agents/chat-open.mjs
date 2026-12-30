@@ -5,7 +5,7 @@
 // (internal/gateway/openruns.go). It does nothing in any other conversation.
 //
 // The bridge says so before a message's prompt with the command
-//   /javo-open on <conversation>   or   /javo-open off
+//   /javo-open on <conversation> <mark>   or   /javo-open off
 // (internal/chatbridge, useOpen). A pi starts with it off, and the bridge
 // sends no prompt until pi took the command.
 //
@@ -15,12 +15,13 @@
 //   - a shell command, and pi's read, edit and write, reach the folders the
 //     gateway names (reach, POST /api/chat/open) and no other file of theirs:
 //     the kernel refuses it (javo-sandbox). Those are this conversation's own
-//     folder and its uploads, and the folder of an app of theirs once the
-//     platform holds that app to it (internal/gateway/confine). It is asked
-//     before each call with what the call names, so what changed since the
-//     last one counts. When it answers that a file is private, this pi is
-//     held back no more. Where the kernel cannot do it, any of these tools
-//     says so first.
+//     folder and its uploads, and the folder of an app that the platform
+//     holds to it (internal/gateway/confine). It is asked before each call,
+//     so what changed since the last one counts. When it answers that a file
+//     is private, this pi is held back no more. Where the kernel cannot do
+//     it, any of these tools says so first. What a command starts has the
+//     mark, by which the bridge ends what is left of it with the answer
+//     (internal/leftover).
 //   - any tool that is not known here is the person's own, and says so first.
 // Nothing here asks the model whether something is private.
 import { spawn, spawnSync } from 'node:child_process'
@@ -40,7 +41,8 @@ const OURS = new Set(['ask_person'])
 
 export const rules = (own) => `Others read this answer: it is written in a Slack channel.
 - Work in ${own}: your shell starts there, and a new app goes in a folder of its own inside it, with its \`file\` named when you create it. This replaces the project folder of the other instructions, which your tools do not reach here.
-- An app of theirs: name its folder by its whole path (~/...) in the command or file tool, and it opens. The platform then holds that app to its own folder, for good, which restarts it once. An app whose code Tapas keeps: \`javo-draft open OWNER/NAME DRAFT\` here, not \`javo-draft list\`.
+- An app that an agent made: restart it first (\`POST /api/workspaces/NAME/restart\`). The platform then holds it to its own folder, says so in this thread, and your tools reach that folder: \`$TAPAS_OPEN_FOLDERS\` in your shell lists those they do. An app the person made is changed in their direct messages. One whose code Tapas keeps: \`javo-draft open OWNER/NAME DRAFT\` here, not \`javo-draft list\`.
+- \`GET /api/workspaces\` and \`GET /api/jobs\` name what there is, and no more. With \`?full=true\` they say all, in private.
 - Other files are refused ("Permission denied"). When the work needs one, open it with the read tool; when it needs anything else of theirs, just use it. The platform then moves this answer to their direct messages by itself, and you go on there.`
 
 const under = (dir, p) => p === dir || p.startsWith(`${dir}/`)
@@ -64,11 +66,11 @@ const DEVICES = ['null', 'zero', 'full', 'random', 'urandom', 'tty', 'ptmx', 'pt
 const PROC = ['sys', 'meminfo', 'cpuinfo', 'stat', 'loadavg', 'uptime', 'version', 'filesystems'].map((f) => `/proc/${f}`)
 
 /** javo-sandbox's command line up to the command it runs. */
-export function lock({ home, folders, scratch, env = process.env, exists = existsSync }) {
+export function lock({ home, folders, scratch, mark, env = process.env, exists = existsSync }) {
   const files = env.JAVO_FILES_DIR || '/opt/javo'
   const system = ['/usr', '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/libx32', '/etc', files, env.JAVO_ENV_DIR || '/opt/javo-env', ...PROC, '/sys', '/home/AGENTS.md', join(home, '.javo/envs'), '/opt/envs']
   return [
-    join(files, 'bin/javo-sandbox'), '--no-links-under', home, '--no-unix-sockets', '--rw-make', scratch,
+    join(files, 'bin/javo-sandbox'), '--no-links-under', home, '--no-unix-sockets', '--mark', String(mark), '--rw-make', scratch,
     ...DEVICES.filter((p) => exists(p)).flatMap((p) => ['--rw', p]),
     ...folders.flatMap((p) => ['--rw', p]),
     ...system.filter((p) => exists(p)).flatMap((p) => ['--ro', p]),
@@ -103,7 +105,7 @@ function run(argv, env, input = '') {
 }
 
 /** What pi's file and shell tools do through argv, javo-sandbox's command line; local is pi's own shell. */
-export function operations(argv, env, local, dir) {
+export function operations(argv, env, local, dir, folders) {
   const readFile = (p) => run([...argv, 'cat', '--', p], env)
   const writeFile = async (p, content) => void (await run([...argv, 'sh', '-c', 'cat > "$1"', 'sh', p], env, content))
   const access = async (p) => void (await run([...argv, 'test', '-r', p], env))
@@ -112,7 +114,7 @@ export function operations(argv, env, local, dir) {
     read: { readFile, access },
     edit: { readFile, writeFile, access },
     write: { writeFile, mkdir },
-    bash: { exec: (command, _cwd, o) => local.exec(`exec ${[...argv, 'bash', '-c', command].map(quote).join(' ')}`, dir, { ...o, env: lockedEnv(o.env ?? env, env.TMPDIR) }) },
+    bash: { exec: (command, _cwd, o) => local.exec(`exec ${[...argv, 'bash', '-c', command].map(quote).join(' ')}`, dir, { ...o, env: { ...lockedEnv(o.env ?? env, env.TMPDIR), TAPAS_OPEN_FOLDERS: folders.join(' ') } }) },
   }
 }
 
@@ -137,11 +139,11 @@ export function opened({ sdk, home = homedir(), cwd = process.cwd(), env = proce
     return true
   }
 
-  /** Asks the gateway which folders are open, for a call that names file or command; true once it answered. An app may be restarted first. */
+  /** Asks the gateway which folders are open, for a call that names file; true once it answered. */
   const reach = async (names = {}) => {
     let got
     try {
-      const res = await post('/api/chat/open', { conversation: held.id, ...names }, 120_000)
+      const res = await post('/api/chat/open', { conversation: held.id, ...names }, 20_000)
       if (!res.ok) return false
       got = await res.json()
     } catch {
@@ -154,8 +156,8 @@ export function opened({ sdk, home = homedir(), cwd = process.cwd(), env = proce
     }
     if (got.folders.includes(got.project)) mkdirSync(dir, { recursive: true })
     const folders = foldersOf(home, got.folders)
-    const argv = lock({ home, folders, scratch: held.scratch, env })
-    held = { ...held, folders, ops: folders.includes(dir) ? operations(argv, held.env, sdk.createLocalBashOperations(), dir) : undefined, argv }
+    const argv = lock({ home, folders, scratch: held.scratch, mark: held.mark, env })
+    held = { ...held, folders, ops: folders.includes(dir) ? operations(argv, held.env, sdk.createLocalBashOperations(), dir, folders) : undefined, argv }
     return true
   }
 
@@ -179,7 +181,7 @@ export function opened({ sdk, home = homedir(), cwd = process.cwd(), env = proce
     const files = toolName === 'send_files'
     if (!files && !FILES.has(toolName)) return say('tools')
     if (!held.env) return say('files')
-    if (toolName === 'bash') return (await reach({ command: String(input?.command ?? '').slice(0, 100_000) })) && (!held || Boolean(held.ops) || say('files'))
+    if (toolName === 'bash') return (await reach()) && (!held || Boolean(held.ops) || say('files'))
     const paths = files ? input?.paths : [input?.path]
     if (!Array.isArray(paths) || !paths.length || !paths.every((p) => typeof p === 'string')) return say('files')
     for (const path of paths) {
@@ -196,13 +198,13 @@ export function opened({ sdk, home = homedir(), cwd = process.cwd(), env = proce
     say,
     /** The command's handler. */
     async set(args) {
-      const [on, id] = String(args ?? '').trim().split(/\s+/)
+      const [on, id, mark] = String(args ?? '').trim().split(/\s+/)
       held = on === 'on' ? { folders: [] } : undefined
       if (!held) dir = cwd
-      if (!held || !/^[A-Za-z0-9-]{1,64}$/.test(id ?? '')) return
+      if (!held || !/^[A-Za-z0-9-]{1,64}$/.test(id ?? '') || !/^[1-9]\d*$/.test(mark ?? '')) return
       const scratch = join(tmpdir(), `${COMMAND}-${id}`)
       const locked = lockedEnv(env, scratch)
-      held = { folders: [], id, scratch, env: locked }
+      held = { folders: [], id, mark, scratch, env: locked }
       const asked = await reach().catch(() => false)
       // Where the kernel cannot lock a command in, or the folders are not
       // known, none runs held back: pi's tools stay its own, and say so.

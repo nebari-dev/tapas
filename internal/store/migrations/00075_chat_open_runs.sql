@@ -16,7 +16,7 @@ CREATE TABLE chat_open_runs (
     channel      TEXT NOT NULL DEFAULT '',
     thread       TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX chat_open_runs_app ON chat_open_runs (app) WHERE private_at IS NULL AND ended_at IS NULL;
+CREATE INDEX chat_open_runs_app ON chat_open_runs (app) WHERE private_at IS NULL;
 CREATE INDEX chat_open_runs_thread ON chat_open_runs (channel, thread) WHERE thread <> '';
 
 -- What the gateway tells an app's chat bridge it is the gateway by. A

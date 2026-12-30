@@ -26,9 +26,8 @@ function setup({ locks = true, reachable = true, answers = {} } = {}) {
     if (!reachable) throw new Error('no gateway')
     const body = JSON.parse(o.body)
     if (new URL(url).pathname === '/api/chat/open') {
-      // As internal/gateway/confine: the app in videos opens once it is named, no other file does.
+      // As internal/gateway/confine: the app in videos opens once it is held to its folder, no other file does.
       asked.push(body)
-      if (body.file?.startsWith('videos/') || body.command?.includes('~/videos')) opened.add('videos')
       const folders = ['chat-uploads/c1', OWN, ...opened]
       const isPrivate = Boolean(body.file && !folders.some((d) => body.file === d || body.file.startsWith(`${d}/`)))
       if (isPrivate) said.push('open')
@@ -51,7 +50,7 @@ function setup({ locks = true, reachable = true, answers = {} } = {}) {
   const env = { JAVO_API_URL: 'http://127.0.0.1:7690', JAVO_FILES_DIR: join(root, 'files'), SSH_AUTH_SOCK: '/run/s', PATH: process.env.PATH }
   extension(pi, { sdk, home, cwd: join(home, 'project'), env, get })
   return {
-    home, own: join(home, OWN), on, tools, ran, said, asked, stop: () => (reachable = false), set: (a) => command(a), call: (toolName, input = {}) => on.tool_call({ toolName, input }),
+    home, own: join(home, OWN), on, tools, ran, said, asked, holds: (app) => opened.add(app), stop: () => (reachable = false), set: (a) => command(a), call: (toolName, input = {}) => on.tool_call({ toolName, input }),
     locks: () => readFileSync(join(root, 'ran'), 'utf8'),
   }
 }
@@ -66,7 +65,8 @@ test('off, nothing is held back and pi keeps its own tools', async () => {
 
 test('work on apps and questions says nothing, and runs held back', async () => {
   const x = await setup()
-  await x.set('on c1')
+  x.holds('videos')
+  await x.set('on c1 7')
   for (const [name, input] of [
     ['bash', { command: 'ls' }], ['write', { path: 'new/c.txt' }], ['read', { path: 'a.txt' }], ['read', { path: '~/videos/app.py' }], ['edit', { path: `${x.home}/videos/src/new/b.py` }],
     ['read', { path: `${x.home}/chat-uploads/c1/clip.mp4` }], ['ask_person', {}], ['send_files', { paths: [`${OWN}/a.txt`, 'videos/app.py'] }],
@@ -80,15 +80,19 @@ test('work on apps and questions says nothing, and runs held back', async () => 
   assert.deepEqual(x.ran, [['bash', true, x.own], ['read', true, x.own]])
 })
 
-test('an app opens to the shell once the platform holds it to its folder, and not before', async () => {
+test('an app opens to the shell once the platform holds it to its folder, which naming it does not do', async () => {
   const x = await setup()
-  await x.set('on c1')
+  await x.set('on c1 7')
   const locked = async () => (await (await x.tools.bash.execute()).exec('true', '/', {})).command
   assert.ok(!(await locked()).includes(`${x.home}/videos`))
   await x.call('bash', { command: 'cat ~/videos/app.py' })
-  assert.deepEqual(x.asked.at(-1), { conversation: 'c1', command: 'cat ~/videos/app.py' })
+  assert.deepEqual(x.asked.at(-1), { conversation: 'c1' })
+  assert.ok(!(await locked()).includes(`${x.home}/videos`))
+  x.holds('videos')
+  await x.call('bash', { command: 'ls' })
   const line = await locked()
   assert.ok(line.includes(`'--rw' '${x.home}/videos'`))
+  assert.ok(line.includes(`'--mark' '7'`))
   // Nor do the person's other chats' files, which are in the project.
   for (const p of ['project', 'free', 'taxes']) assert.ok(!line.includes(`'--rw' '${x.home}/${p}'`), p)
   assert.deepEqual(x.said, [])
@@ -96,7 +100,7 @@ test('an app opens to the shell once the platform holds it to its folder, and no
 
 test('anything else is said before it runs, and then held back no more', async () => {
   for (const [name, input, what] of [
-    ['read', { path: '~/taxes/2025.txt' }, 'open'], ['read', { path: '../../../taxes/2025.txt' }, 'open'], ['read', { path: '~/free/app.py' }, 'open'],
+    ['read', { path: '~/taxes/2025.txt' }, 'open'], ['read', { path: '../../../taxes/2025.txt' }, 'open'], ['read', { path: '~/free/app.py' }, 'open'], ['read', { path: '~/videos/app.py' }, 'open'],
     ['read', { path: '~/project/a.txt' }, 'open'], ['read', { path: '~/project/channels/c2/a.txt' }, 'open'],
     ['read', { path: '~/chat-uploads/c2/other.txt' }, 'open'], ['read', { path: '~/.pi/agent/models.json' }, 'open'], ['write', { path: '/etc/x' }, 'files'], ['edit', {}, 'files'],
     ['read', { path: '~' }, 'files'], ['read', { path: 'link/2025.txt' }, 'files'],
@@ -104,7 +108,7 @@ test('anything else is said before it runs, and then held back no more', async (
     ['mcp__mine__search', {}, 'tools'], ['codemode', {}, 'tools'], ['grep', {}, 'tools'],
   ]) {
     const x = await setup()
-    await x.set('on c1')
+    await x.set('on c1 7')
     symlinkSync(join(x.home, 'taxes'), join(x.own, 'link'))
     assert.equal(await x.call(name, input), undefined, name)
     assert.deepEqual(x.said, [what], `${name} ${JSON.stringify(input)}`)
@@ -117,7 +121,7 @@ test('anything else is said before it runs, and then held back no more', async (
 
 test('what cannot be said is not run, and pi stays held back', async () => {
   const x = await setup()
-  await x.set('on c1')
+  await x.set('on c1 7')
   x.stop()
   for (const [name, input] of [['read', { path: '~/taxes/2025.txt' }], ['mcp__mine__search'], ['bash', { command: 'ls' }]]) assert.equal((await x.call(name, input)).block, true, name)
   await x.tools.bash.execute()
@@ -126,14 +130,14 @@ test('what cannot be said is not run, and pi stays held back', async () => {
 
 test('calls at the same time do not free one another before the gateway knows', async () => {
   const x = await setup()
-  await x.set('on c1')
+  await x.set('on c1 7')
   await Promise.all([x.call('bash', { command: 'ls' }), x.call('read', { path: '~/taxes/2025.txt' }), x.call('bash', { command: 'ls ~/videos' })])
   assert.deepEqual(x.said, ['open'])
 })
 
 test("a connector's answer frees the shell only once the gateway was told", async () => {
   const x = await setup()
-  await x.set('on c1')
+  await x.set('on c1 7')
   await x.on.tool_result({ toolName: 'mcp__tapas__propose_plan' })
   assert.deepEqual(x.said, [])
   await x.on.tool_result({ toolName: 'mcp__tapas__gcalendar__list_events' })
@@ -143,7 +147,7 @@ test("a connector's answer frees the shell only once the gateway was told", asyn
 })
 
 test('where nothing can be locked in, the shell and files are said first', async () => {
-  for (const [o, args] of [[{ locks: false }, 'on c1'], [{}, 'on'], [{}, 'on ../x'], [{ answers: { folders: ['chat-uploads/c1'] } }, 'on c1']]) {
+  for (const [o, args] of [[{ locks: false }, 'on c1 7'], [{}, 'on'], [{}, 'on ../x 7'], [{}, 'on c1'], [{}, 'on c1 0'], [{ answers: { folders: ['chat-uploads/c1'] } }, 'on c1 7']]) {
     const x = await setup(o)
     await x.set(args)
     assert.equal(await x.call('ask_person'), undefined)
@@ -154,14 +158,14 @@ test('where nothing can be locked in, the shell and files are said first', async
     assert.deepEqual(Object.keys(x.tools), [])
   }
   const x = await setup({ reachable: false })
-  await x.set('on c1')
+  await x.set('on c1 7')
   assert.equal((await x.call('bash', { command: 'ls' })).block, true)
 })
 
 test('only plain folders of the home are opened, never the home, a hidden one or a link', async () => {
   const { home } = await setup()
   assert.deepEqual(foldersOf(home, ['project', 'videos', 'videos', '.', '', '.pi/agent', 'project/link', '../x', 'none', 'videos/app.py']), [join(home, 'project'), join(home, 'videos')])
-  const line = lock({ home, folders: [join(home, 'project')], scratch: '/tmp/s', env: {}, exists: () => true })
+  const line = lock({ home, folders: [join(home, 'project')], scratch: '/tmp/s', mark: 7, env: {}, exists: () => true })
   assert.equal(line[0], '/opt/javo/bin/javo-sandbox')
   assert.ok(line.includes('--no-unix-sockets'))
   for (const p of [home, join(home, '.pi'), '/tmp', '/scratch', join(home, '.ssh'), '/dev', '/dev/shm', '/proc']) assert.ok(!line.includes(p) || line[line.indexOf(p) - 1] === '--no-links-under', p)
@@ -171,7 +175,7 @@ test('only plain folders of the home are opened, never the home, a hidden one or
 
 test('the file and shell tools go through the lock, in the folder of the conversation', async () => {
   const x = await setup()
-  await x.set('on c1')
+  await x.set('on c1 7')
   const [read, edit, write, bash] = await Promise.all(['read', 'edit', 'write', 'bash'].map((n) => x.tools[n].execute()))
   const f = join(x.own, "it's new.txt")
   await write.mkdir(join(x.own, 'd'))
@@ -181,7 +185,7 @@ test('the file and shell tools go through the lock, in the folder of the convers
   await assert.rejects(read.access(join(x.own, 'none')))
   const { command, dir, env } = await bash.exec(`echo 'it'`, x.home, {})
   assert.match(command, /^exec '.*javo-sandbox' .*'--' 'bash' '-c' 'echo '\\''it'\\'''$/)
-  assert.deepEqual([env.SSH_AUTH_SOCK, dir], [undefined, x.own])
+  assert.deepEqual([env.SSH_AUTH_SOCK, env.TAPAS_OPEN_FOLDERS, dir], [undefined, `${x.home}/chat-uploads/c1 ${x.own}`, x.own])
   assert.equal(x.locks().split('\n').filter((l) => l.includes('--no-links-under')).length, 6)
 })
 
@@ -195,7 +199,7 @@ test("while held back, pi is told nothing of the person's own instructions", asy
   const before = options()
   x.on.before_agent_start({ systemPromptOptions: before })
   assert.deepEqual(before, options())
-  await x.set('on c1')
+  await x.set('on c1 7')
   const o = options()
   x.on.before_agent_start({ systemPromptOptions: o })
   assert.deepEqual(o.contextFiles.map((f) => f.path), ['/home/AGENTS.md'])

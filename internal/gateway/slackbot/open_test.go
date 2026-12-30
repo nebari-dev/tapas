@@ -70,6 +70,7 @@ func TestAMentionIsAnsweredInTheChannel(t *testing.T) {
 	f.info = map[string]string{"F0001": f.slackFile("F0001", "clip.mp4", 4, "/dl/F0001", "C0001", "")}
 	f.downloads = map[string]string{"/dl/F0001": "clip"}
 	f.home = map[string]string{"shared/list.csv": "a,b"}
+	f.confined = []string{"Videos"}
 	f.api["/files.getUploadURLExternal"] = `{"ok":true,"upload_url":"` + f.slackURL + `/upload/1","file_id":"F0009"}`
 	f.api["/files.completeUploadExternal"], f.api["/upload/1"] = `{"ok":true}`, "OK"
 	f.working = func(_ string, w chat.Watch) {
@@ -100,8 +101,11 @@ func TestAMentionIsAnsweredInTheChannel(t *testing.T) {
 	if strings.Contains(room, "<!channel") || strings.Contains(room, `\u003c!channel`) || strings.Contains(room, "/chat/") {
 		t.Errorf("the channel got %s", room)
 	}
-	if !strings.Contains(room, "F0009") {
-		t.Error("the file is not in the thread")
+	if !strings.Contains(room, "F0009") || !strings.Contains(strings.Join(f.asked, "\n"), "/upload/1 copy of a,b") {
+		t.Error("the file is not in the thread, as the chat app copied it")
+	}
+	if !strings.Contains(room, "The app Videos now opens only its own folder") {
+		t.Errorf("not told that an app was confined: %s", room)
 	}
 }
 
@@ -265,6 +269,19 @@ func TestAMentionThatCannotStartInTheChannel(t *testing.T) {
 				t.Errorf("told the channel %q", got)
 			}
 		})
+	}
+}
+
+// One who asked is told when their direct messages cannot be written to.
+func TestAnAnswerThatCannotBeWrittenInPrivateIsSaid(t *testing.T) {
+	t.Parallel()
+	f, _ := openWithPlan(t, nil)
+	f.refusePosts = "About "
+	f.working = func(string, chat.Watch) { f.calls("GitHub (search code)") }
+	f.openAnswer = chat.Answer{Text: secretWord}
+	f.deliver(inThread("why?"), nil)
+	if room := strings.Join(f.room, "\n"); !strings.Contains(room, "I could not write to") || len(f.leaked()) != 0 {
+		t.Errorf("the channel got %s", room)
 	}
 }
 

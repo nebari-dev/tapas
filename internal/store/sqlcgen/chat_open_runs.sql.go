@@ -56,19 +56,26 @@ func (q *Queries) ChatOpenRunAt(ctx context.Context, arg ChatOpenRunAtParams) (s
 }
 
 const countAppOpenRuns = `-- name: CountAppOpenRuns :one
-SELECT COUNT(*) FROM chat_open_runs WHERE app = $1 AND private_at IS NULL AND ended_at IS NULL AND opened_at > $2
+SELECT COUNT(*) AS kept, COUNT(CASE WHEN ended_at IS NULL AND opened_at > $1 THEN 1 END) AS live
+FROM chat_open_runs WHERE app = $2 AND private_at IS NULL
 `
 
 type CountAppOpenRunsParams struct {
-	App      string
 	OpenedAt dbtime.Time
+	App      string
 }
 
-func (q *Queries) CountAppOpenRuns(ctx context.Context, arg CountAppOpenRunsParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countAppOpenRuns, arg.App, arg.OpenedAt)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
+type CountAppOpenRunsRow struct {
+	Kept int64
+	Live int64
+}
+
+// Those not private, and those of them that are answered now.
+func (q *Queries) CountAppOpenRuns(ctx context.Context, arg CountAppOpenRunsParams) (CountAppOpenRunsRow, error) {
+	row := q.db.QueryRowContext(ctx, countAppOpenRuns, arg.OpenedAt, arg.App)
+	var i CountAppOpenRunsRow
+	err := row.Scan(&i.Kept, &i.Live)
+	return i, err
 }
 
 const endChatOpenRun = `-- name: EndChatOpenRun :execrows
@@ -109,19 +116,26 @@ func (q *Queries) GetChatOpenRun(ctx context.Context, conversation string) (Chat
 }
 
 const markAppRunsPrivate = `-- name: MarkAppRunsPrivate :execrows
-UPDATE chat_open_runs SET private_at = $1, needs = $2 WHERE app = $3 AND private_at IS NULL AND ended_at IS NULL
+UPDATE chat_open_runs SET private_at = $1, needs = CASE WHEN ended_at IS NULL THEN $2 ELSE $3 END
+WHERE app = $4 AND private_at IS NULL
 `
 
 type MarkAppRunsPrivateParams struct {
 	PrivateAt dbtime.NullTime
 	Needs     string
+	Needs_2   string
 	App       string
 }
 
-// The mark is one way: only a run that is still open takes it, so needs
-// says what was asked for first.
+// The mark is one way, and needs says what was asked for first. A run that
+// ended takes it too: it would else be open again with what was read since.
 func (q *Queries) MarkAppRunsPrivate(ctx context.Context, arg MarkAppRunsPrivateParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, markAppRunsPrivate, arg.PrivateAt, arg.Needs, arg.App)
+	result, err := q.db.ExecContext(ctx, markAppRunsPrivate,
+		arg.PrivateAt,
+		arg.Needs,
+		arg.Needs_2,
+		arg.App,
+	)
 	if err != nil {
 		return 0, err
 	}

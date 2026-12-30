@@ -16,6 +16,10 @@ import (
 // from then on.
 const OpenRunFor = time.Hour
 
+// since is what an ended run needs that was marked for something its app asked
+// for later, in another chat: which is not said.
+const since = "what you asked for in private since"
+
 // OpenRunApp names an app as OpenRuns does, by its namespace and the name of
 // its objects there (token.App).
 func OpenRunApp(namespace, name string) string { return namespace + "/" + name }
@@ -67,10 +71,11 @@ func (x *OpenRuns) Get(ctx context.Context, conversation string) (OpenRun, error
 	return OpenRun{openedAt: r.OpenedAt.Time(), private: r.PrivateAt.Valid, ended: r.EndedAt.Valid, Needs: r.Needs}, nil
 }
 
-// Private marks every open run of app private, because app asked for needs.
-// It must have returned nil before app is given that.
+// Private marks every run of app that is not private so, ended ones too,
+// because app asked for needs. It must have returned nil before app is given
+// that.
 func (x *OpenRuns) Private(ctx context.Context, app, needs string, now time.Time) error {
-	_, err := x.s.q.MarkAppRunsPrivate(ctx, sqlcgen.MarkAppRunsPrivateParams{PrivateAt: marked(now), Needs: needs, App: app})
+	_, err := x.s.q.MarkAppRunsPrivate(ctx, sqlcgen.MarkAppRunsPrivateParams{PrivateAt: marked(now), Needs: needs, Needs_2: since, App: app})
 	return err
 }
 
@@ -80,10 +85,11 @@ func (x *OpenRuns) PrivateRun(ctx context.Context, conversation, needs string, n
 	return err
 }
 
-// Any reports whether app has an open run at now.
-func (x *OpenRuns) Any(ctx context.Context, app string, now time.Time) (bool, error) {
+// Any reports whether app has a run that is not private, which may be open
+// again even when it ended, and whether one is answered in the open at now.
+func (x *OpenRuns) Any(ctx context.Context, app string, now time.Time) (kept, live bool, err error) {
 	n, err := x.s.q.CountAppOpenRuns(ctx, sqlcgen.CountAppOpenRunsParams{App: app, OpenedAt: dbtime.From(now.Add(-OpenRunFor))})
-	return n > 0, err
+	return n.Kept > 0, n.Live > 0, err
 }
 
 // End records that conversation's question was answered.

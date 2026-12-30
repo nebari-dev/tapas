@@ -34,6 +34,12 @@ type Asker interface {
 	Rejoin(ctx context.Context, id, question string, w chat.Watch) (chat.Answer, error)
 	Upload(ctx context.Context, id, name string, size int64, body io.Reader) (chat.ChatUpload, error)
 	OpenFile(ctx context.Context, path string) (io.ReadCloser, int64, error)
+	// OpenShown is OpenFile for what others read, of the answer in the
+	// conversation id: only one Within has.
+	OpenShown(ctx context.Context, id, path string) (io.ReadCloser, int64, error)
+	// ConfinedSince are the person's apps that were held to their own folder
+	// since at, because their agent worked on them where others read.
+	ConfinedSince(ctx context.Context, at time.Time) ([]string, error)
 	// Within reports whether others may be given the file path, in an answer
 	// in the conversation id.
 	Within(ctx context.Context, id, path string) (bool, error)
@@ -137,6 +143,15 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	var notes []string
 	if answer.ImagesByPath {
 		notes = append(notes, "The model cannot see images, so it opened them as files.")
+	}
+	if m.at.Conversation != "" {
+		held, err := h.c.Chat.ConfinedSince(pctx, m.at.Started)
+		if err != nil {
+			slog.Error("slack.confined", "err", err)
+		}
+		for _, app := range held {
+			notes = append(notes, escape(quiet("The app "+app+" now opens only its own folder, because I worked on it here. You can change that on the app's page.")))
+		}
 	}
 	for _, c := range m.at.Cards {
 		// A change decided in the browser meanwhile has no buttons any more;

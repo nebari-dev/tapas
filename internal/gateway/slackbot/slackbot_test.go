@@ -73,6 +73,8 @@ type fixture struct {
 	posts []post
 	// home are the files of the person's home, by path.
 	home map[string]string
+	// confined are the apps that were held to their folder.
+	confined []string
 	// room is all that was sent to Slack for the channel C0001, whatever the
 	// method.
 	room []string
@@ -288,6 +290,22 @@ func (c fakeChat) OpenFile(_ context.Context, p string) (io.ReadCloser, int64, e
 		return nil, 0, problem.New(http.StatusNotFound, "No such file.")
 	}
 	return io.NopCloser(strings.NewReader(text)), int64(len(text)), nil
+}
+
+// OpenShown gives the copy of the file that the chat app made.
+func (c fakeChat) OpenShown(ctx context.Context, id, p string) (io.ReadCloser, int64, error) {
+	if in, _ := c.Within(ctx, id, p); !in {
+		c.f.t.Errorf("%s was opened for others", p)
+	}
+	text := "copy of " + c.f.home[p]
+	return io.NopCloser(strings.NewReader(text)), int64(len(text)), nil
+}
+
+func (c fakeChat) ConfinedSince(_ context.Context, at time.Time) ([]string, error) {
+	if at.IsZero() {
+		c.f.t.Error("since when is not known")
+	}
+	return c.f.confined, nil
 }
 
 // Upload saves the file as the chat does: refused unread when it is over

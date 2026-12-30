@@ -1335,7 +1335,7 @@ func TestPiIsHeldBackBeforeAnOpenPrompt(t *testing.T) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if want := []string{"on " + convID, "prompt", "prompt", "off", "prompt"}; !slices.Equal(f.opens, want) {
+	if want := []string{"on " + convID + " 1", "prompt", "prompt", "off", "prompt"}; !slices.Equal(f.opens, want) {
 		t.Errorf("pi was given %q, want %q", f.opens, want)
 	}
 }
@@ -1355,35 +1355,91 @@ func TestNoOpenAnswerThatIsNotHeldBack(t *testing.T) {
 			t.Errorf("%s: %d, pi was given %q", name, got, f.opens)
 		}
 	}
-}
-
-// From the first open answer on, a command pi runs, which reaches the
-// bridge too, gets nothing of the other conversations from it.
-func TestOnlyTheGatewayIsAnsweredOnceAnAnswerWasOpen(t *testing.T) {
+	// A conversation the gateway has no record of, and pi has.
 	f := &fakePi{t: t, sessions: t.TempDir(), open: true, reply: recordedReply(t, "reply-with-tool.jsonl")}
 	_, srv := newBridge(t, f, nil)
+	for i, want := range []int{http.StatusOK, http.StatusConflict} {
+		if got := sendAs(t, srv, "gw", "open/"+convID, `{"text":"hi","first":true}`); got != want {
+			t.Errorf("first, time %d: %d, want %d", i+1, got, want)
+		}
+	}
+}
+
+// While an open answer is written, a command pi runs, which reaches the
+// bridge too, gets nothing of the other conversations from it. Before and
+// after, a gateway of before the key is answered.
+func TestOnlyTheGatewayIsAnsweredWhileAnAnswerIsOpen(t *testing.T) {
+	ended := 0
+	f := &fakePi{t: t, sessions: t.TempDir(), open: true, reply: recordedReply(t, "reply-with-tool.jsonl")}
+	b, srv := newBridge(t, f, nil)
 	list := func(by string) int {
 		t.Helper()
 		req, _ := http.NewRequest(http.MethodGet, srv.URL+"/v1/conversations", nil)
 		req.Header.Set(KeyHeader, by)
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
-			t.Fatal(err)
+			t.Error(err)
+			return 0
 		}
 		resp.Body.Close()
 		return resp.StatusCode
 	}
-	if got := list(""); got != http.StatusOK {
-		t.Fatalf("an older gateway: %d", got)
+	// At the end of the answer, what its shell started may still run.
+	b.cfg.EndLeft = func(_ context.Context, live []int) error {
+		ended++
+		if a, b, c := list(""), list("guess"), list("gw"); a != http.StatusForbidden || b != http.StatusForbidden || c != http.StatusOK || len(live) != 0 {
+			t.Errorf("none %d, a guess %d, the gateway %d; live %v", a, b, c, live)
+		}
+		if got := sendAs(t, srv, "guess", "open/0198c0de-0000-7000-8000-00000000000f", `{"text":"hi"}`); got != http.StatusForbidden {
+			t.Errorf("another open message: %d", got)
+		}
+		if resp, err := http.Get(srv.URL + "/healthz"); err != nil || resp.StatusCode != http.StatusOK {
+			t.Errorf("health: %v %v", resp, err)
+		}
+		return nil
 	}
-	sendAs(t, srv, "gw", "open/"+convID, `{"text":"hi"}`)
-	if a, b, c := list(""), list("guess"), list("gw"); a != http.StatusForbidden || b != http.StatusForbidden || c != http.StatusOK {
-		t.Errorf("none %d, a guess %d, the gateway %d", a, b, c)
+	for range 2 {
+		if got := list(""); got != http.StatusOK {
+			t.Fatalf("an older gateway: %d", got)
+		}
+		sendAs(t, srv, "gw", "open/"+convID, `{"text":"hi"}`)
 	}
-	if got := sendAs(t, srv, "guess", "open/"+convID, `{"text":"hi"}`); got != http.StatusForbidden {
-		t.Errorf("another open message: %d", got)
+	if ended != 2 {
+		t.Errorf("ended what was left %d times", ended)
 	}
-	if resp, err := http.Get(srv.URL + "/healthz"); err != nil || resp.StatusCode != http.StatusOK {
-		t.Errorf("health: %v %v", resp, err)
+}
+
+// What the shell left running is ended before anyone sees the answer end.
+// When it cannot be, the answer did not finish, and only the gateway is
+// answered from then on.
+func TestAnAnswerWhoseShellMayStillRunDidNotFinish(t *testing.T) {
+	f := &fakePi{t: t, sessions: t.TempDir(), open: true, reply: recordedReply(t, "reply-with-tool.jsonl")}
+	fail := errors.New("still there")
+	b, srv := newBridge(t, f, nil)
+	b.cfg.EndLeft = func(context.Context, []int) error { return fail }
+	send := func() string {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/open/"+convID+"/messages", strings.NewReader(`{"text":"hi"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(KeyHeader, "gw")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b)
+	}
+	if got := send(); strings.Index(got, `"type":"error"`) < 0 || strings.Index(got, `"type":"error"`) > strings.Index(got, `"type":"finish"`) {
+		t.Errorf("the answer: %s", got)
+	}
+	if got := sendAs(t, srv, "", "conversations/"+convID, `{"text":"hi"}`); got != http.StatusForbidden {
+		t.Errorf("without the key: %d", got)
+	}
+	fail = nil
+	if got := send(); strings.Contains(got, `"type":"error"`) {
+		t.Errorf("the next answer: %s", got)
+	}
+	if got := sendAs(t, srv, "", "conversations/"+convID, `{"text":"hi"}`); got != http.StatusOK {
+		t.Errorf("once ended, without the key: %d", got)
 	}
 }

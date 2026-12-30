@@ -58,18 +58,20 @@ func (o openRuns) private(ctx context.Context, app token.App, needs string) erro
 	return o.runs.Private(ctx, store.OpenRunApp(app.Namespace, app.Name), needs, o.now())
 }
 
-// any reports whether app answers in the open now; also when that cannot be
-// told.
-func (o openRuns) any(ctx context.Context) bool {
+// any reports whether the asking app has a run others may read more of
+// (store.OpenRuns.Any), and whether it answers one now; both also when that
+// cannot be told.
+func (o openRuns) any(ctx context.Context) (kept, live bool) {
 	tok, ok := authn.APIToken(ctx)
 	if !ok || tok.App == nil {
-		return false
+		return false, false
 	}
-	open, err := o.runs.Any(ctx, store.OpenRunApp(tok.App.Namespace, tok.App.Name), o.now())
+	kept, live, err := o.runs.Any(ctx, store.OpenRunApp(tok.App.Namespace, tok.App.Name), o.now())
 	if err != nil {
 		slog.Error("open runs", "err", err)
+		return true, true
 	}
-	return open || err != nil
+	return kept, live
 }
 
 // rule decides whether an answer others read may get what r asks for on
@@ -77,52 +79,72 @@ func (o openRuns) any(ctx context.Context) bool {
 // to hold (an app confined to its own folder) it has done by then.
 type rule func(ctx context.Context, o openRuns, r *http.Request, app *model.App) (bool, *http.Request, error)
 
+// openRoute is a route an app may ask while it answers in the open: by may,
+// and only what gives names of the answer.
+type openRoute struct {
+	may   rule
+	gives gives
+}
+
+// gives is what of a JSON answer is passed on, in the open: each field by
+// its path, "[]" for the items of a list. A nil one passes the answer on as
+// it is: it holds nothing of the person's, or is what an app wrote that the
+// rule lets be read.
+type gives []string
+
+var (
+	// oneApp and its lists are what is said of any app or job. The rest (its
+	// variables, command, prompt, results) is the person's.
+	oneApp  = gives{"name", "displayName", "template", "phase", "url"}
+	allApps = gives{"items.[].name", "items.[].displayName", "items.[].template", "items.[].phase", "items.[].url"}
+	aPlan   = gives{"id", "state", "approveURL"}
+)
+
 // openRoutes are the API's routes an app may ask while it answers in the
 // open: what it takes to make, change, start and look into apps, as the
 // agents' guide teaches, and the model that answers. Every other route is
 // private, also one named here as never: it lies under one that is open.
-var openRoutes = map[string]rule{
-	agentproxy.Route + "/":      always,
-	"POST " + chat.PrivateRoute: always,
-	"POST " + chat.OpenRoute:    always,
-	"GET /api/me":               always,
-	"GET /api/info":             always,
-	"GET /api/branding":         always,
-	"GET /api/openapi.json":     always,
-	"GET /api/templates":        always,
-	"GET /api/sizes":            always,
-	"GET /api/idle-stop":        always,
-	"GET /api/environments":     always,
-	"GET /api/engines":          always,
-	"GET /api/jobs":             always,
-	"POST /api/plans":           planned,
+var openRoutes = map[string]openRoute{
+	agentproxy.Route + "/":      {may: always},
+	"POST " + chat.PrivateRoute: {may: always},
+	"POST " + chat.OpenRoute:    {may: always},
+	"GET /api/info":             {may: always},
+	"GET /api/branding":         {may: always},
+	"GET /api/openapi.json":     {may: always},
+	"GET /api/templates":        {may: always},
+	"GET /api/sizes":            {may: always},
+	"GET /api/idle-stop":        {may: always},
+	"GET /api/engines":          {may: always},
+	"GET /api/me":               {brief, gives{"id", "displayName"}},
+	"GET /api/jobs":             {brief, allApps},
+	"POST /api/plans":           {planned, aPlan},
 
-	"GET /api/workspaces":                                         always,
-	"POST /api/workspaces":                                        created,
-	"GET /api/workspaces/{name}":                                  always,
-	"GET /api/workspaces/export":                                  never,
-	"DELETE /api/workspaces/{name}":                               always,
-	"POST /api/workspaces/{name}/stop":                            always,
-	"PUT /api/workspaces/{name}/idle-stop":                        always,
-	"GET /api/workspaces/{name}/drafts":                           always,
-	"GET /api/workspaces/{name}/thumbnail":                        shown,
-	"PUT /api/workspaces/{name}/thumbnail":                        always,
-	"DELETE /api/workspaces/{name}/thumbnail":                     always,
-	"PUT /api/workspaces/{name}/launch":                           changed,
-	"PUT /api/workspaces/{name}/size":                             changed,
-	"PUT /api/workspaces/{name}/env":                              plainVariables,
-	"POST /api/workspaces/{name}/start":                           changed,
-	"POST /api/workspaces/{name}/restart":                         changed,
-	"POST /api/workspaces/{name}/redeploy":                        changed,
-	"GET /api/workspaces/{name}/logs":                             shown,
-	"GET /api/workspaces/{name}/logs/stream":                      shown,
-	"GET /api/workspaces/{name}/events":                           shown,
-	"GET /api/workspaces/{name}/diagnosis":                        shown,
-	"GET /api/workspaces/{name}/steps/{step}/log":                 shown,
-	"POST /api/workspaces/{name}/diagnosis/explain":               shown,
-	"POST /api/workspaces/{name}/drafts/{author}/{draft}/publish": changed,
+	"GET /api/workspaces":                                         {brief, allApps},
+	"POST /api/workspaces":                                        {created, oneApp},
+	"GET /api/workspaces/{name}":                                  {brief, oneApp},
+	"GET /api/workspaces/export":                                  {may: never},
+	"DELETE /api/workspaces/{name}":                               {always, oneApp},
+	"POST /api/workspaces/{name}/stop":                            {always, oneApp},
+	"PUT /api/workspaces/{name}/idle-stop":                        {always, oneApp},
+	"GET /api/workspaces/{name}/drafts":                           {may: shown},
+	"GET /api/workspaces/{name}/thumbnail":                        {may: shown},
+	"PUT /api/workspaces/{name}/thumbnail":                        {always, oneApp},
+	"DELETE /api/workspaces/{name}/thumbnail":                     {always, oneApp},
+	"PUT /api/workspaces/{name}/launch":                           {changed, oneApp},
+	"PUT /api/workspaces/{name}/size":                             {changed, oneApp},
+	"PUT /api/workspaces/{name}/env":                              {plainVariables, oneApp},
+	"POST /api/workspaces/{name}/start":                           {changed, oneApp},
+	"POST /api/workspaces/{name}/restart":                         {changed, oneApp},
+	"POST /api/workspaces/{name}/redeploy":                        {changed, oneApp},
+	"GET /api/workspaces/{name}/logs":                             {may: shown},
+	"GET /api/workspaces/{name}/logs/stream":                      {may: shown},
+	"GET /api/workspaces/{name}/events":                           {may: shown},
+	"GET /api/workspaces/{name}/diagnosis":                        {may: shown},
+	"GET /api/workspaces/{name}/steps/{step}/log":                 {may: shown},
+	"POST /api/workspaces/{name}/diagnosis/explain":               {may: shown},
+	"POST /api/workspaces/{name}/drafts/{author}/{draft}/publish": {changed, gives{"state"}},
 
-	apps.CodePath + "{owner}/{repo}/{rest...}": code,
+	apps.CodePath + "{owner}/{repo}/{rest...}": {may: code},
 }
 
 func never(_ context.Context, _ openRuns, r *http.Request, _ *model.App) (bool, *http.Request, error) {
@@ -131,6 +153,12 @@ func never(_ context.Context, _ openRuns, r *http.Request, _ *model.App) (bool, 
 
 func always(_ context.Context, _ openRuns, r *http.Request, _ *model.App) (bool, *http.Request, error) {
 	return true, r, nil
+}
+
+// brief is a list or a look that is given in part (gives). Asked with any
+// parameter, such as ?full=true, it is private, and then given in full.
+func brief(_ context.Context, _ openRuns, r *http.Request, _ *model.App) (bool, *http.Request, error) {
+	return r.URL.RawQuery == "", r, nil
 }
 
 // shown is what an app wrote.
@@ -264,7 +292,7 @@ func (o openRuns) guard(doc *huma.OpenAPI, next http.Handler) http.Handler {
 	routes, summaries := http.NewServeMux(), http.NewServeMux()
 	for pattern, open := range openRoutes {
 		// The mux fills in the path's values only for its own handlers.
-		routes.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { w.(*decision).ask(open, r) })
+		routes.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { w.(*decision).ask(open.may, r) })
 	}
 	// Not in doc: openApp's route.
 	said := map[string]string{agenthelper.OpenRoute: "Use one of your apps"}
@@ -282,20 +310,28 @@ func (o openRuns) guard(doc *huma.OpenAPI, next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tok, ok := authn.APIToken(r.Context())
-		if !ok || tok.App == nil || !o.any(r.Context()) {
+		kept, _ := o.any(r.Context())
+		if !ok || tok.App == nil || !kept {
 			next.ServeHTTP(w, r)
 			return
 		}
 		d := &decision{o: o, app: *tok.App, asked: r}
-		if _, pattern := routes.Handler(r); openRoutes[pattern] != nil {
+		_, pattern := routes.Handler(r)
+		route, listed := openRoutes[pattern]
+		if listed {
 			routes.ServeHTTP(d, r)
 		}
 		if d.open {
+			if route.gives != nil {
+				t := &trimmed{ResponseWriter: w, code: http.StatusOK}
+				defer t.write(route.gives)
+				w = t
+			}
 			next.ServeHTTP(w, d.asked)
 			return
 		}
 		needs := o.product
-		if _, pattern := summaries.Handler(r); said[pattern] != "" {
+		if _, pattern = summaries.Handler(r); said[pattern] != "" {
 			needs += " (" + said[pattern] + ")"
 		}
 		if err := o.private(r.Context(), *tok.App, needs); err != nil {
@@ -335,4 +371,85 @@ func (d *decision) ask(open rule, r *http.Request) {
 		slog.Error("whether a request is private is not known", "path", r.URL.Path, "err", err)
 		d.open = false
 	}
+}
+
+// trimmed holds an answer back until it is trimmed to what may be given.
+type trimmed struct {
+	http.ResponseWriter
+	code int
+	body bytes.Buffer
+}
+
+func (t *trimmed) WriteHeader(code int)        { t.code = code }
+func (t *trimmed) Write(b []byte) (int, error) { return t.body.Write(b) }
+
+func (t *trimmed) write(only gives) {
+	if t.code >= http.StatusBadRequest {
+		var p struct {
+			Title  string `json:"title"`
+			Errors []struct {
+				Message  string `json:"message"`
+				Location string `json:"location"`
+			} `json:"errors"`
+		}
+		_ = json.Unmarshal(t.body.Bytes(), &p)
+		// What is filled in in a text may be the person's.
+		var texts []string
+		add := func(text string) {
+			if text = reasons.Unfilled(text); text != "" && !slices.Contains(texts, text) {
+				texts = append(texts, text)
+			}
+		}
+		add(p.Title)
+		for _, e := range p.Errors {
+			add(e.Message)
+		}
+		if texts == nil {
+			texts = []string{http.StatusText(t.code)}
+		}
+		t.Header().Del("Content-Length")
+		problem.Write(t.ResponseWriter, t.code, strings.Join(texts, " "))
+		return
+	}
+	body := t.body.Bytes()
+	if len(body) > 0 {
+		var v any
+		if err := json.Unmarshal(body, &v); err != nil {
+			slog.Error("an answer in the open could not be trimmed", "err", err)
+			problem.Write(t.ResponseWriter, http.StatusInternalServerError, reasons.Msg(reasons.MsgServerError))
+			return
+		}
+		body, _ = json.Marshal(only.of(v, ""))
+	}
+	t.Header().Del("Content-Length")
+	t.ResponseWriter.WriteHeader(t.code)
+	_, _ = t.ResponseWriter.Write(body)
+}
+
+// of is v, which is at the path at, with nothing in it but what g names.
+func (g gives) of(v any, at string) any {
+	switch v := v.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		for field, value := range v {
+			if g.has(at + field) {
+				out[field] = g.of(value, at+field+".")
+			}
+		}
+		return out
+	case []any:
+		out := []any{}
+		for _, item := range v {
+			if g.has(at + "[]") {
+				out = append(out, g.of(item, at+"[]."))
+			}
+		}
+		return out
+	}
+	return v
+}
+
+// has is whether g names path or something under it.
+func (g gives) has(path string) bool {
+	return slices.ContainsFunc(g, func(p string) bool { return p == path || strings.HasPrefix(p, path+".") })
 }

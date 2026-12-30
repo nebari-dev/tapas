@@ -120,6 +120,27 @@ func (s *Workspaces) registerTrust(api huma.API) {
 		}
 		return s.output(ctx, app)
 	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "unconfineWorkspace", Method: http.MethodDelete, Path: "/api/workspaces/{name}/confined",
+		Summary: "Let an app open more than its own folder again (browser session only)",
+		Description: "For an app that was held to its own folder because a coding agent worked on it in a channel (confined). " +
+			"A running app restarts. An agent then works on it in the person's direct messages only.",
+		Tags: []string{"workspaces"}, Security: authn.SessionOnly, DefaultStatus: http.StatusOK,
+		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict},
+	}, func(ctx context.Context, in *nameInput) (*workspaceOutput, error) {
+		app, err := s.authorizedEdit(ctx, in, authz.ActManageApp)
+		if err != nil {
+			return nil, err
+		}
+		if authn.NoTokens(ctx) != nil || authn.User(ctx).ID != app.Owner {
+			return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgConfineSession))
+		}
+		if app, err = updated(s.db.Apps().Unconfine(ctx, authn.Actor(ctx), *app)); err != nil {
+			return nil, err
+		}
+		return s.output(ctx, app)
+	})
 }
 
 // trustUntil checks that the caller may trust app now and returns when it

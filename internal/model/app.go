@@ -329,6 +329,8 @@ type App struct {
 	// the app runs, and such an app is private to every such answer. Changing
 	// it restarts a running app.
 	Confined string
+	// ConfinedAt is when that began.
+	ConfinedAt time.Time
 	// Env are the variables with a plain value the app's container gets
 	// values from secrets are bindings beside the app.
 	// Changing them restarts a running app.
