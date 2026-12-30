@@ -11,6 +11,11 @@ spec:
   category: dashboards
   kind: voila
   maxSharing: Public
+  # Its owner may let an app call the model as them (ai.agent.apps on, the
+  # app not public, Read and write API access); new apps get no API access.
+  # The notebook runs in a kernel Voila starts with the server's environment,
+  # and Voila lets a viewer send that kernel only widget messages, not code.
+  modelAccess: true
   fromRepo: Optional
   # Runs the platform's pixi image (environments.pixiImage) in the pixi
   # environment pod/files/envs/voila (conda-forge, every package pinned by

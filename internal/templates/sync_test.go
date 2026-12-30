@@ -248,12 +248,13 @@ func TestSyncRunsSafelyInParallel(t *testing.T) {
 }
 
 // A shipped template lets its apps call the model (once the platform and the
-// app's owner turn that on) exactly when it is a web app that runs a program
-// of its own: a site the platform builds and serves as files has no server
-// code to make the call. Allowing it never raises the API access a new app
-// gets, and the template must let an app have the Read and write access that
-// turning it on needs.
-func TestTheChartsWebAppTemplatesAllowModelAccess(t *testing.T) {
+// app's owner turn that on) exactly when it is a web app or a dashboard that
+// runs a server program of its own: a site the platform builds and serves as
+// files has no server code to make the call, and notebooks, editors, coding
+// agents and jobs are left out. Allowing it never raises the API access a new
+// app gets, and the template must let an app have the Read and write access
+// that turning it on needs.
+func TestTheChartsServerAppTemplatesAllowModelAccess(t *testing.T) {
 	s := storetest.New(t)
 	if err := templates.Sync(ctx, s, os.DirFS("../../deploy/helm/javo/files/templates")); err != nil {
 		t.Fatal(err)
@@ -264,7 +265,8 @@ func TestTheChartsWebAppTemplatesAllowModelAccess(t *testing.T) {
 	}
 	allowing := 0
 	for _, tpl := range l {
-		want := tpl.Spec.Category == "web" && tpl.Spec.Build == nil && !tpl.Spec.JobOnly
+		served := tpl.Spec.Category == "web" || tpl.Spec.Category == "dashboards"
+		want := served && tpl.Spec.Build == nil && !tpl.Spec.JobOnly
 		if tpl.Spec.ModelAccess != want {
 			t.Errorf("%s: modelAccess %v, want %v", tpl.Name, tpl.Spec.ModelAccess, want)
 		}

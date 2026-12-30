@@ -12,6 +12,9 @@ spec:
   kind: streamlit
   fromRepo: Optional
   maxSharing: Public
+  # Its owner may let an app call the model as them (ai.agent.apps on, the
+  # app not public, Read and write API access); new apps get no API access.
+  modelAccess: true
   # Runs the platform's pixi image (environments.pixiImage) in the pixi
   # environment pod/files/envs/streamlit (conda-forge, every package pinned by
   # pixi.lock), installed into the owner's home on the first start and reused

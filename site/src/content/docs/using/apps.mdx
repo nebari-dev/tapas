@@ -71,7 +71,7 @@ A coding agent (pi, Claude Code) proposes changes it may not make itself, and yo
 
 ### Model access
 
-An app from a web app template that runs a program of its own (FastAPI, Node back-end, Go back-end, Custom command, Container image) can call the platform's model without a key of its own: it sends OpenAI chat completions to `$JAVO_URL/api/ai/openai/v1` with its `JAVO_TOKEN`. To turn it on, set the app's API access to **Read and write**, then click **Turn on model access** on its page. Only you, the owner, can turn it on, and its calls count as yours, whoever uses the app. A public app cannot use it. When something is missing (your admin has not turned it on, the template does not allow it, the app is public, or its API access is not Read and write), the page says what and who can change it in place of the button. See [Apps that call the model](/admin/ai/#apps-that-call-the-model).
+An app from a web app or dashboard template that runs a server program of its own can call the platform's model without a key of its own: it sends OpenAI chat completions to `$JAVO_URL/api/ai/openai/v1` with its `JAVO_TOKEN`. To turn it on, set the app's API access to **Read and write**, then click **Turn on model access** on its page. Only you, the owner, can turn it on, and its calls count as yours, whoever uses the app. A public app cannot use it. When something is missing (your admin has not turned it on, the template does not allow it, the app is public, or its API access is not Read and write), the page says what and who can change it in place of the button. See [Apps that call the model](/admin/ai/#apps-that-call-the-model).
 
 ## The app page
 

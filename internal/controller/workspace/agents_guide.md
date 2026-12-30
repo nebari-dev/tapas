@@ -58,12 +58,12 @@ wrong and `errors` names the field.
 - An app that needs a model calls it as any OpenAI client does, with the
   base URL `$JAVO_URL` and the path `api/ai/openai/v1` after it (Model
   access on the app's page shows it) and `$JAVO_TOKEN` as the key, never a
-  key of its own. The shipped web app templates that
-  run a program of their own (`fastapi`, `backend-node`, `backend-go`,
-  `custom`, `container`) allow it. You cannot turn it on: ask the owner to
-  set the app's API access to Read and write and turn on Model access on its
-  page, which says what is missing when it cannot be turned on. A public
-  app never gets it.
+  key of its own. Every shipped web app and dashboard template (`category`
+  `web` or `dashboards` in `GET /api/templates`) whose app runs a server
+  program of its own allows it; a site built and served as files does not.
+  You cannot turn it on: ask the owner to set the app's API access to Read
+  and write and turn on Model access on its page, which says what is
+  missing when it cannot be turned on. A public app never gets it.
 - Home files are yours to read and write here, in the folders you have
   access to. If you are locked in, that is your project folder (read and
   change) plus what the owner ticked, each either read only or read and
