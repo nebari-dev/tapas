@@ -24,7 +24,7 @@ function start(home, env = {}) {
   return readFileSync(log, 'utf8').trim()
 }
 
-const SKILLS = '[--skill][/opt/javo/skills]'
+const SKILLS = '[--extension][/opt/javo/agents/connector-list.mjs][--skill][/opt/javo/skills]'
 const THEME = '[--use-theme][light/dark]' + SKILLS
 
 // The first prompt is sent once; every later start reopens pi's most recent
