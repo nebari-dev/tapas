@@ -1,9 +1,8 @@
 // A pi extension the chat's pi loads (chat-start.sh passes it to javo
-// chat-bridge, which starts pi with -e). It gives pi two tools for what the
-// person sees besides the answer: report_progress says what it is doing, and
-// send_files gives them files. The tools do nothing but check their input:
-// who shows the reply reads the calls (chat.Ask, internal/gateway/chat), so
-// nothing has to be guessed from pi's text, its reasoning or its commands.
+// chat-bridge, which starts pi with -e). It gives pi send_files, which gives
+// the person files besides the answer. The tool does nothing but check its
+// input: who shows the reply reads the call (chat.Ask, internal/gateway/chat),
+// so nothing has to be guessed from pi's text or its commands.
 import { statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, posix } from 'node:path'
@@ -29,28 +28,6 @@ export function problems(paths, home = homedir()) {
 }
 
 export default function (pi) {
-  pi.registerTool({
-    name: 'report_progress',
-    label: 'Say what you are doing',
-    description:
-      'Tell the person what you are doing now, while they wait: in Slack it is all they see until you answer. Call it with your first step, together with that step, and again each time you turn to something else, such as from looking for people to comparing their calendars. Not for every call, and not when you can answer at once.',
-    promptSnippet: 'Tell the person what you are doing while they wait',
-    parameters: {
-      type: 'object',
-      required: ['message'],
-      properties: {
-        message: {
-          type: 'string',
-          minLength: 1,
-          maxLength: 150,
-          description: 'What you are doing, in 3 to 10 words for someone who does not code, starting with a verb: "Comparing your calendar with Bob\'s". No commands, tool names or file paths.',
-        },
-      },
-    },
-    async execute() {
-      return { content: [{ type: 'text', text: 'Shown.' }], details: undefined }
-    },
-  })
   pi.registerTool({
     name: 'send_files',
     label: 'Send files',
