@@ -433,10 +433,14 @@ function LaunchRows({ ws, managed }: { ws: Workspace; managed: boolean }) {
   )
 }
 
-/** Whether the app can call the model as its owner, offered where the platform and its template allow it. */
+/**
+ * Whether the app can call the model as its owner, offered where its template allows it. While something is missing, the
+ * page says what and who can change it, in place of the button that turns it on.
+ */
 function ModelAccessRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
   const set = useSetModelAccess(ws.name)
-  if (!ws.modelAccessAvailable && !ws.modelAccess) return null
+  const refusal = ws.modelAccessRefusal
+  if (!ws.modelAccessAvailable && !ws.modelAccess && !refusal) return null
   const err = set.isError ? (fieldErrors(set.error).fields.modelAccess ?? problemText(set.error)) : undefined
   return (
     <>
@@ -444,15 +448,16 @@ function ModelAccessRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
         <PartIcon part="ai" />
         Model access
       </dt>
-      <dd>{ws.modelAccess ? (ws.modelAccessAvailable ? 'On' : 'On, but not allowed now: its model calls are refused') : 'Off'}</dd>
+      <dd>{ws.modelAccess ? (refusal ? 'On, but its model calls are refused' : 'On') : 'Off'}</dd>
       <dd className="size-change">
         <div className="stack">
           <p className="tight muted small">
             The app can call the model at $JAVO_URL/api/ai/openai/v1 with its JAVO_TOKEN, without a key of its own. Its model calls count as
             yours, whoever uses the app: anyone you share it with can make it spend as you. Public apps cannot use it.
           </p>
+          {refusal && <p className="tight small">{refusal}</p>}
           {err && <span className="errmsg">{err}</span>}
-          {!managed && (
+          {!managed && (ws.modelAccess || !refusal) && (
             <div className="row">
               <Button disabled={set.isPending} onClick={() => set.mutate(!ws.modelAccess)}>
                 {ws.modelAccess ? 'Turn off model access' : 'Turn on model access'}

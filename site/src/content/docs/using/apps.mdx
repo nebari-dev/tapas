@@ -69,6 +69,10 @@ An app with API access acts as you. Anyone you share it with can make it act as 
 
 A coding agent (pi, Claude Code) proposes changes it may not make itself, and you approve them. On its app page you can instead turn on **Let it act without asking** for a few hours: it then does what you can do in Tapas without asking, including deleting apps and using your secrets. If a web page, file or package tricks it, it can do those things for whoever tricked it. It ends at the time shown, and **Turn off** ends it at once.
 
+### Model access
+
+An app from a web app template that runs a program of its own (FastAPI, Node back-end, Go back-end, Custom command, Container image) can call the platform's model without a key of its own: it sends OpenAI chat completions to `$JAVO_URL/api/ai/openai/v1` with its `JAVO_TOKEN`. To turn it on, set the app's API access to **Read and write**, then click **Turn on model access** on its page. Only you, the owner, can turn it on, and its calls count as yours, whoever uses the app. A public app cannot use it. When something is missing (your admin has not turned it on, the template does not allow it, the app is public, or its API access is not Read and write), the page says what and who can change it in place of the button. See [Apps that call the model](/admin/ai/#apps-that-call-the-model).
+
 ## The app page
 
 The app page has **Open**, **Start**, **Restart**, **Stop** and **Delete**, an Overview tab and a [Sharing](/using/sharing/) tab.

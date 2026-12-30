@@ -67,14 +67,22 @@ describe('App page model access', () => {
     expect(screen.queryByText('Model access')).toBeNull()
   })
 
+  it('says what is missing and who can change it, instead of the button', async () => {
+    open({ modelAccess: false, modelAccessAvailable: false, modelAccessRefusal: 'Your admin has not turned on model access for apps.' })
+    renderApp('/apps/approvals')
+    expect(await screen.findByText('Model access')).toBeTruthy()
+    expect(screen.getByText('Your admin has not turned on model access for apps.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Turn on model access' })).toBeNull()
+  })
+
   it('says when it is on but no longer allowed, and still turns it off', async () => {
     open(
-      { modelAccess: true, modelAccessAvailable: false },
+      { modelAccess: true, modelAccessAvailable: false, modelAccessRefusal: 'A public app cannot call the model. Share it with fewer people to turn it on.' },
       { body: ws('approvals', 'Approvals', 'Running', allReady(), { apiAccess: 'ReadWrite', modelAccess: false, modelAccessAvailable: false }) },
     )
     renderApp('/apps/approvals')
-    expect(await screen.findByText(/On, but not allowed now/)).toBeTruthy()
-    expect(screen.getByText(/Public apps cannot use it/)).toBeTruthy()
+    expect(await screen.findByText(/On, but its model calls are refused/)).toBeTruthy()
+    expect(screen.getByText(/A public app cannot call the model/)).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Turn off model access' }))
     await waitFor(() => expect(screen.queryByText('Model access')).toBeNull())
   })

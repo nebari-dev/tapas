@@ -2,7 +2,7 @@
 // looked at without a cluster (pnpm mock). Not part of the production build,
 // which starts from ui/index.html.
 import catalogJSON from '../../internal/connectors/catalog/catalog.json?raw'
-import type { ApprovalRequest, CatalogEntry } from '../src/api'
+import type { ApprovalRequest, CatalogEntry, Workspace } from '../src/api'
 import { FakeXHR } from '../src/test/xhr'
 import {
   allReady,
@@ -375,6 +375,12 @@ const adminStorage = quiet
     }
 
 
+// Model access of an app whose template allows it, on a platform that allows it: what is missing is Read and write API access.
+function modelAccessOf(apiAccess: string, on: boolean): Partial<Workspace> {
+  const refusal = apiAccess === 'ReadWrite' ? undefined : 'Model access needs Read and write API access first: model calls are POST requests.'
+  return { modelAccess: on, modelAccessAvailable: true, modelAccessRefusal: refusal }
+}
+
 const apps = [
   // Coding-agent apps built from a prompt: a short one and one long enough to fold.
   ws('stock-explorer', 'Nvidia stock explorer', 'Running', allReady(), {
@@ -417,7 +423,14 @@ const apps = [
   ws('notebook', 'Idle notebook', 'Stopped', stoppedIdle('60 minutes'), { kind: 'jupyterlab', template: 'jupyterlab', file: '', idleStopMinutes: 60, stoppedIdleAfter: 60 }),
   ws('gpu-run', 'GPU run', 'Stopped', stoppedByAdmin(), { kind: 'jupyterlab', template: 'jupyterlab', file: '' }),
   ws('restored', 'Restored dashboard', 'Pending', heldSteps(), { kind: 'panel', template: 'panel', file: 'dash/app.py' }),
-  ws('orders-api', 'Orders API', 'Running', allReady(), { kind: 'custom', template: 'custom', file: '', command: './orders-api --port={{.Port}}', apiAccess: 'Read' }),
+  ws('orders-api', 'Orders API', 'Running', allReady(), {
+    kind: 'custom',
+    template: 'custom',
+    file: '',
+    command: './orders-api --port={{.Port}}',
+    apiAccess: 'Read',
+    ...modelAccessOf('Read', false),
+  }),
   ws('clock', 'Server clock', 'Running', allReady(), {
     template: 'custom',
     kind: 'custom',
@@ -2069,6 +2082,14 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const w = apps.find((a) => a.name === access[1])
     if (!w) return reply(404, { title: 'No app with that name.' })
     w.apiAccess = (await req.json()).apiAccess
+    if (w.modelAccessAvailable) Object.assign(w, modelAccessOf(w.apiAccess, w.modelAccess))
+    return reply(200, w)
+  }
+  const modelAccessPath = url.pathname.match(/^\/api\/workspaces\/([^/]+)\/model-access$/)
+  if (req.method === 'PUT' && modelAccessPath) {
+    const w = apps.find((a) => a.name === modelAccessPath[1])
+    if (!w) return reply(404, { title: 'No app with that name.' })
+    Object.assign(w, modelAccessOf(w.apiAccess, (await req.json()).modelAccess))
     return reply(200, w)
   }
   const opens = url.pathname.match(/^\/api\/workspaces\/([^/]+)\/folders$/)
