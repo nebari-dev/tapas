@@ -51,12 +51,9 @@ type Answer struct {
 // (chat-public.mjs).
 const PrivatelyTool = "answer_privately"
 
-// The tools the agent tells the person something with besides its answer
-// (chat-tell.mjs): what it is doing, and files.
-const (
-	ProgressTool  = "report_progress"
-	SendFilesTool = "send_files"
-)
+// SendFilesTool is the tool the agent gives the person files with, besides
+// its answer (chat-tell.mjs).
+const SendFilesTool = "send_files"
 
 // Question is what Ask sends: a message's text and the files of the
 // caller's home that go with it, as a message sent in the browser has them.
@@ -80,7 +77,7 @@ type Watch struct {
 }
 
 // Step is what is known of the agent's work now: what it said it is doing
-// (Doing, ProgressTool), that it waits for the person to decide a change
+// (Doing: a call's title, chatbridge.StepField), that it waits for the person to decide a change
 // (Waiting), or else only that it works.
 type Step struct {
 	Doing   string
@@ -203,6 +200,7 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 			ErrorText   string          `json:"errorText"`
 			ToolCallID  string          `json:"toolCallId"`
 			ToolName    string          `json:"toolName"`
+			Title       string          `json:"title"`
 			Input       json.RawMessage `json:"input"`
 			Preliminary bool            `json:"preliminary"`
 
@@ -244,18 +242,13 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 				var in struct{ Paths []string }
 				_ = json.Unmarshal(c.Input, &in)
 				files[c.ToolCallID] = in.Paths
-			case ProgressTool:
-				var in struct{ Message string }
-				if json.Unmarshal(c.Input, &in) == nil && in.Message != "" {
-					step(Step{Doing: in.Message})
-				}
 			default:
 				if len(texts) > 0 {
 					before, texts = texts, nil
 				}
 				running[c.ToolCallID] = true
-				step(Step{})
 			}
+			step(Step{Doing: c.Title})
 		case "tool-output-available", "tool-output-error":
 			if q := questions[c.ToolCallID]; q != nil && c.Type == "tool-output-available" {
 				out.Question = q
