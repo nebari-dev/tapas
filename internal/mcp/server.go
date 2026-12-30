@@ -43,6 +43,7 @@ import (
 	"github.com/nebari-dev/javo/internal/agenthelper"
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/plans"
 	"github.com/nebari-dev/javo/internal/reasons"
 )
 
@@ -404,8 +405,13 @@ func readTool(cfg Config, path string, op *huma.Operation) tool {
 	}}
 }
 
+// proposes says, in a propose tool's description, what becomes of the
+// change: which one is made at once is internal/consent's to decide.
+const proposes = "Proposes the change only: it waits for you to approve it in the browser at the approveUrl returned. " +
+	"Your own coding agent creates, updates, starts, restarts and resizes your apps, and stops one only you can open, at once instead: the answer's state is then applied."
+
 // proposeTool is the tool for one catalog action: it stores a plan and
-// returns the link a person approves it at. It applies nothing.
+// returns the link a person approves it at, or that it was made.
 func proposeTool(cfg Config, a actions.Info) tool {
 	props := map[string]any{"name": map[string]any{"type": "string", "description": "the short name of your app"}}
 	for _, p := range a.Params {
@@ -413,7 +419,7 @@ func proposeTool(cfg Config, a actions.Info) tool {
 	}
 	t := &sdk.Tool{
 		Name:        a.ID + "_workspace",
-		Description: a.Summary + ". Proposes the change only: it waits for you to approve it in the browser at the approveUrl returned.",
+		Description: a.Summary + ". " + proposes,
 		InputSchema: map[string]any{"type": "object", "properties": props, "required": []string{"name"}, "additionalProperties": false},
 		Annotations: &sdk.ToolAnnotations{DestructiveHint: ptr(a.ID == actions.Delete)},
 	}
@@ -443,28 +449,30 @@ const ProposePlanTool = "propose_plan"
 
 // proposePlanTool is ProposePlanTool. It offers the actions of cfg.Actions,
 // actions.JobConnectors (its one parameter is a JSON object the agents'
-// guide teaches), actions.ImportWorkflow and actions.CreateApp, which have
+// guide teaches), actions.ImportWorkflow, actions.CreateApp and actions.PublishDraft, which have
 // no propose tool of their own. A connector's call is left to the
 // connector's own tool. A nil tool when there is no action.
 func proposePlanTool(cfg Config) tool {
-	ids := make([]string, 0, len(cfg.Actions)+3)
+	ids := make([]string, 0, len(cfg.Actions)+4)
 	for _, a := range cfg.Actions {
 		ids = append(ids, a.ID)
 	}
 	if len(ids) == 0 {
 		return tool{}
 	}
-	ids = append(ids, actions.JobConnectors, actions.ImportWorkflow, actions.CreateApp)
+	ids = append(ids, actions.JobConnectors, actions.ImportWorkflow, actions.CreateApp, actions.PublishDraft)
 	t := &sdk.Tool{
 		Name: ProposePlanTool,
 		Description: "Propose a change to the person's apps or jobs, as POST /api/plans takes it: action, target and params. " +
-			"Proposes the change only: it waits for you to approve it in the browser at the approveUrl returned. " +
+			proposes + " " +
 			"create-app makes a new app: target is its name, params template (a name from GET /api/templates) and, as POST /api/workspaces takes them, " +
 			"file, size and command. For an app whose files are not in the person's home yet, such as a page you wrote, send the files in the plan: " +
 			"params files is a JSON object, as a string, of each path in the app's folder to its text (filesBase64 the same for binary files, in base64), " +
 			"and file names the one the app opens (default the only one the template opens). " +
 			"The files may hold as much as a folder upload to the person's home may (the server's uploadBytes and uploadFiles). " +
-			"Nothing is written before the person approves; then the files go to a new folder deploys/<short name> of their home.",
+			"The files go to a new folder deploys/<short name> of the person's home once the change is made, and not before. " +
+			"publish-draft puts a draft of an app live: target is the app's short name, params author (the identity name of whose draft it is), " +
+			"draft (its name) and head (its latest commit).",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -570,7 +578,9 @@ func reportGapTool(cfg Config) tool {
 
 // proposeResult stores prop as a plan and answers with it, as text and as
 // structured content: {planId, state: "awaiting_approval", summary,
-// changes, approveUrl}. A refusal is the route's own tool error.
+// changes, approveUrl}, or for a change made at once {planId, state:
+// "applied", message, summary, changes}. A refusal is the route's own tool
+// error.
 func (cfg Config) proposeResult(ctx context.Context, req *sdk.CallToolRequest, prop actions.Proposal) (*sdk.CallToolResult, error) {
 	plan, res, err := cfg.propose(ctx, req, prop)
 	if err != nil || res != nil {
@@ -580,6 +590,10 @@ func (cfg Config) proposeResult(ctx context.Context, req *sdk.CallToolRequest, p
 		"planId": plan.ID, "state": "awaiting_approval", "summary": plan.Planned.Summary, "changes": plan.Planned.Changes,
 		"approveUrl": cfg.approveURL(plan.ID),
 	}
+	if plan.State == plans.Applied {
+		out["state"], out["message"] = plans.Applied, "Done: a change like this does not wait for approval. Tell the person what you did."
+		delete(out, "approveUrl")
+	}
 	b, _ := json.Marshal(out)
 	return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: string(b)}}, StructuredContent: out}, nil
 }
@@ -587,6 +601,7 @@ func (cfg Config) proposeResult(ctx context.Context, req *sdk.CallToolRequest, p
 // proposedPlan is the part of the plans route's answer the tools use.
 type proposedPlan struct {
 	ID      string          `json:"id"`
+	State   string          `json:"state"`
 	Planned actions.Planned `json:"planned"`
 }
 

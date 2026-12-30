@@ -17,8 +17,8 @@ import (
 	"github.com/nebari-dev/javo/internal/reasons"
 )
 
-// propose turns a write into a plan its owner approves in the browser,
-// through the plans route with the caller's own credentials (the
+// propose turns a write that is not made at once (atOnce) into a plan its
+// owner approves in the browser, through the plans route with the caller's own credentials (the
 // connector-call action checks it there again). Nothing is forwarded: the
 // agent gets the plan's id and the page to approve it at, or, when it asked
 // to wait, the call is held until the plan is decided (hold.go). A job's
@@ -35,6 +35,9 @@ func (b *Broker) propose(ctx context.Context, c *call) *sdk.CallToolResult {
 	}
 	if !c.caller.Token.Scope.Allows(http.MethodPost, token.PlansRoute) {
 		return errorResult(c, outcomeDeniedToken, reasons.Msg(reasons.MsgTokenReadOnly))
+	}
+	if res := b.atOnce(ctx, c); res != nil {
+		return res
 	}
 	if c.caller.Propose == nil {
 		slog.Error("a connector write has no way to be proposed", "connector", c.conn.Slug)
