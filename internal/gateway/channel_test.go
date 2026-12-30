@@ -205,6 +205,28 @@ func TestAChannelsTokenOpensNoOtherDoor(t *testing.T) {
 	}
 }
 
+// An app that answers in a channel and that others may open is no agent any
+// more, so its token names no channel to keep it to: it is refused on the
+// routes a channel's agent has, too, and does not find every app of the
+// person's.
+func TestAChannelsTokenWithoutAChannelIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newChannelFixture(t)
+	app, err := f.Db.Apps().GetByOwnerName(t.Context(), apitest.LocalAlice(), "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Db.Apps().UpdateSpec(t.Context(), model.Actor{System: model.SystemController}, app.ID, app.Version, func(a *model.App) error {
+		a.Sharing.Access = model.AccessPublic
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/workspaces", "/api/workspaces/plain", "/api/templates"} {
+		wantCode(t, path, f.ask("GET", path, ""), http.StatusForbidden)
+	}
+}
+
 // Once its channel is closed the token is nobody's, the model included.
 func TestAClosedChannelsTokenIsNobodys(t *testing.T) {
 	t.Parallel()
