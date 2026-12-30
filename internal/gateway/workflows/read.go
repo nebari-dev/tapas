@@ -434,7 +434,7 @@ func (a *API) wordRule(ctx context.Context, r model.WorkflowRule, tool string, c
 		return "", "", reasons.Msg(reasons.MsgWorkflowRuleConnectorMissing, tool)
 	}
 	rules, err := a.JobPolicy.Describe(ctx, []policy.JobRuleUse{{Template: r.Template, Params: r.Params}},
-		[]policy.UsedTool{{Catalog: cat, Tool: tool, Schema: json.RawMessage(`{"type":"object"}`)}})
+		[]policy.UsedTool{{Catalog: cat, Tool: tool, Schema: json.RawMessage(`{"type":"object"}`), Unlisted: true}})
 	if err != nil || len(rules) != 1 {
 		if err == nil {
 			err = errors.New("the job rules worded no rule")
