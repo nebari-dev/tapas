@@ -8,12 +8,8 @@ import (
 	"github.com/nebari-dev/javo/internal/store/sqlcgen"
 )
 
-// SlackFilesKept is how long a SlackFile is tried again, and SlackFilesMost
-// how many are kept for one conversation.
-const (
-	SlackFilesKept = 7 * 24 * time.Hour
-	SlackFilesMost = 10
-)
+// SlackFilesMost is how many SlackFiles are kept for one conversation.
+const SlackFilesMost = 10
 
 // SlackFiles is the slack_files table: the files of Slack messages that could
 // not be saved for a conversation yet.
@@ -30,11 +26,11 @@ type SlackFile struct{ Conversation, File, Person, Channel, Sharer string }
 // SlackFileOfApp is the Sharer of a file an app shared.
 const SlackFileOfApp = "app"
 
-// Keep has f tried again, from now on for SlackFilesKept, unless it is
-// already or its conversation has SlackFilesMost of them. Those kept longer
-// are forgotten first.
-func (x *SlackFiles) Keep(ctx context.Context, f SlackFile, now time.Time) error {
-	if err := x.s.q.SweepSlackFiles(ctx, dbtime.From(now.Add(-SlackFilesKept))); err != nil {
+// Keep has f tried again, from now until until, unless it is already or its
+// conversation has SlackFilesMost of them. Those whose time is over are
+// forgotten first.
+func (x *SlackFiles) Keep(ctx context.Context, f SlackFile, now, until time.Time) error {
+	if err := x.s.q.SweepSlackFiles(ctx, dbtime.From(now)); err != nil {
 		return err
 	}
 	// Only the conversation's one message at work adds to it.
@@ -43,14 +39,14 @@ func (x *SlackFiles) Keep(ctx context.Context, f SlackFile, now time.Time) error
 		return err
 	}
 	return x.s.q.AddSlackFile(ctx, sqlcgen.AddSlackFileParams{
-		Conversation: f.Conversation, File: f.File, Person: f.Person, Channel: f.Channel, Sharer: f.Sharer, CreatedAt: dbtime.From(now),
+		Conversation: f.Conversation, File: f.File, Person: f.Person, Channel: f.Channel, Sharer: f.Sharer, ExpiresAt: dbtime.From(until),
 	})
 }
 
-// In are the files of person's conversation to try again at now, oldest
-// first.
+// In are the files of person's conversation to try again at now, those whose
+// time ends first before the others.
 func (x *SlackFiles) In(ctx context.Context, person, conversation string, now time.Time) ([]SlackFile, error) {
-	rows, err := x.s.q.ListSlackFiles(ctx, sqlcgen.ListSlackFilesParams{Conversation: conversation, Person: person, CreatedAt: dbtime.From(now.Add(-SlackFilesKept))})
+	rows, err := x.s.q.ListSlackFiles(ctx, sqlcgen.ListSlackFilesParams{Conversation: conversation, Person: person, ExpiresAt: dbtime.From(now)})
 	var out []SlackFile
 	for _, r := range rows {
 		out = append(out, SlackFile{Conversation: r.Conversation, File: r.File, Person: r.Person, Channel: r.Channel, Sharer: r.Sharer})

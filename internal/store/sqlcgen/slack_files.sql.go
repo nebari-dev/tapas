@@ -12,7 +12,7 @@ import (
 )
 
 const addSlackFile = `-- name: AddSlackFile :exec
-INSERT INTO slack_files (conversation, file, person, channel, sharer, created_at) VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO slack_files (conversation, file, person, channel, sharer, expires_at) VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (conversation, file) DO NOTHING
 `
 
@@ -22,7 +22,7 @@ type AddSlackFileParams struct {
 	Person       string
 	Channel      string
 	Sharer       string
-	CreatedAt    dbtime.Time
+	ExpiresAt    dbtime.Time
 }
 
 func (q *Queries) AddSlackFile(ctx context.Context, arg AddSlackFileParams) error {
@@ -32,7 +32,7 @@ func (q *Queries) AddSlackFile(ctx context.Context, arg AddSlackFileParams) erro
 		arg.Person,
 		arg.Channel,
 		arg.Sharer,
-		arg.CreatedAt,
+		arg.ExpiresAt,
 	)
 	return err
 }
@@ -76,17 +76,17 @@ func (q *Queries) DeleteSlackFilesOf(ctx context.Context, person string) error {
 }
 
 const listSlackFiles = `-- name: ListSlackFiles :many
-SELECT conversation, file, person, channel, sharer, created_at FROM slack_files WHERE conversation = $1 AND person = $2 AND created_at >= $3 ORDER BY created_at, file
+SELECT conversation, file, person, channel, sharer, expires_at FROM slack_files WHERE conversation = $1 AND person = $2 AND expires_at >= $3 ORDER BY expires_at, file
 `
 
 type ListSlackFilesParams struct {
 	Conversation string
 	Person       string
-	CreatedAt    dbtime.Time
+	ExpiresAt    dbtime.Time
 }
 
 func (q *Queries) ListSlackFiles(ctx context.Context, arg ListSlackFilesParams) ([]SlackFile, error) {
-	rows, err := q.db.QueryContext(ctx, listSlackFiles, arg.Conversation, arg.Person, arg.CreatedAt)
+	rows, err := q.db.QueryContext(ctx, listSlackFiles, arg.Conversation, arg.Person, arg.ExpiresAt)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +100,7 @@ func (q *Queries) ListSlackFiles(ctx context.Context, arg ListSlackFilesParams) 
 			&i.Person,
 			&i.Channel,
 			&i.Sharer,
-			&i.CreatedAt,
+			&i.ExpiresAt,
 		); err != nil {
 			return nil, err
 		}
@@ -116,10 +116,10 @@ func (q *Queries) ListSlackFiles(ctx context.Context, arg ListSlackFilesParams) 
 }
 
 const sweepSlackFiles = `-- name: SweepSlackFiles :exec
-DELETE FROM slack_files WHERE created_at < $1
+DELETE FROM slack_files WHERE expires_at < $1
 `
 
-func (q *Queries) SweepSlackFiles(ctx context.Context, createdAt dbtime.Time) error {
-	_, err := q.db.ExecContext(ctx, sweepSlackFiles, createdAt)
+func (q *Queries) SweepSlackFiles(ctx context.Context, expiresAt dbtime.Time) error {
+	_, err := q.db.ExecContext(ctx, sweepSlackFiles, expiresAt)
 	return err
 }

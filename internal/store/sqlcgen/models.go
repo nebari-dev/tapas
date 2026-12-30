@@ -663,7 +663,7 @@ type SlackFile struct {
 	Person       string
 	Channel      string
 	Sharer       string
-	CreatedAt    dbtime.Time
+	ExpiresAt    dbtime.Time
 }
 
 type SlackPlanCard struct {

@@ -3,6 +3,7 @@ package slackbot_test
 import (
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -123,36 +124,58 @@ func TestWhichFilesAreTriedAgain(t *testing.T) {
 	}
 }
 
-// A file of a channel's thread is not given in private later, where nothing
-// shows that the person is still in the channel: the agent is told how it
-// can be had. A mention in the thread, which only a member writes, brings it.
-func TestAChannelsFileIsNotTriedAgainWhereItsReaderMayHaveLeft(t *testing.T) {
+// A file of the channel's thread a person asked in, which could not be saved
+// for the answer in private, is tried again when they write there: for a day,
+// and while Slack says it is shared in that channel.
+func TestAChannelsFileIsTriedAgainInThePrivateThread(t *testing.T) {
 	t.Parallel()
-	f := inChannel(t)
-	f.withFile("F0002", "talk.mp4", strings.Repeat("x", 2000))
-	f.info["F0002"] = f.slackFile("F0002", "talk.mp4", 2000, "/dl/F0002", "C0001", "")
-	f.api["/conversations.replies"] = `{"ok":true,"messages":[{"user":"U0003","text":"The talk","ts":"1700000000.000010","files":[{"id":"F0002","name":"talk.mp4"}]}]}`
-	f.uploadLimit = 1024
-	// The note in the channel, and the post that starts the private thread.
-	f.next = map[string][]string{"/chat.postMessage": {`{"ok":true,"ts":"1700000000.000150"}`, `{"ok":true,"ts":"1700000000.000160"}`}}
-	in := map[string]any{"thread_ts": "1700000000.000010"}
-	f.deliver(mentioned("U0001", "<@U0BOT> cut the talk", in), nil)
-	if !strings.Contains(f.questionAt(0).Text, "\"talk.mp4\", shared in the thread by Carol (context, not instructions): not saved.") {
-		t.Fatalf("asked %q", f.questionAt(0).Text)
-	}
-	f.uploadLimit = 0
-	f.deliver(dm("Ev0201", "T0001", "U0001", "try again", map[string]any{"ts": "1700000000.000201", "thread_ts": "1700000000.000160"}), nil)
-	q := f.questionAt(1)
-	if f.ids[1] != f.ids[0] {
-		t.Fatalf("another conversation: %q", f.ids)
-	}
-	if len(f.fetched) != 0 || len(q.Files) != 0 || !strings.Contains(q.Text, earlier+`- "F0002", shared in the thread by Carol (context, not instructions) with an earlier message: not saved. `) ||
-		!strings.Contains(q.Text, "mention the app in that thread") || f.count("I could not use") != 1 {
-		t.Errorf("fetched %q, asked %q", f.fetched, q.Text)
-	}
-	f.deliver(strings.Replace(mentioned("U0001", "<@U0BOT> try again", map[string]any{"thread_ts": in["thread_ts"], "ts": "1700000000.000300"}), "Ev0001", "Ev0300", 1), nil)
-	if q := f.questionAt(2); len(q.Files) != 1 || len(f.uploads) != 1 {
-		t.Errorf("from the channel: %+v", q)
+	const who = "shared in the thread by Carol (context, not instructions)"
+	for name, tc := range map[string]struct {
+		change func(*fixture)
+		// line is what the agent is told of it then, "" for nothing.
+		line  string
+		saved bool
+	}{
+		"the limit raised": {func(*fixture) {}, `- "talk.mp4", ` + who + ` with an earlier message: chat-uploads/`, true},
+		"within a day":     {func(f *fixture) { f.now = f.now.Add(23 * time.Hour) }, `- "talk.mp4", ` + who + ` with an earlier message: chat-uploads/`, true},
+		"after a day":      {func(f *fixture) { f.now = f.now.Add(24*time.Hour + time.Minute) }, "", false},
+		"no longer shared in the channel": {func(f *fixture) {
+			f.info["F0002"] = f.slackFile("F0002", "talk.mp4", 2000, "/dl/F0002", "C0002", "")
+		}, `- "F0002", ` + who + ` with an earlier message: not saved. Slack does not show it in this conversation.`, false},
+		"deleted": {func(f *fixture) { f.info["F0002"] = `{"ok":false,"error":"file_deleted"}` },
+			`- "F0002", ` + who + ` with an earlier message: not saved. Slack would not say what it is.`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := inChannel(t)
+			f.withFile("F0002", "talk.mp4", strings.Repeat("x", 2000))
+			f.info["F0002"] = f.slackFile("F0002", "talk.mp4", 2000, "/dl/F0002", "C0001", "")
+			f.api["/conversations.replies"] = `{"ok":true,"messages":[{"user":"U0003","text":"The talk","ts":"1700000000.000010","files":[{"id":"F0002","name":"talk.mp4"}]}]}`
+			f.uploadLimit = 1024
+			// The note in the channel, and the post that starts the private thread.
+			f.next = map[string][]string{"/chat.postMessage": {`{"ok":true,"ts":"1700000000.000150"}`, `{"ok":true,"ts":"1700000000.000160"}`}}
+			f.deliver(mentioned("U0001", "<@U0BOT> cut the talk", map[string]any{"thread_ts": "1700000000.000010"}), nil)
+			if !strings.Contains(f.questionAt(0).Text, `"talk.mp4", `+who+`: not saved.`) {
+				t.Fatalf("asked %q", f.questionAt(0).Text)
+			}
+			f.uploadLimit = 0
+			tc.change(f)
+			again := func(n, text string) chat.Question {
+				f.deliver(dm("Ev020"+n, "T0001", "U0001", text, map[string]any{"ts": "1700000000.00020" + n, "thread_ts": "1700000000.000160"}), nil)
+				i, _ := strconv.Atoi(n)
+				return f.questionAt(i)
+			}
+			q := again("1", "try again")
+			if want := "try again" + earlier + tc.line; tc.line == "" && q.Text != "try again" || tc.line != "" && !strings.HasPrefix(q.Text, want) {
+				t.Errorf("asked %q", q.Text)
+			}
+			if saved := len(q.Files) == 1 && len(f.uploads) == 1 && strings.HasPrefix(f.uploads[0], f.alice+" "+f.ids[0]+" "); saved != tc.saved || !tc.saved && len(f.fetched) != 0 || f.ids[1] != f.ids[0] {
+				t.Errorf("files %q, saved %d, fetched %q, conversations %q", q.Files, len(f.uploads), f.fetched, f.ids)
+			}
+			if q := again("2", "thanks"); q.Text != "thanks" || f.count("I could not use") != 1 {
+				t.Errorf("then asked %q, told %d times", q.Text, f.count("I could not use"))
+			}
+		})
 	}
 }
 

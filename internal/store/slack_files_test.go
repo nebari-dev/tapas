@@ -11,14 +11,15 @@ import (
 )
 
 // A file is kept for its person's conversation alone, at most ten there, for
-// seven days, until it is saved, or the conversation or the person goes.
+// its time, until it is saved, or the conversation or the person goes.
 func TestSlackFiles(t *testing.T) {
 	t.Parallel()
 	x := storetest.New(t).SlackFiles()
 	now := time.Now()
+	const kept = 24 * time.Hour
 	keep := func(person, conversation, file string, at time.Time) {
 		t.Helper()
-		if err := x.Keep(ctx, store.SlackFile{Conversation: conversation, File: file, Person: person, Channel: "C1", Sharer: "U3"}, at); err != nil {
+		if err := x.Keep(ctx, store.SlackFile{Conversation: conversation, File: file, Person: person, Channel: "C1", Sharer: "U3"}, at, at.Add(kept)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -62,7 +63,7 @@ func TestSlackFiles(t *testing.T) {
 	if got := in("alice", "a3", now); len(got) != store.SlackFilesMost {
 		t.Errorf("kept %d in one conversation", len(got))
 	}
-	if got := in("alice", "a1", now.Add(store.SlackFilesKept+time.Second)); got != nil {
+	if got := in("alice", "a1", now.Add(kept+2*time.Second)); got != nil {
 		t.Errorf("too old: %q", got)
 	}
 	if err := x.DeleteIn(ctx, "alice", "a3"); err != nil {
@@ -78,7 +79,7 @@ func TestSlackFiles(t *testing.T) {
 		t.Errorf("person removed: %q, another's %q", a, b)
 	}
 	// Keeping one forgets those too old for good.
-	keep("alice", "a1", "F9", now.Add(store.SlackFilesKept+time.Second))
+	keep("alice", "a1", "F9", now.Add(kept+2*time.Second))
 	if got := in("bob", "b1", now); got != nil {
 		t.Errorf("not swept: %q", got)
 	}

@@ -261,7 +261,7 @@ func (h *Handler) question(ctx, pctx context.Context, m Message, id string) (q c
 	// refuses the message once its files are saved; at most as much as a
 	// thread.
 	room := min(maxThread, chatbridge.MaxMessage-utf8.RuneCountInString(text+asked)-min(len(list), maxFiles)*fileRoom-utf8.RuneCountInString(filesIntro+earlierIntro))
-	a := h.attach(ctx, pctx, keys.token, m, id, list, room)
+	a := h.attach(ctx, pctx, keys.token, id, list, room)
 	h.remember(ctx, m, id, a)
 	if len(a.heard) > 0 {
 		h.reply(ctx, m, strings.Join(a.heard, "\n"))

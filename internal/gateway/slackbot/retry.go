@@ -14,6 +14,19 @@ import (
 // Slack or the home does not answer.
 const retryFor = time.Minute
 
+// How long a file is tried again: one of the person's own direct messages
+// with the app, and one shared in a channel. The latter is what they asked
+// for by a message of their own in that thread, where they could see it: a
+// later try finishes that request, in the same conversation of theirs, and
+// gives nothing they had not asked for then. That they are still in the
+// channel is not known (Slack tells the members only to an app with more
+// scopes), so it is soon over; and each try fails for good once Slack no
+// longer says that the file is shared in that very channel (attachOne).
+const (
+	ownKept     = 7 * 24 * time.Hour
+	channelKept = 24 * time.Hour
+)
+
 // earlier are the files of earlier messages to m's conversation id that could
 // not be saved then and may be now: as many as one message takes besides now,
 // its own.
@@ -44,15 +57,6 @@ func (h *Handler) earlier(ctx context.Context, token string, m Message, id strin
 	return out
 }
 
-// stillIn reports whether m's person is surely still in channel, where a file
-// of an earlier message was shared: m was sent there, or it is their direct
-// messages with the app. Of any other channel Slack tells the members only to
-// an app with the channels:read and groups:read scopes, which this one does
-// not ask for (BotScopes).
-func (h *Handler) stillIn(m Message, channel string) bool {
-	return channel == m.Channel || channel == m.from.channel
-}
-
 // remember has the files of a that may be saved another time tried again with
 // the next message to m's conversation id, and those that never will be not.
 func (h *Handler) remember(ctx context.Context, m Message, id string, a attached) {
@@ -60,9 +64,13 @@ func (h *Handler) remember(ctx context.Context, m Message, id string, a attached
 		if f.earlier {
 			continue
 		}
+		kept, now := ownKept, h.c.Now()
+		if f.channel != m.Channel {
+			kept = channelKept
+		}
 		err := h.c.DB.SlackFiles().Keep(context.WithoutCancel(ctx), store.SlackFile{
 			Conversation: id, File: f.file.ID, Person: m.Person, Channel: f.channel, Sharer: f.sharer,
-		}, h.c.Now())
+		}, now, now.Add(kept))
 		if err != nil {
 			slog.Error("slack.file_record", "err", err)
 		}
