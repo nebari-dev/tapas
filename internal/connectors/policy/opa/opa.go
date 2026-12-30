@@ -311,7 +311,9 @@ const inputSchema = `{
     "job": {"type": "object", "additionalProperties": false, "properties": {
       "name": {"type": "string"}, "id": {"type": "string"}}},
     "run": {"type": "object", "additionalProperties": false, "properties": {
-      "id": {"type": "string"}, "trigger": {"type": "string"}, "calls": {"type": "integer"}}}
+      "id": {"type": "string"}, "trigger": {"type": "string"}, "calls": {"type": "integer"}}},
+    "app": {"type": "object", "additionalProperties": false, "properties": {
+      "id": {"type": "string"}, "name": {"type": "string"}, "owner": {"type": "string"}, "plan": {"type": "string"}}}
   }
 }`
 

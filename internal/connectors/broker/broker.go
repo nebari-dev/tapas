@@ -153,6 +153,12 @@ type call struct {
 	// job's: nil for every other call, and for a job's call refused before
 	// (it is not recorded against a run).
 	job *jobCall
+	// app is an app's call once appListed found its tool on the app's
+	// list; nil for every other call. via is the app an approved write was
+	// made through, as recorded when it was planned (viaParam).
+	app    *appCall
+	via    *policy.App
+	viaBad bool
 	// policyFailed is true when checkPolicy's deny came from org rules that
 	// could not answer (none configured, an error, an answer of no known
 	// effect), not from a rule's decision.
@@ -203,6 +209,18 @@ func (b *Broker) Call(ctx context.Context, caller connectors.Caller, name string
 func (b *Broker) run(ctx context.Context, c *call) *sdk.CallToolResult {
 	steps := []func(context.Context, *call) *sdk.CallToolResult{b.identify, b.authorize, b.token, b.resolve, b.checkPolicy}
 	switch {
+	case c.phase == phaseCall && c.caller.App != nil:
+		// An app's call runs under its owner's list as the person using it
+		// (appcall.go): named first, so a tool not on the list is audited
+		// with its connector and tool.
+		c.named()
+		steps = []func(context.Context, *call) *sdk.CallToolResult{
+			b.appListed, b.identify, b.authorize, b.appPin, b.token, b.resolve, b.checkApp, b.appPropose, b.forward,
+		}
+	case c.phase == phasePlan && c.caller.App != nil:
+		// An app's write planned for the person: on the list, as approved.
+		c.named()
+		steps = []func(context.Context, *call) *sdk.CallToolResult{b.appListed, b.identify, b.authorize, b.appPin, b.token, b.resolve, b.checkPolicy}
 	case c.phase == phaseCall && c.caller.Job != nil:
 		// A job's call runs under its grant: never proposed, and counted
 		// for its run. grantRun confirms the run first, before identify,

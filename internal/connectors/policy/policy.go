@@ -53,6 +53,10 @@ type Input struct {
 	Grant *Grant `json:"grant,omitempty"`
 	Job   *Job   `json:"job,omitempty"`
 	Run   *Run   `json:"run,omitempty"`
+	// App is set only for a call an app makes as the person using it
+	// (Who), under its owner's approved list: the app and that approval.
+	// Agent is empty for such a call.
+	App *App `json:"app,omitempty"`
 }
 
 // Who is the person an agent acts for, and their groups. Email is set only
@@ -105,6 +109,15 @@ type Approval struct {
 type Grant struct {
 	Plan string `json:"plan"`
 	By   string `json:"by"`
+}
+
+// App is the app making a call as the person using it: its row id, short
+// name and owner, and the plan its owner approved its calls in.
+type App struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Owner string `json:"owner"`
+	Plan  string `json:"plan"`
 }
 
 // Job is the job making a call: its name and its row id.

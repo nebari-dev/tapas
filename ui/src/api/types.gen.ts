@@ -312,6 +312,13 @@ export type AgentStatus = {
     templateName: string;
 };
 
+export type AgreeInputBody = {
+    /**
+     * The plan read in the ask: a yes is to that list only
+     */
+    plan: string;
+};
+
 export type AiModelsInputBody = {
     /**
      * Those of model and models that take images: the chat sends them a message's images
@@ -489,6 +496,43 @@ export type Approver = {
     person?: string;
 };
 
+export type Ask = {
+    agreed: boolean;
+    agreedAt?: string;
+    app: AskApp;
+    calls: Array<AskCall> | null;
+    /**
+     * The approval of the app's calls the person says yes to
+     */
+    plan: string;
+    rules: Array<AskRule> | null;
+    /**
+     * When the owner's approval ends
+     */
+    until?: string;
+};
+
+export type AskApp = {
+    displayName: string;
+    id: string;
+    name: string;
+    /**
+     * Identity name of the app's owner
+     */
+    owner: string;
+    /**
+     * The owner's display name
+     */
+    ownerName: string;
+};
+
+export type AskCall = {
+    connector: string;
+    connectorName?: string;
+    mode: 'read' | 'write';
+    tool: string;
+};
+
 export type AskInputBody = {
     question: string;
 };
@@ -522,6 +566,12 @@ export type AskInputBody1 = {
      * The question, one line of plain words
      */
     question: string;
+};
+
+export type AskRule = {
+    description: string;
+    title: string;
+    tool: string;
 };
 
 export type Asked = {
@@ -3533,6 +3583,10 @@ export type Requester = {
      * Display name of the app whose own token proposed the plan
      */
     appName?: string;
+    /**
+     * Identity name of the owner of the app, when the plan's owner was using someone else's app
+     */
+    appOwner?: string;
     /**
      * A job's own token proposed the plan
      */
@@ -7377,6 +7431,176 @@ export type GetAiStatusResponses = {
 };
 
 export type GetAiStatusResponse = GetAiStatusResponses[keyof GetAiStatusResponses];
+
+export type GetAppCallAskData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/app-calls/apps/{id}';
+};
+
+export type GetAppCallAskErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetAppCallAskError = GetAppCallAskErrors[keyof GetAppCallAskErrors];
+
+export type GetAppCallAskResponses = {
+    /**
+     * OK
+     */
+    200: Ask;
+};
+
+export type GetAppCallAskResponse = GetAppCallAskResponses[keyof GetAppCallAskResponses];
+
+export type WithdrawAppCallsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/app-calls/apps/{id}/consent';
+};
+
+export type WithdrawAppCallsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type WithdrawAppCallsError = WithdrawAppCallsErrors[keyof WithdrawAppCallsErrors];
+
+export type WithdrawAppCallsResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type WithdrawAppCallsResponse = WithdrawAppCallsResponses[keyof WithdrawAppCallsResponses];
+
+export type AgreeAppCallsData = {
+    body: AgreeInputBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/app-calls/apps/{id}/consent';
+};
+
+export type AgreeAppCallsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type AgreeAppCallsError = AgreeAppCallsErrors[keyof AgreeAppCallsErrors];
+
+export type AgreeAppCallsResponses = {
+    /**
+     * OK
+     */
+    200: Ask;
+};
+
+export type AgreeAppCallsResponse = AgreeAppCallsResponses[keyof AgreeAppCallsResponses];
+
+export type ListAppCallConsentsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/app-calls/consents';
+};
+
+export type ListAppCallConsentsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ListAppCallConsentsError = ListAppCallConsentsErrors[keyof ListAppCallConsentsErrors];
+
+export type ListAppCallConsentsResponses = {
+    /**
+     * OK
+     */
+    200: Array<Ask> | null;
+};
+
+export type ListAppCallConsentsResponse = ListAppCallConsentsResponses[keyof ListAppCallConsentsResponses];
 
 export type ListApprovalRequestsData = {
     body?: never;

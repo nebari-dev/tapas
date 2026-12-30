@@ -105,7 +105,7 @@ func TestTranslateEveryAction(t *testing.T) {
 	for _, a := range []string{
 		"account.delete", "account.put", "agent_access.revoke", "agent_access.unblock", "agents.policy.update",
 		"ai.models.reset", "ai.models.update", "ai.settings.reset", "ai.settings.update",
-		"app.admin_open", "app.connectors.grant", "app.create", "app.delete", "app.editors.set", "app.git_token_adopt", "app.git_token_remove", "app.git_token_set",
+		"app.admin_open", "app.call_consent.agree", "app.call_consent.withdraw", "app.connectors.grant", "app.create", "app.delete", "app.editors.set", "app.git_token_adopt", "app.git_token_remove", "app.git_token_set",
 		"app.preview_hook_set", "app.purge", "app.repo.update", "app.set_env", "app.stop_idle", "app.thumbnail_remove", "app.thumbnail_set",
 		"app.token_revoked", "app.trust.expire", "app.trust.off", "app.trust.on", "app.update",
 		"approval.approve", "approval.cancel", "approval.create", "approval.decline", "approval.expire",

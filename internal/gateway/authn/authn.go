@@ -537,6 +537,16 @@ var sessionOnlyRoutes = []struct {
 	{anyMethod(IsQuestionsRoute), reasons.MsgQuestionsSessionOnly},
 	{anyMethod(IsJobStateRead), reasons.MsgJobStateSessionOnly},
 	{anyMethod(IsNoticesRoute), reasons.MsgNoticesSessionOnly},
+	{anyMethod(IsAppCallConsent), reasons.MsgAppCallConsentSessionOnly},
+}
+
+// IsAppCallConsent is true for the routes a person reads and gives their yes
+// to an app's calls at (/api/app-calls/apps/... and /api/app-calls/consents),
+// which only they, signed in in the browser, may use: a token would let an
+// app or an agent agree for them.
+func IsAppCallConsent(p string) bool {
+	p = path.Clean("/" + p)
+	return strings.HasPrefix(p, "/api/app-calls/apps/") || p == "/api/app-calls/consents"
 }
 
 // NoticesRoute is where a person reads what workflows told them.

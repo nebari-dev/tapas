@@ -37,6 +37,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway"
 	"github.com/nebari-dev/javo/internal/gateway/admin"
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
+	"github.com/nebari-dev/javo/internal/gateway/appcalls"
 	gwapprovals "github.com/nebari-dev/javo/internal/gateway/approvals"
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
@@ -301,6 +302,9 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 	used := activity.NewTracker(nil)
 	go used.Run(ctx, db.Apps(), activity.FlushEvery)
 	slack := slackConfig(platform.Slack)
+	// Call tokens are sealed with the sessions key, which every replica has:
+	// the proxy of one mints what the call route of another opens.
+	callTokens := &appcalls.Tokens{Seal: sessionsKey}
 	srv, err := newGateway(ctx, withAudit(gateway.Config{
 		Cluster:           on.cluster,
 		Store:             db,
@@ -363,7 +367,8 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		ConnectorPolicy: conns.Policy,
 		JobPolicy:       conns.JobPolicy,
 		JobPlans:        platform.Connectors.Jobs.Enabled,
-		AppCalls:        platform.Connectors.Apps.Enabled,
+		AppCalls:        platform.Connectors.AppCalls.Enabled,
+		AppCallTokens:   callTokens,
 		// The catalogue comes with the store's catalogue (#319); until
 		// then publishing answers 503.
 		Workflows: workflows.Options{
@@ -409,6 +414,12 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		// Every replica has the sessions key, so any of them reads the
 		// route cookie another one set.
 		Seal: sessionsKey,
+		// Only where apps have a host of their own: on the UI's, an app's
+		// page could act in the UI as whoever opens it.
+		CallHeaders: (&appcalls.Minter{
+			Enabled: platform.Connectors.AppCalls.Enabled && conns.Registry != nil && exp.SeparateHost(),
+			Tokens:  callTokens, PublicURL: platform.MCP.PublicURL,
+		}).Headers,
 	}))
 	var handler http.Handler = srv
 	if o.proxySecretFile != "" {

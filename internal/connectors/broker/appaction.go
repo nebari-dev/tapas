@@ -47,7 +47,7 @@ type AppWriter interface {
 // AppActionOptions are the platform's settings for the app-connectors
 // action.
 type AppActionOptions struct {
-	// Enabled is connectors.apps.enabled: false refuses every proposal and
+	// Enabled is connectors.appCalls.enabled: false refuses every proposal and
 	// every approval with MsgAppPlansOff.
 	Enabled bool
 	// Throttle spends the proposer's limit once the checks of who proposes

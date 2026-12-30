@@ -19,8 +19,8 @@ type PlanJSON struct {
 		Changes                             []struct{ Field, From, To string }
 	}
 	RequestedBy struct {
-		Token, App, AppName, AppKind string
-		Job                          bool
+		Token, App, AppName, AppKind, AppOwner string
+		Job                                    bool
 	}
 }
 

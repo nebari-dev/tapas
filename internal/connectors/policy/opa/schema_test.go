@@ -21,6 +21,7 @@ var full = policy.Input{
 	Grant:    &policy.Grant{Plan: "p-1", By: "alice"},
 	Job:      &policy.Job{Name: "digest", ID: "j-1"},
 	Run:      &policy.Run{ID: "r-1", Trigger: "schedule", Calls: 1},
+	App:      &policy.App{ID: "a-1", Name: "board", Owner: "bob", Plan: "p-2"},
 }
 
 // inputSchema, which rules are checked against, has exactly the fields of

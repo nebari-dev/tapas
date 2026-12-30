@@ -33,7 +33,8 @@ func (b *Broker) propose(ctx context.Context, c *call) *sdk.CallToolResult {
 	if c.mode == connectors.ToolRead {
 		return nil
 	}
-	if !c.caller.Token.Scope.Allows(http.MethodPost, token.PlansRoute) {
+	// An app's caller has no token: its write is the person's plan.
+	if c.caller.App == nil && !c.caller.Token.Scope.Allows(http.MethodPost, token.PlansRoute) {
 		return errorResult(c, outcomeDeniedToken, reasons.Msg(reasons.MsgTokenReadOnly))
 	}
 	if c.caller.Propose == nil {

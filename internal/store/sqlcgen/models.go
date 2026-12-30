@@ -95,6 +95,13 @@ type App struct {
 	TrustedUntil       dbtime.NullTime
 }
 
+type AppCallConsent struct {
+	Person   string
+	AppID    string
+	Plan     string
+	AgreedAt int64
+}
+
 type AppDraft struct {
 	AppID  string
 	Ref    string

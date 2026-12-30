@@ -683,8 +683,8 @@ type ConnectorsCfg struct {
 	Policy ConnectorPolicyCfg `json:"policy"`
 	// Jobs gates coding agents' plans for jobs that call connectors.
 	Jobs ConnectorJobsCfg `json:"jobs"`
-	// Apps gates apps that call connectors as the person using them.
-	Apps ConnectorAppsCfg `json:"apps"`
+	// AppCalls gates apps that call connectors as the person using them.
+	AppCalls ConnectorAppCallsCfg `json:"appCalls"`
 }
 
 // WorkflowsCfg turns on sharing workflows (#319): a person publishes a
@@ -886,12 +886,12 @@ type ConnectorJobsCfg struct {
 	Enabled bool `json:"enabled"`
 }
 
-// ConnectorAppsCfg gates apps that call connectors as the person using
+// ConnectorAppCallsCfg gates apps that call connectors as the person using
 // them (#551). Off by default: proposing an app's call list, and approving
 // one, is refused, saying so; the app proxy hands apps no identity, and
 // every call an app makes is refused. With connectors off it changes
 // nothing.
-type ConnectorAppsCfg struct {
+type ConnectorAppCallsCfg struct {
 	Enabled bool `json:"enabled"`
 }
 

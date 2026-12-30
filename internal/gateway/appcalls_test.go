@@ -7,15 +7,20 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/auth/session"
 	"github.com/nebari-dev/javo/internal/auth/token"
+	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/connectors/connectorstest"
 	"github.com/nebari-dev/javo/internal/connectors/registry"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
+	"github.com/nebari-dev/javo/internal/gateway/appcalls"
+	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/plans"
@@ -23,7 +28,7 @@ import (
 )
 
 // appCalls is a gateway with connectors, the job rules and app calls
-// (connectors.apps.enabled) on, and:
+// (connectors.appCalls.enabled) on, and:
 //   - alice's coding agent pi with its app token, and her web app board;
 //   - bob, signed in;
 //   - the fake connector, whose echo is a read and post a write, which
@@ -38,18 +43,32 @@ type appCalls struct {
 
 func newAppCalls(t *testing.T, on bool) *appCalls {
 	t.Helper()
+	return newAppCallsOn(t, on, config.URLs{Mode: "path", UIHost: "example.com", AppsHost: "apps.example.com", Scheme: "https"})
+}
+
+// newAppCallsAt is newAppCalls on, with apps served at urls.
+func newAppCallsAt(t *testing.T, urls config.URLs) *appCalls {
+	t.Helper()
+	return newAppCallsOn(t, true, urls)
+}
+
+func newAppCallsOn(t *testing.T, on bool, urls config.URLs) *appCalls {
+	t.Helper()
 	ctx := context.Background()
 	pi := apitest.AgentTemplate()
 	pi.Name, pi.Spec.AgentDeploy, pi.Spec.AgentModel, pi.Spec.Category = "pi", true, true, model.CategoryAgents
 	piApp := gatewaytest.Workspace("pi", apitest.LocalAlice(), "pi")
 	piApp.Template = "pi"
 	board := gatewaytest.Workspace("board", apitest.LocalAlice(), "Team board")
+	board.Sharing = model.Sharing{Access: model.AccessRestricted, Users: []string{apitest.PersonID("bob")}}
+	web := gatewaytest.Template("streamlit", "streamlit")
+	web.Spec.MaxSharing = model.AccessSignedIn
 	fake := connectorstest.NewConnector(t, "tok-fake")
 	f := apitest.New(t, apitest.Options{
-		Mcp: true, Connectors: true, JobRules: true, AppCalls: on, ConnectorInternalHosts: []string{"127.0.0.1"},
+		Mcp: true, Connectors: true, JobRules: true, AppCalls: on, Urls: urls, ConnectorInternalHosts: []string{"127.0.0.1"},
 		ConnectorTokens: connectorstest.StaticToken("tok-fake"), ConnectorHTTP: &http.Client{},
 		People: []apitest.TestPerson{apitest.SignedIn("bob", time.Time{})},
-	}, pi, piApp, apitest.AgentTemplate(), board)
+	}, pi, piApp, apitest.AgentTemplate(), web, board)
 	s := httptest.NewServer(f.Srv)
 	t.Cleanup(s.Close)
 	cookie := f.LoginAlice()
@@ -145,5 +164,223 @@ func TestAppCallListsAreOffByDefault(t *testing.T) {
 	w := f.Bearer("POST", "/api/plans", appPlanBody(t, "board", "fake__echo"), f.pi, nil)
 	if w.Code != http.StatusConflict || apitest.Decode[apitest.Problem](t, w).Title != reasons.Msg(reasons.MsgAppPlansOff) {
 		t.Fatalf("propose with app calls off: %d %s", w.Code, w.Body)
+	}
+}
+
+// mint is the call token the proxy would give board with a request of
+// cookie's person, person, under plan.
+func (f *appCalls) mint(t *testing.T, person string, cookie *http.Cookie, plan string) string {
+	t.Helper()
+	tok, err := f.AppCallTokens.Mint(appcalls.Claims{Person: person, Session: session.ID(cookie.Value), App: f.board.ID, Plan: plan})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tok
+}
+
+// call makes board's call of tool with args, with tok and the extra
+// headers, as board's server would.
+func (f *appCalls) call(t *testing.T, tok, tool, args string, extra ...string) (*httptest.ResponseRecorder, appcalls.Answer) {
+	t.Helper()
+	w := f.Bearer("POST", appcalls.Route, `{"tool":"`+tool+`","arguments":`+args+`}`, tok, nil, extra...)
+	var a appcalls.Answer
+	if err := json.Unmarshal(w.Body.Bytes(), &a); err != nil {
+		t.Fatalf("answer %d %q: %v", w.Code, w.Body, err)
+	}
+	return w, a
+}
+
+// Once its owner approved its calls, an app that bob opens gets a call
+// token for bob and board. With it, and bob's yes, board reads as bob, and
+// its write waits for bob's approval. Before bob says yes it is told where
+// he can.
+func TestAnAppCallsAsThePersonUsingIt(t *testing.T) {
+	t.Parallel()
+	f := newAppCalls(t, true)
+	p := f.grantBoard(t)
+	tok := f.mint(t, apitest.PersonID("bob"), f.bob, plans.StoredID(p.ID))
+
+	w, a := f.call(t, tok, "fake__echo", `{"text":"hi"}`)
+	if w.Code != http.StatusForbidden || a.Outcome != appcalls.OutcomeNotAgreed || !strings.HasSuffix(a.FixURL, "/settings/connections?app="+f.board.ID) {
+		t.Fatalf("before bob agreed: %d %+v", w.Code, a)
+	}
+	if err := f.Db.AppCallConsents().Agree(context.Background(), model.Actor{Person: apitest.PersonID("bob")}, apitest.PersonID("bob"), f.board.ID, plans.StoredID(p.ID)); err != nil {
+		t.Fatal(err)
+	}
+	w, a = f.call(t, tok, "fake__echo", `{"text":"hi"}`)
+	if w.Code != http.StatusOK || a.Outcome != appcalls.OutcomeOK || a.Result == nil || a.Result.IsError {
+		t.Fatalf("read: %d %s", w.Code, w.Body)
+	}
+	w, a = f.call(t, tok, "fake__post", `{"text":"hi"}`)
+	if w.Code != http.StatusAccepted || a.Outcome != appcalls.OutcomeAwaitingApproval || a.PlanID == "" {
+		t.Fatalf("write: %d %s", w.Code, w.Body)
+	}
+	got := f.Do("GET", "/api/plans/"+a.PlanID, "", f.bob)
+	plan := apitest.Decode[apitest.PlanJSON](t, got)
+	if got.Code != http.StatusOK || plan.Source != plans.SourceApp || plan.RequestedBy.App != "board" || plan.RequestedBy.AppOwner != apitest.LocalAlice() {
+		t.Fatalf("bob's plan: %d %s", got.Code, got.Body)
+	}
+	w, a = f.call(t, tok, "fake__other", `{}`)
+	if w.Code != http.StatusForbidden || a.Outcome != appcalls.OutcomeRefused {
+		t.Fatalf("a tool not listed: %d %s", w.Code, w.Body)
+	}
+}
+
+// A call token works for its app's calls only: not from a browser, not on
+// any other route, not after the person signed out, and only while they may
+// open the app. A platform token is no call token.
+func TestACallTokenIsForItsAppsCallsAlone(t *testing.T) {
+	t.Parallel()
+	f := newAppCalls(t, true)
+	p := f.grantBoard(t)
+	bob := apitest.PersonID("bob")
+	if err := f.Db.AppCallConsents().Agree(context.Background(), model.Actor{Person: bob}, bob, f.board.ID, plans.StoredID(p.ID)); err != nil {
+		t.Fatal(err)
+	}
+	tok := f.mint(t, bob, f.bob, plans.StoredID(p.ID))
+	if w, _ := f.call(t, tok, "fake__echo", `{}`); w.Code != http.StatusOK {
+		t.Fatalf("a good call: %d %s", w.Code, w.Body)
+	}
+	// Another person's session, or a token for another approval, is refused.
+	carol := f.Session(apitest.PersonID("carol"))
+	if w, a := f.call(t, f.mint(t, bob, carol, plans.StoredID(p.ID)), "fake__echo", `{}`); w.Code != http.StatusUnauthorized || a.Outcome != appcalls.OutcomeInvalidToken {
+		t.Errorf("bob's token over carol's session: %d %s", w.Code, w.Body)
+	}
+	if w, a := f.call(t, f.mint(t, bob, f.bob, "another-plan"), "fake__echo", `{}`); w.Code != http.StatusForbidden || a.Outcome != appcalls.OutcomeNotApproved {
+		t.Errorf("a token for another approval: %d %s", w.Code, w.Body)
+	}
+	for name, extra := range map[string][]string{
+		"with an origin": {"Origin", "https://evil.example"},
+		"from a page":    {"Sec-Fetch-Site", "same-origin"},
+		"with a cookie":  {"Cookie", "javo_session=x"},
+	} {
+		if w, a := f.call(t, tok, "fake__echo", `{}`, extra...); w.Code != http.StatusForbidden || a.Outcome != appcalls.OutcomeFromBrowser {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	for _, path := range []string{"/api/me", "/api/apps"} {
+		if w := f.Bearer("GET", path, "", tok, nil); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s with a call token: %d", path, w.Code)
+		}
+	}
+	if w := f.Bearer("POST", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, tok, nil, "Accept", "application/json, text/event-stream"); w.Code != http.StatusUnauthorized {
+		t.Errorf("/mcp with a call token: %d", w.Code)
+	}
+	if w, a := f.call(t, f.pi, "fake__echo", `{}`); w.Code != http.StatusUnauthorized || a.Outcome != appcalls.OutcomeInvalidToken {
+		t.Errorf("a platform token: %d %s", w.Code, w.Body)
+	}
+
+	// bob loses access to board: the next call is refused.
+	ctx := context.Background()
+	board, err := f.Db.Apps().Get(ctx, f.board.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Db.Apps().UpdateSpec(ctx, model.Actor{Person: apitest.LocalAlice()}, board.ID, board.Version, func(a *model.App) error {
+		a.Sharing = model.Sharing{Access: model.AccessPrivate}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if w, a := f.call(t, tok, "fake__echo", `{}`); w.Code != http.StatusForbidden || a.Outcome != appcalls.OutcomeNoAccess {
+		t.Fatalf("after bob lost access: %d %s", w.Code, w.Body)
+	}
+
+	// bob signs out: the token stops working.
+	if w := f.Do("POST", "/api/auth/logout", "", f.bob); w.Code >= 300 {
+		t.Fatalf("sign out: %d %s", w.Code, w.Body)
+	}
+	if w, a := f.call(t, tok, "fake__echo", `{}`); w.Code != http.StatusUnauthorized || a.Outcome != appcalls.OutcomeInvalidToken {
+		t.Fatalf("after bob signed out: %d %s", w.Code, w.Body)
+	}
+}
+
+// With app calls off, an app gets no call token and every call is refused.
+func TestAppCallsAreOffByDefault(t *testing.T) {
+	t.Parallel()
+	f := newAppCalls(t, false)
+	if w, a := f.call(t, "javo-call_x", "fake__echo", `{}`); w.Code != http.StatusNotFound || a.Outcome != appcalls.OutcomeOff {
+		t.Fatalf("a call with app calls off: %d %s", w.Code, w.Body)
+	}
+}
+
+// Where apps are served on the UI's own host, an app's page could act in
+// the UI as whoever opens it, agreeing for them too: app calls are refused.
+func TestAppCallsNeedAppsOnAHostOfTheirOwn(t *testing.T) {
+	t.Parallel()
+	f := newAppCallsAt(t, config.URLs{})
+	p := f.grantBoard(t)
+	bob := apitest.PersonID("bob")
+	if err := f.Db.AppCallConsents().Agree(context.Background(), model.Actor{Person: bob}, bob, f.board.ID, plans.StoredID(p.ID)); err != nil {
+		t.Fatal(err)
+	}
+	w, a := f.call(t, f.mint(t, bob, f.bob, plans.StoredID(p.ID)), "fake__echo", `{}`)
+	if w.Code != http.StatusForbidden || a.Outcome != appcalls.OutcomeOneHost {
+		t.Fatalf("a call on one host: %d %s", w.Code, w.Body)
+	}
+}
+
+// consentPath is the consent route of board.
+func (f *appCalls) consentPath() string { return "/api/app-calls/apps/" + f.board.ID }
+
+// bob sees, before agreeing, which app asks, whose it is and what it may
+// call; he agrees to that list in the browser, can take it back, and a new
+// approval of the app's calls asks him again. Nobody who cannot open the
+// app sees it, and no token agrees for him.
+func TestAPersonAgreesToAnAppsCallsInTheBrowser(t *testing.T) {
+	t.Parallel()
+	f := newAppCalls(t, true)
+	p := f.grantBoard(t)
+	plan := plans.StoredID(p.ID)
+	bob := apitest.PersonID("bob")
+
+	w := f.Do("GET", f.consentPath(), "", f.bob)
+	ask := apitest.Decode[appcalls.Ask](t, w)
+	if w.Code != http.StatusOK || ask.App.DisplayName != "Team board" || ask.App.Owner != apitest.LocalAlice() || ask.Plan != plan || ask.Agreed ||
+		len(ask.Calls) != 2 || ask.Calls[0].Tool != "fake__echo" || ask.Calls[0].ConnectorName != "Fake" || ask.Calls[1].Mode != "write" {
+		t.Fatalf("ask: %d %s", w.Code, w.Body)
+	}
+	if w := f.Do("GET", f.consentPath(), "", f.Session(apitest.PersonID("carol"))); w.Code != http.StatusNotFound {
+		t.Fatalf("carol, who cannot open board: %d %s", w.Code, w.Body)
+	}
+	body := `{"plan":"` + plan + `"}`
+	if w := f.Bearer("PUT", f.consentPath()+"/consent", body, f.pi, nil); w.Code != http.StatusForbidden {
+		t.Fatalf("a token agreed: %d %s", w.Code, w.Body)
+	}
+	if w := f.DoWith("PUT", f.consentPath()+"/consent", body, f.bob, map[string]string{"Content-Type": "application/json", "Sec-Fetch-Site": "cross-site", authn.RequestHeader: "1"}); w.Code != http.StatusForbidden {
+		t.Fatalf("another site agreed: %d %s", w.Code, w.Body)
+	}
+	if w := f.Do("PUT", f.consentPath()+"/consent", `{"plan":"an-older-plan"}`, f.bob); w.Code != http.StatusConflict {
+		t.Fatalf("agreeing to another list: %d %s", w.Code, w.Body)
+	}
+	if w := f.Do("PUT", f.consentPath()+"/consent", body, f.bob); w.Code != http.StatusOK || !apitest.Decode[appcalls.Ask](t, w).Agreed {
+		t.Fatalf("agree: %d %s", w.Code, w.Body)
+	}
+	if w, _ := f.call(t, f.mint(t, bob, f.bob, plan), "fake__echo", `{}`); w.Code != http.StatusOK {
+		t.Fatalf("a call after agreeing: %d %s", w.Code, w.Body)
+	}
+	list := f.Do("GET", "/api/app-calls/consents", "", f.bob)
+	if got := apitest.Decode[[]appcalls.Ask](t, list); list.Code != http.StatusOK || len(got) != 1 || got[0].App.ID != f.board.ID || !got[0].Agreed {
+		t.Fatalf("list: %d %s", list.Code, list.Body)
+	}
+
+	// A new approval of board's calls asks bob again.
+	p2 := f.grantBoard(t)
+	if w, a := f.call(t, f.mint(t, bob, f.bob, plans.StoredID(p2.ID)), "fake__echo", `{}`); w.Code != http.StatusForbidden || a.Outcome != appcalls.OutcomeNotAgreed {
+		t.Fatalf("after a new approval: %d %s", w.Code, w.Body)
+	}
+	if ask := apitest.Decode[appcalls.Ask](t, f.Do("GET", f.consentPath(), "", f.bob)); ask.Agreed || ask.Plan != plans.StoredID(p2.ID) {
+		t.Fatalf("ask after a new approval %+v", ask)
+	}
+
+	// bob takes it back.
+	if w := f.Do("PUT", f.consentPath()+"/consent", `{"plan":"`+plans.StoredID(p2.ID)+`"}`, f.bob); w.Code != http.StatusOK {
+		t.Fatalf("agree again: %d %s", w.Code, w.Body)
+	}
+	if w := f.Do("DELETE", f.consentPath()+"/consent", "", f.bob); w.Code != http.StatusNoContent {
+		t.Fatalf("take back: %d %s", w.Code, w.Body)
+	}
+	if w, a := f.call(t, f.mint(t, bob, f.bob, plans.StoredID(p2.ID)), "fake__echo", `{}`); w.Code != http.StatusForbidden || a.Outcome != appcalls.OutcomeNotAgreed {
+		t.Fatalf("after taking it back: %d %s", w.Code, w.Body)
 	}
 }

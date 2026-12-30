@@ -26,6 +26,7 @@ import (
 	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/capacity/nodes"
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
+	"github.com/nebari-dev/javo/internal/gateway/appcalls"
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/clusterview/kubeview"
 	"github.com/nebari-dev/javo/internal/gateway/memories"
@@ -111,6 +112,9 @@ type Fixture struct {
 	ConnectorPolicy *opa.Engine
 	// Revalidator is the gateway's, for a proxy mounted on it.
 	Revalidator *authn.Revalidator
+	// AppCallTokens mints the call tokens apps get, with Options.AppCalls;
+	// nil otherwise.
+	AppCallTokens *appcalls.Tokens
 	// Approvals is the app approvals service; nil while Options.Approvals
 	// is off.
 	Approvals *approvals.Service
@@ -209,7 +213,7 @@ type Options struct {
 	// default, the job-connectors action refuses every proposal and
 	// approval.
 	JobPlans bool
-	// AppCalls is connectors.apps.enabled (Config.AppCalls): off, as by
+	// AppCalls is connectors.appCalls.enabled (Config.AppCalls): off, as by
 	// default, unless set.
 	AppCalls bool
 	// Workflows is Config.Workflows.
@@ -525,6 +529,14 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		o.AgentModel.Memory, o.AgentModel.Recall = o.Memory, agentproxy.NewRecallCache()
 	}
 	rv := authn.NewRevalidator(providers, sessions, people, 0, o.Now)
+	var callTokens *appcalls.Tokens
+	if o.AppCalls {
+		key, err := secrets.NewKey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		callTokens = &appcalls.Tokens{Seal: key}
+	}
 	var exp exposure.Backend = exposurepath.New(o.Urls)
 	if o.Urls.Mode == "subdomain" {
 		exp = exposuresubdomain.New(o.Urls)
@@ -571,12 +583,12 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		NetworkPolicy: policy, Engines: o.Engines, ContainerImages: o.Images, Ready: o.Ready, PreviewsEnabled: o.Previews, Editing: o.Editing, Thumbnails: o.Thumbnails, PreviewsMaxPerApp: o.PreviewsMax, CodeHosts: o.CodeHosts, Backups: o.Backups,
 		Environments: o.Environments, PublicHost: o.PublicHost, PixiImage: o.PixiImage, LockAgents: o.LockAgents, AppModels: o.AppModels,
 		TrustedAgents: !o.NoTrustedAgents, DeviceLoginOff: o.NoDeviceLogin, Connectors: conns,
-		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, JobPlans: o.JobPlans, AppCalls: o.AppCalls, Workflows: o.Workflows, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
+		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, JobPlans: o.JobPlans, AppCalls: o.AppCalls, AppCallTokens: callTokens, Workflows: o.Workflows, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
 		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, ChatUploadBytes: o.ChatUploadBytes, Activity: o.Activity,
 		AgentTokens: broker, JobModels: o.JobModels, Frames: o.Frames, InternalHost: o.InternalHost, GapReports: config.GapReportsCfg{Enabled: &o.GapReports, Reviewers: config.RoleBinding{Groups: o.GapReviewers}, GitHub: config.GapGitHubCfg{Repository: o.GapRepository}},
 		PersonModels: personModels, PackAPI: packAPI, Slack: o.Slack, AuditPage: o.AuditPage, AuditRead: o.AuditRead, AuditService: o.AuditService, AuditExport: o.AuditExport, OIDCIssuer: o.OIDCIssuer,
 	})
-	return &Fixture{Approvals: appApprovals, ApprovalCallbacks: callbacks, AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AgentTokens: broker, PersonModels: personModels, secure: o.Urls.SecureCookies(o.Secure),
+	return &Fixture{Approvals: appApprovals, ApprovalCallbacks: callbacks, AI: live, Connectors: conns, Vault: vlt, ConnectorPolicy: connPolicy, T: t, Client: c, Db: db, People: people, Store: sessions, Tokens: tokens, Srv: srv, Revalidator: rv, AppCallTokens: callTokens, AgentTokens: broker, PersonModels: personModels, secure: o.Urls.SecureCookies(o.Secure),
 		o: o, roles: roles, placement: pl, groupsMaxAge: api.Tokens.GroupsMaxAge.Duration}
 }
 

@@ -12,6 +12,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/connectors"
+	"github.com/nebari-dev/javo/internal/connectors/policy"
 	"github.com/nebari-dev/javo/internal/plans"
 	"github.com/nebari-dev/javo/internal/reasons"
 )
@@ -68,7 +69,23 @@ func (a *CallAction) Info() actions.Info {
 // object naming a field twice is refused, since the review could not show
 // which one the connector takes.
 func (a *CallAction) Plan(ctx context.Context, p actions.Proposal) (actions.Planned, error) {
+	return a.plan(ctx, a.newCall(ctx, phasePlan, p), p)
+}
+
+// PlanFor checks p as a write caller, an app's caller (Caller.App), made
+// through the app as the person using it, and plans it for that person as
+// Plan does: the app calls route's Propose. The plan records the app, so
+// the org rules are told of it again when the person approves it.
+func (a *CallAction) PlanFor(ctx context.Context, caller connectors.Caller, p actions.Proposal) (actions.Planned, error) {
+	if caller.App == nil {
+		return actions.Planned{}, &Refusal{Kind: RefusedUnavailable, Message: serverError}
+	}
 	c := a.newCall(ctx, phasePlan, p)
+	c.caller, c.via = caller, nil
+	return a.plan(ctx, c, p)
+}
+
+func (a *CallAction) plan(ctx context.Context, c *call, p actions.Proposal) (actions.Planned, error) {
 	res := a.b.run(ctx, c)
 	if res == nil && p.Owner != "" && p.Owner != c.caller.Principal.ID {
 		res = noSuchTool(c, outcomeDeniedAuthz)
@@ -100,10 +117,15 @@ func (a *CallAction) Plan(ctx context.Context, p actions.Proposal) (actions.Plan
 	var args bytes.Buffer
 	_ = json.Compact(&args, c.args)             // checked by resolve
 	agent, _ := json.Marshal(agentOf(c.caller)) // strings and a bool: cannot fail
+	params := map[string]string{argumentsParam: args.String(), connectorParam: c.conn.ID, urlParam: c.conn.URL, agentParam: string(agent), actions.WordsParam: p.Params[actions.WordsParam]}
+	if app := c.appOf(); app != nil {
+		via, _ := json.Marshal(app) // strings only: cannot fail
+		params[viaParam], params[actions.WordsParam] = string(via), ""
+	}
 	return actions.Planned{
 		Proposal: actions.Proposal{
 			Action: actions.ConnectorCall, Target: p.Target, Owner: c.caller.Principal.ID,
-			Params: map[string]string{argumentsParam: args.String(), connectorParam: c.conn.ID, urlParam: c.conn.URL, agentParam: string(agent), actions.WordsParam: p.Params[actions.WordsParam]},
+			Params: params,
 		},
 		TargetName: c.conn.Name, Summary: c.conn.Name + ": " + c.tool, Changes: changes,
 		Destructive: destructive(c.listed),
@@ -159,10 +181,17 @@ func (a *CallAction) Apply(ctx context.Context, p actions.Proposal) error {
 }
 
 func (a *CallAction) newCall(ctx context.Context, ph phase, p actions.Proposal) *call {
-	return &call{
+	c := &call{
 		phase: ph, caller: a.callerOf(ctx), name: p.Target, args: json.RawMessage(p.Params[argumentsParam]), started: a.b.c.Now(),
 		approved: approvedConnector{ID: p.Params[connectorParam], URL: p.Params[urlParam]}, proposer: p.Params[agentParam],
 	}
+	if ph == phaseApply && p.Params[viaParam] != "" {
+		// A write made through an app: the org rules are told of the app.
+		// A record that does not read is not applied (policyInput).
+		c.via = &policy.App{}
+		c.viaBad = json.Unmarshal([]byte(p.Params[viaParam]), c.via) != nil
+	}
+	return c
 }
 
 // destructive reads t's hints as the MCP spec defines them: a tool that

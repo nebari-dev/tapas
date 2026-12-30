@@ -29,6 +29,9 @@ const (
 	// SourceEditor is a plan someone who can edit an app asked its owner
 	// for (Requester.Person names them): publishing their draft.
 	SourceEditor = "editor"
+	// SourceApp is a write an app made as the person using it (#551): the
+	// person's own plan. Requester.App, AppName and AppOwner name the app.
+	SourceApp = "app"
 )
 
 // States. A plan stays Pending until it is approved, rejected or withdrawn:
@@ -96,6 +99,9 @@ type Requester struct {
 	Person string `json:"person,omitempty" doc:"Identity name of the person who asked, when not the owner"`
 	// PersonName is that person's display name when they asked.
 	PersonName string `json:"personName,omitempty" doc:"Display name of the person who asked, when not the owner"`
+	// AppOwner is the owner of App when it is someone else's app the plan's
+	// owner was using (SourceApp).
+	AppOwner string `json:"appOwner,omitempty" doc:"Identity name of the owner of the app, when the plan's owner was using someone else's app"`
 }
 
 // body is a plan's stored body: the planned change and who asked. A body

@@ -11,6 +11,7 @@ import (
 	"github.com/nebari-dev/javo/internal/buildinfo"
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/executor"
+	"github.com/nebari-dev/javo/internal/gateway/appcalls"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/calendar"
 	"github.com/nebari-dev/javo/internal/gateway/frames"
@@ -55,6 +56,13 @@ func jobActions(connectorBroker, config.Roles, *jobs.API, bool, bool, *ratelimit
 func appActions(connectorBroker, config.Roles, *store.Store, bool, *ratelimit.Buckets) []actions.Action {
 	return nil
 }
+
+// appCallsHandler refuses every app's call: they need the broker, which a
+// binary built with the tag local leaves out.
+func appCallsHandler(Config, connectorBroker) http.Handler { return &appcalls.Handler{} }
+
+// appCallConsents answers that app calls are off.
+func appCallConsents(Config, connectorBroker) *appcalls.ConsentAPI { return &appcalls.ConsentAPI{} }
 
 // runsOnKubernetes is false: a binary built with the tag local runs no job
 // on Kubernetes.

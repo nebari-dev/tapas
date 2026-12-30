@@ -23,6 +23,9 @@ func (b *Broker) checkPolicy(ctx context.Context, c *call) *sdk.CallToolResult {
 	if c.job != nil {
 		return b.checkJob(ctx, c)
 	}
+	if c.app != nil && c.phase == phaseCall {
+		return b.checkApp(ctx, c)
+	}
 	if c.phase == phaseCall && c.mode != connectors.ToolRead {
 		return nil
 	}
@@ -159,6 +162,20 @@ func (c *call) policyInput() (policy.Input, bool) {
 		run.Calls = j.calls
 		in.Job, in.Run = &job, &run
 		return in, true
+	}
+	if c.viaBad {
+		return policy.Input{}, false
+	}
+	if app := c.appOf(); app != nil {
+		// An app's call is the person's, through the app: no agent, and a
+		// listed write a rule lets through is asked as made (apply).
+		in.App = app
+		if c.phase == phaseCall && c.app != nil && c.app.listed.Mode != string(connectors.ToolRead) {
+			in.Phase = policy.PhaseApply
+		}
+		if c.phase != phaseApply {
+			return in, true
+		}
 	}
 	if c.phase == phasePlan && c.proposer != "" {
 		// A job plan's calls asked again as its owner approves it: as at
