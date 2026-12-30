@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -113,6 +114,14 @@ func TestAChatNobodyUsesIsSetUpAgainWhenItsAgentSetupChanges(t *testing.T) {
 			check: func(p *corev1.Pod) bool {
 				e := envNamed(&p.Spec.Containers[0], envAppTools)
 				return e != nil && e.Value == "direct"
+			},
+		},
+		{
+			name:   "skills",
+			before: func(*Reconciler) {},
+			after:  func(r *Reconciler) { r.Skills = map[string]string{"house-style": "new"} },
+			check: func(p *corev1.Pod) bool {
+				return slices.ContainsFunc(p.Spec.InitContainers, func(c corev1.Container) bool { return envNamed(&c, podfiles.SkillsEnv) != nil })
 			},
 		},
 		{

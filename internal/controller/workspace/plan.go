@@ -62,6 +62,9 @@ type Inputs struct {
 	// AppTools is ai.agent.appTools: how a coding agent reaches Tapas's own
 	// app tools on the MCP server (JAVO_AGENT_APP_TOOLS).
 	AppTools string
+	// Skills is ai.agent.skills: the admin's skills, which a coding agent
+	// finds with the shipped ones.
+	Skills map[string]string
 	// Agent is where a coding agent gets its model.
 	Agent agentModel
 	// Maker is the coding agent app that made App or last changed what it
@@ -207,6 +210,9 @@ func planRun(in Inputs, at places) (workload.Spec, error) {
 	if t.Spec.UsesPodFiles() && at.host == nil {
 		// A host has the files in a folder of its own, and knows its user.
 		podfiles.Add(&s, img.Runner)
+		if t.Spec.Category == model.CategoryAgents {
+			podfiles.AddSkills(&s, in.Skills)
+		}
 	}
 	s.Steps = append(append(s.Steps, samples...), site...)
 	layout := in.Layout

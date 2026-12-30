@@ -1348,7 +1348,7 @@ func TestAPublicPiIsStartedBare(t *testing.T) {
 	if err := os.WriteFile(script, []byte("#!/bin/sh\necho \"$PI_CODING_AGENT_DIR\"; for a; do echo \"$a\"; done\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	c := Command{Path: script, Dir: dir, Sessions: "/s", Extensions: []string{"/own.mjs"}, PromptTemplates: []string{"/prompts"}, PublicExtension: "/public.mjs", PublicAgentDir: "/agent/public"}
+	c := Command{Path: script, Dir: dir, Sessions: "/s", Extensions: []string{"/own.mjs"}, PromptTemplates: []string{"/prompts"}, Skills: []string{"/skills"}, PublicExtension: "/public.mjs", PublicAgentDir: "/agent/public"}
 	p, err := c.Public(context.Background(), "c1")
 	if err != nil {
 		t.Fatal(err)
@@ -1364,7 +1364,7 @@ func TestAPublicPiIsStartedBare(t *testing.T) {
 			t.Errorf("no %s in %q", want, got)
 		}
 	}
-	if slices.Contains(got, "/own.mjs") || slices.Contains(got, "/prompts") {
+	if slices.Contains(got, "/own.mjs") || slices.Contains(got, "/prompts") || slices.Contains(got, "/skills") {
 		t.Errorf("started with the person's: %q", got)
 	}
 }

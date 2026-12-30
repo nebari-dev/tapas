@@ -17,7 +17,7 @@ import (
 // environment the command starts in (pod-user.sh activates the app's).
 func NewChatBridge() *cobra.Command {
 	var listen, dir, sessions, pi string
-	var extensions, prompts []string
+	var extensions, prompts, skills []string
 	var public string
 	cmd := &cobra.Command{
 		Use:   "chat-bridge",
@@ -41,7 +41,7 @@ func NewChatBridge() *cobra.Command {
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			c := chatbridge.Command{Path: pi, Dir: dir, Sessions: sessions, Extensions: extensions, PromptTemplates: prompts,
+			c := chatbridge.Command{Path: pi, Dir: dir, Sessions: sessions, Extensions: extensions, PromptTemplates: prompts, Skills: skills,
 				PublicExtension: public, PublicAgentDir: filepath.Join(home, ".pi", "agent", "public")}
 			cfg := chatbridge.Config{Start: c.Start, Sessions: sessions, Home: home}
 			if public != "" {
@@ -57,5 +57,6 @@ func NewChatBridge() *cobra.Command {
 	cmd.Flags().StringArrayVar(&extensions, "pi-extension", nil, "a pi extension file pi loads for every conversation (repeatable)")
 	cmd.Flags().StringVar(&public, "pi-public-extension", "", "the one pi extension of a conversation whose answer others read (without it there are none)")
 	cmd.Flags().StringArrayVar(&prompts, "pi-prompt-template", nil, "a pi prompt template, or a folder of them, pi loads for every conversation (repeatable)")
+	cmd.Flags().StringArrayVar(&skills, "pi-skill", nil, "a folder of skills pi loads for every conversation, after the person's own (repeatable)")
 	return cmd
 }

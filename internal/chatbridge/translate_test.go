@@ -683,8 +683,8 @@ func TestHistoryKeepsMarksFromDetails(t *testing.T) {
 }
 
 func TestPiLoadsTheExtensions(t *testing.T) {
-	c := Command{Path: "pi", Sessions: "/s", Extensions: []string{"/opt/javo/agents/chat-results.mjs"}, PromptTemplates: []string{"/opt/javo/agents/chat-prompts"}}
-	want := []string{"--mode", "rpc", "--session-dir", "/s", "--session-id", "c1", "--extension", "/opt/javo/agents/chat-results.mjs", "--prompt-template", "/opt/javo/agents/chat-prompts"}
+	c := Command{Path: "pi", Sessions: "/s", Extensions: []string{"/opt/javo/agents/chat-results.mjs"}, PromptTemplates: []string{"/opt/javo/agents/chat-prompts"}, Skills: []string{"/opt/javo/skills"}}
+	want := []string{"--mode", "rpc", "--session-dir", "/s", "--session-id", "c1", "--extension", "/opt/javo/agents/chat-results.mjs", "--prompt-template", "/opt/javo/agents/chat-prompts", "--skill", "/opt/javo/skills"}
 	if got := c.args("c1"); !slices.Equal(got, want) {
 		t.Fatalf("args %q, want %q", got, want)
 	}
