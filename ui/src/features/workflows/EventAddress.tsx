@@ -66,6 +66,7 @@ export function EventAddress({ job }: { job: JobDetail }) {
       {address && !shown && <CodeBlock text={address.url} label="Copy address" />}
       {address && !address.approved && <p className="tight">An API token made this address {ago(address.createdAt)}. It takes no events until you turn it on.</p>}
       {address?.approved && !shown && <p className="tight muted small">Takes events. Made {ago(address.createdAt)}.</p>}
+      {address && job.schedule?.paused && <p className="tight small">Events still start runs while the schedule is paused. To stop them, remove the address.</p>}
       {error !== undefined && <span className="errmsg">{problemText(error)}</span>}
       {view.isSuccess && (
         <div className="row wrap">

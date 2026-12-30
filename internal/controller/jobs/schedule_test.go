@@ -423,6 +423,29 @@ func TestAPausedScheduleStartsNothingUntilResumed(t *testing.T) {
 	}
 }
 
+// Pausing a copy pauses its schedule only: an event delivered to it still
+// starts a run, so stopping events takes removing its address.
+func TestAPausedCopyStillStartsARunForAnEvent(t *testing.T) {
+	t.Parallel()
+	c := hourly(t, "Allow", func(j *model.Job) { j.Spec.Schedule.Paused = true })
+	inst := model.JobInstalled{Workflow: "wf-1", Version: 1, OnEvent: true}
+	if _, err := c.h.db.Jobs().InstallVersion(bg, actor, c.job.ID, c.h.job(c.job.ID).Version, inst, func(*model.Job) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	ev := model.WorkflowEvent{Source: model.EventSourceAddress, ID: "ev-1", At: noon}
+	if _, err := c.h.db.Events().Deliver(bg, c.job.ID, ev, store.EventLimit{Runs: 1, Per: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	c.look(hour(13).Add(10 * time.Minute))
+	if runs := c.slots(); len(runs) != 0 {
+		t.Fatalf("a paused schedule started %v", outcomes(runs))
+	}
+	runs := c.h.runs(c.job)
+	if len(runs) != 1 || runs[0].Trigger != store.TriggerEvent || runs[0].Outcome != model.RunOutcomeRunning {
+		t.Fatalf("runs = %+v, want the event's run going", runs)
+	}
+}
+
 // A schedule added to a job starts nothing for the slots before it was
 // there, and one taken off and put back counts from when it came back.
 func TestAScheduleCountsFromWhenItWasAdded(t *testing.T) {

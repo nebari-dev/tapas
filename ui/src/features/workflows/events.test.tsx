@@ -66,6 +66,19 @@ describe('An installed copy that starts on events', () => {
     expect(await within(card).findByRole('button', { name: 'Make address' })).toBeTruthy()
   })
 
+  it('says pausing does not stop events, only on a paused copy', async () => {
+    open(onEvents, { [`GET ${route}`]: { body: { address } } })
+    const { unmount } = renderApp('/jobs/weekly-mailer')
+    const card = await screen.findByRole('region', { name: 'Event address' })
+    expect(await within(card).findByText(/Events still start runs while the schedule is paused. To stop them, remove the address./)).toBeTruthy()
+    unmount()
+    open({ ...onEvents, schedule: { ...onEvents.schedule, paused: false } }, { [`GET ${route}`]: { body: { address } } })
+    renderApp('/jobs/weekly-mailer')
+    const running = await screen.findByRole('region', { name: 'Event address' })
+    await within(running).findByText(address.url)
+    expect(within(running).queryByText(/still start runs/)).toBeNull()
+  })
+
   it('replaces the address only after asking, since the old one stops', async () => {
     const api = open(onEvents, {
       [`GET ${route}`]: { body: { address } },
