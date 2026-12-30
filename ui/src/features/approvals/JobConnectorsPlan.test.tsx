@@ -56,6 +56,14 @@ describe('A job-connectors plan on its approval page', () => {
     expect(rules[0].textContent).toContain("Each run of the job may call fake__post at most 3 times, over all its attempts; later calls are refused. The call's arguments are not checked.")
   })
 
+  it('says which calls go through the shared account', async () => {
+    const calls = (jobConnectorsPlan.planned.job.calls ?? []).map((c, i) => (i === 0 ? { ...c, shared: true } : c))
+    open({ calls })
+    const listed = items(await screen.findByRole('article', { name: QUESTION }), 'Calls it may make')
+    expect(listed[0].textContent).toContain('through the shared account')
+    expect(listed[1].textContent).not.toContain('shared')
+  })
+
   it('warns that a write call covered only by a call limit has unchecked arguments', async () => {
     open()
     const calls = items(await screen.findByRole('article', { name: QUESTION }), 'Calls it may make')

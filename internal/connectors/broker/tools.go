@@ -297,9 +297,8 @@ func (e cacheEntry) fresh(now time.Time) bool {
 }
 
 // cache keeps upstream tool lists per connector revision, subject and
-// connection for
-// cacheTTL, and failed lists for failedTTL, at most cacheEntries of them
-// and maxBytes in all (the oldest dropped first).
+// connection for cacheTTL, and failed lists for failedTTL, at most
+// cacheEntries of them and maxBytes in all (the oldest dropped first).
 type cache struct {
 	now      func() time.Time
 	mu       sync.Mutex
