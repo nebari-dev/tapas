@@ -184,7 +184,7 @@ func (h *Handler) attachOne(ctx, pctx context.Context, token, id string, f found
 		fail(notSlack, errors.New("not at Slack"))
 		return
 	}
-	body := &download{ctx: ctx, c: h.api, token: token, url: u, size: info.Size, mimetype: info.Mimetype}
+	body := &download{ctx: ctx, c: h.api, token: token, url: u, mimetype: info.Mimetype}
 	up, err := h.c.Chat.Upload(pctx, id, label, info.Size, body)
 	var d *problem.Details
 	switch {
@@ -386,18 +386,17 @@ func (c *client) fetch(ctx context.Context, token string, u *url.URL, mimetype s
 
 // download is a Slack file's bytes, fetched when first read: a file the
 // chat refuses before it writes it (too large, no room) is never fetched.
-// It ends with an error past size bytes, the size Slack gave. err is why
-// it failed, when it did.
+// Whether all of it came is for the answer to say: files.info may give
+// another size than that of the file Slack serves. err is why it failed,
+// when it did.
 type download struct {
 	ctx      context.Context
 	c        *client
 	token    string
 	url      *url.URL
-	size     int64
 	mimetype string
 
 	body io.ReadCloser
-	read int64
 	err  error
 }
 
@@ -414,14 +413,8 @@ func (d *download) Read(p []byte) (int, error) {
 		d.body = body
 	}
 	n, err := d.body.Read(p)
-	d.read += int64(n)
-	switch {
-	case d.read > d.size:
-		d.err = errors.New("slack download: larger than Slack said")
-	case err != nil && err != io.EOF:
+	if err != nil && err != io.EOF {
 		d.err = errors.New("slack download: broke off")
-	case err == io.EOF && d.read < d.size:
-		d.err = errors.New("slack download: smaller than Slack said")
 	}
 	if d.err != nil {
 		d.body.Close()
