@@ -1170,6 +1170,14 @@ const pendingPlans = [
   }),
 ]
 // Jobs with approved connector calls: one whose approval holds, and one changed since, whose calls are refused. Removing the access drops it.
+// The weekly-mailer copy's event address: ?events=none starts with none, ?events=waiting with one an API token made.
+const mailerHook = { id: 'h-1', url: 'https://hub.example.com/hooks/events/h-1', approved: true, createdAt: '2026-12-30T09:00:00Z' }
+let mailerAddress: typeof mailerHook | null = tokenParams.get('events') === 'none' ? null : { ...mailerHook, approved: tokenParams.get('events') !== 'waiting' }
+const eventRun = {
+  id: 'r-ev', trigger: 'event', outcome: 'Succeeded', outputs: [], startTime: '2026-12-30T09:01:00Z', finishTime: '2026-12-30T09:02:10Z',
+  event: { source: 'address', id: 'disk-alert-7f3a9c', at: '2026-12-30T09:00:58Z' }, parameters: { title: 'Disk almost full' },
+}
+
 const grantJobs: Record<string, Record<string, unknown>> = {
   nightly: { ...grantJobDetail, displayName: 'Nightly mail' },
   'nightly-changed': { ...voidGrantJobDetail, name: 'nightly-changed', displayName: 'Nightly issue search' },
@@ -2295,7 +2303,20 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   }
   // The owner's command job on PowerShift, which a coding agent made: /jobs/morning-pr-summary.
   if (key === 'GET /api/jobs/morning-pr-summary') return reply(200, { ...printTimeDetail, name: 'morning-pr-summary', displayName: 'Morning PR summary', command: 'python samples/chat/pr-summary/run.py', agentMade: true, nextRuns: ['2026-12-21T08:00:00Z'], schedule: { cron: '0 8 * * 1-5', timeZone: 'Europe/London', paused: false, concurrency: 'Forbid' } })
-  if (key === 'GET /api/jobs/weekly-mailer') return reply(200, { ...wf.installedJob, installed: { workflow: 'w-1', version: 1 } })
+  if (key === 'GET /api/jobs/weekly-mailer') return reply(200, { ...wf.installedJob, installed: { workflow: 'w-1', version: 1, events: true }, runs: [eventRun], lastRun: eventRun })
+  if (key === 'GET /api/jobs/weekly-mailer/event-address') return reply(200, { address: mailerAddress })
+  if (key === 'POST /api/jobs/weekly-mailer/event-address') {
+    mailerAddress = { ...mailerHook, id: 'h-2', url: 'https://hub.example.com/hooks/events/h-2', createdAt: new Date().toISOString() }
+    return reply(200, { ...mailerAddress, secret: 'Zm9yLXRoZS1tb2NrLW9ubHktbm90LWEtcmVhbC1zZWNyZXQ', notice: 'Copy the secret now. It is shown once and cannot be shown again.' })
+  }
+  if (key === 'POST /api/jobs/weekly-mailer/event-address/approve' && mailerAddress) {
+    mailerAddress = { ...mailerAddress, approved: true }
+    return reply(200, { address: mailerAddress })
+  }
+  if (key === 'DELETE /api/jobs/weekly-mailer/event-address') {
+    mailerAddress = null
+    return reply(204, null)
+  }
   if (key === 'POST /api/jobs') return reply(201, printTimeDetail)
   // ?jobs=none: no workflows, for Home's empty "Today".
   if (key === 'GET /api/jobs') return reply(200, { items: aiParams.get('jobs') === 'none' ? [] : [weeklyView, printTimeDetail, ...Object.values(grantJobs), ...todayJobs()] })

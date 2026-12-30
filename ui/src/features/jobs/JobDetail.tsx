@@ -28,6 +28,8 @@ import { RunNow } from './RunNow'
 import { isRunning, useDeleteJob, useEngines, useJob, useJobActions, useRemoveJobConnectors, useSetJobEnv, useSetJobSize } from './queries'
 import type { SizeChoice } from '../../lib/sizes'
 import { InstalledFrom } from '../workflows/InstalledFrom'
+import { EventAddress } from '../workflows/EventAddress'
+import { visibleText } from '../../lib/visibleText'
 import { JobState } from '../questions/JobState'
 import { PublishJob } from '../workflows/PublishJob'
 
@@ -58,6 +60,7 @@ function RunRow({ job, run, logOpen, onLog }: { job: JobDetailData; run: RunView
         <th scope="row">
           <span className="block run-when">{when(run.startTime ?? run.scheduledTime, zone) || 'Waiting to start'}</span>
           <span className="block muted small">{triggerLabel(run.trigger)}</span>
+          {run.event && <span className="block muted small run-event">{visibleText(run.event.id)}</span>}
         </th>
         <td>
           <Pill status={outcomeStatus(run.outcome)} label={outcomeLabel(run.outcome)} />
@@ -482,6 +485,7 @@ export function JobDetail() {
           <Details job={job} size={{ picked: pickedSize, setPicked: setPickedSize, reveal: revealSize }} />
         </div>
         <InstalledFrom job={job} />
+        <EventAddress job={job} />
         <JobState job={job} />
         {job.connectors && <Connectors job={job} grant={job.connectors} />}
       </div>

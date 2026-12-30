@@ -1,0 +1,105 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Power, RefreshCw, Trash2, Webhook } from 'lucide-react'
+import { useId, useState } from 'react'
+import { approveJobEventAddress, getJobEventAddress, removeJobEventAddress, setJobEventAddress, type JobDetail, type NewEventAddress } from '../../api'
+import { Button } from '../../components/Button'
+import { Card } from '../../components/Card'
+import { CodeBlock } from '../../components/CodeBlock'
+import { Confirm } from '../../components/Confirm'
+import { ago } from '../../lib/ago'
+import { ApiError, problemText } from '../../lib/http'
+
+/**
+ * On the page of an installed copy whose version starts on events: its
+ * signed address, made, replaced, turned on or removed here, the secret
+ * shown once. Hidden where events are off and for anyone but the owner (the
+ * address route answers 404).
+ */
+export function EventAddress({ job }: { job: JobDetail }) {
+  const titleId = useId()
+  const key = ['jobs', job.name, 'event-address']
+  const on = !!job.installed?.events
+  const qc = useQueryClient()
+  const path = { name: encodeURIComponent(job.name) }
+  const view = useQuery({ queryKey: key, queryFn: async () => (await getJobEventAddress({ path, throwOnError: true })).data, enabled: on, retry: false })
+  const [shown, setShown] = useState<NewEventAddress>()
+  const [asking, setAsking] = useState(false)
+  const reread = () => qc.invalidateQueries({ queryKey: key })
+  const make = useMutation({
+    mutationFn: async () => (await setJobEventAddress({ path, throwOnError: true })).data,
+    onSuccess: (made) => {
+      setShown(made)
+      void reread()
+    },
+  })
+  const approve = useMutation({
+    mutationFn: async (id: string) => (await approveJobEventAddress({ path, body: { id }, throwOnError: true })).data,
+    onSuccess: () => void reread(),
+  })
+  const remove = useMutation({
+    mutationFn: async () => {
+      await removeJobEventAddress({ path, throwOnError: true })
+    },
+    onSuccess: () => {
+      setShown(undefined)
+      setAsking(false)
+      void reread()
+    },
+  })
+  if (!on || (view.error instanceof ApiError && view.error.status === 404)) return null
+  const address = view.data?.address ?? undefined
+  const error = make.error ?? approve.error ?? (view.isError ? view.error : undefined)
+  return (
+    <Card className="pad stack" role="region" aria-labelledby={titleId}>
+      <h2 className="label" id={titleId}>
+        Event address
+      </h2>
+      {view.isSuccess && !address && <p className="tight">Each event sent to this address starts a run. Make one, then give the address and secret to whatever sends the events.</p>}
+      {shown && (
+        <>
+          <CodeBlock text={shown.url} label="Copy address" />
+          <CodeBlock text={shown.secret} label="Copy secret" />
+          <p className="tight small">{shown.notice}</p>
+        </>
+      )}
+      {address && !shown && <CodeBlock text={address.url} label="Copy address" />}
+      {address && !address.approved && <p className="tight">An API token made this address {ago(address.createdAt)}. It takes no events until you turn it on.</p>}
+      {address?.approved && !shown && <p className="tight muted small">Takes events. Made {ago(address.createdAt)}.</p>}
+      {error !== undefined && <span className="errmsg">{problemText(error)}</span>}
+      {view.isSuccess && (
+        <div className="row wrap">
+          {address && !address.approved && (
+            <Button icon={Power} disabled={approve.isPending} onClick={() => approve.mutate(address.id)}>
+              Turn on
+            </Button>
+          )}
+          <Button icon={address ? RefreshCw : Webhook} disabled={make.isPending} onClick={() => make.mutate()}>
+            {address ? 'Replace' : 'Make address'}
+          </Button>
+          {address && (
+            <Button icon={Trash2} onClick={() => setAsking(true)}>
+              Remove
+            </Button>
+          )}
+        </div>
+      )}
+      {asking && (
+        <Confirm
+          title="Remove the event address?"
+          body="Events sent to it start no runs from then on. You can make a new address later, with a new secret."
+          confirm="Remove address"
+          cancel="Keep it"
+          icon={Trash2}
+          danger
+          busy={remove.isPending}
+          error={remove.error}
+          onConfirm={() => remove.mutate()}
+          onCancel={() => {
+            remove.reset()
+            setAsking(false)
+          }}
+        />
+      )}
+    </Card>
+  )
+}
