@@ -359,7 +359,8 @@ export function describe(plan: Plan): Request {
         }
       }
       case 'skill-change': {
-        const ask = `${p.summary}?`
+        // The summary names the skill from its folder or SKILL.md: hidden characters show as escapes.
+        const ask = `${visibleText(p.summary)}?`
         const lower = `${ask.charAt(0).toLowerCase()}${ask.slice(1)}`
         return {
           ...base,

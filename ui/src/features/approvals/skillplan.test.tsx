@@ -1,4 +1,5 @@
 import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { mockApi, renderApp } from '../../test/api'
 import { me, plan } from '../../test/fixtures'
@@ -42,5 +43,18 @@ describe('A skill-change request', () => {
     expect(within(card).queryByLabelText('scripts/new.sh before')).toBeNull()
     expect(within(card).getByText('New file')).toBeTruthy()
     expect(within(card).getByRole('button', { name: 'Approve' })).toBeTruthy()
+  })
+
+  it('shows no hidden character anywhere on the card, details included', async () => {
+    const hidden = { ...changePdf, planned: { ...changePdf.planned, summary: 'Change the skill pdf\u200b-tools\u202e', targetName: 'pdf\u200b-tools' } }
+    mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans/p7': { body: hidden }, 'GET /api/plans': { body: [hidden] } })
+    renderApp('/approvals/p7')
+    const card = await screen.findByRole('article', { name: /Change the skill pdf/ })
+    await userEvent.click(within(card).getByRole('button', { name: 'Details' }))
+    const text = card.textContent ?? ''
+    // Every bidi, zero-width or control character shows as an escape.
+    expect(text).not.toMatch(/[\u200b\u202e\u0000-\u0008]/)
+    expect(text).toContain('\\u202e')
+    expect(text).toContain('pdf\\u200b-tools')
   })
 })

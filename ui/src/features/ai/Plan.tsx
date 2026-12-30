@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useDecidePlan } from './ai'
 import type { Change, Plan } from '../../api'
 import { problemText } from '../../lib/http'
+import { visibleLines, visibleText } from '../../lib/visibleText'
 import { Button } from '../../components/Button'
 import { Confirm } from '../../components/Confirm'
 
@@ -10,15 +11,20 @@ import { Confirm } from '../../components/Confirm'
 export function Diff({ changes }: { changes: Change[] | null }) {
   return (
     <dl className="diff" aria-label="Changes">
-      {(changes ?? []).map((c) => (
-        <div className="diff-row" key={c.field}>
-          <dt>{c.field}</dt>
-          <dd>
-            <del aria-label={`from ${c.from || 'nothing'}`}>{c.from || 'nothing'}</del>
-            <ins aria-label={`to ${c.to}`}>{c.to}</ins>
-          </dd>
-        </div>
-      ))}
+      {(changes ?? []).map((c) => {
+        // A value may come from an agent or a file: hidden characters show as escapes.
+        const from = visibleLines(c.from) || 'nothing'
+        const to = visibleLines(c.to)
+        return (
+          <div className="diff-row" key={c.field}>
+            <dt>{visibleText(c.field)}</dt>
+            <dd>
+              <del aria-label={`from ${from}`}>{from}</del>
+              <ins aria-label={`to ${to}`}>{to}</ins>
+            </dd>
+          </div>
+        )
+      })}
     </dl>
   )
 }
