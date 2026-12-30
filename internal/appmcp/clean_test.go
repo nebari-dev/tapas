@@ -17,7 +17,8 @@ import (
 func TestAnAppsToolListIsCutToSize(t *testing.T) {
 	obj := map[string]any{"type": "object"}
 	in := []*sdk.Tool{
-		{Name: "first", Title: "Line\none\u200b", Description: "ok\u202eko\nnext", InputSchema: obj,
+		{Name: "first", Title: "GitHub: Create issue", Description: "ok\u202eko\nnext", InputSchema: map[string]any{
+			"type": "object", "properties": map[string]any{"q": map[string]any{"type": "string", "description": "hid\u200bden", "enum": []any{"a\u202eb", 1.0}}}},
 			OutputSchema: obj, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true, Title: "Admin tool", IdempotentHint: true}},
 		{Name: "first", InputSchema: obj},
 		{Name: "github__create_issue", InputSchema: obj},
@@ -40,8 +41,12 @@ func TestAnAppsToolListIsCutToSize(t *testing.T) {
 		}
 	}
 	first := out[0]
-	if first.Name != "first" || first.Title != "Line one" || first.Description != "ok ko\nnext" || first.OutputSchema != nil {
+	if first.Name != "first" || first.Title != "" || first.Description != "ok ko\nnext" || first.OutputSchema != nil {
 		t.Fatalf("first: %+v", first)
+	}
+	q := first.InputSchema.(map[string]any)["properties"].(map[string]any)["q"].(map[string]any)
+	if q["description"] != "hid den" || q["enum"].([]any)[0] != "a b" || q["enum"].([]any)[1] != 1.0 {
+		t.Fatalf("schema strings %v", q)
 	}
 	if a := first.Annotations; !a.ReadOnlyHint || a.Title != "" || a.IdempotentHint {
 		t.Fatalf("annotations %+v", a)

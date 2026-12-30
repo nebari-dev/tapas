@@ -71,9 +71,9 @@ The app's owner then sets the path on the app page (an agent can propose it; the
 
 A tool the app does not mark read only asks for approval, as a connector's write does. Your rules see each call and the audit log records it as a connector call; see [Connector policy](/admin/connector-policy/#what-the-rules-see). Jobs cannot use app tools yet.
 
-Each call goes only to that app's own server, follows no redirect, and waits at most 30 seconds. A stopped app is answered at once. Calls are limited per person and per app. Tool lists are cut to 50 tools, with short names and descriptions, and answers to 256 KB of text.
+Each call goes only to that app's own server, follows no redirect, and waits at most 30 seconds. A stopped app is answered at once. Calls are limited per person and per app. Tool lists are cut to 50 tools, with short names and descriptions and no titles, and answers to 256 KB of text.
 
-The app learns who calls from the same `X-Tapas-` headers its pages get, and from a token in `Authorization: Bearer` that lasts 60 seconds, made for that app only and useless for the platform's API. Apps check it against the public key at `/api/app-identity/keys`; see [Apps](/using/apps/#tools-in-chat).
+Listing an app's tools tells the app nobody's name. On a call, the app learns who calls from the same `X-Tapas-` headers its pages get, and from a token in `Authorization: Bearer` that lasts 60 seconds, made for that app only and useless for the platform's API. Apps check it against the public key at `/api/app-identity/keys`; see [Apps](/using/apps/#tools-in-chat).
 
 ## Ask from Slack
 

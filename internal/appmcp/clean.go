@@ -19,9 +19,8 @@ import (
 const (
 	// MaxTools is the most tools of one app offered; the rest are left out.
 	MaxTools = 50
-	// MaxTitleRunes and MaxDescriptionRunes are the most characters of a
-	// tool's title and description kept.
-	MaxTitleRunes       = 100
+	// MaxDescriptionRunes is the most characters of a tool's description
+	// kept.
 	MaxDescriptionRunes = 1000
 	// MaxSchema is the largest input schema (as JSON) of a tool offered.
 	MaxSchema = 16 << 10
@@ -38,10 +37,11 @@ var toolName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,48}$`)
 // cleanTools are the app's tools as they are offered: at most MaxTools of
 // them, in its order, each once and only with a name toolName takes and an
 // input schema that is an object of at most MaxSchema bytes. Each keeps its
-// name, its title and description cut to size and without control, format
-// or separator characters, its schema, and of its annotations whether it
-// says it only reads and whether it says it destroys: nothing else (no
-// output schema, icons or metadata).
+// name, its description cut to size, its schema, every text without
+// control, format or separator characters, and of its annotations whether
+// it says it only reads and whether it says it destroys: nothing else (no
+// title, which clients show in place of the name and could pass for a
+// connector's tool, no output schema, icons or metadata).
 func cleanTools(in []*sdk.Tool) []*sdk.Tool {
 	out := make([]*sdk.Tool, 0, min(len(in), MaxTools))
 	seen := map[string]bool{}
@@ -59,7 +59,7 @@ func cleanTools(in []*sdk.Tool) []*sdk.Tool {
 		}
 		seen[t.Name] = true
 		c := &sdk.Tool{
-			Name: t.Name, Title: oneLine(t.Title, MaxTitleRunes), Description: text(t.Description, MaxDescriptionRunes),
+			Name: t.Name, Description: text(t.Description, MaxDescriptionRunes),
 			InputSchema: schema, Annotations: &sdk.ToolAnnotations{},
 		}
 		if a := t.Annotations; a != nil {
@@ -85,14 +85,36 @@ func cleanSchema(schema any) (map[string]any, bool) {
 	if json.Unmarshal(raw, &m) != nil || m == nil || m["type"] != "object" {
 		return nil, false
 	}
-	return m, true
+	return scrubAll(m).(map[string]any), true
 }
 
-// text is s without control characters other than line breaks and tabs,
-// format characters (zero-width, text direction) or line and paragraph
-// separators, at most n characters long.
-func text(s string, n int) string {
-	s = strings.Map(func(r rune) rune {
+// scrubAll is v, a decoded JSON value, with scrub applied to every string
+// in it, keys included: a schema's descriptions and enums reach the agent
+// as the tool's description does.
+func scrubAll(v any) any {
+	switch v := v.(type) {
+	case string:
+		return scrub(v)
+	case []any:
+		for i := range v {
+			v[i] = scrubAll(v[i])
+		}
+		return v
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, e := range v {
+			out[scrub(k)] = scrubAll(e)
+		}
+		return out
+	}
+	return v
+}
+
+// scrub is s with control characters other than line breaks and tabs,
+// format characters (zero-width, text direction), line and paragraph
+// separators and private use characters as spaces.
+func scrub(s string) string {
+	return strings.Map(func(r rune) rune {
 		switch {
 		case r == '\n' || r == '\t':
 			return r
@@ -101,6 +123,13 @@ func text(s string, n int) string {
 		}
 		return r
 	}, s)
+}
+
+// text is s without control characters other than line breaks and tabs,
+// format characters (zero-width, text direction) or line and paragraph
+// separators, at most n characters long.
+func text(s string, n int) string {
+	s = scrub(s)
 	if utf8.RuneCountInString(s) > n {
 		s = string([]rune(s)[:n])
 	}

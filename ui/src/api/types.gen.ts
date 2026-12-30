@@ -395,7 +395,6 @@ export type AppTool = {
     description: string;
     name: string;
     readOnly: boolean;
-    title?: string;
 };
 
 export type AppVersionView = {

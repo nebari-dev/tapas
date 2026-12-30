@@ -166,6 +166,10 @@ var (
 		Enabled: true, AllowedGroups: []string{"*"}, Rev: "1",
 		ToolModes: map[string]connectors.ToolMode{"list_frames": connectors.ToolRead, "create_frame": connectors.ToolWrite},
 	}
+	appConn = connectors.Connector{
+		ID: "app:a-1", Slug: "app-abcdefghij", Name: `App "Notes" of alice`, URL: "app://a-1/mcp",
+		Enabled: true, AllowedGroups: []string{"*"}, Rev: "1",
+	}
 	notionConn = connectors.Connector{
 		ID: "conn-no", Slug: "notion", Name: "Notion", URL: "https://no.example/mcp",
 		Enabled: true, AllowedGroups: []string{"*"}, Rev: "1",
@@ -193,11 +197,11 @@ func planBroker(t *testing.T, org policy.Checker, jp policy.JobChecker) *broker.
 // connectionsOf the ones alice has connected: a test may change either
 // between planning and approving.
 func jobConnsOf() jobConns {
-	return jobConns{"github": ghConn, "gmail": gmConn, "frames": framesConn, "notion": notionConn}
+	return jobConns{"github": ghConn, "gmail": gmConn, "frames": framesConn, "notion": notionConn, appConn.Slug: appConn}
 }
 
 func connectionsOf() connections {
-	return connections{ghConn.ID: true, gmConn.ID: true, framesConn.ID: true}
+	return connections{ghConn.ID: true, gmConn.ID: true, framesConn.ID: true, appConn.ID: true}
 }
 
 // approvedAt is the clock of the job tests' broker.
@@ -226,6 +230,7 @@ func planBrokerOver(t *testing.T, conns jobConns, conn connections, org policy.C
 			},
 			gmConn.URL:     {tool("send_message", "to", "cc", "bcc", "subject", "body")},
 			framesConn.URL: {tool("list_frames"), tool("create_frame", "title")},
+			appConn.URL:    {tool("save", "text")},
 			notionConn.URL: {tool("search", "query")},
 		},
 		Tokens:    conn,
@@ -385,6 +390,9 @@ func TestPlanningAJobRefusesWhatWouldFailWhenItRuns(t *testing.T) {
 			kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanFramesTool, "frames__create_frame")},
 		{name: "a Frames read by an agent without the Frames cap", caller: agentWithout(func(c *connectors.Caller) { c.Frames = false }),
 			p: jobProposalOf(`[]`, "frames__list_frames"), kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanFramesTool, "frames__list_frames")},
+
+		{name: "an app's own tool", p: jobProposalOf(`[]`, "github__get_file_contents", "app-abcdefghij__save"),
+			kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanAppTool, "app-abcdefghij__save")},
 
 		{name: "a body carrying examples", p: actions.Proposal{Action: actions.JobConnectors, Target: "nightly", Params: map[string]string{
 			"job": `{"job": {}, "calls": ["github__get_file_contents"], "rules": [], "examples": [{"title": "x"}]}`}},

@@ -423,7 +423,7 @@ everyone the app is shared with finds its tools as
 every call. Name tools with letters, digits, `_` and `-` (at most 48), keep
 descriptions short (longer ones are cut), and mark a tool that changes
 nothing with `readOnlyHint`: any other tool asks the caller for approval
-first. Each call carries the caller's `X-Tapas-Id` and the other viewer
+first. A listing carries no identity. Each call carries the caller's `X-Tapas-Id` and the other viewer
 headers, and `Authorization: Bearer` with a 60 second EdDSA JSON Web Token
 whose `aud` is the app's own address; the key to check it is at
 `$JAVO_URL/api/app-identity/keys`. `GET /api/workspaces/NAME/tools` lists

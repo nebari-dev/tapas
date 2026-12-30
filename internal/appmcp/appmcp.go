@@ -297,11 +297,10 @@ func (w withApps) BySlug(ctx context.Context, slug string) (connectors.Connector
 
 // AppTool is one of an app's tools as a person gets it on the MCP endpoint:
 // its name there (the app's slug, connectors.ToolSeparator, its own name),
-// its title and description as cleaned, and whether the app says it only
+// its description as cleaned, and whether the app says it only
 // reads (a tool that does not asks for approval).
 type AppTool struct {
 	Name        string `json:"name"`
-	Title       string `json:"title,omitempty"`
 	Description string `json:"description"`
 	ReadOnly    bool   `json:"readOnly"`
 }
@@ -325,7 +324,7 @@ func (s *Source) Tools(ctx context.Context, app *model.App, caller connectors.Ca
 	}
 	out := make([]AppTool, len(tools))
 	for i, t := range tools {
-		out[i] = AppTool{Name: conn.Slug + connectors.ToolSeparator + t.Name, Title: t.Title, Description: t.Description, ReadOnly: t.Annotations.ReadOnlyHint}
+		out[i] = AppTool{Name: conn.Slug + connectors.ToolSeparator + t.Name, Description: t.Description, ReadOnly: t.Annotations.ReadOnlyHint}
 	}
 	return out, nil
 }

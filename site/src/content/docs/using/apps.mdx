@@ -104,7 +104,7 @@ When your admin allows it, an app can offer its own tools to chat and coding age
 
 The people who may open the app then find its tools in chat, named `app-<10 letters and digits>__<tool>`. When you stop sharing with someone, their calls stop too. A tool you do not mark read only (`readOnlyHint`) asks the caller for approval first. The **Tools in chat** card on the app page lists the tools as you get them.
 
-Each call reaches your app with the [viewer headers](#who-is-viewing) of the person calling, and with `Authorization: Bearer <token>`: a JSON Web Token signed with EdDSA, lasting 60 seconds, whose `aud` is your app's own address and `sub` the caller's `X-Tapas-Id`. To check it, fetch the public key from `/api/app-identity/keys` (a JSON Web Key Set) and verify the signature, `aud` and `exp`. Keep tool names to letters, digits, `_` and `-` (at most 48), and descriptions short: longer ones are cut.
+Listing the tools tells your app nobody's name. Each call reaches your app with the [viewer headers](#who-is-viewing) of the person calling, and with `Authorization: Bearer <token>`: a JSON Web Token signed with EdDSA, lasting 60 seconds, whose `aud` is your app's own address and `sub` the caller's `X-Tapas-Id`. To check it, fetch the public key from `/api/app-identity/keys` (a JSON Web Key Set) and verify the signature, `aud` and `exp`. Keep tool names to letters, digits, `_` and `-` (at most 48), and descriptions short: longer ones are cut.
 
 ## Stop when idle
 

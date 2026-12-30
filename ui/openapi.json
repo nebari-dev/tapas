@@ -931,9 +931,6 @@
           },
           "readOnly": {
             "type": "boolean"
-          },
-          "title": {
-            "type": "string"
           }
         },
         "required": [

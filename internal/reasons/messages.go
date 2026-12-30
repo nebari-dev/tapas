@@ -632,6 +632,7 @@ const (
 	MsgJobPlanTooManyRules        MessageCode = "JobPlanTooManyRules"        // arg: the most rules a job may have
 	MsgJobPlanCallTwice           MessageCode = "JobPlanCallTwice"           // arg: the tool
 	MsgJobPlanFramesTool          MessageCode = "JobPlanFramesTool"          // arg: the tool
+	MsgJobPlanAppTool             MessageCode = "JobPlanAppTool"             // arg: the tool
 	MsgJobPlanCallRefused         MessageCode = "JobPlanCallRefused"         // args: the tool, why, a sentence with its full stop
 	MsgJobPlanRulesRefused        MessageCode = "JobPlanRulesRefused"        // arg: why, without a full stop
 	MsgJobPlanExampleDenied       MessageCode = "JobPlanExampleDenied"       // args: the example's title, its tool, the policy's reason without a full stop
@@ -1297,6 +1298,7 @@ var messages = map[MessageCode]string{
 	MsgJobPlanTooManyRules:                "A job may have at most %d job rules.",
 	MsgJobPlanCallTwice:                   "%s is on the call list more than once. List each tool once.",
 	MsgJobPlanFramesTool:                  "%s is a Frames tool. Jobs cannot read or change Frames, so leave it off the call list.",
+	MsgJobPlanAppTool:                     "%s is an app's own tool. Jobs cannot use apps' tools yet, so leave it off the call list.",
 	MsgJobPlanCallRefused:                 "%s cannot go on the job's call list: %s",
 	MsgJobPlanRulesRefused:                "The job's rules cannot be approved: %s.",
 	MsgJobPlanExampleDenied:               "The example %q on %s, which the job's rules allow, would be refused when the job runs: the platform's policy does not allow it: %s. Change the calls or the rules, or ask an admin about the policy.",

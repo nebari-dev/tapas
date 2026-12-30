@@ -69,6 +69,9 @@ func newFakeApp(t *testing.T) *fakeApp {
 		called("chatty", func(*sdk.CallToolRequest) string { return "x" }))
 	h := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/" {
+			return // the chat routes asking whether a home chat answers: AppAddr gives every app this server
+		}
 		a.mu.Lock()
 		a.seen = append(a.seen, seenRequest{
 			Method: r.Method, Path: r.URL.Path, Bearer: strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "),
@@ -242,7 +245,8 @@ func TestAppToolsReachThePeopleTheAppIsSharedWith(t *testing.T) {
 	}
 	seen := f.app.requests()
 	for _, r := range seen {
-		if !strings.HasSuffix(r.Path, "/notes/mcp") || r.Cookie != "" || r.ViewerID != apitest.PersonID("bob") {
+		named := r.ViewerID == apitest.PersonID("bob") && r.Bearer != ""
+		if !strings.HasSuffix(r.Path, "/notes/mcp") || r.Cookie != "" || !named && (r.ViewerID != "" || r.Bearer != "") {
 			t.Fatalf("the app got %+v", r)
 		}
 	}
@@ -327,7 +331,7 @@ func TestStoppedAppToolsAnswerAtOnce(t *testing.T) {
 		t.Fatalf("stopped: %v %q after %v", res.IsError, text, time.Since(start))
 	}
 	if len(f.app.requests()) != 0 {
-		t.Fatal("a stopped app was called")
+		t.Fatalf("a stopped app was called: %+v", f.app.requests())
 	}
 }
 
@@ -407,9 +411,6 @@ func TestAppPageListsItsTools(t *testing.T) {
 	if len(got) != 3 || !got[f.slug+"__lookup"] || got[f.slug+"__save"] {
 		t.Fatalf("tools %s", w.Body)
 	}
-	if v := f.app.posts(); v[len(v)-1].ViewerID != apitest.LocalAlice() {
-		t.Fatalf("the app was asked as %q", v[len(v)-1].ViewerID)
-	}
 
 	wantCode(t, "carol", f.Do("GET", "/api/workspaces/notes/tools?owner="+apitest.LocalAlice(), "", f.Session(apitest.PersonID("carol"))), http.StatusNotFound)
 
@@ -421,4 +422,29 @@ func TestAppPageListsItsTools(t *testing.T) {
 
 	wantCode(t, "turn off", f.Do("PUT", "/api/workspaces/notes/tools", `{"path":""}`, f.alice), http.StatusOK)
 	wantCode(t, "none offered", f.Do("GET", "/api/workspaces/notes/tools", "", f.alice), http.StatusNotFound)
+}
+
+// Listing an app's tools tells the app nobody's name: an app shared with
+// everyone signed in would otherwise learn who uses agents, and when,
+// without anyone calling it. A call says who calls.
+func TestListingAnAppsToolsTellsItNobody(t *testing.T) {
+	t.Parallel()
+	f := newAppToolsFixture(t, appToolsSetup{})
+	if len(f.listed(t, f.bob)) == 0 {
+		t.Fatal("bob lists none of the app's tools")
+	}
+	wantCode(t, "the page's list", f.Do("GET", "/api/workspaces/notes/tools", "", f.alice), http.StatusOK)
+	listings := f.app.posts()
+	if len(listings) == 0 {
+		t.Fatal("the app was not asked")
+	}
+	for _, r := range listings {
+		if r.Bearer != "" || r.ViewerID != "" {
+			t.Fatalf("a listing told the app who asked: %+v", r)
+		}
+	}
+	callTool(t, f.connect(t, f.bob), f.slug+"__lookup", map[string]any{})
+	if calls := f.app.posts()[len(listings):]; len(calls) == 0 || calls[len(calls)-1].ViewerID != apitest.PersonID("bob") {
+		t.Fatalf("the call did not say who calls: %+v", calls)
+	}
 }

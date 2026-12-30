@@ -30,12 +30,18 @@ func (f appForwarder) ListTools(ctx context.Context, t client.Target, bearer str
 	if !forApp(t) {
 		return f.base.ListTools(ctx, t, bearer)
 	}
-	tools, err := f.s.apps.ListTools(ctx, t, bearer)
+	tools, err := f.s.apps.ListTools(context.WithValue(ctx, listingKey{}, true), t, bearer)
 	if err != nil {
 		return nil, err
 	}
 	return cleanTools(tools), nil
 }
+
+// listingKey marks a listing's requests, which tell the app nobody's name:
+// an app shared with everyone signed in would otherwise learn who uses
+// agents, and when, from listings alone. The caller's identity is still
+// checked; it is not sent.
+type listingKey struct{}
 
 func (f appForwarder) CallTool(ctx context.Context, t client.Target, bearer, name string, args json.RawMessage) (*sdk.CallToolResult, error) {
 	if !forApp(t) {
@@ -76,9 +82,11 @@ func appTransport() http.RoundTripper {
 // path alone, with X-Forwarded-Prefix, when its template strips the
 // prefix), with the template's own headers. It reads the app again for
 // every request and sends nothing once the app no longer offers its tools
-// at that path or is not running. It tells the app who calls as the proxy
-// tells it who views a page (the X-Tapas- headers, from the identity in the
-// request's bearer), after dropping every such header the request had.
+// at that path or is not running. It drops every X-Tapas- header the
+// request or the template had; on a call it then tells the app who calls as
+// the proxy tells it who views a page (the X-Tapas- headers, from the
+// identity in the request's bearer, which goes along). A listing's requests
+// carry neither (listingKey).
 // Redirects are never followed (client.Client refuses them).
 type toApp struct {
 	s    *Source
@@ -116,16 +124,20 @@ func (t *toApp) RoundTrip(r *http.Request) (*http.Response, error) {
 		u.Path = app.ToolsPath
 	}
 	out.URL, out.Host = &u, u.Host
+	for k, v := range be.Headers {
+		out.Header[k] = v
+	}
 	for k := range out.Header {
 		if model.IsViewerHeader(k) || strings.EqualFold(k, "X-Forwarded-Prefix") || strings.EqualFold(k, "Cookie") {
 			out.Header.Del(k)
 		}
 	}
-	for k, v := range be.Headers {
-		out.Header[k] = v
-	}
 	if be.StripPrefix && be.Prefix != "" {
 		out.Header.Set("X-Forwarded-Prefix", be.Prefix)
+	}
+	if listing, _ := ctx.Value(listingKey{}).(bool); listing {
+		out.Header.Del("Authorization")
+		return t.next.RoundTrip(out)
 	}
 	model.SetViewerHeaders(out.Header, who.Subject, who.Username, who.Email, who.Name, who.Groups)
 	return t.next.RoundTrip(out)
