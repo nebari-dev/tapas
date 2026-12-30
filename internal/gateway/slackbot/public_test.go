@@ -198,23 +198,20 @@ func shareable(t *testing.T) (*fixture, string) {
 	return nil, ""
 }
 
-// A private answer to a mention is posted in the channel's thread only
-// when the person shares it.
+// A private answer to a mention is posted in the channel's thread by one
+// press of its person's, and the card then links to it.
 func TestAPrivateAnswerIsSharedByItsPerson(t *testing.T) {
 	t.Parallel()
 	f, v := shareable(t)
 	before := len(f.posts)
 	f.press1("U0001", "U0BOT", element{Action: slackbot.ShareAction, Value: v}, nil)
-	if len(f.posts) != before {
-		t.Fatalf("posted before they saw it: %+v", f.posts[before:])
-	}
-	f.pressOn(slackbot.PostAction)
 	posts, _ := f.got()
 	if len(posts) != before+1 || posts[before].Channel != "C0001" || posts[before].Thread != "1700000000.000010" ||
 		f.shown[before].Markdown != "You agreed on Monday." || !slices.Contains(f.shown[before].Notes, "Shared by <@U0001>") {
 		t.Fatalf("posted %+v %+v", posts[before:], f.shown[before])
 	}
-	if !strings.Contains(strings.Join(f.updates, "\n"), "Posted in <#C0001>.") {
+	last := len(f.updates) - 1
+	if f.updates[last] != "ts-9 Posted in <#C0001>. <https://team.slack.example/archives/C0001/p1|Open it>" || len(f.changed[last].Buttons) != 0 {
 		t.Errorf("updates %q", f.updates)
 	}
 }
@@ -300,7 +297,6 @@ func TestALaterAnswerIsSharedToo(t *testing.T) {
 	}
 	before := len(f.posts)
 	f.press1("U0001", "U0BOT", element{Action: slackbot.ShareAction, Value: all[1]}, nil)
-	f.pressOn(slackbot.PostAction)
 	if posts, _ := f.got(); len(posts) != before+1 || posts[before].Channel != "C0001" || posts[before].Thread != "1700000000.000010" || f.shown[before].Markdown != "It is on Tuesday." {
 		t.Fatalf("posted %+v", posts[before:])
 	}
@@ -322,11 +318,10 @@ func TestAQuestionIsSharedWithItsChoices(t *testing.T) {
 		t.Fatalf("offered %q", all)
 	}
 	before := len(f.posts)
-	f.press1("U0001", "U0BOT", element{Action: slackbot.ShareAction, Value: all[0]}, nil)
-	if card := strings.Join(f.changed[len(f.changed)-1].Notes, "\n"); !strings.Contains(card, "Both are free:") || !strings.Contains(card, "Which time?\n• ") {
-		t.Errorf("shown %q", card)
+	if card := f.offered(); !strings.Contains(card, "Its question and choices go with it.") {
+		t.Errorf("offered %q", card)
 	}
-	f.pressOn(slackbot.PostAction)
+	f.press1("U0001", "U0BOT", element{Action: slackbot.ShareAction, Value: all[0]}, nil)
 	posts, _ := f.got()
 	if len(posts) != before+1 || posts[before].Channel != "C0001" || f.shown[before].Markdown != "Both are free:" ||
 		!strings.Contains(strings.Join(f.shown[before].Notes, "\n"), "Which time?\n• *<!date^1767621600^{date_long}|") {

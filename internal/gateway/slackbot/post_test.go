@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -397,13 +398,10 @@ func TestAnAnswerIsSharedWithItsFiles(t *testing.T) {
 				t.Fatalf("offered %+v", f.shown[last])
 			}
 			before := len(f.completed())
-			f.pressOn(action)
-			if len(f.inC()) != 0 {
-				t.Fatalf("posted before they saw it: %+v", f.posts)
+			// The other button, and the same again, on a card that still shows them.
+			for _, a := range []string{action, slackbot.ShareAction, slackbot.ShareChannelAction} {
+				f.pressOn(a)
 			}
-			f.pressOn(slackbot.PostAction)
-			f.pressOn(slackbot.PostAction)
-			f.pressOn(action)
 			at, done := f.inC(), f.completed()[before:]
 			if len(at) != 1 || f.posts[at[0]].Thread != thread || f.shown[at[0]].Markdown != "The plot." || len(done) != 1 {
 				t.Fatalf("posted %+v, %q", f.posts, done)
@@ -429,52 +427,220 @@ func TestAnAnswerWithAChangedFileIsNotShared(t *testing.T) {
 	f.goOn("Ev0002", "plot it")
 	f.home["a.png"] = "salary"
 	f.pressOn(slackbot.ShareChannelAction)
-	f.pressOn(slackbot.PostAction)
 	if len(f.inC()) != 0 || !f.said("Not posted: a.png changed after you were shown it.") {
 		t.Errorf("posted %+v, said %q", f.posts, f.updates)
 	}
 }
 
 // What is out of sight in a formatted message, such as a link's address or a
-// comment, is in view before the press, and what is posted is what was
-// written.
+// comment, is in view on the card of a post, and what is posted is what was
+// written. The offer to share an answer says that it goes along.
 func TestAnAddressBehindWordsIsShown(t *testing.T) {
 	t.Parallel()
 	text := "See [the plan](https://example.com/?q=salary-10) <img src=x>\n\n[ref]: https://example.org/hidden"
-	inView := func(f *fixture, b blocks) {
+	posted := func(f *fixture) {
 		t.Helper()
-		if got := strings.Join(b.Notes, "\n"); !strings.Contains(got, text) || b.Markdown != "" {
-			t.Errorf("shown %q", got)
-		}
-		f.pressOn(slackbot.PostAction)
 		if at := f.inC(); len(at) != 1 || f.shown[at[0]].Markdown != text {
 			t.Errorf("posted %+v", f.posts)
 		}
 	}
 	f := proposing(t, nil, chat.Post{Text: text, Place: chat.PlaceChannel})
-	inView(f, f.shown[len(f.posts)-1])
+	if b := f.shown[len(f.posts)-1]; !strings.Contains(strings.Join(b.Notes, "\n"), text) || b.Markdown != "" {
+		t.Errorf("shown %+v", b)
+	}
+	f.pressOn(slackbot.PostAction)
+	posted(f)
 	f = proposing(t, nil, chat.Post{})
 	f.answer = chat.Answer{Text: text}
 	f.late = f.answer
 	f.goOn("Ev0002", "and the plan?")
-	f.pressOn(slackbot.ShareAction)
-	inView(f, f.changed[len(f.changed)-1])
-}
-
-// A canceled answer is offered again; one with characters that do not show
-// is not shared.
-func TestSharingCanBeCanceled(t *testing.T) {
-	t.Parallel()
-	f, _ := shareable(t)
-	f.pressOn(slackbot.ShareAction)
-	f.pressOn(slackbot.CancelAction)
-	if b := f.changed[len(f.changed)-1]; len(b.Buttons) != 2 || b.Values[slackbot.ShareAction] == "" || len(f.inC()) != 0 {
-		t.Fatalf("the card is %+v", b)
+	if card := f.offered(); !strings.Contains(card, "with link addresses and anything Slack's formatting hides") {
+		t.Errorf("offered %q", card)
 	}
 	f.pressOn(slackbot.ShareAction)
-	f.pressOn(slackbot.PostAction)
+	posted(f)
+}
+
+// offered is what the last offer to share an answer says.
+func (f *fixture) offered() string {
+	for i := len(f.posts) - 1; i >= 0; i-- {
+		if f.shown[i].Values[slackbot.ShareAction] != "" {
+			return strings.Join(f.shown[i].Notes, "\n")
+		}
+	}
+	return ""
+}
+
+// stamped is id with the app's stamp for the button action.
+func stamped(action, id string) string {
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write([]byte("tapas-slack-button\x00" + action + "\x00D0001\x00" + id))
+	return id + "." + hex.EncodeToString(m.Sum(nil))
+}
+
+// oldOffer is the id on the share button v as the version before had it, whose
+// card said that they see the post first.
+func oldOffer(v string) string {
+	id, _, _ := strings.Cut(v, ".")
+	return strings.TrimSuffix(id, "_now")
+}
+
+// An offer of the version before said that they see the post first: a press
+// posts nothing yet and shows the offer as it is now.
+func TestAnOldOfferIsMadeAnewFirst(t *testing.T) {
+	t.Parallel()
+	f, v := shareable(t)
+	f.press1("U0001", "U0BOT", element{Action: slackbot.ShareAction, Value: stamped(slackbot.ShareAction, oldOffer(v))}, nil)
+	card := f.changed[len(f.changed)-1]
+	if len(f.inC()) != 0 || card.Values[slackbot.ShareAction] != v || !strings.Contains(strings.Join(card.Notes, "\n"), "One press posts it") {
+		t.Fatalf("posted %+v, the card is %+v", f.posts, card)
+	}
+	f.pressOn(slackbot.ShareAction)
 	if len(f.inC()) != 1 {
 		t.Errorf("posted %+v", f.posts)
+	}
+}
+
+// waiting is an answer whose card of the version before, with Post and
+// Cancel, waits; it has the buttons' values.
+func waiting(t *testing.T) (f *fixture, post, cancel string) {
+	t.Helper()
+	f, v := shareable(t)
+	b, _ := json.Marshal(map[string]string{"text": "You agreed on Monday.", "channel": "C0001", "thread": "1700000000.000010", "user": "U0001", "offer": oldOffer(v)})
+	if _, err := f.db.SlackPosts().Add(ctx, "p1", f.alice, b, f.now); err != nil {
+		t.Fatal(err)
+	}
+	return f, stamped(slackbot.PostAction, "p1"), stamped(slackbot.CancelAction, "p1")
+}
+
+// A shared answer's card of the version before still posts it, once, or
+// offers it again, also after a failure.
+func TestAnOldCardOfASharedAnswerStillWorks(t *testing.T) {
+	t.Parallel()
+	press := func(f *fixture, action, v string) { f.press1("U0001", "U0BOT", element{Action: action, Value: v}, nil) }
+	f, post, _ := waiting(t)
+	press(f, slackbot.PostAction, post)
+	press(f, slackbot.PostAction, post)
+	if at := f.inC(); len(at) != 1 || f.posts[at[0]].Thread != "1700000000.000010" || !f.said("Posted in <#C0001>.") {
+		t.Errorf("posted %+v", f.posts)
+	}
+	for name, do := range map[string]func(f *fixture, post, cancel string){
+		"canceled": func(f *fixture, _, cancel string) { press(f, slackbot.CancelAction, cancel) },
+		"refused": func(f *fixture, post, _ string) {
+			f.next = map[string][]string{"/chat.postMessage": {`{"ok":false,"error":"not_in_channel"}`}}
+			press(f, slackbot.PostAction, post)
+		},
+	} {
+		f, post, cancel := waiting(t)
+		do(f, post, cancel)
+		if b := f.changed[len(f.changed)-1]; len(b.Buttons) != 2 || b.Values[slackbot.ShareAction] == "" || len(f.inC()) != 0 {
+			t.Fatalf("%s: the card is %+v", name, b)
+		}
+		f.pressOn(slackbot.ShareChannelAction)
+		press(f, slackbot.PostAction, post)
+		if at := f.inC(); len(at) != 1 || f.posts[at[0]].Thread != "" {
+			t.Errorf("%s: posted %+v", name, f.posts)
+		}
+	}
+}
+
+// When Slack refuses a shared answer, the person reads why and both buttons
+// are back: one press tries again, in the place then pressed.
+func TestARefusedShareCanBeTriedAgain(t *testing.T) {
+	t.Parallel()
+	f, _ := shareable(t)
+	f.next = map[string][]string{"/chat.postMessage": {`{"ok":false,"error":"not_in_channel"}`}}
+	f.pressOn(slackbot.ShareAction)
+	if b := f.changed[len(f.changed)-1]; len(f.inC()) != 0 || !f.said("the app is not in that channel. Invite it there") ||
+		!slices.Equal(b.Buttons, []string{"Share in thread " + slackbot.ShareAction, "Share in channel " + slackbot.ShareChannelAction}) {
+		t.Fatalf("posted %+v, the card is %+v", f.posts, b)
+	}
+	f.pressOn(slackbot.ShareChannelAction)
+	f.pressOn(slackbot.ShareAction)
+	if at := f.inC(); len(at) != 1 || f.posts[at[0]].Thread != "" || !f.said("Posted in <#C0001>.") {
+		t.Errorf("posted %+v", f.posts)
+	}
+}
+
+// A pressed share outlives the gateway that took it: the next posts it, or
+// offers it again when the press is too old.
+func TestAPressedShareSurvivesARestart(t *testing.T) {
+	t.Parallel()
+	for name, late := range map[string]bool{"soon": false, "late": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, post, _ := waiting(t)
+			id, _, _ := strings.Cut(post, ".")
+			if ok, err := f.db.SlackPosts().Press(ctx, id, f.alice, "D0001/1700000000.000100/ts-9", f.now, f.now.Add(-time.Minute)); err != nil || !ok {
+				t.Fatalf("press: %v, %v", ok, err)
+			}
+			if late {
+				f.now = f.now.Add(61 * time.Minute)
+			}
+			for range 2 {
+				f.h.Resume(ctx)
+				f.h.Wait()
+			}
+			if !late {
+				if len(f.inC()) != 1 || !f.said("Posted in <#C0001>.") {
+					t.Errorf("posted %+v", f.posts)
+				}
+				return
+			}
+			if len(f.inC()) != 0 || !f.said("your press was over an hour ago") {
+				t.Fatalf("posted %+v", f.posts)
+			}
+			f.pressOn(slackbot.ShareAction)
+			if len(f.inC()) != 1 || len(f.changed[len(f.changed)-1].Buttons) != 0 {
+				t.Errorf("pressed again: %+v", f.posts)
+			}
+		})
+	}
+}
+
+// Both buttons pressed at once post one answer.
+func TestPressesAtOnceShareOnce(t *testing.T) {
+	t.Parallel()
+	f, _ := shareable(t)
+	values := map[string]string{}
+	for _, a := range []string{slackbot.ShareAction, slackbot.ShareChannelAction} {
+		values[a] = f.button(a)
+	}
+	var wg sync.WaitGroup
+	for range 4 {
+		for a, v := range values {
+			wg.Go(func() { f.press1("U0001", "U0BOT", element{Action: a, Value: v}, nil) })
+		}
+	}
+	wg.Wait()
+	if len(f.inC()) != 1 {
+		t.Errorf("posted %+v", f.posts)
+	}
+}
+
+// A share Slack did not confirm is not sent again, whichever button is
+// pressed.
+func TestAShareSlackDidNotConfirmIsNotRepeated(t *testing.T) {
+	t.Parallel()
+	f, _ := shareable(t)
+	f.failing = map[string]int{"/chat.postMessage": 1}
+	f.pressOn(slackbot.ShareAction)
+	f.pressOn(slackbot.ShareChannelAction)
+	if len(f.inC()) != 0 || !f.said("Slack did not confirm the post, so it may be in <#C0001>.") {
+		t.Errorf("posted %+v, said %q", f.posts, f.updates)
+	}
+}
+
+// An answer whose words could not be posted to the person is not offered,
+// though the question with it was.
+func TestAnAnswerThatWasNotShownIsNotOffered(t *testing.T) {
+	t.Parallel()
+	f, _ := shareable(t)
+	f.answer = chat.Answer{Text: "Unseen words.", Question: &chat.Asked{Question: "Which?", Fields: []chat.AskedField{{Name: "s", Label: "Time", Kind: chat.OneOf, Options: []chat.AskedOption{{Label: "a"}, {Label: "b"}}}}}}
+	f.late, f.refusePosts = f.answer, "Unseen"
+	f.goOn("Ev0002", "and?")
+	if f.count("Which?\n• a\n• b") != 1 || len(f.shares()) != 1 {
+		t.Errorf("offered %q in %+v", f.shares(), f.posts)
 	}
 }
 
@@ -505,13 +671,11 @@ func TestAnAnswerWithHiddenCharactersIsNotShared(t *testing.T) {
 				t.Errorf("offered %q, posted %+v", f.shares(), f.posts)
 			}
 			// A button without the answer's digest.
-			id, _, _ := strings.Cut(v, ".")
+			id := oldOffer(v)
 			id = id[:strings.LastIndex(id, "_")]
-			m := hmac.New(sha256.New, []byte(secret))
-			m.Write([]byte("tapas-slack-button\x00" + slackbot.ShareAction + "\x00D0001\x00" + id))
 			n := len(f.posts)
-			f.press1("U0001", "U0BOT", element{Action: slackbot.ShareAction, Value: id + "." + hex.EncodeToString(m.Sum(nil))}, nil)
-			if f.button(slackbot.PostAction) != "" || len(f.posts) != n+1 || !strings.Contains(f.posts[n].Text, why) {
+			f.press1("U0001", "U0BOT", element{Action: slackbot.ShareAction, Value: stamped(slackbot.ShareAction, id)}, nil)
+			if len(f.inC()) != 0 || len(f.posts) != n+1 || !strings.Contains(f.posts[n].Text, why) {
 				t.Errorf("posted %+v", f.posts[n:])
 			}
 		})
@@ -522,7 +686,6 @@ func TestAnAnswerWithHiddenCharactersIsNotShared(t *testing.T) {
 	f.late = f.answer
 	f.goOn("Ev0002", "hi")
 	f.pressOn(slackbot.ShareAction)
-	f.pressOn(slackbot.PostAction)
 	at := f.inC()
 	if len(at) != 1 || strings.Contains(f.raw[at[0]], "@channel") || strings.Contains(f.raw[at[0]], "@here") {
 		t.Errorf("posted %d: %s", len(at), f.raw[at[len(at)-1]])
@@ -670,19 +833,37 @@ func TestAPostIsAudited(t *testing.T) {
 	}
 }
 
-// An answer too long for one message is posted in part, and the card says
-// so.
-func TestACutAnswerSaysSo(t *testing.T) {
+// Of an answer too long for one message the part that was shown is posted,
+// and no more, and the offer and the post say so.
+func TestOnlyTheShownPartOfALongAnswerIsShared(t *testing.T) {
 	t.Parallel()
-	f, _ := shareable(t)
-	for n, part := range map[int]bool{100: false, 10001: true} {
-		f.answer = chat.Answer{Text: strings.Repeat("x", n)}
-		f.late = f.answer
-		f.goOn("Ev"+strconv.Itoa(n), "hi")
-		f.pressOn(slackbot.ShareAction)
-		card := strings.Join(f.changed[len(f.changed)-1].Notes, "\n")
-		if strings.Contains(card, "This is all of the text") == part || strings.Contains(card, "too long") != part {
-			t.Errorf("%d characters: %.300q", n, card)
-		}
+	for name, tc := range map[string]struct {
+		text string
+		part bool
+	}{
+		"short": {strings.Repeat("x", 100), false},
+		"long":  {strings.Repeat("x", 10001), true},
+		// Taking the marks out of the names moves where a line ends.
+		"names": {strings.Repeat("é", 3400) + "\n" + strings.Repeat("x", 2500) + strings.Repeat("@here ", 300) + strings.Repeat("y", 5000), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, _ := shareable(t)
+			f.answer = chat.Answer{Text: tc.text}
+			f.late = f.answer
+			f.goOn("Ev0002", "hi")
+			shown := f.shown[len(f.posts)-2].Markdown
+			if card := f.offered(); strings.Contains(card, "Only the part shown above goes.") != tc.part {
+				t.Errorf("offered %q", card)
+			}
+			f.pressOn(slackbot.ShareAction)
+			b := f.shown[f.inC()[0]]
+			if got := strings.ReplaceAll(b.Markdown, "\u2060", ""); got != shown {
+				t.Errorf("shown %d characters, posted %d", len(shown), len(got))
+			}
+			if notes := strings.Join(b.Notes, "\n"); strings.Contains(notes, "first part of a longer answer") != tc.part || strings.Contains(notes, "open it") {
+				t.Errorf("notes %q", notes)
+			}
+		})
 	}
 }
