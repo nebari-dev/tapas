@@ -52,9 +52,10 @@ func (mailer) Name() string { return emailService }
 // link to act on it.
 func (m mailer) Send(_ context.Context, n deliver.Notice) error {
 	words := escaper(emailService)(n.Words)
-	subject := words
+	// A subject is one line, whatever the words hold.
+	subject := strings.Join(strings.Fields(words), " ")
 	if lead := deliver.Lead(n.Kind); lead != "" {
-		subject = lead + ": " + words
+		subject = lead + ": " + subject
 	}
 	if utf8.RuneCountInString(subject) > maxSubject {
 		subject = string([]rune(subject)[:maxSubject]) + "..."
