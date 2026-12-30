@@ -40,7 +40,7 @@ When you click **Allow**, you agree to exactly this, and nothing more:
 
 - The app may make the calls listed, and no others, with your own connection to each service, while you are signed in and using it. A call is checked each time: that you can still open the app, that you have not taken it back, and that the list is still the one you read. It never gets your password or the service's token.
 - A call that only reads runs straight away.
-- A call that changes something runs straight away only within the limits listed with it (such as "Only to repository docs"). One with no limits waits for you to approve it, as an agent's change does.
+- A call that changes something within the limits listed with it (such as "Only to repository docs") runs without asking you each time. Outside those limits it is refused. One with no limits listed waits for you to approve each change, as an agent's change does.
 - Your organization's rules still apply and win: a call they refuse is refused, and one they hold waits for you.
 - Every call is recorded with your name, the app and the tool.
 

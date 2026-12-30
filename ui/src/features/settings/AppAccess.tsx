@@ -27,7 +27,7 @@ function callWords(c: AskCall, rules: AskRule[]): string {
   if (c.mode === 'read') return `Read with ${where}`
   const limits = rules.filter((r) => r.tool === c.tool)
   if (limits.length === 0) return `Change things with ${where}. You approve each change.`
-  return `Change things with ${where}, only within its limits: ${limits.map((r) => visibleText(r.description)).join(' ')}`
+  return `Change things with ${where} without asking you each time, only within its limits: ${limits.map((r) => visibleText(r.description)).join(' ')}`
 }
 
 function TakeBack({ ask, label }: { ask: Ask; label: string }) {

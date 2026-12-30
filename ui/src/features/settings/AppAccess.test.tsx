@@ -37,7 +37,7 @@ describe('An app asking to use your accounts', () => {
     expect(calls.map((li) => li.textContent)).toEqual([
       'Read with echo in Fake',
       'Change things with post in Fake. You approve each change.',
-      'Change things with merge in Fake, only within its limits: Only to repository "docs".',
+      'Change things with merge in Fake without asking you each time, only within its limits: Only to repository "docs".',
     ])
     expect(within(card).getByRole('button', { name: 'Allow' })).toBeTruthy()
     expect(card.textContent).not.toMatch(/Tapas/)
