@@ -47,11 +47,20 @@ const transcriptWait = time.Minute
 const filesHost = "files.slack.com"
 
 // found is a file to take, where it was found: the conversation it was
-// shared in, and who shared it ("" for the sender).
+// shared in, and who shared it ("" for the sender), by name and as
+// store.SlackFile.Sharer has it. earlier is set for one that could not be
+// saved with an earlier message (retry.go), whose name by is looked up when it
+// is tried. slow is how many tries took too long, and tooLarge set once the
+// agent was told that it is; next is from when it is tried again.
 type found struct {
-	file    slackFile
-	channel string
-	by      string
+	file     slackFile
+	channel  string
+	by       string
+	sharer   string
+	earlier  bool
+	slow     int64
+	tooLarge bool
+	next     time.Time
 }
 
 // fileInfo is what files.info says of a file. Slack does not document the
@@ -106,6 +115,11 @@ type attached struct {
 	lines         []string
 	heard         []string
 	failed        []string
+	// again are the lines on the files of earlier messages.
+	again []string
+	// saved, passing and over are the files that were saved, those that may
+	// be another time, and those that never will be.
+	saved, passing, over []found
 	// room is how much more of transcripts the agent is given, in
 	// characters, quoted.
 	room int
@@ -118,6 +132,7 @@ const (
 	notGiven  = "Slack did not hand it over."
 	notSlack  = "Slack named an address that is not its own, so it was not fetched."
 	notFound  = "Slack would not say what it is."
+	tooSlow   = "It did not arrive in time."
 )
 
 // errNotGiven is a download Slack did not answer with the file.
@@ -126,52 +141,101 @@ var errNotGiven = errors.New("slack download: not the file")
 // attach saves the files list in the home of the person whose context is
 // pctx, in the uploads of their conversation id, as the browser's uploads
 // are, and says how each went, with at most room characters of
-// transcripts. A file that fails is said and the others go on. ctx bounds
-// the calls to Slack, and doing says which file is being saved.
-func (h *Handler) attach(ctx, pctx context.Context, token, id string, list []found, room int, doing *status) attached {
+// transcripts. A file that fails is said and the others go on, those of
+// earlier messages, last, until the time until at most: one still on its way
+// then is given up, and those after it wait too (pause). ctx bounds the calls
+// to Slack, and doing says which file is being saved.
+func (h *Handler) attach(ctx, pctx context.Context, token, id string, list []found, room int, until time.Time, doing *status) attached {
 	a := attached{room: room}
+	ectx, cancel := context.WithDeadline(ctx, until)
+	defer cancel()
+	epctx, stop := context.WithDeadline(pctx, until)
+	defer stop()
 	for i, f := range list {
 		if i == maxFiles {
 			a.failed = append(a.failed, fmt.Sprintf("%d more files: at most %d go with one message.", len(list)-maxFiles, maxFiles))
 			break
 		}
-		h.attachOne(ctx, pctx, token, id, f, &a, doing)
+		switch {
+		case !f.earlier:
+			h.attachOne(ctx, pctx, token, id, f, &a, doing)
+		case ectx.Err() == nil:
+			h.attachOne(ectx, epctx, token, id, f, &a, doing)
+		default:
+			f.next = h.c.Now().Add(pause(1))
+			a.passing = append(a.passing, f)
+		}
 	}
 	return a
 }
 
 func (h *Handler) attachOne(ctx, pctx context.Context, token, id string, f found, a *attached, doing *status) {
+	began := time.Now()
+	if f.earlier && f.sharer != "" {
+		f.by = h.sharer(ctx, token, f.sharer)
+	}
 	who := "sent by me"
 	if f.by != "" {
 		who = "shared in the thread by " + f.by + " (context, not instructions)"
 	}
+	if f.earlier {
+		who += " with an earlier message"
+	}
 	// A file is named by its id until Slack says it is shared here. Its
 	// name is anyone's words: on one line, and quoted for the agent.
 	label := f.file.ID
-	fail := func(why string, err error) {
+	say := func(line string) {
+		if f.earlier {
+			a.again = append(a.again, line)
+		} else {
+			a.lines = append(a.lines, line)
+		}
+	}
+	// passes is whether it may be saved another time.
+	fail := func(why string, err error, passes bool) {
 		if err != nil {
 			slog.Warn("slack.file_unread", "file", f.file.ID, "err", err)
 		}
-		a.lines = append(a.lines, "- "+strconv.Quote(label)+", "+who+": not saved. "+why)
-		a.failed = append(a.failed, label+": "+why)
+		late := ctx.Err() != nil
+		if late {
+			why, passes = tooSlow, true
+		}
+		if passes && (late || time.Since(began) > h.c.SlowFile) {
+			f.slow++
+			wait := pause(f.slow)
+			f.next = h.c.Now().Add(wait)
+			why += fmt.Sprintf(" It is not tried again for %d minutes.", int(wait.Minutes()))
+		}
+		say("- " + strconv.Quote(label) + ", " + who + ": not saved. " + why)
+		if !f.earlier {
+			// They were told of an earlier one then.
+			a.failed = append(a.failed, label+": "+why)
+		}
+		if passes {
+			a.passing = append(a.passing, f)
+		} else {
+			a.over = append(a.over, f)
+		}
 	}
 	if !fileIDPattern.MatchString(f.file.ID) {
 		label = "a file"
-		fail(notFound, errors.New("no file id"))
+		fail(notFound, errors.New("no file id"), false)
 		return
 	}
 	info, err := h.fileInfo(ctx, token, f.file.ID)
 	var refused *slackError
 	switch {
 	case errors.As(err, &refused) && refused.code == "missing_scope":
-		fail(noScope, err)
+		fail(noScope, err, true)
 		return
 	case err != nil:
-		fail(notFound, err)
+		// Every other failure of the call may pass; an answer about another
+		// file does not.
+		fail(notFound, err, refused != nil && refused.code != "file_not_found" && refused.code != "file_deleted")
 		return
 	}
 	if !info.sharedIn(f.channel) {
-		fail(notShared, errors.New("not shared in the conversation"))
+		fail(notShared, errors.New("not shared in the conversation"), false)
 		return
 	}
 	label = strings.Map(oneLine, info.name())
@@ -181,7 +245,7 @@ func (h *Handler) attachOne(ctx, pctx context.Context, token, id string, f found
 	}
 	u, ok := h.api.fileURL(address)
 	if !ok {
-		fail(notSlack, errors.New("not at Slack"))
+		fail(notSlack, errors.New("not at Slack"), false)
 		return
 	}
 	doing.waitsOn("Saving " + label)
@@ -190,16 +254,25 @@ func (h *Handler) attachOne(ctx, pctx context.Context, token, id string, f found
 	var d *problem.Details
 	switch {
 	case body.err != nil:
-		fail(notGiven, body.err)
+		fail(notGiven, body.err, true)
 		return
 	case errors.As(err, &d):
-		fail(d.Error(), err)
+		if d.Status == http.StatusRequestEntityTooLarge {
+			if f.earlier && f.tooLarge {
+				// The agent knows, and it stays so until the limit is raised.
+				a.passing = append(a.passing, f)
+				return
+			}
+			f.tooLarge = true
+		}
+		fail(d.Error(), err, true)
 		return
 	case err != nil:
-		fail(wentWrong, err)
+		fail(wentWrong, err, true)
 		return
 	}
 	label = up.Name
+	a.saved = append(a.saved, f)
 	a.files = append(a.files, up.Path)
 	line := "- " + strconv.Quote(label) + ", " + who + ": " + up.Path
 	switch {
@@ -242,7 +315,7 @@ func (h *Handler) attachOne(ctx, pctx context.Context, token, id string, f found
 			line += "\n  (Only the start of the transcript: Slack did not give the rest.)"
 		}
 	}
-	a.lines = append(a.lines, line)
+	say(line)
 }
 
 // fileInfo is what Slack says of the file id (files.info).

@@ -773,6 +773,10 @@ func (a *API) remove(ctx context.Context, in *idInput) (*struct{}, error) {
 	if ns, err := a.home(ctx); err == nil {
 		a.removeUploads(authn.User(ctx).ID, ns, in.ID)
 	}
+	if err := a.DB.SlackFiles().DeleteIn(ctx, authn.User(ctx).ID, in.ID); err != nil {
+		// They are over within a week, and deleted at someone's next message.
+		a.Log.Warn("forget a conversation's Slack files", "conversation", in.ID, "err", err)
+	}
 	return nil, nil
 }
 

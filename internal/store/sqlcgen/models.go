@@ -657,6 +657,18 @@ type SlackEvent struct {
 	Message      string
 }
 
+type SlackFile struct {
+	Conversation string
+	File         string
+	Person       string
+	Channel      string
+	Sharer       string
+	ExpiresAt    dbtime.Time
+	NextAt       dbtime.Time
+	Slow         int64
+	TooLarge     bool
+}
+
 type SlackPlanCard struct {
 	PlanID   string
 	EventID  string

@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/nebari-dev/javo/internal/gateway/chat"
+	"github.com/nebari-dev/javo/internal/store"
 )
 
 // mention is where in a channel a message mentioned the app: its channel,
@@ -212,16 +213,16 @@ func (h *Handler) threaded(ctx context.Context, m Message) (string, []found, err
 		if t.TS == m.from.ts || t.TS == m.at.Note || strings.TrimSpace(t.Text) == "" && len(t.Files) == 0 {
 			continue
 		}
-		who := "an app"
+		who, sharer := "an app", store.SlackFileOfApp
 		if t.User != "" {
-			who = name(t.User)
+			who, sharer = name(t.User), t.User
 		}
 		text := userMention.ReplaceAllStringFunc(t.Text, func(s string) string { return "@" + name(userMention.FindStringSubmatch(s)[1]) })
 		line := who + ": " + strings.ReplaceAll(unescape(text), "\n", "\n    ")
 		var shared []found
 		for _, f := range t.Files {
 			line += " [" + strings.Map(oneLine, f.Name) + "]"
-			shared = append(shared, found{file: f, channel: m.from.channel, by: who})
+			shared = append(shared, found{file: f, channel: m.from.channel, by: who, sharer: sharer})
 		}
 		if size += utf8.RuneCountInString(line) + 1; size > maxThread {
 			whole = false

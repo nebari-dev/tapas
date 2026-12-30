@@ -258,6 +258,10 @@ func (r remover) remove(ctx context.Context, who string) (string, error) {
 		return "", failed("forgetting where they were answered in Slack channels", err)
 	}
 
+	if err := r.db.SlackFiles().DeleteFor(ctx, m.name); err != nil {
+		return "", failed("forgetting the files they sent in Slack", err)
+	}
+
 	done := []string{"signed out", "API tokens revoked"}
 	if agentRevoked {
 		done = append(done, "agent access revoked")

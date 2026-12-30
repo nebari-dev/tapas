@@ -90,7 +90,14 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	stop := h.follow(m, m.at.Note, doing)
 	defer stop()
 	give := h.giveWay(pctx, m, id)
-	answer, err := h.answer(ctx, pctx, m, id, func() chat.Question { return h.question(ctx, pctx, m, id, doing) }, chat.Watch{
+	// given are the files saved for the question, once it is made: those of
+	// earlier messages are tried again until the agent had one that names
+	// them.
+	var given []found
+	answer, err := h.answer(ctx, pctx, m, id, func() (q chat.Question) {
+		q, given = h.question(ctx, pctx, m, id, doing)
+		return q
+	}, chat.Watch{
 		Plan: func(plan string) {
 			give.add(plan)
 			if m.at.has(plan) {
@@ -108,6 +115,7 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 			if !m.at.Begun {
 				m.at.Begun = true
 				h.keep(ctx, m)
+				h.forget(ctx, m, id, given)
 			}
 			doing.set(s)
 			give.waiting.Store(s.Waiting)
@@ -122,6 +130,9 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	}
 	// What follows is posted also when the work ran out of time.
 	ctx, pctx = context.WithoutCancel(ctx), context.WithoutCancel(pctx)
+	if err == nil {
+		h.forget(ctx, m, id, given)
+	}
 	h.tellUsed(ctx, m)
 	h.proposeRest(pctx, m)
 	var notes []string
@@ -215,6 +226,8 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 const (
 	filesIntro = "\n\nThe files with this message, saved in my home folder:\n"
 	fileRoom   = 2 << 10
+	// earlierIntro starts the lines on the files of earlier messages.
+	earlierIntro = "\n\nFiles of earlier messages here that were not saved then, tried again now:\n"
 )
 
 // nothingToRead is said of a message with neither words nor files.
@@ -237,9 +250,10 @@ const (
 // id (for what the agent is asked to do there, chat.PostTool) and how it was
 // passed on, and every file sent with it or shared in that thread, saved in
 // their home as the browser's uploads are. What Slack heard in the sender's
-// own files, and any file that could not be used, they are told. doing says
-// what it waits on.
-func (h *Handler) question(ctx, pctx context.Context, m Message, id string, doing *status) chat.Question {
+// own files, and any file that could not be used, they are told. The files of
+// earlier messages that could not be saved then are tried again (retry.go).
+// saved are all that were saved now. doing says what it waits on.
+func (h *Handler) question(ctx, pctx context.Context, m Message, id string, doing *status) (q chat.Question, saved []found) {
 	text, shared := h.withThread(ctx, m)
 	where, asked := m.Channel, ""
 	if m.from.channel != "" {
@@ -256,16 +270,22 @@ func (h *Handler) question(ctx, pctx context.Context, m Message, id string, doin
 	}
 	list = append(list, shared...)
 	keys, err := h.keys.load()
-	if len(list) == 0 || err != nil {
-		return chat.Question{Text: text + asked}
+	if err != nil {
+		return chat.Question{Text: text + asked}, nil
+	}
+	until := time.Now().Add(h.c.FilesFor)
+	list = append(list, h.earlier(ctx, m, id, list)...)
+	if len(list) == 0 {
+		return chat.Question{Text: text + asked}, nil
 	}
 	// Transcripts get what the chat takes in one message (chatbridge.
 	// MaxMessage) less the text and the files' lines and paths, so it never
 	// refuses the message once its files are saved; at most as much as a
 	// thread.
-	room := min(maxThread, chatbridge.MaxMessage-utf8.RuneCountInString(text+asked)-min(len(list), maxFiles)*fileRoom-utf8.RuneCountInString(filesIntro))
+	room := min(maxThread, chatbridge.MaxMessage-utf8.RuneCountInString(text+asked)-min(len(list), maxFiles)*fileRoom-utf8.RuneCountInString(filesIntro+earlierIntro))
 	doing.waitsOn(gettingFiles)
-	a := h.attach(ctx, pctx, keys.token, id, list, room, doing)
+	a := h.attach(ctx, pctx, keys.token, id, list, room, until, doing)
+	h.remember(ctx, m, id, a)
 	if len(a.heard) > 0 {
 		h.reply(ctx, m, strings.Join(a.heard, "\n"))
 	}
@@ -279,8 +299,14 @@ func (h *Handler) question(ctx, pctx context.Context, m Message, id string, doin
 	if strings.TrimSpace(text) == "" {
 		text = "(No words: only the files below.)"
 	}
-	text += asked + filesIntro + strings.Join(a.lines, "\n")
-	return chat.Question{Text: text, Files: a.files, Images: a.images}
+	text += asked
+	if len(a.lines) > 0 {
+		text += filesIntro + strings.Join(a.lines, "\n")
+	}
+	if len(a.again) > 0 {
+		text += earlierIntro + strings.Join(a.again, "\n")
+	}
+	return chat.Question{Text: text, Files: a.files, Images: a.images}, a.saved
 }
 
 // as is the context of m's person, when they may act now; else they are
