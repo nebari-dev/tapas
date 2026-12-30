@@ -180,6 +180,18 @@ func TestTheOrgRulesWinOverAnAppsList(t *testing.T) {
 			t.Fatalf("result %+v, forwarded %d, proposed %d", res, len(f.fake.Calls()), len(p.got))
 		}
 	})
+	// Asking the person never stretches the app's limits: a write outside
+	// them is refused, not planned.
+	t.Run("require approval outside the app's limits", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, options{})
+		org := &orgRules{decide: func(policy.Input) policy.Decision { return policy.Decision{Effect: policy.RequireApproval} }}
+		p := &proposals{}
+		res, _ := appBroker(t, f, org).Call(ctx, bobUsing(boardOf(f.conn, postOnlyHi), p), "fake__post", json.RawMessage(`{"text":"bye"}`))
+		if !res.IsError || len(f.fake.Calls()) != 0 || len(p.got) != 0 {
+			t.Fatalf("result %+v, forwarded %d, proposed %d", res, len(f.fake.Calls()), len(p.got))
+		}
+	})
 }
 
 // A call the app's list does not allow is refused, naming the tool, before

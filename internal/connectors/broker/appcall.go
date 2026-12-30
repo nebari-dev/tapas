@@ -64,8 +64,9 @@ func (b *Broker) appPin(_ context.Context, c *call) *sdk.CallToolResult {
 // of the app's list names, the app's rules too. A write no rule names is
 // not asked here: it becomes a plan, asked as any write is when it is
 // planned and again when the person approves it. The org rules win: their
-// deny refuses, and their require_approval makes the call a plan. Then a
-// deny by the app's rules refuses.
+// deny refuses. Then a deny by the app's rules refuses, so asking the
+// person never stretches the app's limits. Then the org rules'
+// require_approval makes the call a plan.
 func (b *Broker) checkApp(ctx context.Context, c *call) *sdk.CallToolResult {
 	rules := c.caller.App.Grant.Rules
 	ruled := slices.ContainsFunc(rules, func(u model.JobRuleUse) bool { return RuleTool(u) == c.name })
@@ -81,13 +82,13 @@ func (b *Broker) checkApp(ctx context.Context, c *call) *sdk.CallToolResult {
 		c.jobDecision = policy.EvaluateJob(ctx, b.c.JobPolicy, jobUses(rules), in)
 	}
 	switch {
-	case d.Effect == policy.RequireApproval:
-		c.mode = connectors.ToolWrite
-		return nil
-	case d.Effect != policy.Allow:
+	case d.Effect != policy.Allow && d.Effect != policy.RequireApproval:
 		return deniedByPolicy(c, reasons.Msg(reasons.MsgConnectorDeniedByPolicy, strings.TrimRight(d.Reason, ".")))
 	case ruled && c.jobDecision.Effect != policy.Allow:
 		return deniedByPolicy(c, ruleText(reasons.MsgAppCallDeniedByAppRule, reasons.MsgAppCallDeniedByAppRuleNoReason, c.name, c.jobDecision.Reason))
+	case d.Effect == policy.RequireApproval:
+		c.mode = connectors.ToolWrite
+		return nil
 	}
 	c.app.direct = true
 	return nil
