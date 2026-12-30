@@ -1623,7 +1623,7 @@ func TestTwoGatewaysKeepAThreadsOrder(t *testing.T) {
 		f.deliverTo([]*slackbot.Handler{a, b}[i%2], dm(fmt.Sprintf("Ev000%d", i), "T0001", "U0001", text, map[string]any{
 			"ts": fmt.Sprintf("1700000000.00010%d", i), "thread_ts": "1700000000.000100"}))
 	}
-	waitFor(t, func() bool { return f.count("Up next") == 3 })
+	waitFor(t, func() bool { _, ran := f.got(); return len(ran) > 0 && f.count("Up next") == 3 })
 	if _, ran := f.got(); len(ran) != 1 {
 		t.Fatalf("ran %+v while the first was being answered", ran)
 	}
