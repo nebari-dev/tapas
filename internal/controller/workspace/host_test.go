@@ -72,7 +72,7 @@ func shippedNames(t *testing.T) []string {
 // processes of testHost, a Mac; "" for one whose apps can.
 var asProcesses = map[string]string{
 	"backend-go": "", "backend-node": "", "bokeh": "", "claude-code": "", "custom": "", "dash": "",
-	"fastapi": "", "gradio": "", "herdr": "", "jupyterlab": "", "marimo": "", "panel": "", "pi": "", "chat": "",
+	"fastapi": "", "gradio": "", "herdr": "", "jupyterlab": "", "marimo": "", "panel": "", "pi": "", "chat": "", "channel": "",
 	"streamlit": "", "terminal": "", "voila": "", "vscode": "", "whybook": "",
 
 	"pluto": "locked for Linux only",
@@ -130,7 +130,9 @@ var hostVariants = map[string]func(*Inputs){
 	"plain": func(*Inputs) {},
 	"file":  func(in *Inputs) { in.App.File = "work/app.py" },
 	"sample": func(in *Inputs) {
-		in.App.Sample, in.App.File = true, SampleFileOf(in.Template)
+		if in.Template.Spec.Sample != nil {
+			in.App.Sample, in.App.File = true, SampleFileOf(in.Template)
+		}
 	},
 	"command": func(in *Inputs) { in.App.Command = "python {{.Home}}/serve.py --host 0.0.0.0 --port {{.Port}}" },
 	"variables, secrets and API access": func(in *Inputs) {

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -151,7 +152,7 @@ func (r *Reconciler) Start(ctx context.Context) error {
 // person change or restart. Namespaces the controller does not manage are
 // left alone.
 func (r *Reconciler) reconcilePolicy(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	if req.Name != policyAllowGateway && req.Name != policyDenyEgress && req.Name != policyLimitEgress {
+	if !slices.Contains([]string{policyAllowGateway, policyDenyEgress, policyLimitEgress, policyChannelEgress}, req.Name) {
 		return ctrl.Result{}, nil
 	}
 	var ns corev1.Namespace
@@ -275,7 +276,7 @@ func (r *Reconciler) ensurePolicies(ctx context.Context, ns string) error {
 	if err != nil {
 		return err
 	}
-	for _, want := range []*networkingv1.NetworkPolicy{r.allowGatewayOnly(ns), denyFilesEgress(ns), r.limitEgress(ns, nodes)} {
+	for _, want := range []*networkingv1.NetworkPolicy{r.allowGatewayOnly(ns), denyFilesEgress(ns), r.limitEgress(ns, nodes), r.channelEgress(ns, nodes)} {
 		got := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: want.Namespace, Name: want.Name}}
 		err := r.reader().Get(ctx, client.ObjectKeyFromObject(got), got)
 		switch {

@@ -254,6 +254,9 @@ func (r remover) remove(ctx context.Context, who string) (string, error) {
 	if _, err := r.db.Homes().DeleteFor(ctx, cliActor, m.name); err != nil {
 		return "", failed("forgetting their home", err)
 	}
+	if err := r.db.Channels().DeleteFor(ctx, m.name); err != nil {
+		return "", failed("forgetting where they were answered in Slack channels", err)
+	}
 
 	done := []string{"signed out", "API tokens revoked"}
 	if agentRevoked {

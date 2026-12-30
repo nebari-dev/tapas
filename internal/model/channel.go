@@ -25,6 +25,12 @@ type Channel struct {
 // Closed reports whether something private could have got into c.
 func (c *Channel) Closed() bool { return !c.ClosedAt.IsZero() }
 
+// Home is c's volume as a home is given to an app: it stands where others
+// have their owner's.
+func (c *Channel) Home() Home {
+	return Home{ID: c.ID, Namespace: c.Namespace, Spec: HomeSpec{Owner: c.Owner}, Status: c.Status}
+}
+
 // KindChannel is the kind of the template of the app that answers in a
 // Slack channel.
 const KindChannel = "channel"

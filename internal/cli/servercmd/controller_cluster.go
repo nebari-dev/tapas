@@ -243,6 +243,11 @@ func (o *controllerOptions) setupStorage(mgr ctrl.Manager, feed *dbsource.Feed, 
 	}).SetupWithManager(mgr, feed); err != nil {
 		return err
 	}
+	if err := (&storage.ChannelReconciler{
+		Client: mgr.GetClient(), Reader: reader, Rows: r, Backends: wiring.StorageBackendsByMode(), UIDs: uids, Image: o.platformImage(),
+	}).SetupWithManager(mgr, feed); err != nil {
+		return err
+	}
 	if err := (&storage.MigrationReconciler{
 		Client: mgr.GetClient(), Reader: reader, Rows: r, Backends: wiring.StorageBackendsByMode(), UIDs: uids, Storage: resolver,
 		Image: o.platformImage(),

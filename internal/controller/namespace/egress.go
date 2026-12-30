@@ -18,7 +18,11 @@ import (
 	"github.com/nebari-dev/javo/internal/model"
 )
 
-const policyLimitEgress = "limit-egress"
+const (
+	policyLimitEgress = "limit-egress"
+	// policyChannelEgress is limit-egress for the pods of a channel's apps.
+	policyChannelEgress = "limit-egress-channels"
+)
 
 // Egress says where app and job pods may connect to.
 type Egress struct {
@@ -81,10 +85,55 @@ var (
 )
 
 // limitEgress lets every pod but the file pods (deny-egress-files keeps those
-// off the network; policies add up, so this one must not select them) reach
-// what Egress allows. nodes are the cluster's own machines (their addresses
+// off the network) and the pods of channels (channelEgress) reach what Egress
+// allows; policies add up, so this one must not select either. nodes are the cluster's own machines (their addresses
 // and pod ranges), denied in the public internet and in the allow list alike.
 func (r *Reconciler) limitEgress(ns string, nodes []netip.Prefix) *networkingv1.NetworkPolicy {
+	blocks := r.outside(nodes)
+	for _, a := range r.Egress.AllowCluster {
+		blocks = append(blocks, ipBlock(a, r.Egress.Deny))
+	}
+	// The namespace's own pods: their ingress policy decides, so the
+	// NetworkPolicy probe still tests it.
+	rules := append(r.dnsAndGateway(),
+		networkingv1.NetworkPolicyEgressRule{To: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}}},
+		networkingv1.NetworkPolicyEgressRule{To: blocks})
+	if len(r.Egress.AllowNamespaces) > 0 {
+		rules = append(rules, networkingv1.NetworkPolicyEgressRule{To: []networkingv1.NetworkPolicyPeer{{
+			NamespaceSelector: &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{{
+				Key: "kubernetes.io/metadata.name", Operator: metav1.LabelSelectorOpIn, Values: slices.Clone(r.Egress.AllowNamespaces),
+			}}},
+		}}})
+	}
+	return egressPolicyOf(ns, policyLimitEgress, metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
+		{Key: model.LabelRole, Operator: metav1.LabelSelectorOpNotIn, Values: []string{roleFiles}},
+		{Key: model.LabelChannel, Operator: metav1.LabelSelectorOpDoesNotExist},
+	}}, rules)
+}
+
+// channelEgress is what the pods of a channel's apps reach: DNS, the gateway
+// and, for packages, the outside (the public internet, or the allow list). Not
+// the person's other apps in the namespace, nor what the install opened
+// inside the cluster: what they answer is read by a whole Slack channel.
+func (r *Reconciler) channelEgress(ns string, nodes []netip.Prefix) *networkingv1.NetworkPolicy {
+	return egressPolicyOf(ns, policyChannelEgress, metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
+		{Key: model.LabelChannel, Operator: metav1.LabelSelectorOpExists},
+	}}, append(r.dnsAndGateway(), networkingv1.NetworkPolicyEgressRule{To: r.outside(nodes)}))
+}
+
+func egressPolicyOf(ns, name string, pods metav1.LabelSelector, rules []networkingv1.NetworkPolicyEgressRule) *networkingv1.NetworkPolicy {
+	return &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, Labels: policyLabels()},
+		Spec: networkingv1.NetworkPolicySpec{
+			PodSelector: pods,
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
+			Egress:      rules,
+		},
+	}
+}
+
+// outside is the public internet, or the allow list, less Deny and nodes.
+func (r *Reconciler) outside(nodes []netip.Prefix) []networkingv1.NetworkPolicyPeer {
 	var blocks []networkingv1.NetworkPolicyPeer
 	if len(r.Egress.Allow) == 0 {
 		// The public internet.
@@ -101,9 +150,11 @@ func (r *Reconciler) limitEgress(ns string, nodes []netip.Prefix) *networkingv1.
 			blocks = append(blocks, ipBlock(a, deny))
 		}
 	}
-	for _, a := range r.Egress.AllowCluster {
-		blocks = append(blocks, ipBlock(a, r.Egress.Deny))
-	}
+	return blocks
+}
+
+// dnsAndGateway are the two rules every pod with a network has.
+func (r *Reconciler) dnsAndGateway() []networkingv1.NetworkPolicyEgressRule {
 	udp, tcp, dns, gwPort := corev1.ProtocolUDP, corev1.ProtocolTCP, intstr.FromInt32(53), intstr.FromInt32(r.Gateway.Port)
 	// DNS only from the cluster's servers: port 53 open to any host would
 	// carry anything. CoreDNS and kube-dns pods carry k8s-app=kube-dns on
@@ -116,7 +167,7 @@ func (r *Reconciler) limitEgress(ns string, nodes []netip.Prefix) *networkingv1.
 	for _, a := range r.Egress.NameServers {
 		dnsPeers = append(dnsPeers, ipBlock(netip.PrefixFrom(a.WithZone(""), a.BitLen()), nil))
 	}
-	rules := []networkingv1.NetworkPolicyEgressRule{
+	return []networkingv1.NetworkPolicyEgressRule{
 		{Ports: []networkingv1.NetworkPolicyPort{{Protocol: &udp, Port: &dns}, {Protocol: &tcp, Port: &dns}}, To: dnsPeers},
 		// The gateway's HTTP port only: with SQLite the same pod serves the
 		// controller's metrics and health ports, which are not for apps.
@@ -124,27 +175,6 @@ func (r *Reconciler) limitEgress(ns string, nodes []netip.Prefix) *networkingv1.
 			NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": r.Gateway.Namespace}},
 			PodSelector:       &metav1.LabelSelector{MatchLabels: maps.Clone(r.Gateway.Labels)},
 		}}},
-		// The namespace's own pods: their ingress policy decides, so the
-		// NetworkPolicy probe still tests it.
-		{To: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}}},
-		{To: blocks},
-	}
-	if len(r.Egress.AllowNamespaces) > 0 {
-		rules = append(rules, networkingv1.NetworkPolicyEgressRule{To: []networkingv1.NetworkPolicyPeer{{
-			NamespaceSelector: &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{{
-				Key: "kubernetes.io/metadata.name", Operator: metav1.LabelSelectorOpIn, Values: slices.Clone(r.Egress.AllowNamespaces),
-			}}},
-		}}})
-	}
-	return &networkingv1.NetworkPolicy{
-		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: policyLimitEgress, Labels: policyLabels()},
-		Spec: networkingv1.NetworkPolicySpec{
-			PodSelector: metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{{
-				Key: model.LabelRole, Operator: metav1.LabelSelectorOpNotIn, Values: []string{roleFiles},
-			}}},
-			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
-			Egress:      rules,
-		},
 	}
 }
 

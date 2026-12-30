@@ -113,6 +113,53 @@ func TestNamespaceEgressReachesTheInternetButNotTheCluster(t *testing.T) {
 	checkKeepsGatewayAndOwnNamespace(t, pol)
 }
 
+// A pod of a channel's app, whose answers a whole Slack channel reads, has
+// only DNS, the gateway's port and the outside: not the person's other apps,
+// nor what the install opened inside the cluster, and the wider policy does
+// not select it, as policies add up.
+func TestAChannelsPodsReachNothingInTheCluster(t *testing.T) {
+	kim := newPerson(t, "kim")
+	r := perUser()
+	e, err := ParseEgress(metadataCIDRs, nil, []string{"10.5.0.0/16"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Egress = e
+	r.Egress.AllowNamespaces = []string{"monitoring"}
+	reconcilePerson(t, r, kim)
+
+	pod := labels.Set{model.LabelApp: "x", model.LabelChannel: "c"}
+	var got []networkingv1.NetworkPolicy
+	var all networkingv1.NetworkPolicyList
+	if err := k8s.List(context.Background(), &all, client.InNamespace("javo-"+kim.Name)); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range all.Items {
+		sel, err := metav1.LabelSelectorAsSelector(&p.Spec.PodSelector)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sel.Matches(pod) && slices.Contains(p.Spec.PolicyTypes, networkingv1.PolicyTypeEgress) {
+			got = append(got, p)
+		}
+	}
+	if len(got) != 1 {
+		t.Fatalf("%d egress policies select it, want its own alone", len(got))
+	}
+	for _, rule := range got[0].Spec.Egress {
+		for _, to := range rule.To {
+			if len(rule.Ports) == 0 && to.IPBlock == nil {
+				t.Errorf("it reaches pods: %v", to)
+			}
+		}
+	}
+	blocks := ipBlocks(&got[0])
+	if len(blocks) != 2 || !slices.Contains(blocks[0].Except, "10.0.0.0/8") || !slices.Contains(blocks[0].Except, "169.254.0.0/16") {
+		t.Errorf("it reaches %v", blocks)
+	}
+	checkSelectsAllButFilePods(t, egressPolicy(t, "javo-"+kim.Name))
+}
+
 // Admins can open chosen in-cluster services: the pods of named namespaces
 // (matched by namespace, which every network plugin supports) and private
 // ranges (less the denied addresses inside them).

@@ -40,6 +40,18 @@ func (q *Queries) DeleteChannel(ctx context.Context, id string) (int64, error) {
 	return result.RowsAffected()
 }
 
+const deleteChannelsOf = `-- name: DeleteChannelsOf :execrows
+DELETE FROM channels WHERE owner = $1
+`
+
+func (q *Queries) DeleteChannelsOf(ctx context.Context, owner string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteChannelsOf, owner)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getChannel = `-- name: GetChannel :one
 SELECT id, namespace, owner, place, status, created_at, used_at, closed_at FROM channels WHERE id = $1
 `

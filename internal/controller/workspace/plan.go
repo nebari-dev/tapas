@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/nebari-dev/javo/internal/chatbridge"
 	"github.com/nebari-dev/javo/internal/controller/secretenv"
 	"github.com/nebari-dev/javo/internal/imageref"
 	"github.com/nebari-dev/javo/internal/model"
@@ -129,6 +130,9 @@ func Plan(in Inputs) (workload.Spec, error) {
 	addAPIToken(&s, t, in, at)
 	addGitToken(&s, ws, in.GitHolder, in.GitGen)
 	AddEnv(&s.Main, ws.Env)
+	if ws.Channel != "" && t.Spec.Kind == model.KindChannel {
+		s.Main.SetEnv(workload.Env{Name: chatbridge.ChannelEnv, Value: ws.Channel})
+	}
 	addAppSecrets(&s, in.Secrets)
 	addAgent(&s, ws, t, in.Agent, in.HasToken)
 	if err := addEnvironment(&s, ws, t, in, at); err != nil {
@@ -193,6 +197,7 @@ func planRun(in Inputs, at places) (workload.Spec, error) {
 
 	s := workload.Spec{
 		Ref:         RefOf(ws),
+		Channel:     ws.Channel,
 		Fingerprint: in.Fingerprint,
 		Resources:   t.Spec.Resources,
 		Size:        in.Size,

@@ -519,7 +519,8 @@ func (r *Reconciler) run(ctx context.Context, p *pass) (verdict, error) {
 	// Decided here once: true only where addAgentHelper sets the variable
 	// (an agents template with a token), so the guide
 	// and the variable cannot disagree.
-	in.MCP = r.MCP
+	// Its owner's connectors are behind it, which no channel's app reaches.
+	in.MCP = r.MCP && app.Channel == ""
 	in.AppTools = r.AppTools
 	in.Frames = frames
 	if in.EnvFiles, err = r.environmentFiles(ctx, app); err != nil {
@@ -694,8 +695,12 @@ func (r *Reconciler) appSize(app *model.App) (sizes.Size, bool) {
 // ensureHome returns the owner's home, asking for it if it does not exist. A
 // new home asks for the configured default size, so a later change of the
 // default does not resize it. The storage controller makes the claim; this
-// reconciler never does.
+// reconciler never does. An app of a channel has the channel's volume.
 func (r *Reconciler) ensureHome(ctx context.Context, app *model.App) (model.Home, error) {
+	if app.Channel != "" {
+		c, err := r.Store.Channels().Get(ctx, app.Channel)
+		return c.Home(), err
+	}
 	return r.Storage.EnsureHome(ctx, r.Store.Homes(), app.Namespace, app.Owner)
 }
 
@@ -713,7 +718,17 @@ func homeBlock(home *model.Home) (reasons.Code, string) {
 // layout is the storage layout of app's pod running as uid: its owner's home,
 // the ready folders of the owner's groups and the scratch limit.
 func (r *Reconciler) layout(ctx context.Context, app *model.App, uid int64) (podstorage.Layout, error) {
-	in, err := r.Storage.Input(ctx, app.Namespace, app.Owner)
+	var in podstorage.Input
+	var err error
+	if app.Channel != "" {
+		// Nothing of the person's: neither their home nor their groups'.
+		var home model.Home
+		if home, err = r.ensureHome(ctx, app); err == nil {
+			in, err = r.Storage.InputOn(ctx, &home)
+		}
+	} else {
+		in, err = r.Storage.Input(ctx, app.Namespace, app.Owner)
+	}
 	if err != nil {
 		return podstorage.Layout{}, err
 	}
@@ -796,6 +811,7 @@ func (r *Reconciler) Setup(d loop.Driver, feed *dbsource.Feed) error {
 		dbsource.Fan(feed.Subscribe(), "templates", r.appsOfTemplate),
 		dbsource.Fan(feed.Subscribe(), "people", r.appsOfPerson),
 		dbsource.Fan(feed.Subscribe(), store.TableHomes, r.appsOfHome),
+		dbsource.Fan(feed.Subscribe(), store.TableChannels, r.appsOfChannel),
 		r.workloads())
 }
 
@@ -845,6 +861,12 @@ func (r *Reconciler) appsOfHome(ctx context.Context, id string) ([]string, error
 	}
 	apps, err := r.Store.Apps().List(ctx, home.Spec.Owner, true)
 	return dbsource.IDs(apps, appID, func(a *model.App) bool { return a.Namespace == home.Namespace }), err
+}
+
+// appsOfChannel is the apps of the channel, whose volume just became usable.
+func (r *Reconciler) appsOfChannel(ctx context.Context, id string) ([]string, error) {
+	apps, err := r.Store.Apps().ListAll(ctx)
+	return dbsource.IDs(apps, appID, func(a *model.App) bool { return a.Channel == id }), err
 }
 
 // appsOfPerson is the apps of the person whose row just changed: a new uid

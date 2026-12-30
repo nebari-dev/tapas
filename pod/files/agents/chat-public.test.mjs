@@ -70,8 +70,9 @@ test('asks GitHub once, for a repository only, with no sign-in', async () => {
 
 test('handing the question over ends the run', async () => {
   const { t, on } = tools(asGitHub([]))
-  assert.deepEqual(Object.keys(t).sort(), ['answer_privately', 'public_repo'])
+  assert.deepEqual(Object.keys(t).sort(), ['answer_privately', 'public_repo', 'work_here'])
   assert.equal((await t.answer_privately.execute()).terminate, true)
+  assert.equal((await t.work_here.execute()).terminate, true)
   // Every word has the gateway's own words for the channel.
   const go = readFileSync(new URL('../../../internal/gateway/slackbot/public.go', import.meta.url), 'utf8')
   for (const need of NEEDS) assert.ok(go.includes(`"${need}":`), need)

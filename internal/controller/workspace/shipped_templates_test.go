@@ -744,6 +744,8 @@ func TestEveryShippedTemplateHasARunnableSample(t *testing.T) {
 			}
 			sm := tpl.Spec.Sample
 			switch {
+			case tpl.Spec.Kind == model.KindChannel:
+				// Nobody starts one: the gateway makes them.
 			case sm == nil:
 				t.Fatal("no sample (spec.sample)")
 			case tpl.Spec.UserImage:

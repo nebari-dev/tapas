@@ -22,3 +22,6 @@ UPDATE channels SET closed_at = $1 WHERE id = $2 AND closed_at IS NULL;
 
 -- name: DeleteChannel :execrows
 DELETE FROM channels WHERE id = $1;
+
+-- name: DeleteChannelsOf :execrows
+DELETE FROM channels WHERE owner = $1;

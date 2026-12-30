@@ -24,6 +24,9 @@ type Spec struct {
 	// must be built again.
 	Fingerprint Fingerprint
 	User        User
+	// Channel is the model.Channel the workload is part of, whose network is
+	// narrower; empty for any other.
+	Channel string
 
 	// Main is what the workload exists to run.
 	Main Unit

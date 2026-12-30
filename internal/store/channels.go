@@ -101,6 +101,12 @@ func (c *Channels) Delete(ctx context.Context, id string) error {
 	return c.change(ctx, id, func(q *sqlcgen.Queries) (int64, error) { return q.DeleteChannel(ctx, id) })
 }
 
+// DeleteFor removes the rows of every channel of owner.
+func (c *Channels) DeleteFor(ctx context.Context, owner string) error {
+	_, err := c.s.q.DeleteChannelsOf(ctx, owner)
+	return err
+}
+
 func (c *Channels) change(ctx context.Context, id string, do func(*sqlcgen.Queries) (int64, error)) error {
 	return c.s.inTxAnnounce(ctx, func(q *sqlcgen.Queries) ([]Change, error) {
 		n, err := do(q)
