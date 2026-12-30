@@ -77,7 +77,7 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 		m.at.Started = h.c.Now() // kept with the note, below
 	}
 	chatLink := link(strings.TrimRight(h.c.PublicURL, "/")+"/chat/"+id, "Open in "+h.c.Product)
-	doing := &status{}
+	doing := &status{on: m.first()}
 	if !m.goesOn {
 		doing.chat = chatLink
 	}
@@ -89,7 +89,7 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	}
 	stop := h.follow(m, m.at.Note, doing)
 	give := h.giveWay(pctx, m, id)
-	answer, err := h.answer(ctx, pctx, m, id, func() chat.Question { return h.question(ctx, pctx, m, id) }, chat.Watch{
+	answer, err := h.answer(ctx, pctx, m, id, func() chat.Question { return h.question(ctx, pctx, m, id, doing) }, chat.Watch{
 		Plan: func(plan string) {
 			give.add(plan)
 			if m.at.has(plan) {
@@ -111,7 +111,8 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 			doing.set(s)
 			give.waiting.Store(s.Waiting)
 		},
-		Uses: func(connector, tool string) { h.uses(ctx, m, connector, tool) },
+		Stage: doing.stage,
+		Uses:  func(connector, tool string) { h.uses(ctx, m, connector, tool) },
 	})
 	gave := give.end()
 	stop()
@@ -220,8 +221,8 @@ const nothingToRead = "Your message had no words or files I could read. Tell me 
 // id (for what the agent is asked to do there, chat.PostTool), and every
 // file sent with it or shared in that thread, saved in their home as the
 // browser's uploads are. What Slack heard in the sender's own files, and
-// any file that could not be used, they are told.
-func (h *Handler) question(ctx, pctx context.Context, m Message, id string) chat.Question {
+// any file that could not be used, they are told. doing says what it waits on.
+func (h *Handler) question(ctx, pctx context.Context, m Message, id string, doing *status) chat.Question {
 	text, shared := h.withThread(ctx, m)
 	where, asked := m.Channel, ""
 	if m.from.channel != "" {
@@ -242,7 +243,8 @@ func (h *Handler) question(ctx, pctx context.Context, m Message, id string) chat
 	// refuses the message once its files are saved; at most as much as a
 	// thread.
 	room := min(maxThread, chatbridge.MaxMessage-utf8.RuneCountInString(text+asked)-min(len(list), maxFiles)*fileRoom-utf8.RuneCountInString(filesIntro))
-	a := h.attach(ctx, pctx, keys.token, id, list, room)
+	doing.waitsOn(gettingFiles)
+	a := h.attach(ctx, pctx, keys.token, id, list, room, doing)
 	if len(a.heard) > 0 {
 		h.reply(ctx, m, strings.Join(a.heard, "\n"))
 	}

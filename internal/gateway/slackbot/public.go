@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/nebari-dev/javo/internal/gateway/authn"
@@ -189,19 +190,23 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 	case !h.mayUse(pctx, c):
 		return stay(whyNotAllowed)
 	}
-	text, _, err := h.threaded(ctx, m)
-	if err != nil {
-		return stay(whyNoThread)
-	}
 	m.Person, m.user = person, user
 	there := m.open()
-	doing := &status{}
-	if m.at.Note == "" {
-		m.at.Public, m.at.Note = true, h.post(ctx, there, doing.note(0))
+	doing := &status{on: m.first()}
+	if first := doing.note(0); m.at.Note == "" {
+		m.at.Public, m.at.Note = true, h.post(ctx, there, first)
 		h.keep(ctx, m)
+	} else if !m.asked {
+		h.update(ctx, there, m.at.Note, first)
 	}
-	stop := h.follow(there, m.at.Note, doing)
-	watch := chat.Watch{Step: func(s chat.Step) {
+	stop := sync.OnceFunc(h.follow(there, m.at.Note, doing))
+	defer stop()
+	text, _, err := h.threaded(ctx, m)
+	if err != nil {
+		stop()
+		return stay(whyNoThread)
+	}
+	watch := chat.Watch{Stage: doing.stage, Step: func(s chat.Step) {
 		if !m.at.Begun {
 			m.at.Begun = true
 			h.keep(ctx, m)

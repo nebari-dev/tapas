@@ -623,6 +623,10 @@ func (m Message) turnOf(user string) store.SlackTurn {
 // was dealt with: its event is then to be handed on.
 func (h *Handler) handle(ctx context.Context, m Message, user string, place *place, mayWait bool) bool {
 	if m.from.channel != "" && m.at.Thread == "" && (mayWait || h.begin(ctx, m, place)) {
+		if m.at.Note == "" && !h.begin(ctx, m, place) {
+			m.at.Public, m.at.Note = true, h.reply(ctx, m.open(), upNext)
+			h.keep(ctx, m)
+		}
 		if !h.await(ctx, m, place) {
 			return false
 		}

@@ -21,7 +21,7 @@ var errNotStarted = errors.New("slackbot: the channel's agent did not start")
 // that one reads, runs and makes is the channel's, and nothing of the
 // person's. It returns the context its files are opened with.
 func (h *Handler) here(ctx, pctx context.Context, m Message, text string, doing *status, w chat.Watch) (context.Context, chat.Answer, error) {
-	cctx, err := h.c.Chat.Channel(pctx, h.c.TeamID+"/"+m.from.channel, func() { doing.set(chat.Step{Doing: startingHere}) })
+	cctx, err := h.c.Chat.Channel(pctx, h.c.TeamID+"/"+m.from.channel, func() { doing.waitsOn(startingHere) })
 	if err != nil {
 		// What is not in words of ours is only logged.
 		var d *problem.Details

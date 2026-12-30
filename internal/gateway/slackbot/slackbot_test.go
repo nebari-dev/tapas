@@ -123,6 +123,10 @@ type fixture struct {
 	plans  []string
 	// steps are what the agent does before it answers.
 	steps []chat.Step
+	// stages are what the answer waits on before those.
+	stages []chat.Stage
+	// stuck keeps Slack's answers on a path back until it is closed.
+	stuck map[string]chan struct{}
 	// uses are the connectors' tools it calls after those.
 	uses [][2]string
 	// alice and bob are the people's names.
@@ -210,6 +214,11 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 	c.f.mu.Unlock()
 	for _, plan := range plans {
 		w.Plan(plan)
+	}
+	for _, s := range c.f.stages {
+		if w.Stage != nil {
+			w.Stage(s)
+		}
 	}
 	for _, s := range c.f.steps {
 		w.Step(s)
@@ -320,6 +329,11 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &in)
 		f.mu.Lock()
+		if c := f.stuck[r.URL.Path]; c != nil {
+			f.mu.Unlock()
+			<-c
+			f.mu.Lock()
+		}
 		if f.limited > 0 {
 			f.limited--
 			f.mu.Unlock()
