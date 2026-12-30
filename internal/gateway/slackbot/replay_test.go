@@ -12,6 +12,7 @@ import (
 	"github.com/nebari-dev/javo/internal/chatbridge"
 	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/gateway/slackbot"
+	"github.com/nebari-dev/javo/internal/store"
 )
 
 // left is alice's message, taken by a gateway that crashed an hour ago;
@@ -24,7 +25,7 @@ func left(f *fixture, asked bool, progress string, event ...string) {
 	if len(event) > 0 {
 		body = event[0]
 	}
-	holder, _, err := ev.Take(ctx, "Ev0001", []byte(body), f.now.Add(-time.Hour), time.Minute)
+	holder, _, err := ev.Take(ctx, "Ev0001", []byte(body), store.SlackTurn{}, f.now.Add(-time.Hour), time.Minute)
 	if err == nil && asked {
 		err = ev.Asked(ctx, "Ev0001", holder, f.now.Add(-time.Hour))
 	}

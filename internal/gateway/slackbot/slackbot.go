@@ -160,9 +160,7 @@ type Handler struct {
 	api  *client
 	keys *secretFiles
 	wg   sync.WaitGroup
-	// carded are the stored ids of the plans that have a card.
-	carded sync.Map
-	line   line
+	line line
 	// notes is how many notes are kept up to date now (follow).
 	notes atomic.Int64
 	// working ends, by stop, when the gateway stops: the work under way is
@@ -273,7 +271,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	holder, first, err := h.c.DB.SlackEvents().Take(r.Context(), env.EventID, kept, h.c.Now(), holdFor)
+	holder, first, err := h.c.DB.SlackEvents().Take(r.Context(), env.EventID, kept, m.turnOf(env.Event.User), h.c.Now(), holdFor)
 	if err != nil {
 		slog.Error("slack.event_record", "err", err)
 		// Slack retries a 5xx: the event is taken then.
@@ -307,24 +305,20 @@ const (
 )
 
 // start puts m, from the Slack user user, in the line, calls taken, and
-// works on it as its turn comes, holding its event until it is done. Its
-// place is taken before taken is called (Slack answered), so a
-// conversation's messages run in the order they came. A hold that is lost
+// works on it as its turn comes, holding its event until it is done. A hold that is lost
 // (another gateway took the event up) ends the work, and so does this
 // gateway's stop, which hands the event on.
 func (h *Handler) start(m Message, user string, taken func()) {
 	if m.at == nil {
 		m.at = &progress{}
 	}
-	place, ok := h.line.join(user, m.conversation())
+	place, mayWait := h.line.join(user)
 	taken()
 	h.wg.Go(func() {
-		if ok {
-			defer h.line.leave(place)
-		}
+		defer h.line.leave(place)
 		ctx, stop := h.hold(m)
 		defer stop()
-		if h.handle(ctx, m, user, place) {
+		if h.handle(ctx, m, user, place, mayWait) {
 			h.done(m)
 			return
 		}
@@ -612,17 +606,20 @@ func (m Message) conversation() string {
 	return m.Channel + "/" + m.ThreadTS
 }
 
+// turnOf is what m's turn goes by when the Slack user user sent it.
+func (m Message) turnOf(user string) store.SlackTurn {
+	return store.SlackTurn{Conversation: m.conversation(), Sender: user}
+}
+
 // handle finds who sent m, as the Slack user user, and runs what they
-// asked as them once its turn comes (place; nil when too many of theirs
-// wait); anyone it does not find is told how to connect. Who sent it is
+// asked as them once its turn comes (place; not mayWait when too many of
+// theirs wait); anyone it does not find is told how to connect. Who sent it is
 // looked up again after a wait: they may have disconnected meanwhile.
 // WorkTimeout bounds the work, not the wait. False when ctx ended before m
 // was dealt with: its event is then to be handed on.
-func (h *Handler) handle(ctx context.Context, m Message, user string, place *place) bool {
-	if m.from.channel != "" && m.at.Thread == "" && place != nil {
-		select {
-		case <-place.start:
-		case <-ctx.Done():
+func (h *Handler) handle(ctx context.Context, m Message, user string, place *place, mayWait bool) bool {
+	if m.from.channel != "" && m.at.Thread == "" && (mayWait || h.begin(ctx, m, place)) {
+		if !h.await(ctx, m, place) {
 			return false
 		}
 		if done, ok := h.openly(ctx, m, user); done || !ok {
@@ -639,20 +636,20 @@ func (h *Handler) handle(ctx context.Context, m Message, user string, place *pla
 	if !ok {
 		return ctx.Err() == nil
 	}
-	if place == nil {
+	begun := h.begin(ctx, m, place)
+	if !begun && !mayWait {
+		if ctx.Err() != nil {
+			return false
+		}
 		h.reply(ctx, m, escape(fmt.Sprintf("You have %d messages waiting already. Send this one again when some are answered.", maxWaiting)))
 		return ctx.Err() == nil
 	}
-	select {
-	case <-place.start:
-	default:
+	if !begun {
 		if m.at.Note == "" {
 			m.at.Note = h.reply(ctx, m, upNext)
 			h.keep(ctx, m)
 		}
-		select {
-		case <-place.start:
-		case <-ctx.Done():
+		if !h.await(ctx, m, place) {
 			return false
 		}
 		if c, person, ok = h.known(ctx, m, user); !ok {

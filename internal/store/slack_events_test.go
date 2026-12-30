@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -21,7 +22,7 @@ func TestSlackEventsAreSeenOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			_, first, err := ev.Take(ctx, "Ev0001", []byte("body"), now, time.Minute)
+			_, first, err := ev.Take(ctx, "Ev0001", []byte("body"), store.SlackTurn{}, now, time.Minute)
 			if err != nil {
 				t.Error(err)
 			}
@@ -34,13 +35,13 @@ func TestSlackEventsAreSeenOnce(t *testing.T) {
 	if firsts.Load() != 1 {
 		t.Fatalf("Ev0001 was new to %d callers, want 1", firsts.Load())
 	}
-	if _, first, err := ev.Take(ctx, "Ev0002", nil, now, time.Minute); err != nil || !first {
+	if _, first, err := ev.Take(ctx, "Ev0002", nil, store.SlackTurn{}, now, time.Minute); err != nil || !first {
 		t.Fatalf("another event = %v, %v; want new", first, err)
 	}
-	if _, first, err := ev.Take(ctx, "Ev0001", nil, now.Add(store.SlackEventsKept-time.Minute), time.Minute); err != nil || first {
+	if _, first, err := ev.Take(ctx, "Ev0001", nil, store.SlackTurn{}, now.Add(store.SlackEventsKept-time.Minute), time.Minute); err != nil || first {
 		t.Fatalf("Ev0001 within a day = %v, %v; want seen", first, err)
 	}
-	if _, first, err := ev.Take(ctx, "Ev0001", nil, now.Add(store.SlackEventsKept+time.Minute), time.Minute); err != nil || !first {
+	if _, first, err := ev.Take(ctx, "Ev0001", nil, store.SlackTurn{}, now.Add(store.SlackEventsKept+time.Minute), time.Minute); err != nil || !first {
 		t.Fatalf("Ev0001 a day later = %v, %v; want forgotten", first, err)
 	}
 }
@@ -55,7 +56,7 @@ func TestAnUnfinishedSlackEventIsTakenAgain(t *testing.T) {
 	now := time.Now()
 	holders := map[string]string{}
 	for _, id := range []string{"Ev0001", "Ev0002", "Ev0003"} {
-		h, _, err := ev.Take(ctx, id, []byte("body of "+id), now, time.Minute)
+		h, _, err := ev.Take(ctx, id, []byte("body of "+id), store.SlackTurn{}, now, time.Minute)
 		if err != nil || h == "" {
 			t.Fatal(h, err)
 		}
@@ -110,7 +111,7 @@ func TestAnUnfinishedSlackEventIsTakenAgain(t *testing.T) {
 		t.Fatalf("after done: %+v, %v; want only Ev0003, not asked", got, err)
 	}
 	// A done event is still remembered: it is not taken again.
-	if _, first, err := ev.Take(ctx, "Ev0001", nil, later, time.Minute); err != nil || first {
+	if _, first, err := ev.Take(ctx, "Ev0001", nil, store.SlackTurn{}, later, time.Minute); err != nil || first {
 		t.Fatalf("done event taken again: %v, %v", first, err)
 	}
 }
@@ -122,7 +123,7 @@ func TestAReleasedSlackEventIsTakenAtOnceWithItsProgress(t *testing.T) {
 	t.Parallel()
 	ev := storetest.New(t).SlackEvents()
 	now := time.Now()
-	holder, _, err := ev.Take(ctx, "Ev0001", []byte("body"), now, time.Minute)
+	holder, _, err := ev.Take(ctx, "Ev0001", []byte("body"), store.SlackTurn{}, now, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,5 +144,110 @@ func TestAReleasedSlackEventIsTakenAtOnceWithItsProgress(t *testing.T) {
 	got, err := ev.Claim(ctx, now, time.Minute, 10)
 	if err != nil || len(got) != 1 || string(got[0].Progress) != "half way" || got[0].Tries != 1 {
 		t.Fatalf("claimed %+v, %v; want it at once, on its first try, half way", got, err)
+	}
+}
+
+// Of one conversation's messages one has its turn at a time, in the order
+// they were taken, whoever holds them; one taken up again keeps its turn.
+// A sender has only so many at once.
+func TestSlackEventsTakeTurns(t *testing.T) {
+	t.Parallel()
+	ev := storetest.New(t).SlackEvents()
+	now := time.Now()
+	holders := map[string]string{}
+	take := func(id, conversation, sender string, at time.Time) {
+		t.Helper()
+		h, _, err := ev.Take(ctx, id, []byte("body"), store.SlackTurn{Conversation: conversation, Sender: sender}, at, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		holders[id] = h
+	}
+	begins := func(id string, want bool) {
+		t.Helper()
+		if got, err := ev.Begin(ctx, id, holders[id], 2); err != nil || got != want {
+			t.Fatalf("Begin(%s) = %v, %v; want %v", id, got, err, want)
+		}
+	}
+	take("Ev0009", "c1", "alice", now)
+	take("Ev0001", "c1", "alice", now.Add(time.Millisecond))
+	begins("Ev0001", false)
+	begins("Ev0009", true)
+	begins("Ev0009", true)
+	take("Ev0000", "c1", "alice", now.Add(-time.Millisecond)) // by a gateway whose clock is behind
+	begins("Ev0000", false)
+	if err := ev.Release(ctx, "Ev0009", holders["Ev0009"]); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ev.Claim(ctx, now, time.Minute, 10)
+	if err != nil || len(got) != 1 {
+		t.Fatal(got, err)
+	}
+	holders["Ev0009"] = got[0].Holder
+	begins("Ev0000", false)
+	begins("Ev0009", true)
+	if err := ev.Done(ctx, "Ev0009", holders["Ev0009"], now); err != nil {
+		t.Fatal(err)
+	}
+	begins("Ev0000", true)
+	take("Ev0002", "c2", "alice", now)
+	begins("Ev0002", true)
+	take("Ev0003", "c3", "alice", now)
+	begins("Ev0003", false)
+	take("Ev0004", "c4", "bob", now)
+	begins("Ev0004", true)
+	// Not whoever does not hold it.
+	take("Ev0005", "c5", "bob", now)
+	if ok, err := ev.Begin(ctx, "Ev0005", "someone else", 2); ok || err != nil {
+		t.Fatalf("Begin by another = %v, %v", ok, err)
+	}
+}
+
+// Two gateways that begin two messages of one conversation at once do not
+// both begin.
+func TestOneSlackTurnAtATimeUnderARace(t *testing.T) {
+	t.Parallel()
+	ev := storetest.New(t).SlackEvents()
+	now := time.Now()
+	for round := range 10 {
+		conversation := "c" + strconv.Itoa(round)
+		var began atomic.Int32
+		var wg sync.WaitGroup
+		for i := range 4 {
+			wg.Go(func() {
+				id := conversation + "-" + strconv.Itoa(i)
+				h, _, err := ev.Take(ctx, id, nil, store.SlackTurn{Conversation: conversation, Sender: id}, now, time.Minute)
+				if err != nil {
+					t.Error(err)
+				}
+				ok, err := ev.Begin(ctx, id, h, 2)
+				if err != nil {
+					t.Error(err)
+				}
+				if ok {
+					began.Add(1)
+				}
+			})
+		}
+		wg.Wait()
+		if began.Load() > 1 {
+			t.Fatalf("%d began at once", began.Load())
+		}
+	}
+}
+
+// A change has one card: the first event to ask posts it, and may again
+// when it is taken up before it recorded the card.
+func TestAPlanIsCardedOnce(t *testing.T) {
+	t.Parallel()
+	ev := storetest.New(t).SlackEvents()
+	now := time.Now()
+	for i, c := range []struct {
+		event string
+		want  bool
+	}{{"Ev0001", true}, {"Ev0002", false}, {"Ev0001", true}} {
+		if got, err := ev.Card(ctx, "p1", c.event, now); err != nil || got != c.want {
+			t.Errorf("%d: Card = %v, %v; want %v", i, got, err, c.want)
+		}
 	}
 }

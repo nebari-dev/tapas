@@ -1573,3 +1573,127 @@ func TestAChangeTheReplyDoesNotNameGetsItsCard(t *testing.T) {
 		})
 	}
 }
+
+// Two gateways share the store, as during an upgrade or with more than one
+// replica: what one keeps in memory the other must not need.
+
+// twoGateways are f's own handler and another over the same store.
+func twoGateways(f *fixture) (first, second *slackbot.Handler) {
+	return f.h, slackbot.New(f.config)
+}
+
+func (f *fixture) deliverTo(h *slackbot.Handler, body string) {
+	f.t.Helper()
+	f.send(slackbot.Route, h.ServeHTTP, body, map[string]string{"wait": "no"})
+}
+
+// The messages of a thread are answered one after the other in the order
+// sent, whichever gateway takes each.
+func TestTwoGatewaysKeepAThreadsOrder(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	a, b := twoGateways(f)
+	f.hold = make(chan struct{})
+	for i, text := range []string{"first", "second", "third", "fourth"} {
+		f.deliverTo([]*slackbot.Handler{a, b}[i%2], dm(fmt.Sprintf("Ev000%d", i), "T0001", "U0001", text, map[string]any{
+			"ts": fmt.Sprintf("1700000000.00010%d", i), "thread_ts": "1700000000.000100"}))
+	}
+	waitFor(t, func() bool { return f.count("Up next") == 3 })
+	if _, ran := f.got(); len(ran) != 1 {
+		t.Fatalf("ran %+v while the first was being answered", ran)
+	}
+	close(f.hold)
+	a.Wait()
+	b.Wait()
+	_, ran := f.got()
+	var got []string
+	for _, m := range ran {
+		got = append(got, m.Text)
+	}
+	if !slices.Equal(got, []string{"first", "second", "third", "fourth"}) || f.count("Done.") != 4 {
+		t.Fatalf("answered %q", got)
+	}
+}
+
+// A message that waits for one another gateway is answering does not
+// overtake it when that gateway stops: whoever takes it up finishes it first.
+func TestAMessageDoesNotOvertakeOneHandedOver(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	a, b := twoGateways(f)
+	f.hold = make(chan struct{})
+	stopping, stop := context.WithCancel(ctx)
+	ended := make(chan struct{})
+	go func() { defer close(ended); a.Run(stopping) }()
+	f.deliverTo(a, dm("Ev0001", "T0001", "U0001", "first", nil))
+	f.eventually(func() bool { return len(f.ran) == 1 })
+	f.deliverTo(b, dm("Ev0002", "T0001", "U0001", "second", map[string]any{"ts": "1700000000.000200", "thread_ts": "1700000000.000100"}))
+	stop()
+	<-ended
+	time.Sleep(700 * time.Millisecond) // longer than a waiting message looks again
+	if _, ran := f.got(); len(ran) != 1 {
+		t.Fatalf("ran %+v before the first was answered", ran)
+	}
+	f.mu.Lock()
+	f.hold, f.late = nil, chat.Answer{Text: "The first."}
+	f.mu.Unlock()
+	b.Resume(ctx)
+	b.Wait()
+	posts, ran := f.got()
+	first, second := -1, -1
+	for i, p := range posts {
+		if strings.HasPrefix(p.Text, "The first.") {
+			first = i
+		}
+		if strings.HasPrefix(p.Text, "Done.") {
+			second = i
+		}
+	}
+	if len(ran) != 2 || first < 0 || second < first {
+		t.Fatalf("ran %+v, posts %+v", ran, posts)
+	}
+}
+
+// One person's messages run three at a time over all gateways: their chat
+// app refuses more than it can run.
+func TestTwoGatewaysShareAPersonsLimit(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	a, b := twoGateways(f)
+	f.hold = make(chan struct{})
+	for i := range 5 {
+		f.deliverTo([]*slackbot.Handler{a, b}[i%2], dm(fmt.Sprintf("Ev000%d", i), "T0001", "U0001", "hi", in(fmt.Sprintf("1700000000.00010%d", i))))
+	}
+	waitFor(t, func() bool { _, ran := f.got(); return len(ran) == 3 && f.count("Up next") == 2 })
+	close(f.hold)
+	a.Wait()
+	b.Wait()
+	if _, ran := f.got(); len(ran) != 5 || f.count("Done.") != 5 {
+		t.Fatalf("ran %+v", ran)
+	}
+}
+
+// A change the replies do not name gets one card, though each gateway ends
+// an answer and finds it.
+func TestTwoGatewaysPostOneCard(t *testing.T) {
+	t.Parallel()
+	f, fp := withPlan(t, restart())
+	fp.plan.RequestedBy, fp.plan.CreatedAt = plans.Requester{App: "pi", AppKind: chat.Kind}, f.now.Add(time.Minute)
+	f.plans, f.answer = nil, chat.Answer{Text: "Waiting for you."}
+	a, b := twoGateways(f)
+	for i, h := range []*slackbot.Handler{a, b, a, b} {
+		f.deliverTo(h, dm(fmt.Sprintf("Ev000%d", i), "T0001", "U0001", "restart it", in(fmt.Sprintf("1700000000.00010%d", i))))
+	}
+	a.Wait()
+	b.Wait()
+	cards := 0
+	posts, _ := f.got()
+	for i := range posts {
+		if f.shown[i].Values[slackbot.ApproveAction] != "" {
+			cards++
+		}
+	}
+	if cards != 1 || f.count("Waiting for you.") != 4 {
+		t.Errorf("%d cards: %+v", cards, posts)
+	}
+}

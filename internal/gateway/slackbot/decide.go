@@ -297,12 +297,24 @@ func (h *Handler) proposeRest(pctx context.Context, m Message) {
 			slices.ContainsFunc(m.at.Cards, func(c card) bool { return c.Plan == p.ID || plans.StoredID(c.Plan) == p.ID }) {
 			continue
 		}
-		if _, shown := h.carded.LoadOrStore(p.ID, true); shown {
+		if !h.first(pctx, m, p.ID) {
 			continue
 		}
 		m.at.Cards = append(m.at.Cards, card{p.ID, h.propose(pctx, m, p.ID)})
 		h.keep(pctx, m)
 	}
+}
+
+// first reports whether m's answer is the one to show the card of the plan
+// with the stored id plan: no other has, on any gateway. When that cannot be
+// told it is: a second card does less harm than none.
+func (h *Handler) first(ctx context.Context, m Message, plan string) bool {
+	ok, err := h.c.DB.SlackEvents().Card(ctx, plan, m.event, h.c.Now())
+	if err != nil {
+		slog.Error("slack.event_record", "err", err)
+		return true
+	}
+	return ok
 }
 
 // settle has the card ts of the plan id say what became of it, and reports
