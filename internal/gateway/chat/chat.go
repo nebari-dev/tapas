@@ -464,6 +464,8 @@ func (a *API) chatApp(ctx context.Context) (target, error) {
 		return target{}, chatProblem(http.StatusNotFound, reasons.MsgChatNoApp)
 	case found.Status.Phase != "Running" && found.Paused:
 		return target{}, chatProblem(http.StatusConflict, reasons.MsgChatNotRunning)
+	case found.Status.Phase == "Starting":
+		return target{}, errors.Join(chatProblem(http.StatusConflict, reasons.MsgChatNotRunning), errStarting)
 	case found.Status.Phase != "Running":
 		return target{}, errors.Join(chatProblem(http.StatusConflict, reasons.MsgChatNotRunning), ErrAway)
 	}

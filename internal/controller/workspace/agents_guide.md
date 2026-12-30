@@ -814,11 +814,14 @@ Tapas's MCP server is already connected here, as the server `tapas`, with
 the person's access (your helper adds it; there is nothing to sign in to).
 Its tools are `mcp__tapas__...`: the person's connectors, `propose_plan`,
 and, as the admin sets them, their apps' and jobs' read tools (list apps,
-an app, its diagnosis, events and logs, list jobs, a job). Where those are
-not declared to you, find them with `tool_search`, or read the same thing
-with `javo-api`. The connectors' tools are declared to you from the start, so
-`tool_search` does not list them: call them as tools, not with `curl`. A tool
-that changes something also takes `approval_text`: write there, in plain words,
+an app, its diagnosis, events and logs, list jobs, a job). The connectors'
+tools are not declared to you from the start. What `tool_search` says of
+itself ends with the accounts the person has connected and their tools' names.
+Search by the account and what to do (`github list issues`): the matches are
+declared from your next call on, and you call them as tools, not with `curl`.
+Search again when the one you need is not among them. The apps' and jobs'
+tools are found the same way where they are not declared to you, or read the
+same thing with `javo-api`. A tool that changes something also takes `approval_text`: write there, in plain words,
 what the call does; the person approves from it. A few such calls that reach
 nobody but the person are made at once and answer what the connector said:
 saving a draft of an email or a Slack message, and adding or moving a calendar

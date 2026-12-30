@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,7 +41,7 @@ func rejoinFixture(t *testing.T, histories, streams []string, change ...func(*mo
 		return s
 	}
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/stream") {
+		if strings.HasSuffix(r.URL.Path, "/stream") || r.Method == http.MethodPost {
 			s := next(&streams)
 			if s == "" {
 				w.WriteHeader(http.StatusNoContent)
@@ -184,4 +185,45 @@ func TestAskTellsAnAppThatIsAway(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Who watches hears what the answer waits on: a chat app only when its pod
+// starts, and a model that says nothing for as long as it does.
+func TestWatchHearsWhatAnAnswerWaitsOn(t *testing.T) {
+	t.Parallel()
+	const passing, starting, away, reading, thinking, tool, result = chat.StagePassing, chat.StageStarting, chat.StageAway, chat.StageReading, chat.StageThinking, chat.StageTool, chat.StageResult
+	for name, tc := range map[string]struct {
+		phase, stream string
+		want          []chat.Stage
+	}{
+		"starting":    {phase: "Starting", want: []chat.Stage{passing, starting}},
+		"replaced":    {phase: "Stopped", want: []chat.Stage{passing, away}},
+		"failed":      {phase: "Failed", want: []chat.Stage{passing, away}},
+		"model quiet": {"Running", sseOf("start", "start-step"), []chat.Stage{passing, reading}},
+		"a tool": {"Running", sseOf("start", "start-step", "reasoning-start", "tool-input-start", "tool-input-available", "tool-output-available", "finish-step", "start-step", "text-start"),
+			[]chat.Stage{passing, reading, thinking, tool, result, thinking}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a, alice := rejoinFixture(t, nil, []string{tc.stream}, func(app *model.App) { app.Status.Phase = tc.phase })
+			var got []chat.Stage
+			_, _ = a.Ask(alice, conv, chat.Question{Text: "stop sales"}, chat.Watch{Stage: func(s chat.Stage) {
+				if len(got) == 0 || got[len(got)-1] != s {
+					got = append(got, s)
+				}
+			}})
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("heard %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// sseOf is a stream of chunks of those types, of one tool call.
+func sseOf(types ...string) string {
+	var b strings.Builder
+	for _, typ := range types {
+		fmt.Fprintf(&b, "data: {\"type\":%q,\"toolCallId\":\"c1\",\"toolName\":\"stop\"}\n\n", typ)
+	}
+	return b.String()
 }

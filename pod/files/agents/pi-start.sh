@@ -8,6 +8,7 @@ setup=$files/agents/pi-setup.mjs
 node "$setup"
 # pi's colours: its light or dark palette unless the person picked a theme.
 theme=$(node "$setup" theme-args 2>/dev/null || true)
+# connector-list.mjs tells pi which accounts the person has connected.
 # The skills everyone has come after the person's own in ~/.pi/agent/skills:
 # of two with one name pi keeps the first.
 # Every later start, a pod restart included, reopens pi's most recent session
@@ -17,9 +18,9 @@ theme=$(node "$setup" theme-args 2>/dev/null || true)
 # so a prompt pi received before the pod went away comes back with it.
 if [ -n "${JAVO_AGENT_PROMPT:-}" ] && node "$setup" first-start; then
   # shellcheck disable=SC2086
-  pi $theme --skill "$files/skills" -- "$JAVO_AGENT_PROMPT"
+  pi $theme --extension "$files/agents/connector-list.mjs" --skill "$files/skills" -- "$JAVO_AGENT_PROMPT"
 else
   # shellcheck disable=SC2086
-  pi $theme --skill "$files/skills" --continue
+  pi $theme --extension "$files/agents/connector-list.mjs" --skill "$files/skills" --continue
 fi
 exec bash

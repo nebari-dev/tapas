@@ -12,5 +12,6 @@ test('says who reads the answer, and hands over what is private', async () => {
   on.before_agent_start(event)
   const said = event.systemPromptOptions.sections.channel
   assert.match(said, /Everyone in the channel reads your answer/)
+  assert.match(said, /cannot be had from here[^.]*answer_privately/)
   assert.match(said, /`javo-api POST \/api\/workspaces '\{"displayName":"<Title>","template":"custom"/)
 })

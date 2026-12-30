@@ -93,7 +93,7 @@ func TestAPressedSlackPostIsTakenUpAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	claim(now.Add(2*time.Minute), 1)
-	if err := x.Reopen(ctx, "p1", "alice", nil); err != nil {
+	if err := x.Reopen(ctx, "p1", "alice", false, nil); err != nil {
 		t.Fatal(err)
 	}
 	claim(now.Add(time.Hour), 0)
@@ -126,7 +126,7 @@ func TestSlackPostsAreAudited(t *testing.T) {
 	if _, err := x.Press(ctx, "p2", "alice", "c", now, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := x.Reopen(ctx, "p2", "alice", map[string]any{"outcome": "refused"}); err != nil {
+	if err := x.Reopen(ctx, "p2", "alice", false, map[string]any{"outcome": "refused"}); err != nil {
 		t.Fatal(err)
 	}
 	// Forgotten, it can be added again.
@@ -150,5 +150,58 @@ func TestSlackPostsAreAudited(t *testing.T) {
 	want := map[string]int{`slack_post.cancel p1 {"channel":"C1"}`: 1, `slack_post.post p2 {"outcome":"refused"}`: 1, "slack_post.cancel p2 {}": 1}
 	if !maps.Equal(got, want) {
 		t.Errorf("audited %v, want %v", got, want)
+	}
+}
+
+// A share is kept as pressed by the first of many presses, for its place; one
+// that failed is forgotten, so that the next press may be for another.
+func TestASharedSlackPostIsTakenOnce(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	x := s.SlackPosts()
+	now := time.Now()
+	if _, err := x.Add(ctx, "old", "alice", []byte("hello"), now.Add(-2*store.SlackPostsKept)); err != nil {
+		t.Fatal(err)
+	}
+	var taken atomic.Int32
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if ok, err := x.AddPressed(ctx, "p1", "alice", []byte("in the thread"), "c", now, now.Add(time.Minute)); err != nil {
+				t.Error(err)
+			} else if ok {
+				taken.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if _, err := x.Get(ctx, "old", "alice"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("one that waited too long is still there: %v", err)
+	}
+	p, err := x.Get(ctx, "p1", "alice")
+	if err != nil || taken.Load() != 1 || p.State != store.SlackPostPressed || p.Card != "c" || p.PressedAt.IsZero() {
+		t.Fatalf("%d presses taken, kept %+v, %v", taken.Load(), p, err)
+	}
+	if got, err := x.Claim(ctx, now.Add(2*time.Minute), now.Add(3*time.Minute), 10); err != nil || len(got) != 1 {
+		t.Fatalf("claimed %+v, %v", got, err)
+	}
+	if err := x.Reopen(ctx, "p1", "alice", true, map[string]any{"outcome": "refused"}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := x.AddPressed(ctx, "p1", "alice", []byte("in the channel"), "c", now, now); err != nil || !ok {
+		t.Fatalf("pressed after a failure: %v, %v", ok, err)
+	}
+	if p, err := x.Get(ctx, "p1", "alice"); err != nil || string(p.Post) != "in the channel" {
+		t.Fatalf("kept %+v, %v", p, err)
+	}
+	if ok, err := x.End(ctx, "p1", "alice", store.SlackPostPressed, nil); err != nil || !ok {
+		t.Fatalf("end: %v, %v", ok, err)
+	}
+	if ok, err := x.AddPressed(ctx, "p1", "alice", []byte("again"), "c", now.Add(2*store.SlackPostsKept), now); err != nil || ok {
+		t.Fatalf("pressed once it ended: %v, %v", ok, err)
+	}
+	events, err := s.Audit().Page(ctx, store.AuditFilter{ObjectKind: "slack_post"}, store.AuditCursor{}, 10)
+	if err != nil || len(events) != 2 {
+		t.Errorf("audited %+v, %v", events, err)
 	}
 }

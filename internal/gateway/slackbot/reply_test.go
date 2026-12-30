@@ -599,3 +599,24 @@ func TestARateLimitIsLoggedOnceAMinute(t *testing.T) {
 		t.Errorf("posted %+v, ran %+v", posts, ran)
 	}
 }
+
+// A reply that does not mention the app may not be for it, so one that waits
+// its turn says nothing in the channel.
+func TestAReplyThatWaitsSaysNothing(t *testing.T) {
+	t.Parallel()
+	f := begun(t)
+	f.hold, f.open, f.openAnswer = make(chan struct{}), true, chat.Answer{NotForMe: true}
+	noWait := map[string]string{"wait": "no"}
+	for i := range 3 {
+		ts := fmt.Sprintf("1700000000.00020%d", i)
+		f.deliver(dm(fmt.Sprintf("Ev001%d", i), "T0001", "U0001", ts, in(ts)), noWait)
+		f.eventually(func() bool { return len(f.ran) == i+2 })
+	}
+	f.deliver(spoken("Ev0002", "U0001", "Bob, lunch at 1?", nil), noWait)
+	time.Sleep(200 * time.Millisecond)
+	if n := f.count("Up next"); n != 0 {
+		t.Errorf("said up next %d times", n)
+	}
+	close(f.hold)
+	f.h.Wait()
+}

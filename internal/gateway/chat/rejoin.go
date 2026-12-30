@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -24,6 +25,9 @@ var ErrNotAsked = errors.New("chat: the conversation does not have the question"
 // comes back by itself: it starts, is replaced, or did not answer. A
 // message sent then may have reached it; Rejoin tells.
 var ErrAway = errors.New("chat: the chat app is away")
+
+// errStarting is ErrAway for a chat app whose pod is being started.
+var errStarting = fmt.Errorf("%w: it starts", ErrAway)
 
 // rejoinFor is how long Rejoin waits for a chat app that does not answer,
 // asking it every rejoinEvery. A new version with new tools installs them
@@ -72,6 +76,7 @@ func (a *API) Rejoin(ctx context.Context, id, question string, w Watch) (Answer,
 func (a *API) rejoin(ctx context.Context, id, question string, w Watch) (answer Answer, again bool, err error) {
 	h, t, err := a.conversation(ctx, id)
 	if err != nil {
+		w.away(err)
 		var d *problem.Details
 		if !errors.As(err, &d) {
 			return Answer{}, false, err
@@ -181,5 +186,5 @@ func written(msgs []chatbridge.Message, w Watch) (Answer, error) {
 	if whole || stopped {
 		say(map[string]any{"type": "finish"})
 	}
-	return collect(strings.NewReader(stream.String()), Watch{Plan: w.Plan})
+	return collect(strings.NewReader(stream.String()), Watch{Plan: w.Plan, Uses: w.Uses})
 }
