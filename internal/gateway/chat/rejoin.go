@@ -186,5 +186,5 @@ func written(msgs []chatbridge.Message, w Watch) (Answer, error) {
 	if whole || stopped {
 		say(map[string]any{"type": "finish"})
 	}
-	return collect(strings.NewReader(stream.String()), Watch{Plan: w.Plan})
+	return collect(strings.NewReader(stream.String()), Watch{Plan: w.Plan, Uses: w.Uses})
 }

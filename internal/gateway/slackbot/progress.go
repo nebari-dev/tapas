@@ -29,9 +29,10 @@ type progress struct {
 	Why string `json:"why,omitempty"`
 	// Detail tells the person what kept it from being answered there.
 	Detail string `json:"detail,omitempty"`
-	// Notice is the post that says so in its channel, until that names the
-	// connector used (uses).
-	Notice string `json:"notice,omitempty"`
+	// Notice is the post that says so in its channel, when it is to say what
+	// the answer took; Used is what that is so far, as it is shown (uses).
+	Notice string   `json:"notice,omitempty"`
+	Used   []string `json:"used,omitempty"`
 	// Started is when the work on the answer began.
 	Started time.Time `json:"started,omitzero"`
 	// Note is the note posted for the message.
