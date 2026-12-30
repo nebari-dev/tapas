@@ -300,6 +300,11 @@ type ConnectorConnection struct {
 	CheckedAt       dbtime.Time
 	AccountTeam     string
 	AccountUser     string
+	Shared          bool
+	SharedGroups    string
+	Credential      string
+	KeyHeader       string
+	UseShared       bool
 }
 
 type ConnectorOauthState struct {
@@ -312,6 +317,8 @@ type ConnectorOauthState struct {
 	Issuer           string
 	CreatedAt        dbtime.Time
 	ExpiresAt        dbtime.Time
+	Shared           bool
+	SharedGroups     string
 }
 
 type DeviceLogin struct {

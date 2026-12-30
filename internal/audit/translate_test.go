@@ -79,6 +79,7 @@ func TestTranslateEveryAction(t *testing.T) {
 			outcome: "ok", operation: "notion-search"},
 		"connector.disconnect":     {detail: `{"revoke":"failed"}`, outcome: "revoke_failed"},
 		"connector.refresh_failed": {detail: `{"reason":"invalid_grant"}`, outcome: "invalid_grant"},
+		"connector.unshare":        {detail: `{"revoke":"ok"}`, outcome: "revoked"},
 
 		"file.create": {detail: `{"bytes":0}`, bytes: n(0)},
 		"file.read":   {detail: `{"bytes":512}`, bytes: n(512)},
@@ -110,7 +111,7 @@ func TestTranslateEveryAction(t *testing.T) {
 		"app.token_revoked", "app.trust.expire", "app.trust.off", "app.trust.on", "app.update",
 		"approval.approve", "approval.cancel", "approval.create", "approval.decline", "approval.expire",
 		"audit.export.disabled", "audit.export.enabled", "audit.set_aside.discard", "audit.set_aside.retry",
-		"connector.connect", "connector.create", "connector.delete", "connector.update", "device.approve", "device.deny",
+		"connector.connect", "connector.create", "connector.delete", "connector.share", "connector.share_groups", "connector.update", "connector.use", "device.approve", "device.deny",
 		"folder.create", "folder.delete",
 		"gap_report.create", "gap_report.delete", "gap_report.delete_all", "gap_report.list_all", "gap_report.read",
 		"home.adopt", "home.delete", "home.restore",
@@ -175,6 +176,9 @@ func TestTranslateEveryOutcome(t *testing.T) {
 		}},
 		"connector.refresh_failed": {"reason", map[string]string{
 			"invalid_grant": "invalid_grant", "no_refresh_token": "no_refresh_token", "client_rejected": "client_rejected",
+		}},
+		"connector.unshare": {"revoke", map[string]string{
+			"ok": "revoked", "failed": "revoke_failed", "none": "revoke_unsupported", "skipped": "revoke_skipped",
 		}},
 	}
 	for _, action := range Actions() {

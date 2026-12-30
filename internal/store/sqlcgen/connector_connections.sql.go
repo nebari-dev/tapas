@@ -57,7 +57,7 @@ func (q *Queries) ClaimConnectorRefresh(ctx context.Context, arg ClaimConnectorR
 }
 
 const deleteConnectorConnection = `-- name: DeleteConnectorConnection :execrows
-DELETE FROM connector_connections WHERE connector_id = $1 AND subject = $2
+DELETE FROM connector_connections WHERE connector_id = $1 AND subject = $2 AND subject <> ''
 `
 
 type DeleteConnectorConnectionParams struct {
@@ -97,8 +97,20 @@ func (q *Queries) DeleteConnectorConnectionsForSubject(ctx context.Context, subj
 	return result.RowsAffected()
 }
 
+const deleteSharedConnectorConnection = `-- name: DeleteSharedConnectorConnection :execrows
+DELETE FROM connector_connections WHERE connector_id = $1 AND subject = '' AND shared
+`
+
+func (q *Queries) DeleteSharedConnectorConnection(ctx context.Context, connectorID string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteSharedConnectorConnection, connectorID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getConnectorConnection = `-- name: GetConnectorConnection :one
-SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at, account_team, account_user FROM connector_connections WHERE connector_id = $1 AND subject = $2 AND subject <> ''
+SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at, account_team, account_user, shared, shared_groups, credential, key_header, use_shared FROM connector_connections WHERE connector_id = $1 AND subject = $2 AND subject <> ''
 `
 
 type GetConnectorConnectionParams struct {
@@ -106,8 +118,8 @@ type GetConnectorConnectionParams struct {
 	Subject     string
 }
 
-// Every connection is one person's own: a stray row with no person (subject
-// ”) is never read.
+// A person's own connection: a row with no person (subject ”, the shared
+// connection included) is never read here.
 func (q *Queries) GetConnectorConnection(ctx context.Context, arg GetConnectorConnectionParams) (ConnectorConnection, error) {
 	row := q.db.QueryRowContext(ctx, getConnectorConnection, arg.ConnectorID, arg.Subject)
 	var i ConnectorConnection
@@ -131,12 +143,17 @@ func (q *Queries) GetConnectorConnection(ctx context.Context, arg GetConnectorCo
 		&i.CheckedAt,
 		&i.AccountTeam,
 		&i.AccountUser,
+		&i.Shared,
+		&i.SharedGroups,
+		&i.Credential,
+		&i.KeyHeader,
+		&i.UseShared,
 	)
 	return i, err
 }
 
 const getConnectorConnectionByID = `-- name: GetConnectorConnectionByID :one
-SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at, account_team, account_user FROM connector_connections WHERE id = $1
+SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at, account_team, account_user, shared, shared_groups, credential, key_header, use_shared FROM connector_connections WHERE id = $1
 `
 
 func (q *Queries) GetConnectorConnectionByID(ctx context.Context, id string) (ConnectorConnection, error) {
@@ -162,14 +179,55 @@ func (q *Queries) GetConnectorConnectionByID(ctx context.Context, id string) (Co
 		&i.CheckedAt,
 		&i.AccountTeam,
 		&i.AccountUser,
+		&i.Shared,
+		&i.SharedGroups,
+		&i.Credential,
+		&i.KeyHeader,
+		&i.UseShared,
+	)
+	return i, err
+}
+
+const getSharedConnectorConnection = `-- name: GetSharedConnectorConnection :one
+SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at, account_team, account_user, shared, shared_groups, credential, key_header, use_shared FROM connector_connections WHERE connector_id = $1 AND subject = '' AND shared
+`
+
+func (q *Queries) GetSharedConnectorConnection(ctx context.Context, connectorID string) (ConnectorConnection, error) {
+	row := q.db.QueryRowContext(ctx, getSharedConnectorConnection, connectorID)
+	var i ConnectorConnection
+	err := row.Scan(
+		&i.ID,
+		&i.ConnectorID,
+		&i.Subject,
+		&i.ConnectedBy,
+		&i.Resource,
+		&i.AccessSealed,
+		&i.RefreshSealed,
+		&i.Scopes,
+		&i.Status,
+		&i.ExpiresAt,
+		&i.RefreshingUntil,
+		&i.Rev,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Problem,
+		&i.ProblemAt,
+		&i.CheckedAt,
+		&i.AccountTeam,
+		&i.AccountUser,
+		&i.Shared,
+		&i.SharedGroups,
+		&i.Credential,
+		&i.KeyHeader,
+		&i.UseShared,
 	)
 	return i, err
 }
 
 const insertConnectorOAuthState = `-- name: InsertConnectorOAuthState :exec
 INSERT INTO connector_oauth_states (state_hash, connector_id, connector_binding, person, verifier_sealed,
-    redirect_uri, issuer, created_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+    redirect_uri, issuer, created_at, expires_at, shared, shared_groups)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 `
 
 type InsertConnectorOAuthStateParams struct {
@@ -182,6 +240,8 @@ type InsertConnectorOAuthStateParams struct {
 	Issuer           string
 	CreatedAt        dbtime.Time
 	ExpiresAt        dbtime.Time
+	Shared           bool
+	SharedGroups     string
 }
 
 func (q *Queries) InsertConnectorOAuthState(ctx context.Context, arg InsertConnectorOAuthStateParams) error {
@@ -195,12 +255,14 @@ func (q *Queries) InsertConnectorOAuthState(ctx context.Context, arg InsertConne
 		arg.Issuer,
 		arg.CreatedAt,
 		arg.ExpiresAt,
+		arg.Shared,
+		arg.SharedGroups,
 	)
 	return err
 }
 
 const listConnectorConnectionsForAccount = `-- name: ListConnectorConnectionsForAccount :many
-SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at, account_team, account_user FROM connector_connections
+SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at, account_team, account_user, shared, shared_groups, credential, key_header, use_shared FROM connector_connections
 WHERE connector_id = $1 AND account_team = $2 AND account_user = $3 AND status = $4
     AND account_team <> '' AND account_user <> '' AND subject <> ''
 ORDER BY subject
@@ -249,6 +311,11 @@ func (q *Queries) ListConnectorConnectionsForAccount(ctx context.Context, arg Li
 			&i.CheckedAt,
 			&i.AccountTeam,
 			&i.AccountUser,
+			&i.Shared,
+			&i.SharedGroups,
+			&i.Credential,
+			&i.KeyHeader,
+			&i.UseShared,
 		); err != nil {
 			return nil, err
 		}
@@ -264,7 +331,7 @@ func (q *Queries) ListConnectorConnectionsForAccount(ctx context.Context, arg Li
 }
 
 const listConnectorConnectionsForConnector = `-- name: ListConnectorConnectionsForConnector :many
-SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at, account_team, account_user FROM connector_connections WHERE connector_id = $1 AND subject <> '' ORDER BY subject
+SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at, account_team, account_user, shared, shared_groups, credential, key_header, use_shared FROM connector_connections WHERE connector_id = $1 AND subject <> '' ORDER BY subject
 `
 
 func (q *Queries) ListConnectorConnectionsForConnector(ctx context.Context, connectorID string) ([]ConnectorConnection, error) {
@@ -296,6 +363,11 @@ func (q *Queries) ListConnectorConnectionsForConnector(ctx context.Context, conn
 			&i.CheckedAt,
 			&i.AccountTeam,
 			&i.AccountUser,
+			&i.Shared,
+			&i.SharedGroups,
+			&i.Credential,
+			&i.KeyHeader,
+			&i.UseShared,
 		); err != nil {
 			return nil, err
 		}
@@ -311,7 +383,7 @@ func (q *Queries) ListConnectorConnectionsForConnector(ctx context.Context, conn
 }
 
 const listConnectorConnectionsForSubject = `-- name: ListConnectorConnectionsForSubject :many
-SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at, account_team, account_user FROM connector_connections WHERE subject = $1 AND subject <> '' ORDER BY connector_id
+SELECT id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed, scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, problem, problem_at, checked_at, account_team, account_user, shared, shared_groups, credential, key_header, use_shared FROM connector_connections WHERE subject = $1 AND subject <> '' ORDER BY connector_id
 `
 
 func (q *Queries) ListConnectorConnectionsForSubject(ctx context.Context, subject string) ([]ConnectorConnection, error) {
@@ -343,6 +415,11 @@ func (q *Queries) ListConnectorConnectionsForSubject(ctx context.Context, subjec
 			&i.CheckedAt,
 			&i.AccountTeam,
 			&i.AccountUser,
+			&i.Shared,
+			&i.SharedGroups,
+			&i.Credential,
+			&i.KeyHeader,
+			&i.UseShared,
 		); err != nil {
 			return nil, err
 		}
@@ -417,6 +494,32 @@ func (q *Queries) SetConnectorConnectionStatus(ctx context.Context, arg SetConne
 	return result.RowsAffected()
 }
 
+const setConnectorConnectionUseShared = `-- name: SetConnectorConnectionUseShared :execrows
+UPDATE connector_connections SET use_shared = $1, updated_at = $2 WHERE connector_id = $3 AND subject = $4 AND subject <> ''
+`
+
+type SetConnectorConnectionUseSharedParams struct {
+	UseShared   bool
+	UpdatedAt   dbtime.Time
+	ConnectorID string
+	Subject     string
+}
+
+// A person's choice that their calls use the connector's shared connection
+// rather than their own; kept on their own connection.
+func (q *Queries) SetConnectorConnectionUseShared(ctx context.Context, arg SetConnectorConnectionUseSharedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setConnectorConnectionUseShared,
+		arg.UseShared,
+		arg.UpdatedAt,
+		arg.ConnectorID,
+		arg.Subject,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setConnectorTokens = `-- name: SetConnectorTokens :execrows
 UPDATE connector_connections SET access_sealed = $1, refresh_sealed = $2, expires_at = $3, status = $4,
     refreshing_until = 0, rev = $5, updated_at = $6, problem = '', problem_at = NULL
@@ -453,6 +556,24 @@ func (q *Queries) SetConnectorTokens(ctx context.Context, arg SetConnectorTokens
 	return result.RowsAffected()
 }
 
+const setSharedConnectorGroups = `-- name: SetSharedConnectorGroups :execrows
+UPDATE connector_connections SET shared_groups = $1, updated_at = $2 WHERE connector_id = $3 AND subject = '' AND shared
+`
+
+type SetSharedConnectorGroupsParams struct {
+	SharedGroups string
+	UpdatedAt    dbtime.Time
+	ConnectorID  string
+}
+
+func (q *Queries) SetSharedConnectorGroups(ctx context.Context, arg SetSharedConnectorGroupsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setSharedConnectorGroups, arg.SharedGroups, arg.UpdatedAt, arg.ConnectorID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const sweepConnectorOAuthStates = `-- name: SweepConnectorOAuthStates :execrows
 DELETE FROM connector_oauth_states WHERE expires_at < $1
 `
@@ -466,7 +587,7 @@ func (q *Queries) SweepConnectorOAuthStates(ctx context.Context, expiresAt dbtim
 }
 
 const takeConnectorOAuthState = `-- name: TakeConnectorOAuthState :one
-DELETE FROM connector_oauth_states WHERE state_hash = $1 RETURNING state_hash, connector_id, connector_binding, person, verifier_sealed, redirect_uri, issuer, created_at, expires_at
+DELETE FROM connector_oauth_states WHERE state_hash = $1 RETURNING state_hash, connector_id, connector_binding, person, verifier_sealed, redirect_uri, issuer, created_at, expires_at, shared, shared_groups
 `
 
 // Single use: the row is gone once read. The caller checks person and expiry.
@@ -483,6 +604,8 @@ func (q *Queries) TakeConnectorOAuthState(ctx context.Context, stateHash []byte)
 		&i.Issuer,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.Shared,
+		&i.SharedGroups,
 	)
 	return i, err
 }
@@ -533,6 +656,61 @@ func (q *Queries) UpsertConnectorConnection(ctx context.Context, arg UpsertConne
 		arg.UpdatedAt,
 		arg.AccountTeam,
 		arg.AccountUser,
+	)
+	return err
+}
+
+const upsertSharedConnectorConnection = `-- name: UpsertSharedConnectorConnection :exec
+INSERT INTO connector_connections (id, connector_id, subject, connected_by, resource, access_sealed, refresh_sealed,
+    scopes, status, expires_at, refreshing_until, rev, created_at, updated_at, shared, shared_groups, credential, key_header)
+VALUES ($1, $2, '', $3, $4, $5, $6, $7, $8, $9, 0, $10, $11, $12, TRUE, $13, $14, $15)
+ON CONFLICT (connector_id, subject) DO UPDATE SET id = excluded.id, connected_by = excluded.connected_by,
+    resource = excluded.resource, access_sealed = excluded.access_sealed, refresh_sealed = excluded.refresh_sealed,
+    scopes = excluded.scopes, status = excluded.status, expires_at = excluded.expires_at, refreshing_until = 0,
+    rev = excluded.rev, created_at = excluded.created_at, updated_at = excluded.updated_at,
+    account_team = '', account_user = '', problem = '', problem_at = NULL, checked_at = 0,
+    shared = TRUE, shared_groups = excluded.shared_groups, credential = excluded.credential,
+    key_header = excluded.key_header, use_shared = FALSE
+`
+
+type UpsertSharedConnectorConnectionParams struct {
+	ID            string
+	ConnectorID   string
+	ConnectedBy   string
+	Resource      string
+	AccessSealed  []byte
+	RefreshSealed []byte
+	Scopes        string
+	Status        string
+	ExpiresAt     dbtime.NullTime
+	Rev           string
+	CreatedAt     dbtime.Time
+	UpdatedAt     dbtime.Time
+	SharedGroups  string
+	Credential    string
+	KeyHeader     string
+}
+
+// A connector's shared connection: the row with no person marked shared. A
+// new credential replaces the old one under a new id, clears what went
+// wrong before and records no vendor account: it is no person's.
+func (q *Queries) UpsertSharedConnectorConnection(ctx context.Context, arg UpsertSharedConnectorConnectionParams) error {
+	_, err := q.db.ExecContext(ctx, upsertSharedConnectorConnection,
+		arg.ID,
+		arg.ConnectorID,
+		arg.ConnectedBy,
+		arg.Resource,
+		arg.AccessSealed,
+		arg.RefreshSealed,
+		arg.Scopes,
+		arg.Status,
+		arg.ExpiresAt,
+		arg.Rev,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+		arg.SharedGroups,
+		arg.Credential,
+		arg.KeyHeader,
 	)
 	return err
 }

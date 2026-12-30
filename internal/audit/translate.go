@@ -124,7 +124,16 @@ var actions = map[string]mapping{
 	// Why the refresh failed and the person must connect again
 	// (vault.needsReauth). Tests there keep both lists the same.
 	"connector.refresh_failed": {outcome: "reason", outcomes: same("invalid_grant", "no_refresh_token", "client_rejected")},
-	"connector.update":         {},
+	// A connector's shared connection made or replaced, its groups changed,
+	// and removed (store.ConnectorConnections), with how revoking it went as
+	// for a disconnect; a person's choice of it for their calls.
+	"connector.share":        {},
+	"connector.share_groups": {},
+	"connector.unshare": {outcome: "revoke", outcomes: map[string]string{
+		"ok": "revoked", "failed": "revoke_failed", "none": "revoke_unsupported", "skipped": "revoke_skipped",
+	}},
+	"connector.update": {},
+	"connector.use":    {},
 
 	"device.approve": {},
 	"device.deny":    {},

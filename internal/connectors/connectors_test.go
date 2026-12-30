@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/nebari-dev/javo/internal/auth/token"
+	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/reasons"
 )
@@ -182,6 +183,81 @@ func TestMayUseConnectors(t *testing.T) {
 	} {
 		if got := c.caller.MayUseConnectors(); got != c.want {
 			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+// A shared connection's key is sent in a header the admin names, never one
+// that carries sign-in, names the host, or belongs to the connection or the
+// MCP protocol itself.
+func TestCheckKeyHeader(t *testing.T) {
+	for name, ok := range map[string]bool{
+		"": true, "X-Api-Key": true, "x-api-key": true, "Api-Token": true, "X-Service-Token2": true,
+		"Authorization": false, "authorization": false, "Proxy-Authorization": false, "Cookie": false,
+		"Host": false, "Connection": false, "Keep-Alive": false, "Transfer-Encoding": false, "Upgrade": false,
+		"TE": false, "Trailer": false, "Proxy-Connection": false, "Content-Length": false, "Content-Type": false,
+		"Accept": false, "Forwarded": false, "X-Forwarded-For": false, "X-Forwarded-Host": false, "X-Real-Ip": false,
+		"Mcp-Session-Id": false, "MCP-Protocol-Version": false, "Mcp-Method": false, "Origin": false,
+		"X Api Key": false, "X-Api-Key:": false, "X-Api-Key\r\nHost": false, "-X": false, strings.Repeat("a", 65): false,
+		"Sec-Fetch-Site": false, "Proxy-Anything": false,
+	} {
+		err := connectors.CheckKeyHeader(name)
+		if (err == nil) != ok {
+			t.Errorf("CheckKeyHeader(%q) = %v, want ok %v", name, err, ok)
+		}
+		var fe *connectors.FieldError
+		if err != nil && (!errors.As(err, &fe) || fe.Field != "header" || fe.Code != reasons.MsgConnectorKeyHeaderNotAllowed) {
+			t.Errorf("CheckKeyHeader(%q) = %v, want a field error on header", name, err)
+		}
+	}
+}
+
+// A key is one line of printable text: nothing that could end the header
+// it is sent in.
+func TestCheckKey(t *testing.T) {
+	for key, ok := range map[string]bool{
+		"sk-abc123": true, "Token abc": true, strings.Repeat("k", connectors.MaxKey): true,
+		"": false, " ": false, "abc\r\nHost: x": false, "abc\n": false, "tab\tkey": false, " lead": false, "trail ": false,
+		strings.Repeat("k", connectors.MaxKey+1): false, "kéy": false,
+	} {
+		err := connectors.CheckKey(key)
+		if (err == nil) != ok {
+			t.Errorf("CheckKey(%q) = %v, want ok %v", key, err, ok)
+		}
+		var fe *connectors.FieldError
+		if err != nil && (!errors.As(err, &fe) || fe.Field != "key" || fe.Code != reasons.MsgConnectorKeyInvalid) {
+			t.Errorf("CheckKey(%q) = %v, want a field error on key", key, err)
+		}
+	}
+}
+
+// Someone uses a shared connection only while they may use its connector
+// and are in one of the groups it is shared with. Admin rights add nothing.
+func TestMayUseShared(t *testing.T) {
+	conn := connectors.Connector{Enabled: true, AllowedGroups: []string{"/org/ds", "/org/ml"}}
+	bob := authz.Principal{ID: "bob-1", Groups: []string{"/org/ds"}}
+	carol := authz.Principal{ID: "carol-1", Groups: []string{"/org/ml"}}
+	member := []authz.Role{authz.RoleMember}
+	admin := []authz.Role{authz.RoleMember, authz.RolePlatformAdmin}
+	for _, tc := range []struct {
+		name   string
+		p      authz.Principal
+		roles  []authz.Role
+		conn   connectors.Connector
+		groups []string
+		want   bool
+	}{
+		{"in a shared group", bob, member, conn, []string{"/org/ds"}, true},
+		{"may use the connector, not in the shared groups", carol, member, conn, []string{"/org/ds"}, false},
+		{"an admin outside the shared groups", carol, admin, conn, []string{"/org/ds"}, false},
+		{"shared with everyone who may use the connector", carol, member, conn, []string{"*"}, true},
+		{"shared with nobody", bob, member, conn, nil, false},
+		{"in a shared group, not allowed the connector", bob, member, connectors.Connector{Enabled: true, AllowedGroups: []string{"/org/ml"}}, []string{"/org/ds"}, false},
+		{"a disabled connector", bob, member, connectors.Connector{AllowedGroups: []string{"/org/ds"}}, []string{"/org/ds"}, false},
+		{"nobody signed in", authz.Principal{Groups: []string{"/org/ds"}}, member, conn, []string{"/org/ds"}, false},
+	} {
+		if got := connectors.MayUseShared(tc.p, tc.roles, tc.conn, tc.groups); got != tc.want {
+			t.Errorf("%s: MayUseShared = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

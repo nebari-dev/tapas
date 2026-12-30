@@ -550,6 +550,12 @@ const (
 	MsgConnectorSettingsChanged MessageCode = "ConnectorSettingsChanged" // args: the connector's name, where to connect it
 	MsgConnectorUnavailable     MessageCode = "ConnectorUnavailable"     // arg: the connector's name
 	MsgConnectorCheckTooSoon    MessageCode = "ConnectorCheckTooSoon"
+	// A connector's shared connection: one account an admin connected for
+	// some groups (vault, the connector routes).
+	MsgConnectorKeyHeaderNotAllowed MessageCode = "ConnectorKeyHeaderNotAllowed"
+	MsgConnectorKeyInvalid          MessageCode = "ConnectorKeyInvalid"
+	MsgConnectorSharedNotFound      MessageCode = "ConnectorSharedNotFound"
+	MsgConnectorSharedNeedsOwn      MessageCode = "ConnectorSharedNeedsOwn"
 	// What an agent reads when a calendar listing that a Workspace policy
 	// refused was asked again in parts (broker, narrow.go), or could not be.
 	MsgConnectorEventsWithheld   MessageCode = "ConnectorEventsWithheld" // arg: the windows left out, "start to end; ..."
@@ -605,7 +611,8 @@ const (
 	MsgJobCallDeniedByOrgRuleNoReason MessageCode = "JobCallDeniedByOrgRuleNoReason"
 	MsgJobCallNeedsApprovalNoReason   MessageCode = "JobCallNeedsApprovalNoReason"
 	MsgJobCallConnectorChanged        MessageCode = "JobCallConnectorChanged"
-	MsgJobCallNotConnected            MessageCode = "JobCallNotConnected" // args: the tool, the connector's name, where to connect it
+	MsgJobCallConnectionChanged       MessageCode = "JobCallConnectionChanged" // arg: the tool, slug__tool
+	MsgJobCallNotConnected            MessageCode = "JobCallNotConnected"      // args: the tool, the connector's name, where to connect it
 	MsgJobCallSignInNeeded            MessageCode = "JobCallSignInNeeded"
 	MsgJobCallSettingsChanged         MessageCode = "JobCallSettingsChanged" // args: the tool, the connector's name, where to connect it
 	MsgJobCallUnavailable             MessageCode = "JobCallUnavailable"     // args: the tool, the connector's name
@@ -1219,6 +1226,10 @@ var messages = map[MessageCode]string{
 	MsgConnectorSettingsChanged:     "%s no longer accepts this connection: it was made with connector settings that have changed since. Connect it again at %s.",
 	MsgConnectorUnavailable:         "%s is not answering right now, so the call was not made. Try again in a few minutes.",
 	MsgConnectorCheckTooSoon:        "This connection was checked a moment ago. Try again in a minute.",
+	MsgConnectorKeyHeaderNotAllowed: "Name a header of up to 64 letters, digits and dashes, such as X-Api-Key, or leave it empty to send the key as a bearer token. Headers that carry sign-in, the host or the connection itself cannot be used.",
+	MsgConnectorKeyInvalid:          "Paste the key as one line of up to 4096 printable characters.",
+	MsgConnectorSharedNotFound:      "This connector has no shared connection. Connect an account or add a key first.",
+	MsgConnectorSharedNeedsOwn:      "You have no connection of your own to this connector, so your calls already use the shared one.",
 	MsgConnectorEventsWithheld:      "This list is incomplete. A Google Workspace policy restricts at least one event at each of these times, so they were left out: %s. Each is a short time around a restricted event. No events are shown for these times, and asking again will not show them. Tell the person the calendar is incomplete for those times.",
 	MsgConnectorEventsNotAsked:      "This list is incomplete. The range was asked for in parts and did not get to these times, because the call ran out of requests or the connector stopped answering: %s. No events are shown for these times. Ask again for each of them, one call at a time and a day or less per call, before you report on them.",
 	MsgConnectorRangeNotNarrowed:    "A Google Workspace policy restricts at least one event in this range. Restricted events can be left out only when the call gives startTime and no pageToken. Ask again that way to get the other events.",
@@ -1262,6 +1273,7 @@ var messages = map[MessageCode]string{
 	MsgJobCallDeniedByOrgRuleNoReason: "The call to %s was not made: the platform's policy does not allow it.",
 	MsgJobCallNeedsApprovalNoReason:   "The call to %s was not made: the platform's policy asks a person to approve it, and nobody is there to approve a job's call.",
 	MsgJobCallConnectorChanged:        "The call to %s was not made: its connector was changed after the job's calls were approved. Approve a new plan for the job to make its calls again.",
+	MsgJobCallConnectionChanged:       "The call to %s was not made: the job's calls were approved for one connection, and its owner's calls now use another (their own or the shared one). Approve a new plan for the job to make its calls again.",
 	MsgJobCallNotConnected:            "The call to %s was not made: the owner has not connected %s, or it needs connecting again. Connect it at %s.",
 	MsgJobCallSignInNeeded:            "The call to %s was not made: the job's owner has not signed in for too long. Sign in, then run the job again.",
 	MsgJobCallSettingsChanged:         "The call to %s was not made: the owner's connection to %s was made with connector settings that have changed since. Connect it again at %s.",
