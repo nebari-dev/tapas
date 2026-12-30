@@ -554,3 +554,28 @@ func TestWhoDisconnectsAgainIsToldAgain(t *testing.T) {
 		}
 	}
 }
+
+// That Slack holds events back is logged, once a minute at most. Not
+// parallel: it swaps the process's logger.
+func TestARateLimitIsLoggedOnceAMinute(t *testing.T) {
+	f := inChannel(t)
+	var logs bytes.Buffer
+	old := slog.Default()
+	defer slog.SetDefault(old)
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	limited := `{"token":"verification-1","type":"app_rate_limited","team_id":"T0001","minute_rate_limited":1700000000,"api_app_id":"A0001"}`
+	for i, want := range []int{1, 1, 2} {
+		if i == 2 {
+			f.now = f.now.Add(time.Minute + time.Second)
+		}
+		if w := f.deliver(limited, nil); w.Code != http.StatusOK {
+			t.Errorf("answered %d", w.Code)
+		}
+		if got := logs.String(); strings.Count(got, "slack.rate_limited") != want || strings.Contains(got, "verification-1") {
+			t.Errorf("after %d: logged %q", i+1, got)
+		}
+	}
+	if posts, ran := f.got(); len(posts) != 0 || len(ran) != 0 {
+		t.Errorf("posted %+v, ran %+v", posts, ran)
+	}
+}

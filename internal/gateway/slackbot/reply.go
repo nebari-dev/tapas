@@ -17,11 +17,8 @@ import (
 // Slack delivers every message of the channels the app is in
 // (message.channels, message.groups). Whether one is for the app is looked
 // up at most maxLookups at a time, so that a busy channel leaves the database
-// to the rest. That a lookup failed is logged once a lookupLogEvery.
-const (
-	maxLookups     = 4
-	lookupLogEvery = time.Minute
-)
+// to the rest. That a lookup failed is logged seldom.
+const maxLookups = 4
 
 // noteAfter is Config.NoteAfter by default.
 const noteAfter = 3 * time.Second
@@ -29,8 +26,18 @@ const noteAfter = 3 * time.Second
 // replies bounds the lookups.
 type replies struct {
 	slots chan struct{}
-	// logged is when a failed lookup was last logged, in Unix nanoseconds.
-	logged atomic.Int64
+	// logged is when a failed lookup was last logged.
+	logged seldom
+}
+
+// seldom lets what may happen with every event be logged once a minute at
+// most: it is when that was last, in Unix nanoseconds.
+type seldom struct{ last atomic.Int64 }
+
+// due reports whether it may be logged at now, and has it as logged then.
+func (s *seldom) due(now time.Time) bool {
+	at, last := now.UnixNano(), s.last.Load()
+	return (last == 0 || at-last > int64(time.Minute)) && s.last.CompareAndSwap(last, at)
 }
 
 // names is a message that names someone, a group or everyone, in Slack's
@@ -64,11 +71,8 @@ func (h *Handler) addressed(ctx context.Context, m Message, user string) (bool, 
 	t := h.at(m, user)
 	if m.unnamed {
 		known, err := h.lookUp(ctx, t)
-		if err != nil {
-			now := time.Now().UnixNano()
-			if last := h.replies.logged.Load(); now-last > int64(lookupLogEvery) && h.replies.logged.CompareAndSwap(last, now) {
-				slog.Error("slack.thread_lookup", "err", err)
-			}
+		if err != nil && h.replies.logged.due(h.c.Now()) {
+			slog.Error("slack.thread_lookup", "err", err)
 		}
 		if err != nil || !known {
 			return false, err

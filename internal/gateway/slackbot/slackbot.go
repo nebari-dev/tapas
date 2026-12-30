@@ -172,6 +172,8 @@ type Handler struct {
 	wg      sync.WaitGroup
 	line    line
 	replies replies
+	// limited is when it was last logged that Slack holds events back.
+	limited seldom
 	// notes is how many notes are kept up to date now (follow).
 	notes atomic.Int64
 	// working ends, by stop, when the gateway stops: the work under way is
@@ -274,6 +276,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, env.Challenge)
 		return
+	}
+	if env.Type == "app_rate_limited" && h.limited.due(h.c.Now()) {
+		// Slack says so every minute while it holds events back.
+		slog.Warn("slack.rate_limited")
 	}
 	m, ok := h.message(env)
 	if !ok {

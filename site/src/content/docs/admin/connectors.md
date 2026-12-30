@@ -156,6 +156,8 @@ kubectl -n <namespace> logs deploy/javo-gateway | grep slack.secrets_missing   #
 
 Every request to `/slack/events` and `/slack/interactions` must carry Slack's signature made with the signing secret within the last five minutes, or it is refused before it is read. Each event is taken once, also when Slack retries it. Off, both addresses answer 404.
 
+After a long outage, Slack may have switched the app's events off, and then no message arrives though everything here runs: it does so when more than 95% of its deliveries fail within an hour, for apps that get 1,000 or more events an hour, and emails the app's creator and owner. To turn them on again, open [api.slack.com/apps](https://api.slack.com/apps), select the app, open **Event Subscriptions** and follow the prompts. When Slack holds events back because there are too many, the gateway logs `slack.rate_limited`, once a minute at most.
+
 ## What is recorded
 
 Every call through a connector, every proposed write, every approved one and every one made without asking (`at_once` in its detail) adds a row to the audit log with the person, the agent, the connector, the tool and the outcome. Never the values sent, the answer or a token.
