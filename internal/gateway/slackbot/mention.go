@@ -145,10 +145,12 @@ func (h *Handler) tellUsed(ctx context.Context, m Message) {
 	if m.at.Notice == "" || len(m.at.Used) == 0 {
 		return
 	}
-	last := len(m.at.Used) - 1
-	list := m.at.Used[last]
+	// By name: the order of use would tell more of the answer.
+	used := slices.Sorted(slices.Values(m.at.Used))
+	last := len(used) - 1
+	list := used[last]
 	if last > 0 {
-		list = strings.Join(m.at.Used[:last], ", ") + " and " + list
+		list = strings.Join(used[:last], ", ") + " and " + list
 	}
 	// The answer does not wait for it, nor does it end with the answer.
 	h.wg.Go(func() {

@@ -161,9 +161,10 @@ func TestTheChannelIsToldWhatTheAnswerTook(t *testing.T) {
 	}{
 		"a connector":      {[]chat.Use{wiki, wiki}, "needs " + named + " access"},
 		"two":              {[]chat.Use{calendar, wiki, calendar}, "needs Google Calendar and " + named + " access"},
+		"in another order": {[]chat.Use{wiki, calendar}, "needs Google Calendar and " + named + " access"},
 		"files":            {[]chat.Use{files}, "needs file access"},
 		"apps":             {[]chat.Use{apps}, "needs app access"},
-		"more than three":  {[]chat.Use{calendar, files, apps, wiki}, "needs Google Calendar, file and app access"},
+		"more than three":  {[]chat.Use{calendar, files, apps, wiki}, "needs Google Calendar, app and file access"},
 		"some not to name": {[]chat.Use{{Connector: "her_salary_is_10"}, {Connector: "gmail"}, {Connector: "payroll"}, files}, "needs file access"},
 		"nothing to name":  {[]chat.Use{{Connector: "payroll"}}, ""},
 		"nothing private":  {nil, ""},

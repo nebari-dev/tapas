@@ -213,6 +213,7 @@ func TestAReplyTellsThePrivateThingsUsed(t *testing.T) {
 		"another home":         {"read", "/home/user2/x", "available", nil},
 		"the agent's own":      {"read", "/home/user/.pi/agent/models.json", "available", nil},
 		"sent with a question": {"read", "chat-uploads/c1/plan.txt", "available", nil},
+		"the home itself":      {"ls", "/home/user", "available", nil},
 		"a file it makes":      {"write", "/home/user/out.md", "available", nil},
 		"a command":            {"bash", "", "available", nil},
 	} {
@@ -234,6 +235,16 @@ func TestAReplyTellsThePrivateThingsUsed(t *testing.T) {
 				t.Errorf("read later told %+v, want %+v", later, tc.want)
 			}
 		})
+	}
+	// What it made itself is not the person's, by whatever path it is opened.
+	var made []Use
+	_, _ = collect(strings.NewReader(sse(
+		`{"type":"tool-input-available","toolCallId":"c1","toolName":"write","input":{"path":"~/out/plot.svg"}}`,
+		`{"type":"tool-output-available","toolCallId":"c1"}`,
+		`{"type":"tool-input-available","toolCallId":"c2","toolName":"read","input":{"path":"/home/user/out/plot.svg"}}`,
+		`{"type":"tool-output-available","toolCallId":"c2"}`, "[DONE]")), Watch{Uses: func(u Use) { made = append(made, u) }})
+	if made != nil {
+		t.Errorf("a file it made told %+v", made)
 	}
 	var waiting []Use
 	_, _ = collect(strings.NewReader(sse(

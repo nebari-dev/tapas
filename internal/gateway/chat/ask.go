@@ -263,8 +263,9 @@ var AppTools = []string{
 var fileTools = []string{"read", "edit", "grep", "find", "ls"}
 
 // useOf is what private thing a call of tool with input goes to; false when
-// it is none, or not known.
-func useOf(tool string, input json.RawMessage) (Use, bool) {
+// it is none, or not known. made has the files the agent wrote in this reply,
+// which are not the person's, and gets one more when tool writes it.
+func useOf(tool string, input json.RawMessage, made map[string]bool) (Use, bool) {
 	if p := connectorTool.FindStringSubmatch(tool); p != nil {
 		return Use{Connector: p[1]}, true
 	}
@@ -272,17 +273,30 @@ func useOf(tool string, input json.RawMessage) (Use, bool) {
 		return Use{Own: UsesApps}, slices.Contains(AppTools, own)
 	}
 	var in struct{ Path string }
-	return Use{Own: UsesFiles}, slices.Contains(fileTools, tool) && json.Unmarshal(input, &in) == nil && theirs(in.Path)
+	if json.Unmarshal(input, &in) != nil {
+		return Use{}, false
+	}
+	p := whole(in.Path)
+	if tool == "write" {
+		made[p] = true
+	}
+	return Use{Own: UsesFiles}, slices.Contains(fileTools, tool) && !made[p] && theirs(p)
 }
 
-// theirs reports whether p, a path pi was given, is the person's own in their
-// home: not of a program's folder, nor a file that came with a question.
-func theirs(p string) bool {
+// whole is p, a path pi was given, from the root.
+func whole(p string) string {
 	if p = strings.TrimPrefix(p, "~/"); !path.IsAbs(p) {
 		p = path.Join(podstorage.HomeDir, p)
 	}
-	p, ok := strings.CutPrefix(path.Clean(p)+"/", podstorage.HomeDir+"/")
-	return ok && !strings.HasPrefix(p, ".") && !strings.Contains(p, "/.") && !strings.HasPrefix(p, chatbridge.UploadsDir+"/")
+	return path.Clean(p)
+}
+
+// theirs reports whether p, a whole path, is the person's own in their home:
+// not the home itself, nor of a program's folder, nor a file that came with a
+// question.
+func theirs(p string) bool {
+	p, ok := strings.CutPrefix(p+"/", podstorage.HomeDir+"/")
+	return ok && p != "" && !strings.HasPrefix(p, ".") && !strings.Contains(p, "/.") && !strings.HasPrefix(p, chatbridge.UploadsDir+"/")
 }
 
 // collect reads a reply's stream from r to its end.
@@ -315,7 +329,7 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 	// used is set once a tool gave the model something.
 	used := false
 	running := map[string]bool{}
-	uses := map[string]Use{}
+	uses, made := map[string]Use{}, map[string]bool{}
 	questions := map[string]*Asked{}
 	files := map[string][]string{}
 	posts := map[string]Post{}
@@ -400,7 +414,7 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 				}
 				running[c.ToolCallID] = true
 			}
-			if u, ok := useOf(c.ToolName, c.Input); ok {
+			if u, ok := useOf(c.ToolName, c.Input, made); ok {
 				uses[c.ToolCallID] = u
 			}
 			step(Step{Doing: c.Title})
