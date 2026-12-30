@@ -53,4 +53,5 @@ jobs:
             -L ui/pnpm-lock.yaml \
             -L ui/tools/gen-api/pnpm-lock.yaml \
             -L site/pnpm-lock.yaml \
-            -L pod/files/envs/agents/package-lock.json
+            -L pod/files/envs/agents/package-lock.json \
+            -L pod/files/envs/jobs-render/package-lock.json

@@ -31,11 +31,15 @@ func (r *Reconciler) agentMark(tpl *model.Template, agent agentModel, frames boo
 	if tpl.Spec.Kind != chatKind && tpl.Spec.Kind != model.KindChannel {
 		return ""
 	}
-	b, _ := json.Marshal([]any{
+	setup := []any{
 		r.RunnerImage.Ref, string(apiGuide), string(framesGuide),
 		agent.mode, agent.model, agent.baseURL, agent.more, agent.images,
 		r.MCP, r.AppTools, frames,
-	})
+	}
+	if len(r.Skills) > 0 {
+		setup = append(setup, r.Skills)
+	}
+	b, _ := json.Marshal(setup)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:8])
 }

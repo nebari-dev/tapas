@@ -160,6 +160,24 @@ Transitive check: every Python package of every lockfile (262, conda and PyPI) w
 - tornado 6.6 from PyPI (tag v6.6.0 by Ben Darnell, the maintainer, released 2026-10-21; wheels only, sha256 in the lock). 6.5.10, the newest on conda-forge, has GHSA-pcg2-g6cj-q92c, GHSA-r4j5-9xpp-3985 and GHSA-pw9p-v7r6-gx4p (fixed in 6.6; tornado-feedstock pull request 88 is open). A PyPI package cannot replace a conda one, so in the bokeh, panel, streamlit, voila, jupyterlab, jobs-python, jobs-r and jobs-julia environments the packages that need tornado (bokeh, panel, streamlit, voila, ipywidgets, ipykernel, jupyterlab, papermill, nbconvert, jupyter_client) come from PyPI too, at the same versions; numpy, pandas, pillow and the native libraries stay on conda-forge. Each lockfile has one tornado, 6.6. Move them back once conda-forge has 6.6.
 - gradio 6.30.0 from PyPI (wheel published 2026-10-08 with its GitHub release) with its `pillow<13` bound overridden (`[pypi-options.dependency-overrides]`) to conda-forge's pillow 13.0.0 (OSV `{}`; every 12.x has the advisories fixed in 13.0.0), the override the earlier image made with `pip --no-deps`. ffmpeg is conda-forge's 9.0.2 LGPL build (2026-09-19) instead of the 5.1.0 pydub pulled in; its codec libraries: aom 3.14.1, libvpx 1.17.0, openh264 2.6.0, svt-av1 4.2.0, lame 4.0, libopus 1.6.1, libvorbis 1.3.7, libass 0.17.5 (no gnutls, x264 or x265). No OSV ecosystem covers them.
 
+### Drawing and video: the `jobs-render` environment
+
+Checked 2026-12-30. `pod/files/envs/jobs-render`, locked for linux-64 (249 packages, 418 MB) and linux-aarch64 (239 packages, 370 MB) with `exclude-newer` 2026-12-16; about 2.6 GB in a home with pixi's cache. OSV, every package of the lock (252 names and versions, conda and PyPI) as PyPI: none. OSV has no conda ecosystem, so C libraries (ffmpeg, the Chromium libraries) are not covered by it. npm: `playwright-core` `{}`; the lockfile is in `vulns.yml`.
+
+| Item | Pin | Checks |
+|---|---|---|
+| playwright-core (npm) | 1.66.0, `package-lock.json`, `npm ci --ignore-scripts` | Apache-2.0. Published 2026-12-10 (20 days) with provenance, Microsoft's maintainers; no dependencies and no install scripts. |
+| Chromium headless shell | 160.0.8195.19, the version `browsers.json` of playwright-core 1.66.0 names, from Google's Chrome for Testing (`storage.googleapis.com/chrome-for-testing-public`): linux64 sha256 `0809928b7d89fff5fbb0f135afd93b950be8d4260631eda83f9ab7bda23e5e2b` (137.5 MB), linux-arm64 `ed459b696ed0f854e19facbd7f231b2282f1d707fe0c48d153e8ba4e872c846b` (134.4 MB) | Its notices are in `LICENSE.headless_shell`. Google publishes no checksum: these are of the files fetched that day, the same as Playwright's own CDN gives. Bump it with playwright-core, for its security fixes. |
+| pocket-tts (PyPI wheel) | 4.0.1 | MIT, Kyutai. OSV `{}`. Published 2026-10-21; owners gabrieldemarmiesse and rfbr. 4.0.2 was 2 days old. |
+| Pocket TTS English model | `kyutai/pocket-tts-without-voice-cloning` at `a7056f505a4a8ca72d8b5fb1440071d6f1a35739`: `model.safetensors` sha256 `4c56cbd171c63e8a26ea61f5d48b8a0cd8f3c51f4652c0ab9a19bfcced8c931d` (219 MB); `tokenizer.json` at `00eac05ed3d16bdc3f6b5d598874019c34a89214`, sha256 `f498428e1eafee50492f7be13dc9bfafcfc12e508cd0eb1b01c92ecd5d8c6687` | CC BY 4.0, not gated. Safetensors: data only, no code. The build that cannot clone a voice. Its terms forbid impersonation and deception. |
+| Voice `jane` | same repository and revision, `jane.safetensors` sha256 `f802b7b0ce91578dc5448e1cdf4827695e64a34cc6b2f95989dc335082522887` (7.3 MB) | From speaker p339 of the VCTK corpus, CC BY 4.0. |
+| pytorch | 2.15.0, conda-forge `cpu_generic` build | BSD-3. OSV torch `{}`. The generic build (OpenBLAS) is 113 MB smaller to fetch than the MKL one. |
+| tokenizers | 0.23.3 | Held back: pocket-tts 4.0.1 cannot load its tokenizer with 1.0.0. OSV `{}`. |
+| ffmpeg | 9.0.2, the `lgpl` build | As in the agents environment. Writes H.264 with OpenH264 (BSD-2, built by conda-forge) and AAC with ffmpeg's own encoder. |
+| Fira Sans | three woff2 files in `pod/files/skills/demo-video/kit/fonts` | SIL OFL 1.1, `OFL.txt` beside them. |
+
+The demo-video skill is adapted from the stage-show-demo skill (MIT, by a maintainer of this project); its licence and copyright line are in `pod/files/skills/demo-video/kit/LICENSE`.
+
 ### Bundled environments on macOS (osx-arm64)
 
 Checked 2026-11-13. Apps can run as processes of a person's own machine (internal/executor/process), so 18 of the 20 environments in `pod/files/envs` name `osx-arm64` beside `linux-64` and `linux-aarch64` and are locked for it. Relocked with pixi 0.73.0 (`pixi lock` after adding the platform), under each manifest's unchanged `exclude-newer`.

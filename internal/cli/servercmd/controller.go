@@ -165,6 +165,7 @@ func (o *controllerOptions) appReconciler(common *commonFlags, platform config.P
 		Frames:    wiring.FramesOn(platform),
 		MCP:       platform.MCP.Enabled,
 		AppTools:  platform.AI.Agent.AppTools,
+		Skills:    platform.AI.Agent.Skills,
 		Agent:     aisettings.AgentModelsOf(db, platform.AI),
 		Access:    wiring.JobAccess(db.People(store.IDRange{}), platform.Roles),
 		// Checked again at each pod build, so a tightened list stops
