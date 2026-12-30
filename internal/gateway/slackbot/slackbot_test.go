@@ -413,7 +413,9 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 		}
 		if body, ok := f.downloads[r.URL.Path]; ok {
 			f.fetched = append(f.fetched, r.URL.Path+" "+r.Header.Get("Authorization"))
+			slow := f.slow[r.URL.Path]
 			f.mu.Unlock()
+			time.Sleep(slow)
 			if r.URL.Path == f.cut {
 				w.Header().Set("Content-Length", strconv.Itoa(len(body)+1))
 			}

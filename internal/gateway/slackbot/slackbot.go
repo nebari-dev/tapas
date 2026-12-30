@@ -158,6 +158,10 @@ type Config struct {
 	// TranscriptWait is how long Slack's transcript of a file is waited
 	// for while Slack makes it; zero is a minute.
 	TranscriptWait time.Duration
+	// FilesFor is how long the files of earlier messages may take of one
+	// message, and SlowFile how long one may take to fail before it is left
+	// alone for a while; zero is 5 minutes and 10 seconds.
+	FilesFor, SlowFile time.Duration
 	// RetryWait is the first wait before a call to Slack that failed for
 	// a while is tried again, doubled each time; zero is a second.
 	RetryWait time.Duration
@@ -203,6 +207,12 @@ func New(c Config) *Handler {
 	}
 	if c.TranscriptWait == 0 {
 		c.TranscriptWait = transcriptWait
+	}
+	if c.FilesFor == 0 {
+		c.FilesFor = filesFor
+	}
+	if c.SlowFile == 0 {
+		c.SlowFile = slowFile
 	}
 	if c.RetryWait == 0 {
 		c.RetryWait = time.Second

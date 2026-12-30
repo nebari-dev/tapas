@@ -39,7 +39,8 @@ const earlier = "\n\nFiles of earlier messages here that were not saved then, tr
 
 // A file that was too large is tried again with each later message there,
 // whatever that says, until it is saved: the agent then has it as from the
-// first message. The person is told once.
+// first message. The person is told once, and so is the agent that it is too
+// large.
 func TestAFileNotSavedIsTriedAgainWithTheNextMessages(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
@@ -47,7 +48,7 @@ func TestAFileNotSavedIsTriedAgainWithTheNextMessages(t *testing.T) {
 	f.withFile("F0001", "big.png", strings.Repeat("x", 2000))
 	f.deliver(share("what is in it?", "F0001"), nil)
 	f.deliver(later("1", "hello"), nil)
-	if q := f.questionAt(1); q.Text != "hello"+earlier+`- "big.png", sent by me with an earlier message: not saved. The file is larger than 1 KiB, the most one upload may be.` || len(q.Files) != 0 || len(f.fetched) != 0 {
+	if q := f.questionAt(1); q.Text != "hello" || len(q.Files) != 0 || len(f.fetched) != 0 {
 		t.Errorf("still too large: %+v, fetched %q", q, f.fetched)
 	}
 	f.uploadLimit = 0
@@ -260,5 +261,97 @@ func TestAFileIsTriedAgainOnlyThereAndForAWeek(t *testing.T) {
 	f.deliver(later("3", "hello"), nil)
 	if len(f.uploads) != 0 {
 		t.Errorf("saved %q", f.uploads)
+	}
+}
+
+// A file first not handed over and then too large is said to be so once.
+func TestATooLargeFileIsSaidOnce(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.withFile("F0001", "a.txt", "text")
+	f.failing["/dl/F0001"] = 100
+	f.deliver(share("read it", "F0001"), nil)
+	f.uploadLimit = 1
+	f.deliver(later("1", "hello"), nil)
+	f.deliver(later("2", "hello"), nil)
+	if one, two := f.questionAt(1), f.questionAt(2); one.Text != "hello"+earlier+`- "a.txt", sent by me with an earlier message: not saved. The file is larger than 1 KiB, the most one upload may be.` || two.Text != "hello" {
+		t.Errorf("asked %q, then %q", one.Text, two.Text)
+	}
+}
+
+// slowly has the fake Slack take d for each download from now on.
+func (f *fixture) slowly(d time.Duration, ids ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.slow = map[string]time.Duration{}
+	for _, id := range ids {
+		f.slow["/dl/"+id] = d
+	}
+}
+
+// A download that hangs keeps no message from its answer: it is given up in
+// time, and then left alone, longer each time, so that the messages between
+// do not wait. Another file is not held up by it for good.
+func TestAFileThatHangsHoldsUpNoMessage(t *testing.T) {
+	t.Parallel()
+	const hangs = 2 * time.Second
+	f := newFixture(t, func(c *slackbot.Config) { c.FilesFor = 300 * time.Millisecond })
+	f.withFile("F0001", "a.txt", "text")
+	f.withFile("F0002", "b.txt", "text")
+	f.uploadLimit = 1
+	f.deliver(share("read them", "F0001", "F0002"), nil)
+	f.uploadLimit = 0
+	f.slowly(hangs, "F0001")
+	line := earlier + `- "a.txt", sent by me with an earlier message: not saved. It did not arrive in time. It is not tried again for `
+	for i, want := range []struct {
+		after time.Duration
+		said  string
+		saved int
+	}{
+		{0, line + "10 minutes.", 0},
+		{0, "", 0},
+		{9 * time.Minute, "", 0},
+		{2 * time.Minute, line + "20 minutes.", 0},
+		{12 * time.Minute, earlier + `- "b.txt", sent by me with an earlier message: chat-uploads/` + f.ids[0] + "/b.txt", 1},
+		{5 * time.Minute, "", 1},
+		{5 * time.Minute, line + "40 minutes.", 1},
+	} {
+		f.now = f.now.Add(want.after)
+		n := strconv.Itoa(i + 1)
+		began := time.Now()
+		f.deliver(later(n, "what is 2+2?"), nil)
+		if q := f.questionAt(i + 1); q.Text != "what is 2+2?"+want.said || len(f.uploads) != want.saved || time.Since(began) >= hangs {
+			t.Errorf("message %s after %s: asked %q, saved %d", n, time.Since(began), q.Text, len(f.uploads))
+		}
+	}
+	if got := f.count("Done."); got != 8 {
+		t.Errorf("answered %d", got)
+	}
+	f.slowly(0)
+	f.now = f.now.Add(41 * time.Minute)
+	f.deliver(later("8", "and now?"), nil)
+	if q := f.questionAt(8); len(q.Files) != 1 || len(f.uploads) != 2 {
+		t.Errorf("then %+v", q)
+	}
+}
+
+// One that took long to fail with its own message is left alone at first
+// too, and both are told.
+func TestAFileThatWasSlowToFailWaits(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, func(c *slackbot.Config) { c.SlowFile = time.Nanosecond })
+	f.withFile("F0001", "a.txt", "text")
+	f.failing["/dl/F0001"] = 100
+	f.deliver(share("read it", "F0001"), nil)
+	const why = "not hand it over. It is not tried again for 10 minutes."
+	if !strings.HasSuffix(f.questionAt(0).Text, why) || f.count("I could not use a.txt: Slack did "+why) != 1 {
+		t.Errorf("asked %q", f.questionAt(0).Text)
+	}
+	f.failing = map[string]int{}
+	f.deliver(later("1", "hello"), nil)
+	f.now = f.now.Add(11 * time.Minute)
+	f.deliver(later("2", "hello"), nil)
+	if one, two := f.questionAt(1), f.questionAt(2); one.Text != "hello" || len(two.Files) != 1 {
+		t.Errorf("asked %q, then %q", one.Text, two.Text)
 	}
 }

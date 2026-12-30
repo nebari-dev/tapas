@@ -11,32 +11,6 @@ import (
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 )
 
-const addSlackFile = `-- name: AddSlackFile :exec
-INSERT INTO slack_files (conversation, file, person, channel, sharer, expires_at) VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (conversation, file) DO NOTHING
-`
-
-type AddSlackFileParams struct {
-	Conversation string
-	File         string
-	Person       string
-	Channel      string
-	Sharer       string
-	ExpiresAt    dbtime.Time
-}
-
-func (q *Queries) AddSlackFile(ctx context.Context, arg AddSlackFileParams) error {
-	_, err := q.db.ExecContext(ctx, addSlackFile,
-		arg.Conversation,
-		arg.File,
-		arg.Person,
-		arg.Channel,
-		arg.Sharer,
-		arg.ExpiresAt,
-	)
-	return err
-}
-
 const deleteSlackFile = `-- name: DeleteSlackFile :exec
 DELETE FROM slack_files WHERE conversation = $1 AND file = $2 AND person = $3
 `
@@ -76,7 +50,7 @@ func (q *Queries) DeleteSlackFilesOf(ctx context.Context, person string) error {
 }
 
 const listSlackFiles = `-- name: ListSlackFiles :many
-SELECT conversation, file, person, channel, sharer, expires_at FROM slack_files WHERE conversation = $1 AND person = $2 AND expires_at >= $3 ORDER BY expires_at, file
+SELECT conversation, file, person, channel, sharer, expires_at, next_at, slow, too_large FROM slack_files WHERE conversation = $1 AND person = $2 AND expires_at >= $3 ORDER BY expires_at, file
 `
 
 type ListSlackFilesParams struct {
@@ -101,6 +75,9 @@ func (q *Queries) ListSlackFiles(ctx context.Context, arg ListSlackFilesParams) 
 			&i.Channel,
 			&i.Sharer,
 			&i.ExpiresAt,
+			&i.NextAt,
+			&i.Slow,
+			&i.TooLarge,
 		); err != nil {
 			return nil, err
 		}
@@ -113,6 +90,38 @@ func (q *Queries) ListSlackFiles(ctx context.Context, arg ListSlackFilesParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const putSlackFile = `-- name: PutSlackFile :exec
+INSERT INTO slack_files (conversation, file, person, channel, sharer, expires_at, next_at, slow, too_large) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (conversation, file) DO UPDATE SET next_at = excluded.next_at, slow = excluded.slow, too_large = excluded.too_large
+`
+
+type PutSlackFileParams struct {
+	Conversation string
+	File         string
+	Person       string
+	Channel      string
+	Sharer       string
+	ExpiresAt    dbtime.Time
+	NextAt       dbtime.Time
+	Slow         int64
+	TooLarge     bool
+}
+
+func (q *Queries) PutSlackFile(ctx context.Context, arg PutSlackFileParams) error {
+	_, err := q.db.ExecContext(ctx, putSlackFile,
+		arg.Conversation,
+		arg.File,
+		arg.Person,
+		arg.Channel,
+		arg.Sharer,
+		arg.ExpiresAt,
+		arg.NextAt,
+		arg.Slow,
+		arg.TooLarge,
+	)
+	return err
 }
 
 const sweepSlackFiles = `-- name: SweepSlackFiles :exec

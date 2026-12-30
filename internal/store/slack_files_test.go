@@ -19,7 +19,7 @@ func TestSlackFiles(t *testing.T) {
 	const kept = 24 * time.Hour
 	keep := func(person, conversation, file string, at time.Time) {
 		t.Helper()
-		if err := x.Keep(ctx, store.SlackFile{Conversation: conversation, File: file, Person: person, Channel: "C1", Sharer: "U3"}, at, at.Add(kept)); err != nil {
+		if err := x.Keep(ctx, store.SlackFile{Conversation: conversation, File: file, Person: person, Channel: "C1", Sharer: "U3", Expires: at.Add(kept)}, at); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -57,14 +57,20 @@ func TestSlackFiles(t *testing.T) {
 	if got := in("alice", "a1", now); !slices.Equal(got, []string{"F2"}) {
 		t.Errorf("after one was saved: %q", got)
 	}
+	// Kept again, it has how the last try went, and its time stays.
+	next := now.Add(time.Hour).Truncate(time.Millisecond).UTC()
+	if err := x.Keep(ctx, store.SlackFile{Conversation: "a1", File: "F2", Person: "alice", Channel: "C1", Sharer: "U3", Expires: now.Add(9 * kept), Next: next, Slow: 2, TooLarge: true}, now); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := x.In(ctx, "alice", "a1", now); err != nil || len(got) != 1 || !got[0].Next.Equal(next) || got[0].Slow != 2 || !got[0].TooLarge || got[0].Expires.After(now.Add(kept)) {
+		t.Errorf("kept again: %+v, %v", got, err)
+	}
 	for i := range 15 {
 		keep("alice", "a3", fmt.Sprintf("F1%02d", i), now)
 	}
+	keep("alice", "a3", "F100", now) // one of them, kept again
 	if got := in("alice", "a3", now); len(got) != store.SlackFilesMost {
 		t.Errorf("kept %d in one conversation", len(got))
-	}
-	if got := in("alice", "a1", now.Add(kept+2*time.Second)); got != nil {
-		t.Errorf("too old: %q", got)
 	}
 	if err := x.DeleteIn(ctx, "alice", "a3"); err != nil {
 		t.Fatal(err)
@@ -78,8 +84,11 @@ func TestSlackFiles(t *testing.T) {
 	if a, b := in("alice", "a2", now), in("bob", "b1", now); a != nil || len(b) != 1 {
 		t.Errorf("person removed: %q, another's %q", a, b)
 	}
-	// Keeping one forgets those too old for good.
-	keep("alice", "a1", "F9", now.Add(kept+2*time.Second))
+	// One is over after its time, and reading any deletes all that are.
+	if got := in("bob", "b1", now.Add(kept)); len(got) != 1 {
+		t.Errorf("gone too soon: %q", got)
+	}
+	in("alice", "a1", now.Add(kept+2*time.Second))
 	if got := in("bob", "b1", now); got != nil {
 		t.Errorf("not swept: %q", got)
 	}

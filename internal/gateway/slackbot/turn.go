@@ -264,7 +264,8 @@ func (h *Handler) question(ctx, pctx context.Context, m Message, id string, doin
 	if err != nil {
 		return chat.Question{Text: text + asked}, nil
 	}
-	list = append(list, h.earlier(ctx, keys.token, m, id, list)...)
+	until := time.Now().Add(h.c.FilesFor)
+	list = append(list, h.earlier(ctx, m, id, list)...)
 	if len(list) == 0 {
 		return chat.Question{Text: text + asked}, nil
 	}
@@ -274,7 +275,7 @@ func (h *Handler) question(ctx, pctx context.Context, m Message, id string, doin
 	// thread.
 	room := min(maxThread, chatbridge.MaxMessage-utf8.RuneCountInString(text+asked)-min(len(list), maxFiles)*fileRoom-utf8.RuneCountInString(filesIntro+earlierIntro))
 	doing.waitsOn(gettingFiles)
-	a := h.attach(ctx, pctx, keys.token, id, list, room, doing)
+	a := h.attach(ctx, pctx, keys.token, id, list, room, until, doing)
 	h.remember(ctx, m, id, a)
 	if len(a.heard) > 0 {
 		h.reply(ctx, m, strings.Join(a.heard, "\n"))

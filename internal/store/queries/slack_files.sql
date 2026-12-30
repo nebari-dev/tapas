@@ -1,6 +1,6 @@
--- name: AddSlackFile :exec
-INSERT INTO slack_files (conversation, file, person, channel, sharer, expires_at) VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (conversation, file) DO NOTHING;
+-- name: PutSlackFile :exec
+INSERT INTO slack_files (conversation, file, person, channel, sharer, expires_at, next_at, slow, too_large) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (conversation, file) DO UPDATE SET next_at = excluded.next_at, slow = excluded.slow, too_large = excluded.too_large;
 
 -- name: ListSlackFiles :many
 SELECT * FROM slack_files WHERE conversation = $1 AND person = $2 AND expires_at >= $3 ORDER BY expires_at, file;

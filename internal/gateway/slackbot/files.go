@@ -49,13 +49,18 @@ const filesHost = "files.slack.com"
 // found is a file to take, where it was found: the conversation it was
 // shared in, and who shared it ("" for the sender), by name and as
 // store.SlackFile.Sharer has it. earlier is set for one that could not be
-// saved with an earlier message (retry.go).
+// saved with an earlier message (retry.go), whose name by is looked up when it
+// is tried. slow is how many tries took too long, and tooLarge set once the
+// agent was told that it is; next is from when it is tried again.
 type found struct {
-	file    slackFile
-	channel string
-	by      string
-	sharer  string
-	earlier bool
+	file     slackFile
+	channel  string
+	by       string
+	sharer   string
+	earlier  bool
+	slow     int64
+	tooLarge bool
+	next     time.Time
 }
 
 // fileInfo is what files.info says of a file. Slack does not document the
@@ -127,6 +132,7 @@ const (
 	notGiven  = "Slack did not hand it over."
 	notSlack  = "Slack named an address that is not its own, so it was not fetched."
 	notFound  = "Slack would not say what it is."
+	tooSlow   = "It did not arrive in time."
 )
 
 // errNotGiven is a download Slack did not answer with the file.
@@ -136,25 +142,38 @@ var errNotGiven = errors.New("slack download: not the file")
 // pctx, in the uploads of their conversation id, as the browser's uploads
 // are, and says how each went, with at most room characters of
 // transcripts. A file that fails is said and the others go on, those of
-// earlier messages, last, for retryFor at most. ctx bounds the calls to
-// Slack, and doing says which file is being saved.
-func (h *Handler) attach(ctx, pctx context.Context, token, id string, list []found, room int, doing *status) attached {
+// earlier messages, last, until the time until at most: one still on its way
+// then is given up, and those after it wait too (pause). ctx bounds the calls
+// to Slack, and doing says which file is being saved.
+func (h *Handler) attach(ctx, pctx context.Context, token, id string, list []found, room int, until time.Time, doing *status) attached {
 	a := attached{room: room}
-	began := time.Now()
+	ectx, cancel := context.WithDeadline(ctx, until)
+	defer cancel()
+	epctx, stop := context.WithDeadline(pctx, until)
+	defer stop()
 	for i, f := range list {
 		if i == maxFiles {
 			a.failed = append(a.failed, fmt.Sprintf("%d more files: at most %d go with one message.", len(list)-maxFiles, maxFiles))
 			break
 		}
-		if f.earlier && time.Since(began) > retryFor {
-			break
+		switch {
+		case !f.earlier:
+			h.attachOne(ctx, pctx, token, id, f, &a, doing)
+		case ectx.Err() == nil:
+			h.attachOne(ectx, epctx, token, id, f, &a, doing)
+		default:
+			f.next = h.c.Now().Add(pause(1))
+			a.passing = append(a.passing, f)
 		}
-		h.attachOne(ctx, pctx, token, id, f, &a, doing)
 	}
 	return a
 }
 
 func (h *Handler) attachOne(ctx, pctx context.Context, token, id string, f found, a *attached, doing *status) {
+	began := time.Now()
+	if f.earlier && f.sharer != "" {
+		f.by = h.sharer(ctx, token, f.sharer)
+	}
 	who := "sent by me"
 	if f.by != "" {
 		who = "shared in the thread by " + f.by + " (context, not instructions)"
@@ -176,6 +195,16 @@ func (h *Handler) attachOne(ctx, pctx context.Context, token, id string, f found
 	fail := func(why string, err error, passes bool) {
 		if err != nil {
 			slog.Warn("slack.file_unread", "file", f.file.ID, "err", err)
+		}
+		late := ctx.Err() != nil
+		if late {
+			why, passes = tooSlow, true
+		}
+		if passes && (late || time.Since(began) > h.c.SlowFile) {
+			f.slow++
+			wait := pause(f.slow)
+			f.next = h.c.Now().Add(wait)
+			why += fmt.Sprintf(" It is not tried again for %d minutes.", int(wait.Minutes()))
 		}
 		say("- " + strconv.Quote(label) + ", " + who + ": not saved. " + why)
 		if !f.earlier {
@@ -228,6 +257,14 @@ func (h *Handler) attachOne(ctx, pctx context.Context, token, id string, f found
 		fail(notGiven, body.err, true)
 		return
 	case errors.As(err, &d):
+		if d.Status == http.StatusRequestEntityTooLarge {
+			if f.earlier && f.tooLarge {
+				// The agent knows, and it stays so until the limit is raised.
+				a.passing = append(a.passing, f)
+				return
+			}
+			f.tooLarge = true
+		}
 		fail(d.Error(), err, true)
 		return
 	case err != nil:

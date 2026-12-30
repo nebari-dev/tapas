@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/store/dbtime"
@@ -21,35 +22,47 @@ func (s *Store) SlackFiles() *SlackFiles { return &SlackFiles{s} }
 // SlackFile is the Slack file File, found in the Slack channel Channel, that
 // Person's chat Conversation is to have. Sharer is who shared it: a Slack
 // account, SlackFileOfApp, or "" for Person.
-type SlackFile struct{ Conversation, File, Person, Channel, Sharer string }
+type SlackFile struct {
+	Conversation, File, Person, Channel, Sharer string
+	// Expires is until when it is tried, and Next from when.
+	Expires, Next time.Time
+	// Slow is how many tries took too long.
+	Slow int64
+	// TooLarge is set once the agent was told that it is.
+	TooLarge bool
+}
 
 // SlackFileOfApp is the Sharer of a file an app shared.
 const SlackFileOfApp = "app"
 
-// Keep has f tried again, from now until until, unless it is already or its
-// conversation has SlackFilesMost of them. Those whose time is over are
-// forgotten first.
-func (x *SlackFiles) Keep(ctx context.Context, f SlackFile, now, until time.Time) error {
-	if err := x.s.q.SweepSlackFiles(ctx, dbtime.From(now)); err != nil {
-		return err
-	}
+// Keep has f tried again until f.Expires, unless its conversation has
+// SlackFilesMost others. Of one kept already only Next, Slow and TooLarge
+// change.
+func (x *SlackFiles) Keep(ctx context.Context, f SlackFile, now time.Time) error {
 	// Only the conversation's one message at work adds to it.
 	kept, err := x.In(ctx, f.Person, f.Conversation, now)
-	if err != nil || len(kept) >= SlackFilesMost {
+	if err != nil || len(kept) >= SlackFilesMost && !slices.ContainsFunc(kept, func(k SlackFile) bool { return k.File == f.File }) {
 		return err
 	}
-	return x.s.q.AddSlackFile(ctx, sqlcgen.AddSlackFileParams{
-		Conversation: f.Conversation, File: f.File, Person: f.Person, Channel: f.Channel, Sharer: f.Sharer, ExpiresAt: dbtime.From(until),
+	return x.s.q.PutSlackFile(ctx, sqlcgen.PutSlackFileParams{
+		Conversation: f.Conversation, File: f.File, Person: f.Person, Channel: f.Channel, Sharer: f.Sharer,
+		ExpiresAt: dbtime.From(f.Expires), NextAt: dbtime.From(f.Next), Slow: f.Slow, TooLarge: f.TooLarge,
 	})
 }
 
-// In are the files of person's conversation to try again at now, those whose
-// time ends first before the others.
+// In are the files of person's conversation kept at now, those whose time
+// ends first before the others. Any whose time is over are deleted.
 func (x *SlackFiles) In(ctx context.Context, person, conversation string, now time.Time) ([]SlackFile, error) {
+	if err := x.s.q.SweepSlackFiles(ctx, dbtime.From(now)); err != nil {
+		return nil, err
+	}
 	rows, err := x.s.q.ListSlackFiles(ctx, sqlcgen.ListSlackFilesParams{Conversation: conversation, Person: person, ExpiresAt: dbtime.From(now)})
 	var out []SlackFile
 	for _, r := range rows {
-		out = append(out, SlackFile{Conversation: r.Conversation, File: r.File, Person: r.Person, Channel: r.Channel, Sharer: r.Sharer})
+		out = append(out, SlackFile{
+			Conversation: r.Conversation, File: r.File, Person: r.Person, Channel: r.Channel, Sharer: r.Sharer,
+			Expires: r.ExpiresAt.Time(), Next: r.NextAt.Time(), Slow: r.Slow, TooLarge: r.TooLarge,
+		})
 	}
 	return out, err
 }

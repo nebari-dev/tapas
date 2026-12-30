@@ -664,6 +664,9 @@ type SlackFile struct {
 	Channel      string
 	Sharer       string
 	ExpiresAt    dbtime.Time
+	NextAt       dbtime.Time
+	Slow         int64
+	TooLarge     bool
 }
 
 type SlackPlanCard struct {

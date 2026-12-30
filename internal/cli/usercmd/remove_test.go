@@ -726,7 +726,7 @@ func TestUserRemoveForgetsTheirSlackFiles(t *testing.T) {
 	bob := ssoPerson(t, e, "s-2", "bob", "bob@example.com")
 	rows, now := e.db.SlackFiles(), time.Now()
 	for _, who := range []string{alice.Name, bob.Name} {
-		if err := rows.Keep(ctx, store.SlackFile{Conversation: "c-" + who, File: "F0001", Person: who, Channel: "D0001"}, now, now.Add(time.Hour)); err != nil {
+		if err := rows.Keep(ctx, store.SlackFile{Conversation: "c-" + who, File: "F0001", Person: who, Channel: "D0001", Expires: now.Add(time.Hour)}, now); err != nil {
 			t.Fatal(err)
 		}
 	}

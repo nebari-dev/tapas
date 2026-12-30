@@ -319,7 +319,7 @@ func TestChatDeleteForgetsItsSlackFiles(t *testing.T) {
 	rows, now, ctx := f.Db.SlackFiles(), time.Now(), context.Background()
 	const other = "aaaaaaaa-0000-4000-8000-000000000009"
 	for _, id := range []string{chatConv, other} {
-		if err := rows.Keep(ctx, store.SlackFile{Conversation: id, File: "F0001", Person: apitest.LocalAlice(), Channel: "D0001"}, now, now.Add(time.Hour)); err != nil {
+		if err := rows.Keep(ctx, store.SlackFile{Conversation: id, File: "F0001", Person: apitest.LocalAlice(), Channel: "D0001", Expires: now.Add(time.Hour)}, now); err != nil {
 			t.Fatal(err)
 		}
 	}
