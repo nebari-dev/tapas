@@ -442,13 +442,13 @@ Use "javo db [command] --help" for more information about a command.
 ## javo db backup
 
 ```text
-Copies the live SQLite database to <file>, which must not exist. It is safe while the server runs. With Postgres the chart's backup CronJob runs pg_dump instead (see the Backups page of the admin guide).
+Copies the live SQLite database to <file>, which must not exist, and reads all of the copy back: there is no <file> unless that worked. It is safe while the server runs. With Postgres the chart's backup CronJob runs pg_dump instead (see the Backups page of the admin guide).
 
 Usage:
   javo db backup <file> [flags]
 
 Flags:
-  -h, --help   help for backup
+  -h, --help[=true|false]   help for backup
 
 Global Flags:
       --database-dsn-file string   file holding the Postgres connection string

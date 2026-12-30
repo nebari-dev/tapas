@@ -71,7 +71,13 @@ javo db copy /data/javo.db --database-engine postgres --database-dsn-file /etc/j
 javo db copy /data/javo.db --database-engine postgres --database-dsn-file /etc/javo/db/dsn
 ```
 
-`scripts/install/sqlite-to-postgres.sh` in the Tapas repository does the whole move in three commands: `prepare` makes the database beside the running install, `rehearse` is the dry run on the live data, and `move` stops Tapas, copies and starts it on Postgres, or on SQLite again when the copy fails.
+`scripts/install/sqlite-to-postgres.sh` in the Tapas repository does the whole move in three commands:
+
+1. `prepare` backs up the database, then makes the new one beside the running install.
+2. `rehearse` is the dry run: it copies the backup and then the live data, checks both and undoes them. It refuses without a backup of `prepare`'s.
+3. `move` stops Tapas, backs up again, copies, and starts Tapas on Postgres. When the backup or the copy fails it starts SQLite again.
+
+No backup can be skipped, and each counts only once all of it was read back. They are on the claim `javo-backups` as `before-postgres-<UTC time>.db`, which the retention of nightly backups never deletes: delete them yourself once you trust the new database. The claim needs free room of about twice the database's size for each. The script prints the command that [goes back to one](/admin/backups/#go-back-to-a-backup-from-before-the-move-to-postgres), and how to copy it to the backup bucket: without a bucket there is no copy off the cluster.
 
 The command makes the schema, copies every row in one transaction and checks each table. The dry run undoes the copy, and also takes a database in use or a backup (one from an older version needs `javo db upgrade` first). The copy itself refuses a SQLite database that anything has open, so scale Tapas to 0 before it, and a Postgres database that has rows. The secrets key must stay the same. The SQLite volume is not changed by the move: keep it until you trust the new database.
 

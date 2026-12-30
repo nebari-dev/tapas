@@ -4,6 +4,7 @@ package dbcmd
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
@@ -38,7 +39,8 @@ func New(openStore dbflag.Opener) *cobra.Command {
 	db.AddCommand(&cobra.Command{
 		Use:   "backup <file>",
 		Short: "Write a consistent copy of the SQLite database to a new file",
-		Long: "Copies the live SQLite database to <file>, which must not exist. It is safe while the server runs. " +
+		Long: "Copies the live SQLite database to <file>, which must not exist, and reads all of the copy back: there is no " +
+			"<file> unless that worked. It is safe while the server runs. " +
 			"With Postgres the chart's backup CronJob runs pg_dump instead (see the Backups page of the admin guide).",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -55,10 +57,11 @@ func New(openStore dbflag.Opener) *cobra.Command {
 				return err
 			}
 			defer s.Close()
-			if err := s.Backup(cmd.Context(), args[0]); err != nil {
-				return err
+			got, err := s.BackupChecked(cmd.Context(), args[0])
+			if err != nil {
+				return fmt.Errorf("%w (%s needs free room of about twice the database's size)", err, filepath.Dir(args[0]))
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "backup written to %s\n", args[0])
+			fmt.Fprintf(cmd.OutOrStdout(), "backup written to %s: %d bytes, %d rows in %d tables, all read back\n", args[0], got.Bytes, got.Rows, got.Tables)
 			return nil
 		},
 	})

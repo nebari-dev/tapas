@@ -239,6 +239,22 @@ To restore:
 
 </Steps>
 
+### Go back to a backup from before the move to Postgres
+
+`scripts/install/sqlite-to-postgres.sh` takes a backup before it changes anything and another in the outage ([Postgres made by the chart](/admin/configuration/#postgres-made-by-the-chart)). When only the copy failed there is nothing to restore: SQLite is as it was. To go back to one:
+
+```sh
+NAMESPACE=javo-system scripts/install/sqlite-to-postgres.sh restore before-postgres-<UTC time>.db
+```
+
+It does the steps above: stops Tapas, restores the file and starts Tapas. An install that already runs on Postgres first gets its old values back (`database.engine: sqlite`); what was written to Postgres meanwhile is not in SQLite. Afterwards:
+
+- Every app waits until an admin releases it under **Admin, Backups, Restored apps**.
+- People sign in again before their agents get access: no backup holds agent tokens.
+- An admin blocks again, under **Admin, Agents**, whoever was blocked since the backup.
+
+A copy of such a backup in the bucket (`javo backup db copy <file>`) is among the database's copies there, so it goes once `--keep` (7) newer ones came.
+
 ### Restore the whole database (Postgres)
 
 <Steps>
