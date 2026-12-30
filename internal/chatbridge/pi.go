@@ -30,12 +30,14 @@ type Starter func(ctx context.Context, id string) (Process, error)
 
 // Command is how the bridge starts pi: Path (pi, found on PATH) in Dir with
 // sessions kept in Sessions, loading the extension files Extensions and the
-// prompt templates PromptTemplates (files or folders of them). Pi's stderr
-// is dropped: it can quote prompts and replies, which the bridge never logs.
+// prompt templates PromptTemplates (files or folders of them), and the
+// skills in the folders Skills, after the person's own: of two skills with
+// one name pi keeps the first, so the person's. Pi's stderr is dropped: it can quote prompts and replies, which the bridge never logs.
 type Command struct {
 	Path, Dir, Sessions string
 	Extensions          []string
 	PromptTemplates     []string
+	Skills              []string
 	// PublicExtension is the one extension of a public conversation's pi
 	// (Public), and PublicAgentDir its agent folder.
 	PublicExtension, PublicAgentDir string
@@ -49,6 +51,9 @@ func (c Command) args(id string) []string {
 	}
 	for _, p := range c.PromptTemplates {
 		args = append(args, "--prompt-template", p)
+	}
+	for _, s := range c.Skills {
+		args = append(args, "--skill", s)
 	}
 	return args
 }

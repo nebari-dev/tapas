@@ -113,6 +113,12 @@ type TemplateSpec struct {
 	// Environment.
 	ServesKernels bool `json:"servesKernels,omitempty"`
 
+	// SpareEnvironment says Environment is large and seldom used: when the
+	// home is nearly full after a run, or after a failed install, it is
+	// removed, and the next run installs it again (pod/files/spare-env.sh).
+	// For a jobOnly template with an environment.
+	SpareEnvironment bool `json:"spareEnvironment,omitempty"`
+
 	// PodFiles gives the pod the platform's files at PodFilesDir
 	// (pod-user.sh, the samples, the terminal page, the environments),
 	// copied from the platform's own image, and a passwd entry for the uid
@@ -509,6 +515,9 @@ func (s *TemplateSpec) Validate() error {
 	}
 	if s.ServesKernels && s.Environment == "" {
 		v.add("spec.servesKernels", "needs an environment of the template's own, which runs the program beside the picked one")
+	}
+	if s.SpareEnvironment && (s.Environment == "" || !s.JobOnly) {
+		v.add("spec.spareEnvironment", "needs an environment of the template's own and jobOnly: an app keeps its environment")
 	}
 	if s.UserImage && s.Environment != "" {
 		v.add("spec.environment", "a userImage template runs the image as it is, without an environment")

@@ -80,6 +80,7 @@ services:
       - ../helm/javo/files/templates/jobs-julia.yaml:/etc/javo-templates/jobs-julia.yaml:ro
       - ../helm/javo/files/templates/jobs-python.yaml:/etc/javo-templates/jobs-python.yaml:ro
       - ../helm/javo/files/templates/jobs-r.yaml:/etc/javo-templates/jobs-r.yaml:ro
+      - ../helm/javo/files/templates/jobs-render.yaml:/etc/javo-templates/jobs-render.yaml:ro
       - ../helm/javo/files/templates/jupyterlab.yaml:/etc/javo-templates/jupyterlab.yaml:ro
       - ../helm/javo/files/templates/marimo.yaml:/etc/javo-templates/marimo.yaml:ro
       - ../helm/javo/files/templates/panel.yaml:/etc/javo-templates/panel.yaml:ro

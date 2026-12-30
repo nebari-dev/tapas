@@ -68,13 +68,13 @@ func TestTheArchiveHoldsWhatJavoLocalReadsAndNothingElse(t *testing.T) {
 		// Templates that need an image.
 		"templates/container.yaml", "templates/rstudio.yaml", "templates/backup.yaml",
 		// Locked for Linux only.
-		"templates/pluto.yaml", "files/envs/pluto/pixi.lock", "files/envs/jobs-julia/pixi.lock",
+		"templates/pluto.yaml", "files/envs/pluto/pixi.lock", "files/envs/jobs-julia/pixi.lock", "files/envs/jobs-render/pixi.lock",
 	} {
 		if mac[name] != nil {
 			t.Errorf("%s is in the archive for a Mac", name)
 		}
 	}
-	for _, name := range []string{"templates/pluto.yaml", "files/envs/pluto/pixi.lock", "files/envs/jobs-julia/pixi.lock"} {
+	for _, name := range []string{"templates/pluto.yaml", "files/envs/pluto/pixi.lock", "files/envs/jobs-julia/pixi.lock", "files/envs/jobs-render/pixi.lock"} {
 		if linux[name] == nil {
 			t.Errorf("%s is not in the archive for Linux", name)
 		}

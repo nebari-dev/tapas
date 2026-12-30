@@ -17,8 +17,11 @@ A job runs a notebook, a script or a command to completion, once or on a schedul
 | **R jobs** | Jupyter notebooks with the R kernel, or a command |
 | **Julia jobs** | Jupyter notebooks with the Julia kernel, or a command |
 | **Custom command** | A script you type, run with `bash -lc` |
+| **Drawing and video** | A command that draws web pages as pictures, PDFs or video, with a spoken voice: headless Chromium, playwright-core, node, ffmpeg and Pocket TTS |
 
 A plain script runs as a command, for example `python report.py`, `Rscript report.R` or `julia report.jl`. A command runs without a shell; use **Custom command** for pipes and other shell features. A `.py` file picked as a file is treated as a marimo notebook.
+
+**Drawing and video** takes from half a minute to some minutes longer the first time. The voice speaks English. The chat uses this template to [make a video](/using/chat/#a-video-of-how-something-works).
 
 Admins also see **Backups**, the template of the [backup and restore jobs](/admin/backups/).
 

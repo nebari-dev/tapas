@@ -15,6 +15,7 @@ jobs-command=f1c27c5179ee91c8
 jobs-julia=26d342571ae87df2
 jobs-python=6b1c626b153415b1
 jobs-r=4be2f2127c2dfa68
+jobs-render=af39602cc7177a6c
 jupyterlab=9e6be419a6615acf
 marimo=f0ebff60b97518e5
 panel=1f3167c989324f7b

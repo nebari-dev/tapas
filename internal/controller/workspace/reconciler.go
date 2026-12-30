@@ -134,6 +134,8 @@ type Reconciler struct {
 	MCP bool
 	// AppTools is ai.agent.appTools (Inputs.AppTools).
 	AppTools string
+	// Skills is ai.agent.skills (Inputs.Skills).
+	Skills map[string]string
 	// SecretKeys opens the values of people's secrets, which apps get
 	// through a bundle of their own (in Secrets). Nil when the controller
 	// has no key-encryption key: an app that gets secrets then fails as
@@ -521,6 +523,7 @@ func (r *Reconciler) run(ctx context.Context, p *pass) (verdict, error) {
 	// and the variable cannot disagree.
 	in.MCP = r.MCP
 	in.AppTools = r.AppTools
+	in.Skills = r.Skills
 	in.Frames = frames
 	if in.EnvFiles, err = r.environmentFiles(ctx, app); err != nil {
 		return verdict{}, err

@@ -86,6 +86,7 @@ var asProcesses = map[string]string{
 	"jobs-julia":   "only runs jobs",
 	"jobs-python":  "only runs jobs",
 	"jobs-r":       "only runs jobs",
+	"jobs-render":  "only runs jobs",
 }
 
 func TestWhichShippedTemplatesRunAsProcesses(t *testing.T) {
@@ -582,7 +583,7 @@ func TestTmuxKeepsItsSocketInTheWorkloadOnAHost(t *testing.T) {
 // locked for the machine, runs nothing there.
 func TestWhatRunsWithoutContainersCountsJobsToo(t *testing.T) {
 	t.Parallel()
-	for name, runs := range map[string]bool{"jobs-python": true, "jupyterlab": true, "container": false, "rstudio": false, "jobs-julia": false} {
+	for name, runs := range map[string]bool{"jobs-python": true, "jupyterlab": true, "container": false, "rstudio": false, "jobs-julia": false, "jobs-render": false} {
 		tpl := shippedTemplate(t, name)
 		var no *executor.UnsupportedError
 		if err := RunsWithoutContainers(tpl, "osx-arm64"); (err == nil) != runs || err != nil && !errors.As(err, &no) {
