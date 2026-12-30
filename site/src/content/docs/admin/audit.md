@@ -53,7 +53,7 @@ Events come from the places in Tapas that change something or use a right. The m
 |---|---|
 | Sign-in | `session.create` |
 | People, groups and local accounts | `person.create`, `group.create`, `account.put` |
-| Apps | `app.create`, `app.delete`, `app.admin_open` (an admin opening another person's app) |
+| Apps | `app.create`, `app.delete`, `app.admin_open` (an admin opening another person's app), `app.agent_use` (the chat sending a request to an app of its person's) |
 | Jobs | `job.create`, `job.update`, `job.run`, `job.cancel`, `job.delete` |
 | Templates | `template.put` |
 | Connectors | `connector.call`, `connector.disconnect`, `connector.refresh_failed` |
@@ -67,7 +67,7 @@ The list is not complete, and the Action filter below takes any action. Most act
 
 ## What is not recorded
 
-- **File names and paths.** A file event names no file or folder. Events from Tapas 0.5.46 and earlier did hold a path in the database; an upgrade removes it (see [Upgrades](/admin/upgrades/#changes-that-cannot-be-undone)).
+- **File names and paths.** A file event names no file or folder. Events from Tapas 0.5.46 and earlier did hold a path in the database; an upgrade removes it (see [Upgrades](/admin/upgrades/#changes-that-cannot-be-undone)). The one exception is `app.agent_use`: its row in the database holds the method, the path in the app (without what follows a `?`) and the status, which may name a file. The page and the export leave them out.
 - **Refusals, apart from connector calls.** A call to a connector that Tapas refuses is recorded as refused. No other refusal is recorded today, so a refused result means a connector call.
 
 ## Filters

@@ -66,7 +66,10 @@ var actions = map[string]mapping{
 	"ai.settings.reset":  {},
 	"ai.settings.update": {},
 
-	"app.admin_open":       {},
+	"app.admin_open": {},
+	// An agent's request to an app of its person's (proxy.ServeAgent); the
+	// method, path and status stay in the row.
+	"app.agent_use":        {outcome: "outcome", outcomes: same("ok", "no_answer")},
 	"app.create":           {},
 	"app.delete":           {},
 	"app.editors.set":      {}, // nothing is exported from its detail until decided safe

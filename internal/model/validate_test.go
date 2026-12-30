@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1262,5 +1263,37 @@ func TestKeptCodeNeverActsAsTheOwner(t *testing.T) {
 	}
 	if model.NebiTokenFor(app, tpl) {
 		t.Fatal("a Nebi token")
+	}
+}
+
+// The shipped templates whose apps run what their visitor tells them, which
+// the chat's agent may not use (proxy.ServeAgent). A new template that is
+// neither here nor an ordinary app is a decision.
+func TestShippedTemplatesThatRunForTheirVisitor(t *testing.T) {
+	const dir = "../../deploy/helm/javo/files/templates/"
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries {
+		data, err := os.ReadFile(dir + e.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		tpl, err := templates.Parse(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !tpl.Spec.JobOnly && !model.RunsForVisitor(&tpl) {
+			got = append(got, tpl.Name)
+		}
+	}
+	want := []string{"backend-go", "backend-node", "bokeh", "container", "custom", "dash", "fastapi", "gradio", "panel", "static-site", "streamlit", "voila"}
+	if !slices.Equal(got, want) {
+		t.Errorf("ordinary apps %q, want %q", got, want)
+	}
+	if !model.RunsForVisitor(nil) {
+		t.Error("a missing template counts as an ordinary app")
 	}
 }

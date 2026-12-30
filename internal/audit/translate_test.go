@@ -80,6 +80,8 @@ func TestTranslateEveryAction(t *testing.T) {
 		"connector.disconnect":     {detail: `{"revoke":"failed"}`, outcome: "revoke_failed"},
 		"connector.refresh_failed": {detail: `{"reason":"invalid_grant"}`, outcome: "invalid_grant"},
 
+		"app.agent_use": {detail: `{"method":"POST","path":"/upload","status":201,"outcome":"ok"}`, outcome: "ok"},
+
 		"file.create": {detail: `{"bytes":0}`, bytes: n(0)},
 		"file.read":   {detail: `{"bytes":512}`, bytes: n(512)},
 		"file.save":   {detail: `{"bytes":512}`, bytes: n(512)},
@@ -170,6 +172,7 @@ func TestTranslateEveryOutcome(t *testing.T) {
 			"not_connected": "not_connected", "upstream_error": "upstream_error", "timeout": "timeout",
 			"connector_changed": "connector_changed", "proposed": "proposed",
 		}},
+		"app.agent_use": {"outcome", map[string]string{"ok": "ok", "no_answer": "no_answer"}},
 		"connector.disconnect": {"revoke", map[string]string{
 			"ok": "revoked", "failed": "revoke_failed", "none": "revoke_unsupported", "skipped": "revoke_skipped",
 		}},

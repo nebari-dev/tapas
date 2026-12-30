@@ -408,3 +408,31 @@ func TestRunHeaderNames(t *testing.T) {
 		}
 	}
 }
+
+// A request for an app of the owner's keeps the app's cookies and the path
+// as it was written; the credential is still the helper's.
+func TestRequestsForAnAppKeepItsCookiesAndPath(t *testing.T) {
+	var got seen
+	var raw string
+	api := upstream(t, &got)
+	h := Handler(Config{API: api, Token: "app-token", Log: quiet()})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { raw = r.URL.EscapedPath() }))
+	defer srv.Close()
+	if rec := do(t, h, "POST", "/api/open/videos/upload", map[string]string{"Authorization": "Bearer stolen", "Cookie": "csrf=1"}); rec.Code != 200 {
+		t.Fatalf("status %d", rec.Code)
+	}
+	if got.path != "/api/open/videos/upload" || got.auth != "Bearer app-token" || got.cookie != "csrf=1" {
+		t.Fatalf("upstream got %+v", got)
+	}
+	u, _ := url.Parse(srv.URL)
+	do(t, Handler(Config{API: u, Token: "app-token", Log: quiet()}), "GET", "/api/open/videos/a%2Fb%20c", nil)
+	if raw != "/api/open/videos/a%2Fb%20c" {
+		t.Errorf("upstream was asked for %q", raw)
+	}
+	for _, p := range []string{"/api/open/videos/../../me", "/api/open/videos/%2e%2e/x", "/api/open/videos/a%2F..%2Fb", "/api%2Fopen/videos/x"} {
+		got = seen{}
+		if rec := do(t, h, "GET", p, nil); rec.Code != http.StatusNotFound || got.path != "" {
+			t.Errorf("%s: status %d, upstream got %+v", p, rec.Code, got)
+		}
+	}
+}

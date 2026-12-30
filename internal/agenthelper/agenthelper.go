@@ -3,10 +3,12 @@
 // token and its model key, so the agent's own container never has them. The
 // agent calls the helper without credentials (javo-api on a unix socket, the
 // agent's model client on a local TCP address); the helper drops whatever
-// credentials the request carries and adds its own. It reaches only the
+// credentials the request carries (but the cookies on OpenRoute, which are an
+// app's) and adds its own. It reaches only the
 // Tapas API (paths under /api/, and MCPPath, where the agent finds its
 // owner's connectors and the organization's Frames) and the model's base URL
-// (under ModelPrefix), nothing else, so it is no open proxy. A job's helper
+// (under ModelPrefix), nothing else, so it is no open proxy. Under OpenRoute
+// the gateway passes a request on to an app. A job's helper
 // also names the run on MCPPath and RunRoute (RunHeader, AttemptHeader); the client can
 // never set those headers on any route. It logs each request's method and
 // path, never a header or a body.
@@ -40,6 +42,11 @@ const MCPPath = "/mcp"
 // helper names the run there as on MCPPath. It is token.RunRoute, written
 // here so the helper does not import the token store.
 const RunRoute = "/api/run"
+
+// OpenRoute is where the chat's agent reaches the apps its person owns: an
+// app's short name and the path in it follow. A request under it keeps its
+// cookies, which are the app's, and its path as it was escaped.
+const OpenRoute = "/api/open/"
 
 // The headers a job's helper sends on MCPPath: the run's row id and the
 // attempt (the run's pod name). The gateway counts and records the job's
@@ -105,8 +112,12 @@ type route struct {
 	target *url.URL
 	key    string
 	path   string
+	// raw is the path as it was escaped, for a route that keeps it.
+	raw string
 	// run is whether the route carries the run headers.
 	run bool
+	// cookies is whether the route keeps the client's cookies.
+	cookies bool
 }
 
 // Handler serves the helper's routes and refuses everything else.
@@ -114,10 +125,13 @@ func Handler(c Config) http.Handler {
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			rt := pr.In.Context().Value(routeKey{}).(route)
-			pr.Out.URL.Path, pr.Out.URL.RawPath = rt.path, ""
+			pr.Out.URL.Path, pr.Out.URL.RawPath = rt.path, rt.raw
 			pr.SetURL(rt.target)
-			for _, h := range []string{"Authorization", "Proxy-Authorization", "Cookie"} {
+			for _, h := range []string{"Authorization", "Proxy-Authorization"} {
 				pr.Out.Header.Del(h)
+			}
+			if !rt.cookies {
+				pr.Out.Header.Del("Cookie")
 			}
 			pr.Out.Header.Set("Authorization", "Bearer "+rt.key)
 			for k := range pr.Out.Header {
@@ -136,7 +150,7 @@ func Handler(c Config) http.Handler {
 		},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rt, ok := c.routeOf(r.URL.Path)
+		rt, ok := c.routeOf(r.URL)
 		c.Log.Info("request", "method", r.Method, "path", r.URL.Path, "allowed", ok)
 		if !ok {
 			http.NotFound(w, r)
@@ -155,14 +169,19 @@ func isRunHeader(k string) bool {
 	return strings.EqualFold(n, RunHeader) || strings.EqualFold(n, AttemptHeader)
 }
 
-// routeOf is where the request for path p goes, if anywhere.
-func (c Config) routeOf(p string) (route, bool) {
+// routeOf is where the request for u goes, if anywhere.
+func (c Config) routeOf(u *url.URL) (route, bool) {
+	p := u.Path
 	for _, seg := range strings.Split(p, "/") {
 		if seg == "." || seg == ".." {
 			return route{}, false
 		}
 	}
 	switch {
+	case c.Token != "" && strings.HasPrefix(p, OpenRoute):
+		// Written plainly up to the app, so the gateway reads the same route.
+		raw := u.EscapedPath()
+		return route{target: origin(c.API), key: c.Token, path: p, raw: raw, cookies: true}, strings.HasPrefix(raw, OpenRoute)
 	case c.Token != "" && (strings.HasPrefix(p, apiPrefix) || p == MCPPath):
 		return route{target: origin(c.API), key: c.Token, path: p, run: namesRun(p) && c.Run != ""}, true
 	case c.Model != nil && (p == ModelPrefix || strings.HasPrefix(p, ModelPrefix+"/")):
