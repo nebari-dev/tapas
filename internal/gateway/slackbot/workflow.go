@@ -123,21 +123,21 @@ func (c notices) Send(ctx context.Context, n deliver.Notice) error {
 	if !h.mayUse(pctx, c.conn) {
 		return errors.New("slackbot: the person may not use the connector")
 	}
+	// A question is shown only to its person and only while it is open,
+	// whatever ended it since the notice was taken.
 	id, question := store.ItemQuestion(n.Item)
-	if !question || n.Kind != deliver.Waiting {
-		channel, err := h.directMessages(ctx, c.keys.token, n.To)
-		if err != nil {
+	var view workflowrun.PersonQuestion
+	if question {
+		if view, err = h.c.Questions.Question(pctx, id); err != nil || view.State != model.QuestionOpen {
 			return err
 		}
-		_, err = h.api.post(ctx, c.keys.token, channel, "", h.noticeMessage(n))
-		return err
-	}
-	view, err := h.c.Questions.Question(pctx, id)
-	if err != nil || view.State != model.QuestionOpen {
-		return err
 	}
 	channel, err := h.directMessages(ctx, c.keys.token, n.To)
 	if err != nil {
+		return err
+	}
+	if !question || n.Kind != deliver.Waiting {
+		_, err = h.api.post(ctx, c.keys.token, channel, "", h.noticeMessage(n))
 		return err
 	}
 	ts, err := h.api.post(ctx, c.keys.token, channel, "", h.workflowCard(view, channel, c.keys.signing))
