@@ -81,6 +81,26 @@ test('handing the question over ends the run', async () => {
   assert.match(event.systemPromptOptions.sections.channel, /Everyone in the channel reads your answer/)
 })
 
+test('only a message that did not mention the app may be left alone', async () => {
+  const { t, on } = tools(asGitHub([]))
+  const rules = (f) => {
+    const event = { systemPromptOptions: { sections: {} } }
+    f.before_agent_start(event)
+    return event.systemPromptOptions.sections.channel
+  }
+  assert.equal(t.not_for_me, undefined)
+  assert.doesNotMatch(rules(on), /not_for_me/)
+  process.env.TAPAS_UNNAMED = '1'
+  try {
+    const { t, on } = tools(asGitHub([]))
+    assert.deepEqual(Object.keys(t).sort(), ['answer_privately', 'not_for_me', 'public_repo', 'work_here'])
+    assert.equal((await t.not_for_me.execute()).terminate, true)
+    for (const said of [/not_for_me/, /someone else/, /thanks/, /small talk/, /in doubt/i]) assert.match(rules(on), said)
+  } finally {
+    delete process.env.TAPAS_UNNAMED
+  }
+})
+
 test('says what it is doing with every call, for the note in the channel', () => {
   const { on } = tools(asGitHub([]))
   const payload = on.before_provider_request({ payload: { tools: [{ function: { name: 'public_repo', parameters: { type: 'object', properties: {}, required: ['repo'] } } }] } })

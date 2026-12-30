@@ -135,8 +135,10 @@ type fixture struct {
 	open       bool
 	openAnswer chat.Answer
 	openErr    error
-	openly     []chat.Question
-	openIDs    []string
+	// openWork, when set, is what the agent there does before it answers.
+	openWork func(chat.Watch)
+	openly   []chat.Question
+	openIDs  []string
 	// here is the channel's own agent (channel_test.go).
 	here here
 	// hold, when set, keeps every answer back until it is closed or the
@@ -194,6 +196,11 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 	if q.Public {
 		defer c.f.mu.Unlock()
 		c.f.openly, c.f.openIDs = append(c.f.openly, q), append(c.f.openIDs, id)
+		if c.f.openWork != nil {
+			c.f.mu.Unlock()
+			c.f.openWork(w)
+			c.f.mu.Lock()
+		}
 		if !c.f.open {
 			return chat.Answer{Private: true, Needs: "calendar"}, nil
 		}

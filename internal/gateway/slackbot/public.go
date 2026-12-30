@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/nebari-dev/javo/internal/gateway/authn"
@@ -158,8 +159,9 @@ func (m Message) open() Message {
 // has nothing of the person's (chat.Question.Public), so there is nothing
 // of theirs it could say there. Not done when the question takes their
 // access, comes with files, or could not be answered so for any reason: it
-// is then asked again in their direct messages, as if it had not been. ok
-// is false when ctx was canceled meanwhile.
+// is then asked again in their direct messages, as if it had not been. One
+// that does not mention the app is done, without a word, when that agent says
+// that it is not for it (chat.Answer.NotForMe). ok is false when ctx was canceled meanwhile.
 func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok bool) {
 	stay := func(why string) (bool, bool) {
 		if errors.Is(ctx.Err(), context.Canceled) {
@@ -175,7 +177,7 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 		return stay(whyNotKnown)
 	case err != nil:
 		return stay(whyNotAnswer)
-	case len(m.files) > 0:
+	case len(m.files) > 0 && !m.unnamed:
 		return stay(whyFiles)
 	case m.Text == "":
 		return stay(whyNotAnswer)
@@ -189,34 +191,58 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 	case !h.mayUse(pctx, c):
 		return stay(whyNotAllowed)
 	}
-	text, _, err := h.threaded(ctx, m)
+	asks := m
+	for _, f := range m.files {
+		// Named as those of the thread are. The agent here cannot open them,
+		// but it may say that the message is not for it.
+		asks.Text += " [" + strings.Map(oneLine, f.Name) + "]"
+	}
+	text, _, err := h.threaded(ctx, asks)
 	if err != nil {
 		return stay(whyNoThread)
 	}
 	m.Person, m.user = person, user
 	there := m.open()
 	doing := &status{}
+	var wait time.Duration
+	if m.unnamed {
+		wait = h.c.NoteAfter
+	}
 	if m.at.Note == "" {
-		m.at.Public, m.at.Note = true, h.post(ctx, there, doing.note(0))
+		m.at.Public = true
+		if wait == 0 {
+			m.at.Note = h.post(ctx, there, doing.note(0))
+		}
 		h.keep(ctx, m)
 	}
-	stop := h.follow(there, m.at.Note, doing)
+	note := h.noteOf(ctx, there, m.at.Note, doing, wait)
+	noted := func() {
+		if ts := note.posted(); ts != m.at.Note {
+			m.at.Note = ts
+			h.keep(ctx, m)
+		}
+	}
 	watch := chat.Watch{Step: func(s chat.Step) {
 		if !m.at.Begun {
 			m.at.Begun = true
 			h.keep(ctx, m)
 		}
 		doing.set(s)
+		if s.Doing != "" {
+			note.now()
+		}
+		noted()
 	}}
 	var answer chat.Answer
 	if !m.at.Here {
 		wctx, cancel := context.WithTimeout(pctx, h.c.WorkTimeout)
 		// Its own conversation: what is private never gets into it.
 		answer, err = h.answer(wctx, wctx, m, conversationID(person+"\x00public", there.at1()), func() chat.Question {
-			return chat.Question{Text: text, Public: true}
+			return chat.Question{Text: text, Public: true, Unnamed: m.unnamed}
 		}, watch)
 		cancel()
-		if err == nil && answer.Here && !answer.Private {
+		if err == nil && answer.Here && !answer.Private && len(m.files) == 0 {
+			note.now()
 			m.at.Here, m.at.Question, m.at.Begun = true, "", false
 			h.keep(ctx, m)
 		}
@@ -224,9 +250,17 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 	if m.at.Here && ctx.Err() == nil {
 		pctx, answer, err = h.here(ctx, pctx, m, text, doing, watch)
 	}
-	stop()
+	note.stop()
+	noted()
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return stay("")
+	}
+	if m.unnamed && err == nil && answer.NotForMe && !answer.Private && !answer.Here {
+		h.unpost(ctx, there, m.at.Note)
+		return true, true
+	}
+	if len(m.files) > 0 {
+		return stay(whyFiles)
 	}
 	if err == nil && !answer.Private && answer.Question == nil && len(answer.Plans) == 0 && answer.Text != "" {
 		if h.post(context.WithoutCancel(ctx), there, answerMessage(quiet(answer.Text), nil, nil)) != "" {

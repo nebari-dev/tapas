@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -67,7 +68,8 @@ func (f *fixture) stored(event, user, thread string) bool {
 }
 
 // A reply in a thread by someone who mentioned the app there is handled as
-// a mention: the same notes, the thread, in private or in the open.
+// a mention: the same posts, the thread, in private or in the open; but for
+// the note there, which waits, and that its agent may leave the message.
 func TestAReplyInAThreadNeedsNoMention(t *testing.T) {
 	t.Parallel()
 	for name, open := range map[string]bool{"in private": false, "in the open": true} {
@@ -81,7 +83,15 @@ func TestAReplyInAThreadNeedsNoMention(t *testing.T) {
 				asked := len(f.openly)
 				f.deliver(event, nil)
 				_, all := f.got()
-				return f.since(len(posts)), all[len(ran):], f.openly[asked:]
+				// The number of a post, and the chat named after one, say how many came before.
+				said := strings.Split(regexp.MustCompile(`ts-\d+|chat/[0-9a-f-]+`).ReplaceAllString(strings.Join(f.since(len(posts)), "\n"), "n"), "\n")
+				said = slices.DeleteFunc(said, func(s string) bool { return s == "C0001 Working on it." })
+				if q := &f.openly[asked]; q.Unnamed == strings.Contains(event, "app_mention") {
+					t.Errorf("asked %+v", q)
+				} else {
+					q.Unnamed = false
+				}
+				return said, all[len(ran):], f.openly[asked:]
 			}
 			posts, ran, openly := said(spoken("Ev0002", "U0001", "and since when?", nil))
 			wantPosts, wantRan, wantOpenly := said(strings.Replace(
@@ -342,5 +352,97 @@ func TestALookupThatFailsIsTriedAgain(t *testing.T) {
 	// What is for nobody needs no lookup.
 	if w := f.deliver(spoken("Ev0002", "U0001", "hi", map[string]any{"thread_ts": ""}), nil); w.Code != http.StatusOK {
 		t.Errorf("a new message: %d", w.Code)
+	}
+}
+
+// unnamedReply is a thread in the open in which alice's reply is answered with
+// answer, after what the agent does before.
+func unnamedReply(t *testing.T, answer chat.Answer, work func(chat.Watch), extra map[string]any, change ...func(*slackbot.Config)) (*fixture, []string) {
+	t.Helper()
+	f := begun(t, change...)
+	f.open, f.openAnswer, f.openWork = true, answer, work
+	posts, _ := f.got()
+	f.deliver(spoken("Ev0002", "U0001", "Bob, lunch at 1?", extra), nil)
+	return f, f.since(len(posts))
+}
+
+// A reply that its agent says is not for it ends in silence, whatever the
+// agent wrote: no post anywhere, no private run, no note. So with a file.
+func TestAReplyThatIsNotForTheAppIsLeft(t *testing.T) {
+	t.Parallel()
+	file := map[string]any{"subtype": "file_share", "files": []any{map[string]any{"id": "F0001", "name": "menu.pdf"}}}
+	for name, extra := range map[string]map[string]any{"words": nil, "a file": file} {
+		f, said := unnamedReply(t, chat.Answer{NotForMe: true, Text: "That is for Bob."}, func(w chat.Watch) { w.Step(chat.Step{}) }, extra)
+		if _, ran := f.got(); len(said) != 0 || len(ran) != 1 || len(f.here.places) != 0 {
+			t.Errorf("%s: posted %q, ran %d", name, said, len(ran))
+		}
+		if name == "a file" && !strings.Contains(f.openly[1].Text, "Bob, lunch at 1? [menu.pdf]") {
+			t.Errorf("asked %q", f.openly[1].Text)
+		}
+	}
+	// One that has a file and is for the app goes to the person's own agent.
+	f, said := unnamedReply(t, chat.Answer{Text: "I cannot open it."}, nil, file)
+	if _, ran := f.got(); len(ran) != 2 || !strings.Contains(strings.Join(said, "\n"), ">: has files.") {
+		t.Errorf("posted %q, ran %d", said, len(ran))
+	}
+	// Words that say so are an answer, and a mention is always answered.
+	if _, said := unnamedReply(t, chat.Answer{Text: "not_for_me"}, nil, nil); !slices.Equal(said, []string{"C0001 not_for_me"}) {
+		t.Errorf("posted %q", said)
+	}
+	f = inChannel(t)
+	f.open, f.openAnswer = true, chat.Answer{NotForMe: true, Text: "Hello."}
+	f.deliver(mentioned("U0001", "<@U0BOT> hi", nil), nil)
+	if f.count("Hello.") != 1 || f.openly[0].Unnamed {
+		t.Errorf("posted %+v", f.posts)
+	}
+}
+
+// The note for a reply without a mention is posted when its agent does
+// something, or after a while; it is taken back when the reply is left.
+func TestTheNoteForAReplyWaits(t *testing.T) {
+	t.Parallel()
+	noted := func(f *fixture) func() bool {
+		n := len(f.posts)
+		return func() bool { return len(f.posts) > n && f.posts[n].Text == "Working on it." }
+	}
+	for name, tc := range map[string]struct {
+		after time.Duration
+		step  chat.Step
+	}{"a step": {time.Hour, chat.Step{Doing: "Reading the guide"}}, "a while": {time.Millisecond, chat.Step{}}} {
+		for _, left := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, left %v", name, left), func(t *testing.T) {
+				t.Parallel()
+				f := begun(t, func(c *slackbot.Config) { c.NoteAfter = tc.after })
+				f.open, f.openAnswer = true, chat.Answer{Text: "At one.", NotForMe: left}
+				posts, _ := f.got()
+				seen := noted(f)
+				f.openWork = func(w chat.Watch) { w.Step(tc.step); f.eventually(seen) }
+				f.deliver(spoken("Ev0002", "U0001", "lunch?", nil), nil)
+				want := []string{"C0001 Working on it.", "C0001 At one."}
+				if left {
+					want = want[:1]
+				}
+				if got := f.since(len(posts)); !slices.Equal(got, want) || !slices.Contains(f.deleted, "ts-"+strconv.Itoa(len(posts)+1)) {
+					t.Errorf("posted %q, took back %q", got, f.deleted)
+				}
+			})
+		}
+	}
+	// Nothing done and quick: no note.
+	if _, said := unnamedReply(t, chat.Answer{Text: "At one."}, func(w chat.Watch) { w.Step(chat.Step{}) }, nil); !slices.Equal(said, []string{"C0001 At one."}) {
+		t.Errorf("posted %q", said)
+	}
+}
+
+// A gateway that takes such a reply up ends it as the first would have.
+func TestALeftReplyIsLeftAfterARestart(t *testing.T) {
+	t.Parallel()
+	f := inChannel(t)
+	left(f, true, `{"public":true,"note":"ts-7","question":"q1","begun":true}`, spoken("Ev0001", "U0001", "lunch?", nil))
+	f.late = chat.Answer{NotForMe: true}
+	f.h.Resume(ctx)
+	f.h.Wait()
+	if posts, ran := f.got(); len(ran) != 0 || len(f.openly) != 0 || len(posts) != 0 || !slices.Equal(f.deleted, []string{"ts-7"}) {
+		t.Errorf("ran %+v, posts %+v, took back %q", ran, posts, f.deleted)
 	}
 }

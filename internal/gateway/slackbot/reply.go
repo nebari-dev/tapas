@@ -29,6 +29,9 @@ const (
 	lookupLogEvery = time.Minute
 )
 
+// noteAfter is Config.NoteAfter by default.
+const noteAfter = 3 * time.Second
+
 // replies bounds the lookups.
 type replies struct {
 	slots chan struct{}

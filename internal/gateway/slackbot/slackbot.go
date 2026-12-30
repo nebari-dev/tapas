@@ -149,6 +149,9 @@ type Config struct {
 	// StatusEvery is how often the note of a running answer says what is
 	// happening; zero is 8 seconds.
 	StatusEvery time.Duration
+	// NoteAfter is how long the agent may think about a reply that did not
+	// mention the app before the note says it works; zero is 3 seconds.
+	NoteAfter time.Duration
 	// TranscriptWait is how long Slack's transcript of a file is waited
 	// for while Slack makes it; zero is a minute.
 	TranscriptWait time.Duration
@@ -189,6 +192,9 @@ func New(c Config) *Handler {
 	}
 	if c.StatusEvery == 0 {
 		c.StatusEvery = statusEvery
+	}
+	if c.NoteAfter == 0 {
+		c.NoteAfter = noteAfter
 	}
 	if c.TranscriptWait == 0 {
 		c.TranscriptWait = transcriptWait

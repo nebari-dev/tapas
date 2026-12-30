@@ -45,7 +45,7 @@ func NewChatBridge() *cobra.Command {
 				PublicExtension: public, PublicAgentDir: filepath.Join(home, ".pi", "agent", "public")}
 			cfg := chatbridge.Config{Start: c.Start, Sessions: sessions, Home: home, Channel: os.Getenv(chatbridge.ChannelEnv)}
 			if public != "" {
-				cfg.StartPublic = c.Public
+				cfg.StartPublic, cfg.StartUnnamed = c.Public, c.Unnamed
 			}
 			return chatbridge.New(cfg).Run(ctx, listen)
 		},
