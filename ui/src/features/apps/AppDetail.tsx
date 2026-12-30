@@ -62,7 +62,7 @@ import { heldStep, migratingStep, openLink, pillStatus, problemStep, stopNote } 
 import { PromptBlock } from './AgentPrompt'
 import { AGENTS } from './agents'
 import { FoldersCard } from './Folders'
-import { TrustBanner, TrustCard } from './Trust'
+import { ConfinedCard, TrustBanner, TrustCard } from './Trust'
 
 // What each startup step does, in the order the API sends them.
 const STEP_NAMES: Record<string, string> = {
@@ -726,6 +726,7 @@ export function AppDetail() {
           )}
           {!stopped && !migrating && <LogsCard name={ws.name} run={ws.run} />}
           {!managed && <FoldersCard ws={ws} />}
+          <ConfinedCard ws={ws} />
         </div>
         <div className="stack">
           <SourceCard ws={ws} />
