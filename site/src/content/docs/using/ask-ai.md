@@ -33,6 +33,13 @@ See what is remembered under **Knowledge > Memories** in the sidebar, newest fir
 
 Where your admin turns Frames on, **Knowledge > Frames** in the sidebar lists your organization's Frames: its shared context, such as its terms, style, goals and rules. You see the Frames that Frames lets you read, each with its version and a one-line summary, and a box to search them by name and summary. **Hierarchy** shows instead what inherits from what: each Frame sits below the Frames it inherits from, and a parent you cannot open shows with a dashed border. Tapas reads each Frame once to draw it, so it can take a moment. Open one to read it as your agents do, with what it inherits from other Frames. Pictures in a Frame are not loaded, and a link to another site asks before it opens. If the page says to sign in again, sign out of Tapas and sign back in. To change a Frame, ask the chat or a coding agent: the change waits for your approval.
 
+**Knowledge > Skills** lists the skills the chat's agent can use: each folder with a `SKILL.md` (the open skill format) in `~/.pi/agent/skills` or `~/.agents/skills` of your home, with its name and description from `SKILL.md` and its folder. Open one to read its `SKILL.md` as plain text, never rendered or run, with its files and the versions you confirmed. The page reads your home even while your chat app is stopped. Turn a skill off with its switch: from your next message the chat's agent is not told of it, and `/skill:<name>` does not load it. Skills in other folders, such as a project's `.pi/skills`, are not loaded by the chat and are not listed. Limits:
+
+- The switch applies to the chat only. pi in a terminal app or a coding agent's own app still loads every skill in those folders.
+- A chat app started before this feature reached your platform ignores the switch until it restarts.
+- A skill too large to read whole (more than 64 files, 1 MiB, or a `SKILL.md` over 256 KiB) is listed, but its text is not shown.
+- Your agents can write files in your home, so they can add or change a skill without asking. Tapas cannot prevent that. It detects it instead: a skill that differs from the last version you confirmed, or that you never confirmed, is marked **Not confirmed** or **Changed, not confirmed**. Read it before you use it.
+
 ## Coding agents (MCP)
 
 Agents such as Claude Code or Cursor can work with Tapas through its MCP endpoint at `/mcp` on the Tapas address. MCP needs no model and is on unless your admin turned it off.

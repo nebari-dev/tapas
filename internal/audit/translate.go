@@ -181,6 +181,14 @@ var actions = map[string]mapping{
 	"secret.set_note":   {},
 	"secret.set_value":  {},
 
+	"skill.add":     {count: "files"},
+	"skill.change":  {count: "files"},
+	"skill.keep":    {count: "files"},
+	"skill.off":     {},
+	"skill.on":      {},
+	"skill.remove":  {count: "files"},
+	"skill.restore": {count: "files"},
+
 	"session.create":     {},
 	"session.delete":     {},
 	"session.delete_for": {count: "sessions"},

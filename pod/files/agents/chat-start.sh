@@ -7,6 +7,7 @@
 # the environment's, with chat-results.mjs, which keeps a pending approval or
 # a policy denial in the saved conversation, and chat-connectors.mjs, which
 # keeps pi off the connectors the person turned off for the chat, and
+# chat-skills.mjs, which keeps it off the skills they turned off, and
 # chat-commands.mjs, which keeps the slash commands typed in the chat in the
 # saved conversation, and chat-style.mjs, which tells pi to answer with the
 # result and not narrate its steps, and chat-ask.mjs, which gives pi a tool
@@ -20,4 +21,4 @@
 set -e
 files="${JAVO_FILES_DIR:-/opt/javo}"
 JAVO_MCP_HOLD=approval node "$files/agents/pi-setup.mjs"
-exec "${JAVO_ENV_DIR:-/opt/javo-env}/javo" chat-bridge --pi-extension="$files/agents/chat-results.mjs" --pi-extension="$files/agents/chat-connectors.mjs" --pi-extension="$files/agents/chat-commands.mjs" --pi-extension="$files/agents/chat-style.mjs" --pi-extension="$files/agents/chat-ask.mjs" --pi-extension="$files/agents/chat-tell.mjs" --pi-extension="$files/agents/chat-doing.mjs" --pi-public-extension="$files/agents/chat-public.mjs" --pi-prompt-template="$files/agents/chat-prompts" "$@"
+exec "${JAVO_ENV_DIR:-/opt/javo-env}/javo" chat-bridge --pi-extension="$files/agents/chat-results.mjs" --pi-extension="$files/agents/chat-connectors.mjs" --pi-extension="$files/agents/chat-skills.mjs" --pi-extension="$files/agents/chat-commands.mjs" --pi-extension="$files/agents/chat-style.mjs" --pi-extension="$files/agents/chat-ask.mjs" --pi-extension="$files/agents/chat-tell.mjs" --pi-extension="$files/agents/chat-doing.mjs" --pi-public-extension="$files/agents/chat-public.mjs" --pi-prompt-template="$files/agents/chat-prompts" "$@"

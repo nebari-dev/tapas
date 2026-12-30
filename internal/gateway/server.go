@@ -72,6 +72,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
 	"github.com/nebari-dev/javo/internal/gateway/secrets"
 	"github.com/nebari-dev/javo/internal/gateway/sizing"
+	"github.com/nebari-dev/javo/internal/gateway/skills"
 	"github.com/nebari-dev/javo/internal/gateway/slackbot"
 	"github.com/nebari-dev/javo/internal/gateway/storage"
 	"github.com/nebari-dev/javo/internal/gateway/streams"
@@ -541,9 +542,14 @@ func NewServer(cfg Config) *Server {
 	chatAPI := &chat.API{
 		DB: cfg.Store, Off: cfg.ChatOff, StartOnHome: cfg.ChatStartOnHome, Roles: cfg.Roles, Addr: chatAddr, Activity: cfg.Activity, Streams: logStreams, Models: cfg.Agent.Models,
 		Homes: chatHomes, Usage: cfg.Usage, Namespaces: nss, UploadLimit: cfg.ChatUploadBytes, UploadReadTimeout: limits.UploadReadTimeout.Duration,
-		RequestCap: requestCap(cfg.AgentModel), Frames: framesOn(cfg),
+		RequestCap: requestCap(cfg.AgentModel), Frames: framesOn(cfg), SkillsOff: cfg.Store.Skills().Off,
 	}
 	chatAPI.Register(api)
+	var skillHomes skills.Homes
+	if cfg.Homes != nil {
+		skillHomes = cfg.Homes
+	}
+	(&skills.API{DB: cfg.Store, Homes: skillHomes}).Register(api)
 	gapsAPI.Chats = chatAPI
 	gapsAPI.Register(api)
 	st.Register(api)

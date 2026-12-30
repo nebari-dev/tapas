@@ -54,6 +54,24 @@ func texts(h History) []string {
 	return out
 }
 
+// A skill's command says the skill's folder as a path in the home, so the
+// chat can leave out a skill that is off; one outside the home says none.
+func TestASkillCommandSaysItsFolder(t *testing.T) {
+	f := &fakePi{t: t, sessions: t.TempDir(), commands: true, home: "/home/user"}
+	_, srv := newBridge(t, f, nil)
+	var list SlashCommandList
+	if code := get(t, srv.URL+"/v1/commands", &list); code != http.StatusOK {
+		t.Fatalf("status %d", code)
+	}
+	paths := map[string]string{}
+	for _, c := range list.Items {
+		paths[c.Name] = c.Path
+	}
+	if paths["skill:review"] != ".pi/agent/skills/review" || paths["skill:outside"] != "" || paths["hello"] != "" {
+		t.Errorf("paths %q", paths)
+	}
+}
+
 func TestCommandsListPisOwnOnly(t *testing.T) {
 	f := &fakePi{t: t, sessions: t.TempDir(), commands: true, connectors: true}
 	_, srv := newBridge(t, f, nil)
@@ -67,7 +85,7 @@ func TestCommandsListPisOwnOnly(t *testing.T) {
 		names = append(names, c.Source+" "+c.Name)
 	}
 	// Not the bridge's own (javo-), nor pi's built-in /mcp, which needs pi's terminal.
-	want := []string{"prompt fix-tests", "extension hello", "skill skill:review"}
+	want := []string{"prompt fix-tests", "extension hello", "skill skill:review", "skill skill:outside"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("commands %q, want %q", names, want)
 	}

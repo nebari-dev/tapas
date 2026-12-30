@@ -50,6 +50,8 @@ type fakePi struct {
 	models []string
 	// connectors is whether pi has the extension's ConnectorsCommand.
 	connectors bool
+	// skills is whether pi has the extension's SkillsCommand.
+	skills bool
 	// vision are the models that take images (input ["text","image"]).
 	vision []string
 	// home is the home folder the bridge reads images from.
@@ -65,12 +67,13 @@ type fakePi struct {
 	compacted    map[string]any
 	compactError string
 
-	mu      sync.Mutex
-	offs    []string // what ConnectorsCommand was given, in order
-	model   string   // the model in use, "" for models[0]
-	sets    []string // the models set_model was asked for
-	starts  []string
-	answers []string // extension_ui_response lines
+	mu        sync.Mutex
+	offs      []string // what ConnectorsCommand was given, in order
+	skillOffs []string // what SkillsCommand was given, in order
+	model     string   // the model in use, "" for models[0]
+	sets      []string // the models set_model was asked for
+	starts    []string
+	answers   []string // extension_ui_response lines
 	// answered gets one value for each extension_ui_response, when the
 	// fake waits on it (buffered by the test that does).
 	answered chan struct{}
@@ -161,6 +164,9 @@ func (f *fakePi) serve(id string, in *io.PipeReader, out *io.PipeWriter, p *fake
 			if f.connectors {
 				cmds = append(cmds, map[string]string{"name": ConnectorsCommand, "source": "extension"})
 			}
+			if f.skills {
+				cmds = append(cmds, map[string]string{"name": SkillsCommand, "source": "extension"})
+			}
 			list := []any{}
 			for _, c := range cmds {
 				list = append(list, c)
@@ -169,7 +175,8 @@ func (f *fakePi) serve(id string, in *io.PipeReader, out *io.PipeWriter, p *fake
 				list = append(list,
 					map[string]string{"name": RecordCommand, "source": "extension"},
 					map[string]string{"name": "hello", "description": "Say hello", "source": "extension"},
-					map[string]string{"name": "skill:review", "description": "Review code", "source": "skill"},
+					map[string]any{"name": "skill:review", "description": "Review code", "source": "skill", "sourceInfo": map[string]string{"source": "auto", "path": "/home/user/.pi/agent/skills/review/SKILL.md"}},
+					map[string]any{"name": "skill:outside", "description": "Elsewhere", "source": "skill", "sourceInfo": map[string]string{"source": "auto", "path": "/opt/skills/outside/SKILL.md"}},
 					map[string]any{"name": "mcp", "source": "extension", "sourceInfo": map[string]string{"source": "builtin"}},
 				)
 			}
@@ -190,6 +197,13 @@ func (f *fakePi) serve(id string, in *io.PipeReader, out *io.PipeWriter, p *fake
 			f.appendEntry(id, map[string]any{"type": "session_info", "name": cmd.Name})
 			respond(cmd.ID, "set_session_name", true, nil, "")
 		case "prompt":
+			if args, ok := strings.CutPrefix(cmd.Message, "/"+SkillsCommand+" "); ok && f.skills {
+				f.mu.Lock()
+				f.skillOffs = append(f.skillOffs, args)
+				f.mu.Unlock()
+				respond(cmd.ID, "prompt", true, map[string]string{"disposition": "handled"}, "")
+				continue
+			}
 			if args, ok := strings.CutPrefix(cmd.Message, "/"+ConnectorsCommand); ok && f.connectors {
 				f.mu.Lock()
 				f.offs = append(f.offs, strings.TrimSpace(args))
@@ -1280,6 +1294,70 @@ func TestBadConnectorsOffIsRefused(t *testing.T) {
 	_, srv := newBridge(t, f, nil)
 	many := `"aa"` + strings.Repeat(`,"aa"`, MaxConnectorsOff)
 	for _, body := range []string{`{"text":"hi","connectorsOff":["Slack"]}`, `{"text":"hi","connectorsOff":["a b"]}`, `{"text":"hi","connectorsOff":[""]}`, `{"text":"hi","connectorsOff":[` + many + `]}`} {
+		resp := post(t, srv.URL+"/v1/conversations/"+convID+"/messages", body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%.60s: status %d", body, resp.StatusCode)
+		}
+	}
+	if f.startCount() != 0 {
+		t.Error("pi was started for a refused message")
+	}
+}
+
+// A message's off skills are given to pi before the prompt, as a JSON array
+// of home paths, sorted, each once, and only when they changed. A message
+// with none turns them back on.
+func TestAMessagesSkillsAreTurnedOffBeforeThePrompt(t *testing.T) {
+	f := &fakePi{t: t, sessions: t.TempDir(), reply: recordedReply(t, "stopped-reply.jsonl"), messages: getMessages(t, "reopen.jsonl"), skills: true}
+	_, srv := newBridge(t, f, nil)
+	offs := func() []string {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return slices.Clone(f.skillOffs)
+	}
+	for _, step := range []struct {
+		body string
+		want []string
+	}{
+		// A pi just started has none off: nothing to say.
+		{`{"text":"one"}`, nil},
+		{`{"text":"two","skillsOff":[".pi/agent/skills/pdf tools",".agents/skills/notes",".pi/agent/skills/pdf tools"]}`, []string{`[".agents/skills/notes",".pi/agent/skills/pdf tools"]`}},
+		{`{"text":"three","skillsOff":[".agents/skills/notes",".pi/agent/skills/pdf tools"]}`, []string{`[".agents/skills/notes",".pi/agent/skills/pdf tools"]`}},
+		{`{"text":"four"}`, []string{`[".agents/skills/notes",".pi/agent/skills/pdf tools"]`, `[]`}},
+	} {
+		if got := send(t, srv.URL, step.body); got != http.StatusOK {
+			t.Fatalf("%s: status %d", step.body, got)
+		}
+		if got := offs(); !slices.Equal(got, step.want) {
+			t.Fatalf("after %s pi was given %q, want %q", step.body, got, step.want)
+		}
+	}
+}
+
+// A pi without the skills extension would use every skill: a message that
+// turns one off is refused, and the command never reaches pi as a message.
+func TestSkillsOffNeedsTheExtension(t *testing.T) {
+	f := &fakePi{t: t, sessions: t.TempDir(), reply: recordedReply(t, "stopped-reply.jsonl"), messages: getMessages(t, "reopen.jsonl")}
+	_, srv := newBridge(t, f, nil)
+	resp := post(t, srv.URL+"/v1/conversations/"+convID+"/messages", `{"text":"hi","skillsOff":[".pi/agent/skills/pdf"]}`)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict || errorCode(t, resp) != CodeNoSkills {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if _, saved := sessionFile(f.sessions, convID); saved {
+		t.Error("the command reached pi as a message")
+	}
+	if got := send(t, srv.URL, `{"text":"hi"}`); got != http.StatusOK {
+		t.Errorf("the next message: status %d", got)
+	}
+}
+
+func TestBadSkillsOffIsRefused(t *testing.T) {
+	f := &fakePi{t: t, sessions: t.TempDir(), skills: true}
+	_, srv := newBridge(t, f, nil)
+	many := `"a"` + strings.Repeat(`,"a"`, MaxSkillsOff)
+	for _, body := range []string{`{"text":"hi","skillsOff":["/etc/skills"]}`, `{"text":"hi","skillsOff":["../x"]}`, `{"text":"hi","skillsOff":["a/../../x"]}`, `{"text":"hi","skillsOff":[""]}`, `{"text":"hi","skillsOff":[` + many + `]}`} {
 		resp := post(t, srv.URL+"/v1/conversations/"+convID+"/messages", body)
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusBadRequest {

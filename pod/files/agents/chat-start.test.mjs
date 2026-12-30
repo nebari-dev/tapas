@@ -27,7 +27,7 @@ function start(home, args, env = {}) {
 test('runs the bridge from the environment with the arguments given', () => {
   assert.equal(
     start(temp(), ['--listen=0.0.0.0:7681', '--dir=/home/user']),
-    '[chat-bridge][--pi-extension=/opt/javo/agents/chat-results.mjs][--pi-extension=/opt/javo/agents/chat-connectors.mjs][--pi-extension=/opt/javo/agents/chat-commands.mjs][--pi-extension=/opt/javo/agents/chat-style.mjs][--pi-extension=/opt/javo/agents/chat-ask.mjs][--pi-extension=/opt/javo/agents/chat-tell.mjs][--pi-extension=/opt/javo/agents/chat-doing.mjs][--pi-public-extension=/opt/javo/agents/chat-public.mjs][--pi-prompt-template=/opt/javo/agents/chat-prompts][--listen=0.0.0.0:7681][--dir=/home/user]',
+    '[chat-bridge][--pi-extension=/opt/javo/agents/chat-results.mjs][--pi-extension=/opt/javo/agents/chat-connectors.mjs][--pi-extension=/opt/javo/agents/chat-skills.mjs][--pi-extension=/opt/javo/agents/chat-commands.mjs][--pi-extension=/opt/javo/agents/chat-style.mjs][--pi-extension=/opt/javo/agents/chat-ask.mjs][--pi-extension=/opt/javo/agents/chat-tell.mjs][--pi-extension=/opt/javo/agents/chat-doing.mjs][--pi-public-extension=/opt/javo/agents/chat-public.mjs][--pi-prompt-template=/opt/javo/agents/chat-prompts][--listen=0.0.0.0:7681][--dir=/home/user]',
   )
 })
 

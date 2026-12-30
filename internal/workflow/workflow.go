@@ -30,6 +30,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/skillmd"
 	"github.com/nebari-dev/javo/internal/workflow/oci"
 )
 
@@ -278,59 +279,19 @@ func readFile(fsys fs.FS, p string, keep bool) (File, []byte, error) {
 	return File{Path: p, Size: n, SHA256: hex.EncodeToString(h.Sum(nil))}, content.Bytes(), nil
 }
 
-// frontMatter is SKILL.md's name and description. Other front matter
-// fields of the format (license, compatibility, metadata, allowed-tools)
-// are allowed and not read.
+// frontMatter is SKILL.md's name and description (skillmd.Parse), and the
+// pixi task its metadata names, if any.
 func frontMatter(b []byte) (name, description, task string, err error) {
-	b = bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))
-	rest, ok := bytes.CutPrefix(b, []byte("---\n"))
-	if !ok {
-		return "", "", "", errors.New("starts with front matter between --- lines")
-	}
-	head, _, ok := bytes.Cut(rest, []byte("\n---\n"))
-	if !ok {
-		head, ok = bytes.CutSuffix(rest, []byte("\n---"))
-	}
-	if !ok {
-		return "", "", "", errors.New("front matter has no closing --- line")
-	}
-	// A key given twice is refused, and keys match exactly: another reader
-	// of SKILL.md must not see another name than Tapas does.
-	j, err := model.YAMLToJSON(head)
+	f, err := skillmd.Parse(b)
 	if err != nil {
-		return "", "", "", fmt.Errorf("front matter: %w", err)
-	}
-	var keys map[string]json.RawMessage
-	if err := json.Unmarshal(j, &keys); err != nil {
-		return "", "", "", fmt.Errorf("front matter: %w", err)
-	}
-	var fm struct{ Name, Description string }
-	for k, dst := range map[string]*string{"name": &fm.Name, "description": &fm.Description} {
-		if raw, ok := keys[k]; ok && json.Unmarshal(raw, dst) != nil {
-			return "", "", "", fmt.Errorf("front matter: %s must be text", k)
-		}
-	}
-	if !model.ValidWorkflowName(fm.Name) {
-		return "", "", "", fmt.Errorf("name %q must be 1 to 64 lowercase letters, digits and single hyphens, not starting or ending with one", fm.Name)
-	}
-	if fm.Description == "" || len([]rune(fm.Description)) > 1024 {
-		return "", "", "", errors.New("description must be 1 to 1024 characters")
-	}
-	if !model.VisibleText(fm.Description) {
-		return "", "", "", errors.New("description must be visible text: no control, format, bidirectional or private-use characters")
+		return "", "", "", err
 	}
 	// The format's metadata is a map of text; its task, when given, names
 	// the pixi task a run starts for a folder without workflow.yaml.
-	if raw, ok := keys["metadata"]; ok {
-		var meta map[string]json.RawMessage
-		if json.Unmarshal(raw, &meta) != nil {
-			return "", "", "", errors.New("front matter: metadata must be a map")
-		}
-		if t, ok := meta["task"]; ok && json.Unmarshal(t, &task) != nil {
-			return "", "", "", errors.New("front matter: metadata.task must be text")
-		}
+	if t, ok := f.Metadata["task"]; ok && json.Unmarshal(t, &task) != nil {
+		return "", "", "", errors.New("front matter: metadata.task must be text")
 	}
-	return fm.Name, fm.Description, task, nil
+	return f.Name, f.Description, task, nil
 }
 
 // tasksOf is pixi.toml's [tasks], sorted: the default environment's tasks,

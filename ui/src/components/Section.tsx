@@ -1,4 +1,5 @@
 import {
+  GraduationCap,
   Activity,
   Archive,
   ArchiveRestore,
@@ -85,6 +86,7 @@ export const PART_ICONS = {
   secrets: LockKeyhole,
   memories: Brain,
   frames: Hash,
+  skills: GraduationCap,
   usage: ChartColumn,
   limits: Gauge,
   hours: Hourglass,

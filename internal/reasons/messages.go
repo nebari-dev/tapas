@@ -392,6 +392,14 @@ const (
 
 	MsgMemoryDeleteSessionOnly MessageCode = "MemoryDeleteSessionOnly"
 
+	// Skills (Knowledge).
+	MsgSkillSessionOnly MessageCode = "SkillSessionOnly"
+	MsgSkillNotFound    MessageCode = "SkillNotFound"
+	MsgSkillPath        MessageCode = "SkillPath"
+	MsgSkillTooLarge    MessageCode = "SkillTooLarge"    // arg: the limit, in words
+	MsgSkillUnreadable  MessageCode = "SkillUnreadable"  // arg: why SKILL.md does not read
+	MsgSkillsUnreadable MessageCode = "SkillsUnreadable" // the home could not be read
+
 	// Report a gap (gapReports).
 	MsgGapReportsOff           MessageCode = "GapReportsOff"
 	MsgGapReportNotFound       MessageCode = "GapReportNotFound"
@@ -1077,6 +1085,13 @@ var messages = map[MessageCode]string{
 	MsgMemoryNotFound:    "No memory with that id.",
 
 	MsgMemoryDeleteSessionOnly: "Only you, signed in in the browser, can delete a memory. No API token can, not even an agent's own.",
+
+	MsgSkillSessionOnly: "Only you, signed in in the browser, can turn a skill off or on, keep, remove or restore one. No API token can, not even an agent's own: an agent proposes the change, and you approve it.",
+	MsgSkillNotFound:    "No skill there. A skill is a folder with a SKILL.md in .pi/agent/skills or .agents/skills of your home.",
+	MsgSkillPath:        "Give a skill's folder as a path in your home, inside .pi/agent/skills or .agents/skills.",
+	MsgSkillTooLarge:    "Too large to read whole: a skill is read up to %s.",
+	MsgSkillUnreadable:  "SKILL.md does not read: %s. The agent may skip this skill.",
+	MsgSkillsUnreadable: "Your home could not be read just now. Try again in a minute.",
 
 	MsgGapReportsOff:           "Reporting a gap is off on this platform. A platform admin turns it on with the chart value gapReports.enabled.",
 	MsgGapReportNotFound:       "No report with that id.",

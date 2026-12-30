@@ -871,6 +871,39 @@ const memories = [
   { id: 'mem-9', text: 'Reviews happen on Thursdays, so finish drafts by Wednesday', createdAt: '2026-11-15T09:00:00Z', updatedAt: '2026-11-15T09:00:00Z' },
 ]
 
+/** The skills the chat's agent finds in the signed-in person's home, as GET /api/skills/detail answers. */
+const mockSkills = [
+  {
+    path: '.pi/agent/skills/csv-report',
+    name: 'csv-report',
+    description: 'Turn a CSV file into a short report with a chart. Use when a task names a CSV.',
+    folder: '.pi/agent/skills' as const,
+    off: false,
+    state: 'confirmed' as 'confirmed' | 'new' | 'changed' | 'unchecked',
+    version: 2,
+    text: '---\nname: csv-report\ndescription: Turn a CSV file into a short report with a chart. Use when a task names a CSV.\n---\n\n# CSV report\n\n1. Read the file with `scripts/summary.py <file>`.\n2. Write three sentences on what stands out.\n3. Draw one chart.\n',
+    files: [
+      { path: 'SKILL.md', size: 214 },
+      { path: 'scripts/summary.py', size: 812 },
+    ],
+    history: [
+      { version: 2, kind: 'change' as const, createdAt: '2026-12-20T09:00:00Z', current: true },
+      { version: 1, kind: 'keep' as const, createdAt: '2026-12-01T09:00:00Z', current: false },
+    ],
+  },
+  {
+    path: '.agents/skills/meeting-notes',
+    name: 'meeting-notes',
+    description: 'Write meeting notes as decisions, then actions with an owner each.',
+    folder: '.agents/skills' as const,
+    off: true,
+    state: 'new' as 'confirmed' | 'new' | 'changed' | 'unchecked',
+    text: '---\nname: meeting-notes\ndescription: Write meeting notes as decisions, then actions with an owner each.\n---\n\nList decisions first. Then actions, each with one owner and a date.\n',
+    files: [{ path: 'SKILL.md', size: 170 }],
+    history: [],
+  },
+]
+
 /** The organization's Frames the signed-in person may read, as list_frames and get_frame answer. */
 const mockFrames = [
   {
@@ -1913,6 +1946,22 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const i = memories.findIndex((m) => `/api/memories/${m.id}` === url.pathname)
       if (i < 0) return reply(404, { status: 404, title: 'No such memory.' })
       memories.splice(i, 1)
+      return reply(204, null)
+    }
+  }
+  // ?skills=none has no skills.
+  if (url.pathname.startsWith('/api/skills')) {
+    const list = params.get('skills') === 'none' ? [] : mockSkills
+    if (key === 'GET /api/skills') return reply(200, { skills: list.map(({ text: _t, files: _f, history: _h, ...s }) => s) })
+    if (key === 'GET /api/skills/detail') {
+      const s = list.find((x) => x.path === url.searchParams.get('path'))
+      return s ? reply(200, s) : reply(404, { status: 404, title: 'There is no skill in that folder.' })
+    }
+    if (key === 'PUT /api/skills/off') {
+      const body = (await req.json()) as { path: string; off: boolean }
+      const s = list.find((x) => x.path === body.path)
+      if (!s) return reply(404, { status: 404, title: 'There is no skill in that folder.' })
+      s.off = body.off
       return reply(204, null)
     }
   }
