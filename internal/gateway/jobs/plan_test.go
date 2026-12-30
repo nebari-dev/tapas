@@ -494,7 +494,7 @@ func TestTheJobsAPIPlansAJobAndAppliesItOnlyAtItsVersion(t *testing.T) {
 					DisplayName: "keyedjob", Settings: []actions.Change{
 						{Field: "Schedule", To: "Run on demand"},
 						{Field: "Command", From: "reports/sales.ipynb with papermill", To: "reports/other.ipynb with papermill"},
-						{Field: "Template", To: "lab"}, {Field: "Secrets", To: "API_KEY"}, {Field: "API token", To: "None"},
+						{Field: "Template", To: "lab"}, {Field: "Secrets", To: "API_KEY in the variable KEY"}, {Field: "API token", To: "None"},
 					}}
 			}},
 		{"a new job whose runs get an API token", "nightly-sync", strings.Replace(newNightly, `"lab"`, `"tok"`, 1),
@@ -515,6 +515,7 @@ func TestTheJobsAPIPlansAJobAndAppliesItOnlyAtItsVersion(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := tc.want(f)
+			want.Size = "None" // the fixture has no sizes
 			if !want.Creates {
 				j := f.job(t, tc.target)
 				want.Version, want.ID = j.Version, j.ID
@@ -573,6 +574,7 @@ func TestTheJobsAPIAppliesOnlyTheJobAsPlanned(t *testing.T) {
 		{name: "another digest", target: "plainjob", job: plainAsCommand, pin: func(p *connectors.JobPin) { p.RunsDigest = "other" }},
 		{name: "other secrets", target: "keyedjob", job: `{"displayName": "keyedjob", "template": "lab", "engine": "papermill", "source": "reports/other.ipynb"}`,
 			pin: func(p *connectors.JobPin) { p.Secrets = nil }},
+		{name: "another size", target: "nightly-sync", job: newNightly, pin: func(p *connectors.JobPin) { p.Size = "huge" }},
 		{name: "another API-token setting", target: "nightly-sync", job: newNightly, pin: func(p *connectors.JobPin) { p.APIToken = true }},
 		{name: "a job of its name made after the checks", target: "nightly-sync", job: newNightly,
 			between: func(t *testing.T, f *planFixture) {

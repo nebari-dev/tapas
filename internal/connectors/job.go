@@ -42,6 +42,8 @@ type JobPlanned struct {
 	ID string
 	// APIToken is whether the job's template gives its runs an API token.
 	APIToken bool
+	// Size is the size its runs get, in words.
+	Size string
 	// OwnerEmail is the owner's email as their row has it now
 	// (model.Person.Email): the one a grant copies and GrantVoid compares.
 	OwnerEmail string
@@ -59,7 +61,7 @@ type JobPlanned struct {
 
 // Pin is what a plan keeps of the job it was checked against.
 func (p JobPlanned) Pin() JobPin {
-	return JobPin{ID: p.ID, Version: p.Version, RunsDigest: p.RunsDigest, Secrets: p.Secrets, APIToken: p.APIToken}
+	return JobPin{ID: p.ID, Version: p.Version, RunsDigest: p.RunsDigest, Secrets: p.Secrets, APIToken: p.APIToken, Size: p.Size}
 }
 
 // JobPin is what a job-connectors plan keeps of its job as planned:
@@ -72,11 +74,15 @@ type JobPin struct {
 	RunsDigest string   `json:"runsDigest"`
 	Secrets    []string `json:"secrets"`
 	APIToken   bool     `json:"apiToken"`
+	// Size is the size its runs get, in words; "" in a plan stored before
+	// sizes were pinned.
+	Size string `json:"size,omitempty"`
 }
 
 // Equal reports whether p and o pin the same job: a list of no secrets
-// equals an absent one.
+// equals an absent one, and a pin with no size any.
 func (p JobPin) Equal(o JobPin) bool {
 	return p.ID == o.ID && p.Version == o.Version && p.RunsDigest == o.RunsDigest &&
-		slices.Equal(p.Secrets, o.Secrets) && p.APIToken == o.APIToken
+		slices.Equal(p.Secrets, o.Secrets) && p.APIToken == o.APIToken &&
+		(p.Size == o.Size || p.Size == "" || o.Size == "")
 }

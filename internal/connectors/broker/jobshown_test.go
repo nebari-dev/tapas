@@ -65,7 +65,7 @@ func TestAJobPlanCarriesAllOfTheJob(t *testing.T) {
 func TestEveryFieldOfAPlannedJobIsShownOrSaidNotToBe(t *testing.T) {
 	t.Parallel()
 	pinned := []string{"ID", "Version", "RunsDigest", "OwnerEmail", // connectors.JobPin and the grant
-		"APIToken"} // also in JobPin; Settings says it in words
+		"APIToken", "Size"} // also in JobPin; Settings says them in words
 	named := []string{"Name"} // the plan's own TargetName and Summary
 	base := planOf(t, scheduled())
 	typ := reflect.TypeFor[connectors.JobPlanned]()

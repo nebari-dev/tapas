@@ -10,6 +10,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/authz"
+	"github.com/nebari-dev/javo/internal/config"
+	"github.com/nebari-dev/javo/internal/features/placementperteam"
+	"github.com/nebari-dev/javo/internal/gateway/namespaces"
 	"github.com/nebari-dev/javo/internal/model"
 )
 
@@ -52,8 +56,8 @@ func TestANewJobsSettingsAreSaidInWords(t *testing.T) {
 	for _, c := range []actions.Change{
 		{Field: "Schedule paused", To: "Yes"}, {Field: "When a run is still going", To: "The next one starts beside it"},
 		{Field: "A late run may start for", To: "10 minutes"}, {Field: "Command", To: "python review.py '--team=a b'\nwith the file review.py"},
-		{Field: "Kernel", To: "python3"}, {Field: "Environment", To: "reviews 3"}, {Field: "Parameter days", To: "7 (integer)"},
-		{Field: "Variable MODE", To: "full"}, {Field: "A run is stopped after", To: "2 hours"}, {Field: "A step is stopped after", To: "1 minute"},
+		{Field: "Kernel", To: "python3"}, {Field: "Environment", To: "reviews, version 3 (e-1 in nebi, files d)"}, {Field: "Parameter days", To: `"7" (integer)`},
+		{Field: "Variable MODE", To: `"full"`}, {Field: "A run is stopped after", To: "2 hours"}, {Field: "A step is stopped after", To: "1 minute"},
 		{Field: "Tries again when the platform fails", To: "2"}, {Field: "Notice when a run succeeds", To: "Yes"},
 	} {
 		if !slices.Contains(got, c) {
@@ -96,8 +100,8 @@ func TestAChangeOfAJobSaysWhatItWas(t *testing.T) {
 	for _, c := range []actions.Change{
 		{Field: "Name", From: "Weekly review", To: "Tuesday review"}, {Field: "Short name", To: "weekly-review"},
 		{Field: "Schedule", From: "Every Monday at 09:00 (Europe/London)", To: "Every Tuesday at 08:30 (Europe/London)"},
-		{Field: "Schedule paused", From: "Yes", To: "No"}, {Field: "Parameter days", From: "7 (integer)", To: "None"},
-		{Field: "Variable MODE", From: "full", To: "None"}, {Field: "Kernel", From: "python3", To: "None"},
+		{Field: "Schedule paused", From: "Yes", To: "No"}, {Field: "Parameter days", From: `"7" (integer)`, To: "None"},
+		{Field: "Variable MODE", From: `"full"`, To: "None"}, {Field: "Kernel", From: "python3", To: "None"},
 		{Field: "Template", To: "lab"},
 	} {
 		if !slices.Contains(got, c) {
@@ -117,8 +121,6 @@ func TestNoFieldOfAJobChangesUnseen(t *testing.T) {
 	aside := map[string]bool{
 		"ID": true, "Namespace": true, "Name": true, "Owner": true, "MadeBy": true, "Version": true, "CreatedAt": true, "DeletedAt": true,
 		"Status": true, "Connectors": true,
-		// Its name and version say which environment it is.
-		"Spec.Environment.Source": true, "Spec.Environment.ID": true, "Spec.Environment.Digest": true,
 	}
 	for path, change := range leaves(reflect.TypeFor[model.Job](), "") {
 		if aside[path] {
@@ -215,5 +217,50 @@ func TestAWorkflowJobSaysWhatItsRunsCanAlsoDo(t *testing.T) {
 	}
 	if got, _ := settingsOf(nil, weekly()); slices.ContainsFunc(got, func(c actions.Change) bool { return c.Field == can.Field }) {
 		t.Errorf("a job that is no workflow says %q", got)
+	}
+}
+
+// A value that is the text None, or empty, is not one that is not there.
+func TestAValueThatSaysNoneIsNotNoValue(t *testing.T) {
+	t.Parallel()
+	with := func(value string) *model.Job {
+		j := weekly()
+		j.Spec.Env = []model.EnvVar{{Name: "MODE", Value: value}}
+		return j
+	}
+	for _, tc := range []struct {
+		cur, next *model.Job
+		want      actions.Change
+	}{
+		{weekly(), with("None"), actions.Change{Field: "Variable MODE", From: "None", To: `"None"`}},
+		{with(""), weekly(), actions.Change{Field: "Variable MODE", From: `""`, To: "None"}},
+	} {
+		if got, _ := settingsOf(tc.cur, tc.next); !slices.Contains(got, tc.want) {
+			t.Errorf("settings %q lack %q", got, tc.want)
+		}
+	}
+	kernel := weekly()
+	kernel.Spec.Kernel = "None"
+	if got, _ := settingsOf(weekly(), kernel); !slices.Contains(got, actions.Change{Field: "Kernel", From: "None", To: `"None"`}) {
+		t.Errorf("settings %q", got)
+	}
+}
+
+// A new job of a person in more than one team says which it goes to; one of a
+// person in a single team has nothing to say.
+func TestANewJobSaysItsTeamWhenThereAreSeveral(t *testing.T) {
+	t.Parallel()
+	teams := []config.Team{{Slug: "research", Group: "research"}, {Slug: "sales", Group: "sales"}}
+	for name, tc := range map[string]struct {
+		groups []string
+		want   []actions.Change
+	}{
+		"two teams": {[]string{"research", "sales"}, []actions.Change{{Field: "Team", To: "sales"}}},
+		"one team":  {[]string{"sales"}, nil},
+	} {
+		s := &API{Namespaces: namespaces.New(placementperteam.New(config.Namespaces{Teams: teams}), nil)}
+		if got := s.teamSetting(authz.Principal{ID: "alice", Groups: tc.groups}, "sales"); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
 	}
 }

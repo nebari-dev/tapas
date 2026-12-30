@@ -15,7 +15,9 @@ import (
 	"k8s.io/utils/ptr"
 
 	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/cmdline"
+	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/jobs/schedule"
 	"github.com/nebari-dev/javo/internal/model"
@@ -168,14 +170,19 @@ func settingWords(j *model.Job, runToken bool) (out []setting, unshown []string)
 	add("Size", sizeText(j), none)
 	software := none
 	if e := s.Environment; e != nil {
-		software = strings.TrimSpace(e.Name + " " + e.Version)
+		// Two may have one name, and one version may be copied anew.
+		software = e.Name
+		if e.Version != "" {
+			software += ", version " + e.Version
+		}
+		software += " (" + e.ID + " in " + e.Source + ", files " + e.Digest[:min(12, len(e.Digest))] + ")"
 	}
 	add("Environment", software, none)
 	for _, p := range s.Parameters {
-		out = append(out, setting{label: "Parameter " + p.Name, value: p.Default + " (" + p.Type + ")"})
+		out = append(out, setting{label: "Parameter " + p.Name, value: quoted(p.Default) + " (" + p.Type + ")"})
 	}
 	for _, e := range s.Env {
-		out = append(out, setting{label: "Variable " + e.Name, value: e.Value})
+		out = append(out, setting{label: "Variable " + e.Name, value: quoted(e.Value)})
 	}
 	add("A run is stopped after", durationText(s.Run.Timeout), none)
 	add("A step is stopped after", durationText(s.Run.CellTimeout), none)
@@ -213,9 +220,17 @@ func with(file string) string {
 	return "\nwith the file " + file
 }
 
+// quoted is a value that may be any text, none and the empty one included.
+func quoted(s string) string { return `"` + s + `"` }
+
+// orNone is s, or none when it is not set: a name that is the same word is
+// quoted.
 func orNone(s string) string {
-	if s == "" {
+	switch s {
+	case "":
 		return none
+	case none:
+		return quoted(s)
 	}
 	return s
 }
@@ -244,16 +259,19 @@ func durationText(d *metav1.Duration) string {
 }
 
 // show adds to d.planned all of the job for the person who approves it: what
-// it is called, each setting, the secrets it binds and whether its runs get
-// an API token, and for a change what it had. tpl is next's template.
-func (s *API) show(ctx context.Context, d *jobDraft, next *model.Job, tpl *model.Template) error {
+// it is called, each setting, the team a new one goes to, the secrets it binds
+// (bound) and whether its runs get an API token, and for a change what it
+// had. tpl is next's template.
+func (s *API) show(ctx context.Context, d *jobDraft, next *model.Job, tpl *model.Template, bound []model.SecretBinding) error {
 	p := &d.planned
 	p.DisplayName = next.Spec.DisplayName
 	if d.current != nil {
 		p.DisplayName = d.current.Spec.DisplayName
 	}
 	p.Settings, p.Unshown = settingsOf(d.current, next)
-	secrets := orNone(strings.Join(p.Secrets, ", "))
+	if d.current == nil {
+		p.Settings = append(p.Settings, s.teamSetting(authn.User(ctx), d.form.Team)...)
+	}
 	token := actions.Change{Field: "API token", To: tokenText(tpl)}
 	if d.current != nil && d.current.Spec.Template != tpl.Name {
 		was, err := s.DB.Templates().Get(ctx, d.current.Spec.Template)
@@ -265,7 +283,7 @@ func (s *API) show(ctx context.Context, d *jobDraft, next *model.Job, tpl *model
 			token.From = tokenText(&was)
 		}
 	}
-	p.Settings = append(p.Settings, actions.Change{Field: "Secrets", To: secrets}, token)
+	p.Settings = append(p.Settings, actions.Change{Field: "Secrets", To: secretsText(bound)}, token)
 	if d.current == nil || d.current.Connectors == nil {
 		return nil
 	}
@@ -277,6 +295,24 @@ func (s *API) show(ctx context.Context, d *jobDraft, next *model.Job, tpl *model
 		p.Had = d.current.Connectors
 	}
 	return nil
+}
+
+// teamSetting is the team a new job of who goes to, when who has several to
+// pick from: then the form names one.
+func (s *API) teamSetting(who authz.Principal, team string) []actions.Change {
+	if !s.Namespaces.Several(who) {
+		return nil
+	}
+	return []actions.Change{{Field: "Team", To: team}}
+}
+
+// secretsText is the secrets bound, each with the variable it fills.
+func secretsText(bound []model.SecretBinding) string {
+	out := make([]string, len(bound))
+	for i, b := range bound {
+		out[i] = b.Secret + " in the variable " + b.Env
+	}
+	return orNone(strings.Join(out, ", "))
 }
 
 func tokenText(tpl *model.Template) string {
