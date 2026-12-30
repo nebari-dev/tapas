@@ -431,9 +431,7 @@ func sharedWith(p Principal, a *model.App, t *model.Template) Decision {
 		return allow("editor")
 	}
 	s := a.Sharing
-	// The lower of the app's level and the template's cap wins. A missing
-	// template or an unset or unknown level caps at Private.
-	level := min(rank(s.Access), rank(model.MaxSharing(t)))
+	level := Level(a, t)
 	if level >= model.AccessRank(model.AccessRestricted) && signedIn(p) {
 		if slices.Contains(s.Users, p.ID) {
 			return allow("user")
@@ -452,6 +450,13 @@ func sharedWith(p Principal, a *model.App, t *model.Template) Decision {
 		return allow("signed-in")
 	}
 	return deny(reasons.MsgAppNotFound)
+}
+
+// Level is the rank (model.AccessRank) of the sharing a opens with: the lower
+// of its own level and its template's cap. A missing template or an unset or
+// unknown level is Private.
+func Level(a *model.App, t *model.Template) int {
+	return min(rank(a.Sharing.Access), rank(model.MaxSharing(t)))
 }
 
 // rank is AccessRank floored at Private so unknown values grant nothing extra.

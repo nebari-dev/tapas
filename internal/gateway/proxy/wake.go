@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
@@ -80,10 +81,10 @@ func (p *proxy) wake(w http.ResponseWriter, r *http.Request, a access) bool {
 }
 
 // shared is true when the app opens for more people than its owner: its
-// sharing level within its template's cap (as authz reads it) is above
-// Private. An app of a private-only kind, such as the chat app, never is.
+// sharing within its template's cap (authz.Level) is above Private. An app of
+// a private-only kind, such as the chat app, never is.
 func shared(a access) bool {
-	return min(model.AccessRank(a.app.Sharing.Access), model.AccessRank(model.MaxSharing(a.tpl))) > model.AccessRank(model.AccessPrivate)
+	return authz.Level(a.app, a.tpl) > model.AccessRank(model.AccessPrivate)
 }
 
 // startingOnOpen answers a page load of an app that opening it started and
