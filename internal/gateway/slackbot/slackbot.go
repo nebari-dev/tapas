@@ -232,6 +232,8 @@ type event struct {
 	TS          string      `json:"ts"`
 	ThreadTS    string      `json:"thread_ts"`
 	Files       []slackFile `json:"files"`
+	// BotProfile is there when an app posted it, for a person too.
+	BotProfile json.RawMessage `json:"bot_profile,omitempty"`
 }
 
 // written are the subtypes of the messages a person writes: a plain one,
