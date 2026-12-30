@@ -7,7 +7,10 @@
 #
 # Usage: scripts/test/cnpg-move.sh <repository> <digest> <tag>
 #   An image the cluster can pull, by digest and by tag: the upgrade goes from
-#   one to the other. branch-image.yml runs this on the image it pushed.
+#   one to the other. With the digest -, the cluster, CloudNativePG and the
+#   database's image are set up first, then scripts/build/wait-image.sh waits
+#   for <repository>:<tag> to be pushed and reads its digest: branch-image.yml
+#   starts this at the same time as the build of the image it tests.
 # Needs docker, kind, kubectl, helm, jq. Uses host port JAVO_HTTP_PORT (18080)
 # and the one after it, and a kubeconfig of its own.
 set -euo pipefail
@@ -61,11 +64,23 @@ sed -e "s/JAVO_HTTP_PORT/$port/" -e "s/JAVO_KEYCLOAK_PORT/$((port + 1))/" deploy
 trap finish EXIT
 kind create cluster --name "$cluster" --image "$NODE" --config "$tmp/kind.yaml"
 
+# The chart's database image, pulled into the node while the rest is set up
+# (prepare would otherwise wait for it).
+pg_image=$(awk '$1 == "image:" && $2 ~ /^ghcr\.io\/cloudnative-pg\/postgresql:/ { print $2; exit }' deploy/helm/javo/values.yaml)
+[ -n "$pg_image" ] || { echo "no ghcr.io/cloudnative-pg/postgresql image in deploy/helm/javo/values.yaml" >&2; exit 1; }
+docker exec "$cluster-control-plane" crictl pull "$pg_image" >"$tmp/pg-pull.log" 2>&1 &
+pg_pull=$!
+
 step "CloudNativePG $CNPG"
 curl -fsSLo "$tmp/cnpg.yaml" "https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v$CNPG/cnpg-$CNPG.yaml"
 echo "$CNPG_MANIFEST_SHA256  $tmp/cnpg.yaml" | sha256sum -c -
 sed "s|\(ghcr.io/cloudnative-pg/cloudnative-pg:$CNPG\)\$|\1@$CNPG_IMAGE_DIGEST|" "$tmp/cnpg.yaml" |
   kubectl apply --server-side -f - >/dev/null
+
+if [ "$digest" = - ]; then
+  step "wait for $repository:$tag"
+  digest=$(scripts/build/wait-image.sh "$repository" "$tag")
+fi
 
 step "Tapas on SQLite"
 {
@@ -84,6 +99,8 @@ scripts/install/ensure-local-user.sh "$ns" alice "$tmp/alice"
 sign_in "$tmp/before"
 alice=$(who "$tmp/before")
 kubectl -n cnpg-system rollout status deploy/cnpg-controller-manager --timeout=2m
+
+wait "$pg_pull" || { cat "$tmp/pg-pull.log" >&2; exit 1; }
 
 export VALUES=$tmp/postgres.yaml WAIT=3m
 for command in prepare rehearse move; do

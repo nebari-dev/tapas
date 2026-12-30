@@ -260,18 +260,25 @@ jobs:
         run: |
           files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$GITHUB_SHA" --jq '.files[].filename')
           # GitHub lists 300 files at most: past that, run it.
-          if [ "$(wc -l <<<"$files")" -ge 300 ] || grep -E '^(deploy/helm/|internal/(store|cli/dbcmd)/|scripts/install/sqlite-to-postgres\.sh$|scripts/test/cnpg-move\.sh$|\.github/workflows/branch-image\.yml$)' <<<"$files"; then
+          if [ "$(wc -l <<<"$files")" -ge 300 ] || grep -E '^(deploy/helm/|internal/(store|cli/dbcmd)/|scripts/install/sqlite-to-postgres\.sh$|scripts/test/cnpg-move\.sh$|scripts/build/wait-image\.sh$|\.github/workflows/branch-image\.yml$)' <<<"$files"; then
             echo "cnpg=true" >> "$GITHUB_OUTPUT"
           fi
 
-  # The image just pushed, moved from SQLite to a database CloudNativePG
-  # makes, in a kind cluster (kind and kubectl are on the runner).
+  # The image this run pushes, moved from SQLite to a database CloudNativePG
+  # makes, in a kind cluster (kind and kubectl are on the runner). It starts
+  # with the image job, not after it: the cluster, the operator and the
+  # database's image are ready by the time the image is pushed, and the
+  # script then waits for it (scripts/build/wait-image.sh, which stops if
+  # the image job fails). Reads the run's jobs for that: actions: read.
   cnpg:
     name: Move to CloudNativePG
-    needs: [image, changed]
+    needs: changed
     if: needs.changed.outputs.cnpg == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
     steps:
       - *source
 
@@ -279,9 +286,12 @@ jobs:
 
       - name: Move an install from SQLite to CloudNativePG
         env:
-          DIGEST: ${{ needs.image.outputs.digest }}
-          TAG: ${{ needs.image.outputs.commit }}
-        run: scripts/test/cnpg-move.sh "$IMAGE" "$DIGEST" "$TAG"
+          BRANCH: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_JOB: Image
+        run: |
+          tag="$(scripts/build/branch-tag.sh "$BRANCH")-${GITHUB_SHA::7}"
+          scripts/test/cnpg-move.sh "$IMAGE" - "$tag"
 
   # Deletes the Go cache entries main saved before this commit's
   # (scripts/build/prune-caches.sh). A job of its own, as the only one with
