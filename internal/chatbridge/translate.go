@@ -295,7 +295,7 @@ func (t *Translator) Event(line []byte) []Chunk {
 			// The call was held: its result is the decision's, with no
 			// mark of its own.
 			c["toolMetadata"] = map[string]any{"tapas": mark}
-		} else if meta := toolMetadata(e.ToolName, e.IsError, details, structured); meta != nil {
+		} else if meta := toolMetadata(e.ToolName, e.IsError, details, structured, content); meta != nil {
 			c["toolMetadata"] = meta
 		}
 		emit(c)
