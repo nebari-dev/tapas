@@ -114,11 +114,11 @@ func richText(kind, text string) map[string]any {
 
 // unseen are the characters that show as nothing, or change how those around
 // them do: Unicode's default ignorable ones, and blank letters and symbols
-// (U+2800, U+13441, U+13442, U+16FE4, U+1D159).
+// (U+2800, U+FFFC, U+13441, U+13442, U+16FE4, U+1D159).
 var unseen = []*unicode.RangeTable{
 	unicode.Cf, unicode.Zl, unicode.Zp, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point,
 	{
-		R16: []unicode.Range16{{Lo: 0x2800, Hi: 0x2800, Stride: 1}},
+		R16: []unicode.Range16{{Lo: 0x2800, Hi: 0x2800, Stride: 1}, {Lo: 0xfffc, Hi: 0xfffc, Stride: 1}},
 		R32: []unicode.Range32{{Lo: 0x13441, Hi: 0x13442, Stride: 1}, {Lo: 0x16fe4, Hi: 0x16fe4, Stride: 1}, {Lo: 0x1d159, Hi: 0x1d159, Stride: 1}},
 	},
 }
@@ -126,7 +126,9 @@ var unseen = []*unicode.RangeTable{
 // hides reports whether s has characters that do not show, or that change
 // how those around them do (such as a right-to-left override). What an emoji
 // is made of is not that: one selector (U+FE0E, U+FE0F) after a symbol or in
-// a keycap, and one joiner between two symbols.
+// a keycap, and one joiner between two symbols. Marks on a letter hide each
+// other when there are more than 4, and the Hebrew sin dot (U+05C2) shows on
+// its own letter only.
 func hides(s string) bool {
 	rs := []rune(s)
 	at := func(i int) rune {
@@ -139,9 +141,15 @@ func hides(s string) bool {
 		return r > unicode.MaxLatin1 && unicode.In(r, unicode.So, unicode.Sm, unicode.Sk) && !unicode.In(r, unseen...) ||
 			strings.ContainsRune("\u00a9\u00ae\u203c\u2049\u3030", r)
 	}
+	marks := 0
 	for i, r := range rs {
 		prev, next := at(i-1), at(i+1)
+		if marks++; !unicode.Is(unicode.M, r) {
+			marks = 0
+		}
 		switch {
+		case marks > 4, r == '\u05c2' && prev != '\u05e9' && prev != '\u05bc':
+			return true
 		case r == '\n', r == '\t':
 		case (r == '\ufe0e' || r == '\ufe0f') && (symbol(prev) || next == '\u20e3' && strings.ContainsRune("0123456789#*", prev)):
 		case r == '\u200d' && symbol(next) && (symbol(prev) || prev == '\ufe0f' && symbol(at(i-2))):
