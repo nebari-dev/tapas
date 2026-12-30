@@ -1,6 +1,10 @@
 package slackbot
 
-import "sync"
+import (
+	"log/slog"
+	"runtime/debug"
+	"sync"
+)
 
 // work counts what runs in the background. Unlike a sync.WaitGroup, which
 // then ends the process, more may start while it is waited for: Slack goes
@@ -12,15 +16,32 @@ type work struct {
 	idle chan struct{}
 }
 
-// Go runs do in the background.
-func (w *work) Go(do func()) {
+// Go runs do in the background, guarded.
+func (w *work) Go(what string, do, failed func()) {
 	w.mu.Lock()
 	w.n++
 	w.mu.Unlock()
-	go func() {
+	go guarded(what, func() {
 		defer w.done()
-		do()
+		guarded(what, do, failed)
+	}, nil)
+}
+
+// guarded runs do, which nothing above it would stop from ending the whole
+// gateway with a panic: one is logged, and failed, when there is one, tells
+// whoever waits on do.
+func guarded(what string, do, failed func()) {
+	defer func() {
+		p := recover()
+		if p == nil {
+			return
+		}
+		slog.Error("panic in the Slack app", "doing", what, "panic", p, "stack", string(debug.Stack()))
+		if failed != nil {
+			guarded(what+": say that it failed", failed, nil)
+		}
 	}()
+	do()
 }
 
 func (w *work) done() {

@@ -349,7 +349,7 @@ func (h *Handler) resumePosts(ctx context.Context) {
 			continue
 		}
 		m := Message{Person: row.Person, user: out.User, Channel: at[0], ThreadTS: at[1]}
-		h.wg.Go(func() {
+		h.wg.Go("go on with a post", func() {
 			ctx := context.WithoutCancel(ctx)
 			if row.State == store.SlackPostSending {
 				h.endPost(ctx, row, row.State, out.audited("unconfirmed", "gateway_stopped"))
@@ -371,6 +371,14 @@ func (h *Handler) resumePosts(ctx context.Context) {
 				return
 			}
 			h.publish(ctx, pctx, m, at[2], row)
+		}, func() {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyTimeout)
+			defer cancel()
+			// Ended wherever it was, so that it is not begun again.
+			for _, from := range []int64{store.SlackPostSending, row.State} {
+				h.endPost(ctx, row, from, out.audited("unconfirmed", "gateway_failed"))
+			}
+			h.update(ctx, m, at[2], unconfirmed(out))
 		})
 	}
 }

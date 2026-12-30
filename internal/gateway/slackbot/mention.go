@@ -132,11 +132,11 @@ func (h *Handler) uses(ctx context.Context, m Message, slug, tool string) {
 	m.at.Notice = ""
 	h.keep(ctx, m)
 	// The answer does not wait for it, nor does it end with the answer.
-	h.wg.Go(func() {
+	h.wg.Go("say what an answer uses", func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyTimeout)
 		defer cancel()
 		h.update(ctx, m.open(), notice, message{text: h.inDirect(ctx, m, why)})
-	})
+	}, nil)
 }
 
 // withThread is m's text with the channel thread it was asked in, when

@@ -216,6 +216,7 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 		h.keep(ctx, m)
 	}
 	note := h.noteOf(ctx, there, m.at.Note, doing, wait)
+	defer note.stop()
 	noted := func() {
 		if ts := note.posted(); ts != m.at.Note {
 			m.at.Note = ts

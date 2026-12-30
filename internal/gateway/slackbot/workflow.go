@@ -49,7 +49,7 @@ func (h *Handler) showQuestions(ctx context.Context) {
 	t := time.NewTicker(questionsEvery)
 	defer t.Stop()
 	for {
-		h.ShowQuestions(ctx)
+		guarded("show questions", func() { h.ShowQuestions(ctx) }, nil)
 		select {
 		case <-ctx.Done():
 			return

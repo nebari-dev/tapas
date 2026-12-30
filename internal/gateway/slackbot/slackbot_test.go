@@ -70,6 +70,8 @@ type fixture struct {
 	posts []post
 	// home are the files of the person's home, by path.
 	home map[string]string
+	// panics has the chat panic at a question.
+	panics bool
 	// raw are the posts as Slack got them, JSON, by index into posts.
 	raw []string
 	// shown are the posts' blocks, by index into posts.
@@ -216,7 +218,11 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 	c.f.ids = append(c.f.ids, id)
 	plans, hold := c.f.plans, c.f.hold
 	answer, err := next(&c.f.asks, c.f.answer, c.f.err)
+	panics := c.f.panics
 	c.f.mu.Unlock()
+	if panics {
+		panic("a question it cannot read")
+	}
 	for _, plan := range plans {
 		w.Plan(plan)
 	}
@@ -247,7 +253,11 @@ func (c fakeChat) Rejoin(ctx context.Context, _, question string, w chat.Watch) 
 	c.f.rejoined = append(c.f.rejoined, question)
 	plans := c.f.plans
 	answer, err := next(&c.f.lates, c.f.late, c.f.lateErr)
+	panics := c.f.panics
 	c.f.mu.Unlock()
+	if panics {
+		panic("a question it cannot read")
+	}
 	for _, plan := range plans {
 		w.Plan(plan)
 	}
@@ -994,8 +1004,9 @@ type fakePlans struct {
 	// decided is who decided, and how, for each decision made.
 	decided []string
 	err     error
-	// refuse fails a decision before it is made.
+	// refuse fails a decision before it is made; panics panics after.
 	refuse error
+	panics bool
 }
 
 func (p *fakePlans) Plan(ctx context.Context, id string) (plans.Plan, error) {
@@ -1039,6 +1050,9 @@ func (p *fakePlans) DecidePlan(ctx context.Context, id string, approve bool, fro
 		return p.plan, p.refuse
 	}
 	p.decided = append(p.decided, fmt.Sprintf("%s %t %s", authn.User(ctx).ID, approve, from))
+	if p.panics {
+		panic("a change it cannot read")
+	}
 	switch {
 	case p.err != nil:
 		p.plan.State, p.plan.Error = plans.Failed, p.err.Error()

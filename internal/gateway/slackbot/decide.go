@@ -528,7 +528,8 @@ func (h *Handler) Interactions(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	h.wg.Go(func() {
+	activity := link(strings.TrimRight(h.c.PublicURL, "/")+"/activity", "See what waits on you")
+	h.wg.Go("act on a press", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), h.c.WorkTimeout)
 		defer cancel()
 		if question {
@@ -538,7 +539,7 @@ func (h *Handler) Interactions(w http.ResponseWriter, r *http.Request) {
 		// A card from before the signing secret changed has another stamp.
 		if !hmac.Equal([]byte(a.Value), []byte(stamp(keys.signing, a.ActionID, m.Channel, id))) {
 			slog.Warn("slack.button_refused", "channel", m.Channel, "reason", "stamp")
-			h.reply(ctx, m, "That button does not work any more. "+link(strings.TrimRight(h.c.PublicURL, "/")+"/activity", "See what waits on you"))
+			h.reply(ctx, m, "That button does not work any more. "+activity)
 			return
 		}
 		if toChannel {
@@ -554,6 +555,10 @@ func (h *Handler) Interactions(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.decide(ctx, m, in.User.ID, id, in.Message.TS, a.ActionID == ApproveAction)
+	}, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), replyTimeout)
+		defer cancel()
+		h.reply(ctx, m, "Something went wrong on our side, but it may have been done all the same. Check before you ask for it again. "+activity)
 	})
 }
 

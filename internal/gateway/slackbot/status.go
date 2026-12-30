@@ -117,8 +117,8 @@ func (h *Handler) noteOf(ctx context.Context, m Message, ts string, s *status, w
 		return &theNote{ts: ts, wake: func() {}, stopWaits: h.follow(m, ts, s)}
 	}
 	woken, end, ended := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	n := &theNote{wake: sync.OnceFunc(func() { close(woken) }), stopWaits: func() { close(end); <-ended }}
-	go func() {
+	n := &theNote{wake: sync.OnceFunc(func() { close(woken) }), stopWaits: sync.OnceFunc(func() { close(end); <-ended })}
+	go guarded("post a note", func() {
 		defer close(ended)
 		t := time.NewTimer(wait)
 		defer t.Stop()
@@ -135,7 +135,7 @@ func (h *Handler) noteOf(ctx context.Context, m Message, ts string, s *status, w
 		stop := h.follow(m, ts, s)
 		<-end
 		stop()
-	}()
+	}, nil)
 	return n
 }
 
@@ -147,7 +147,7 @@ func (h *Handler) follow(m Message, ts string, s *status) (stop func()) {
 		return func() {}
 	}
 	end, ended := make(chan struct{}), make(chan struct{})
-	go func() {
+	go guarded("keep a note", func() {
 		defer close(ended)
 		h.notes.Add(1)
 		defer h.notes.Add(-1)
@@ -171,9 +171,9 @@ func (h *Handler) follow(m Message, ts string, s *status) (stop func()) {
 			}
 			cancel()
 		}
-	}()
-	return func() {
+	}, nil)
+	return sync.OnceFunc(func() {
 		close(end)
 		<-ended
-	}
+	})
 }
