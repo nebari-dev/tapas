@@ -18,22 +18,29 @@ wrong and `errors` names the field.
 ## What this token may and may not do
 
 - Read everything the owner can see, except secrets.
-- Create, change, start, restart and delete the owner's apps and jobs, and
-  run, pause and resume jobs, as long as the app or job holds no secret, API
-  token or Nebi token.
-- Save drafts of apps the person can edit (see "Change an app the person
-  can edit"); never publish them.
+- Create, change, start and restart the owner's apps and jobs, run, pause and
+  resume jobs, and delete jobs, as long as the app or job holds no secret, API
+  token or Nebi token. Stop such an app when only the owner can open it.
+- Deleting an app, and stopping one other people can open, ask the person
+  first (a direct call answers 403): propose it as below.
+- Save drafts of apps the person can edit, and put a draft of their own app
+  live (see "Change an app the person can edit").
 - Not allowed (answers 403): reading or storing secrets, giving an app or job
   a secret or API access, sharing an app, anything on an app or job that
   already holds a secret (even a restart), and creating coding-agent apps.
   Ask the person to do it in the browser. For a start, stop, restart, delete
-  or resize you may not do, propose it for them to approve:
+  or resize you may not do, propose it:
   `javo-api POST /api/plans '{"source":"mcp:agent","proposal":{"action":"restart","target":"NAME"}}'`.
+- Tapas decides which plans wait, never you. A plan whose answer has `state`
+  `applied` is done: say what you did, and do not ask for approval. Those are
+  creating an app, updating one that holds no secret, starting, restarting or
+  resizing one, and stopping one only the person can open. Any other plan is
+  `pending` (`awaiting_approval` from `propose_plan`) and waits for them.
 - When your tools include Tapas's MCP tool `propose_plan` (pi's do), propose
   every plan with it instead of `javo-api POST /api/plans`: it takes the same
   `action`, `target` and `params`, and answers with the plan and its
-  `approveUrl`. In the chat, the person then approves the plan on a card under
-  your message, so do not send them the link there.
+  `approveUrl` when it waits. In the chat, the person then approves the plan on
+  a card under your message, so do not send them the link there.
 - When the owner lets this agent act without asking (a switch on this app's
   page, for at most 24 hours), the limits above are lifted: make the change
   directly, such as giving an app a secret or restarting one that holds
@@ -132,12 +139,11 @@ common data packages; prefer what is there. A Git repository with a
 `pixi.toml` and `pixi.lock` at its root runs in that environment instead. Do
 not install packages into the home folder at start without asking.
 
-### Let the person approve a new app first
+### Create an app as a plan
 
-When the person wants to see an app before it is made, propose it as a
-`create-app` plan instead of step 3. Nothing is made until they approve it;
-then it is created as step 3 would create it, marked as yours (it runs within
-your limits, as above):
+A `create-app` plan creates the app as step 3 would, marked as yours (it runs
+within your limits, as above), and can bring the app's files. Yours is made at
+once: the answer's `state` is `applied`.
 
 ```sh
 javo-api POST /api/plans '{"source":"mcp:agent","proposal":{"action":"create-app","target":"Sales report","params":{"template":"streamlit","file":"agents/sales-report/app.py"}}}'
@@ -152,16 +158,13 @@ javo-api POST /api/plans '{"source":"mcp:agent","proposal":{"action":"create-app
   one in the browser.
 
 With `propose_plan`, send `action` `create-app`, the same `target` and
-`params`. Print the answer's `approveURL` and ask the person to open it,
-unless you proposed with `propose_plan` in the chat, where they approve it
-on a card.
+`params`.
 
 The plan can carry the app's files, for a client that cannot write to the
 home: `files` is a JSON object, sent as a string, of each path in the app's
 folder to its text, and `filesBase64` the same for binary files, in base64.
-Nothing is written until the person approves; they see every file first.
-Then the files go to a new folder, `deploys/<short name>` (approving fails
-when that folder exists), and the app opens `file` there: a path among the
+The files go to a new folder, `deploys/<short name>` (409 when that folder
+exists: pick another name), and the app opens `file` there: a path among the
 files, by default the only one the template opens. Paths are relative, with
 no `..`, `.` or empty parts. The files may hold as much as a folder upload
 (the server's `uploadBytes` and `uploadFiles`; past either the answer is
@@ -259,7 +262,7 @@ javo-api "/api/workspaces/NAME/logs?tail=200"  # .lines[]; add &previous=true af
 javo-api /api/workspaces/NAME/diagnosis        # the cause Tapas found and what may fix it
 javo-api /api/workspaces/NAME/events           # Kubernetes events (image pulls, scheduling)
 javo-api POST /api/workspaces/NAME/restart
-javo-api DELETE /api/workspaces/NAME           # the home folder is kept
+javo-api POST /api/plans '{"source":"mcp:agent","proposal":{"action":"delete","target":"NAME"}}'  # the person approves it; the home folder is kept
 ```
 
 Poll the app every few seconds until `phase` is `Running`, then give the
@@ -360,9 +363,18 @@ the app's settings, secrets or files outside its code.
 
    The preview runs the draft as the person, with none of the owner's
    secrets or files. The live app changes only when the draft is
-   published, which only a person does in Tapas (the owner, or an editor
-   the owner lets publish), never you. `javo-draft remove` removes it.
-4. When the person asks to bring a draft up to date, or `javo-draft status`
+   published. `javo-draft remove` removes it.
+4. When the app is the person's own and they asked for the change, not only
+   for a draft or a preview of it, put the saved draft live:
+
+   ```sh
+   javo-draft publish
+   ```
+
+   It says the draft is live, or, for an app that holds a secret, prints the
+   link where the person approves it first. A draft of someone else's app is
+   published only by a person, on the page `javo-draft status` names.
+5. When the person asks to bring a draft up to date, or `javo-draft status`
    says both it and the live app changed a file, open the draft (step 2)
    and run:
 
@@ -523,7 +535,8 @@ until they approve the plan.
    name. A tool an admin turned off is not listed. Whether a tool is `read` or
    `write` is the admin's setting, and the list shows it: `annotations.readOnlyHint`
    is `true` for a `read` tool, and a `write` tool's description ends with
-   "Proposes the change only: it waits for you to approve it". Treat a tool
+   "Proposes the change only: it waits for you to approve it" and what
+   follows it. Treat a tool
    with `readOnlyHint` false as a write tool. A proposal that leaves one
    without a rule is refused with 422 and "The job's rules cannot be approved:
    <tool> is a write tool with no rule: give it one." Add the rule and propose
@@ -748,7 +761,10 @@ not declared to you, find them with `tool_search`, or read the same thing
 with `javo-api`. The connectors' tools are declared to you from the start, so
 `tool_search` does not list them: call them as tools, not with `curl`. A tool
 that changes something also takes `approval_text`: write there, in plain words,
-what the call does; the person approves from it. Never
+what the call does; the person approves from it. A few such calls that reach
+nobody but the person are made at once and answer what the connector said:
+saving a draft of an email or a Slack message, and adding or moving a calendar
+event only they are in. Tapas looks at the call, not at your words. Never
 add `$JAVO_URL/mcp` (this platform's own public
 address) as another MCP server, and never ask the person to sign in to it:
 it is the same server, and no sign-in to it works from here. pi removes such

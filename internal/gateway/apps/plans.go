@@ -54,8 +54,9 @@ func (a *plansAPI) register(api huma.API) {
 	tag := []string{"plans"}
 	huma.Register(api, huma.Operation{
 		OperationID: "createPlan", Method: http.MethodPost, Path: authn.PlansRoute,
-		Summary: "Propose a change for review; nothing changes until it is approved", Tags: tag, DefaultStatus: http.StatusCreated,
-		Description: "A create-app proposal may bring the new app's files, as much as a folder upload may write " +
+		Summary: "Propose a change for review; what the person's own coding agent may do at once is made, the rest waits", Tags: tag, DefaultStatus: http.StatusCreated,
+		Description: "The person's own coding agent creates an app, updates, starts, restarts or resizes one, and stops one nobody else can " +
+			"open, at once: the answer's state is applied. Any other change, and one anyone else asks for, waits: its state is pending. A create-app proposal may bring the new app's files, as much as a folder upload may write " +
 			"(api.limits.uploadBytes); any other proposal is at most 1 MiB.",
 		// A create-app plan's files may be as large as a folder upload.
 		MaxBodyBytes: a.ws.proposalBytes(),
@@ -240,7 +241,8 @@ func (s *Workspaces) proposalBytes() int64 {
 }
 
 // propose checks p as the person in ctx (the same checks as the change's own
-// route) and stores it as a plan from source.
+// route) and stores it as a plan from source, which waits for the person
+// unless internal/consent has it made at once.
 func (a *plansAPI) propose(ctx context.Context, source string, p actions.Proposal) (plans.Plan, error) {
 	ctx = plans.Proposing(ctx)
 	pl, err := a.ws.actions.Plan(ctx, p)
@@ -262,9 +264,13 @@ func (a *plansAPI) propose(ctx context.Context, source string, p actions.Proposa
 			by.Token = tok.Name
 		}
 	}
+	pl.AtOnce = a.runsAtOnce(ctx, pl)
 	out, err := a.plans.Create(ctx, authn.User(ctx).ID, source, by, pl)
 	if err != nil {
 		return plans.Plan{}, problem.Internal("store plan", err)
+	}
+	if pl.AtOnce {
+		return a.applyAtOnce(ctx, out)
 	}
 	return out, nil
 }

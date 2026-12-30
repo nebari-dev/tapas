@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -261,6 +262,11 @@ func TestOnlyAnApprovedCallConfirmsTheServersForm(t *testing.T) {
 		if res.IsError == approved {
 			t.Fatalf("approved %v: result %+v", approved, res.Content[0])
 		}
+	}
+	// The caller can tell that the form was why nothing was done.
+	var declined atomic.Bool
+	if _, err := newClient().CallTool(ctx, client.Target{URL: url, Declined: &declined}, "tok", "create", json.RawMessage(`{}`)); err != nil || !declined.Load() {
+		t.Fatalf("declined %v, %v", declined.Load(), err)
 	}
 }
 

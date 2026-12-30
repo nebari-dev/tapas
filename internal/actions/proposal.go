@@ -1,6 +1,7 @@
 // Package actions is the catalog of typed changes that diagnosis rules, a
-// model, the command palette and agents may propose. A proposal changes
-// nothing: it becomes a plan that a signed-in person approves (internal/plans).
+// model, the command palette and agents may propose. A proposal becomes a
+// plan (internal/plans) that a signed-in person approves, but for one that
+// internal/consent has made at once.
 package actions
 
 // The ids of the app actions. A proposal names one of these.
@@ -39,6 +40,12 @@ const (
 	// hidden from the generic propose tools: an agent proposes it through
 	// POST /api/plans or the MCP tool propose_plan.
 	ImportWorkflow = "import-workflow"
+	// PublishDraft puts a draft of an app's code live (target the app's
+	// short name, params "author", "draft" and "head", the commit looked
+	// at). It is hidden from the generic propose tools: an editor's Publish
+	// becomes one for the owner, and an agent proposes it through
+	// POST /api/plans or the MCP tool propose_plan.
+	PublishDraft = "publish-draft"
 )
 
 // Proposal names one catalog action, the object it targets (an app's short

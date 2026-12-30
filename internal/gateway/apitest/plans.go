@@ -17,6 +17,7 @@ type PlanJSON struct {
 	Planned                  struct {
 		Action, Target, TargetName, Summary string
 		Changes                             []struct{ Field, From, To string }
+		AtOnce                              bool
 	}
 	RequestedBy struct {
 		Token, App, AppName, AppKind string
