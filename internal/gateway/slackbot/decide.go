@@ -104,29 +104,105 @@ func changesText(pl actions.Planned) (text string, whole bool) {
 
 // lined is text as it is, in a block that keeps its lines: a section's
 // plain text runs them together.
-func lined(text string) map[string]any {
+func lined(text string) map[string]any { return richText("rich_text_section", text) }
+
+func richText(kind, text string) map[string]any {
 	return map[string]any{"type": "rich_text", "elements": []any{map[string]any{
-		"type": "rich_text_section", "elements": []any{map[string]any{"type": "text", "text": text}},
+		"type": kind, "elements": []any{map[string]any{"type": "text", "text": text}},
 	}}}
 }
 
-// blank are letters that show as nothing, though Unicode has them as
-// letters or symbols.
-const blank = "\u115f\u1160\u2800\u3164\uffa0"
+// unseen are the characters that show as nothing, or change how those around
+// them do: Unicode's default ignorable ones, and blank letters and symbols
+// (U+2800, U+FFFC, U+13441, U+13442, U+16FE4, U+1D159).
+var unseen = []*unicode.RangeTable{
+	unicode.Cf, unicode.Zl, unicode.Zp, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point,
+	{
+		R16: []unicode.Range16{{Lo: 0x2800, Hi: 0x2800, Stride: 1}, {Lo: 0xfffc, Hi: 0xfffc, Stride: 1}},
+		R32: []unicode.Range32{{Lo: 0x13441, Hi: 0x13442, Stride: 1}, {Lo: 0x16fe4, Hi: 0x16fe4, Stride: 1}, {Lo: 0x1d159, Hi: 0x1d159, Stride: 1}},
+	},
+}
 
 // hides reports whether s has characters that do not show, or that change
-// how those around them do (such as a right-to-left override). The joiner
-// inside an emoji is not one.
+// how those around them do (such as a right-to-left override). What an emoji
+// is made of is not that: one selector (U+FE0E, U+FE0F) after a symbol or in
+// a keycap, and one joiner between two symbols. Marks on a letter hide each
+// other when there are more than 4, and the Hebrew sin dot (U+05C2) shows on
+// its own letter only.
 func hides(s string) bool {
-	prev := ' '
-	for _, r := range s {
+	rs := []rune(s)
+	at := func(i int) rune {
+		if i < 0 || i >= len(rs) {
+			return 0
+		}
+		return rs[i]
+	}
+	symbol := func(r rune) bool {
+		return r > unicode.MaxLatin1 && unicode.In(r, unicode.So, unicode.Sm, unicode.Sk) && !unicode.In(r, unseen...) ||
+			strings.ContainsRune("\u00a9\u00ae\u203c\u2049\u3030", r)
+	}
+	marks := 0
+	for i, r := range rs {
+		prev, next := at(i-1), at(i+1)
+		if marks++; !unicode.Is(unicode.M, r) {
+			marks = 0
+		}
 		switch {
+		case marks > 4, r == '\u05c2' && prev != '\u05e9' && prev != '\u05bc':
+			return true
 		case r == '\n', r == '\t':
-		case r == '\u200d' && unicode.In(prev, unicode.So, unicode.Sk, unicode.Mn):
-		case unicode.IsControl(r), unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp), strings.ContainsRune(blank, r):
+		case (r == '\ufe0e' || r == '\ufe0f') && (symbol(prev) || next == '\u20e3' && strings.ContainsRune("0123456789#*", prev)):
+		case r == '\u200d' && symbol(next) && (symbol(prev) || prev == '\ufe0f' && symbol(at(i-2))):
+		case unicode.IsControl(r), unicode.In(r, unseen...):
 			return true
 		}
-		prev = r
+	}
+	return false
+}
+
+// padded reports whether s has blank space that nobody would see is there,
+// which could say something: more than two spaces, or a tab, at a line's end,
+// more than two blank lines in a row, a run of more than 40 spaces or 10
+// tabs, or that mixes them more than once, and a space other than U+0020, but
+// for 16 no-break ones (U+00A0, U+202F), each between two characters. It is
+// for what is posted for others: a change to approve may hold any of it.
+func padded(s string) bool {
+	blank, unbroken := 0, 0
+	for line := range strings.SplitSeq(s, "\n") {
+		text := strings.TrimRight(line, " \t")
+		end := line[len(text):]
+		blank++
+		if text != "" {
+			blank = 0
+		}
+		if blank > 2 || len(end) > 2 || strings.Contains(end, "\t") {
+			return true
+		}
+		rs := []rune(text)
+		spaces, tabs, turns := 0, 0, 0
+		for i, r := range rs {
+			switch {
+			case r == ' ' || r == '\t':
+				if spaces+tabs > 0 && rs[i-1] != r {
+					turns++
+				}
+				if r == ' ' {
+					spaces++
+				} else {
+					tabs++
+				}
+				if spaces > 40 || tabs > 10 || turns > 1 {
+					return true
+				}
+				continue
+			case unicode.Is(unicode.Zs, r):
+				unbroken++
+				if r != '\u00a0' && r != '\u202f' || unbroken > 16 || i == 0 || i == len(rs)-1 || unicode.IsSpace(rs[i-1]) || unicode.IsSpace(rs[i+1]) {
+					return true
+				}
+			}
+			spaces, tabs, turns = 0, 0, 0
+		}
 	}
 	return false
 }
@@ -370,7 +446,8 @@ type interaction struct {
 var planIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // Interactions serves InteractionsRoute: a press on a question the agent
-// asked (question.go), on one a workflow asked (workflow.go), or of Approve
+// asked (question.go), on one a workflow asked (workflow.go), on what may be
+// posted in a channel (post.go, public.go), or of Approve
 // or Deny on a card, checked as an event is (Slack's signature, the
 // workspace), is taken as the person who pressed it, never as the one it
 // was shown to.
@@ -396,8 +473,13 @@ func (h *Handler) Interactions(w http.ResponseWriter, r *http.Request) {
 	question := a.ActionID == SendAction || strings.HasPrefix(a.ActionID, PickAction)
 	workflow := a.ActionID == WorkflowSend || strings.HasPrefix(a.ActionID, WorkflowPick)
 	id, _, _ := strings.Cut(a.Value, ".")
-	toChannel := a.ActionID == ShareAction
+	toChannel := a.ActionID == ShareAction || a.ActionID == ShareChannelAction
+	proposed := a.ActionID == PostAction || a.ActionID == CancelAction
 	switch {
+	case proposed:
+		if !planIDPattern.MatchString(id) {
+			return
+		}
 	case toChannel:
 		if !sharePattern.MatchString(id) {
 			return
@@ -440,7 +522,11 @@ func (h *Handler) Interactions(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if toChannel {
-			h.shareAnswer(ctx, m, in.User.ID, id, in.Message.TS)
+			h.shareAnswer(ctx, m, in.User.ID, id, in.Message.TS, a.ActionID == ShareChannelAction)
+			return
+		}
+		if proposed {
+			h.decidePost(ctx, m, in.User.ID, id, in.Message.TS, a.ActionID == PostAction)
 			return
 		}
 		if workflow {

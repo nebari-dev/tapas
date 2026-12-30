@@ -27,6 +27,9 @@ type Answer struct {
 	// Files are the paths in the home of the files the agent sent with it
 	// (SendFilesTool), as it gave them.
 	Files []string
+	// Posts are what the agent asks to post in the Slack channel it was asked
+	// in (PostTool), as it gave them: nothing is posted before the person says so.
+	Posts []Post
 	// Plans are the plans the reply's tool calls wait on, in the order
 	// seen: changes the person approves in the browser.
 	Plans []string
@@ -54,6 +57,22 @@ const PrivatelyTool = "answer_privately"
 // SendFilesTool is the tool the agent gives the person files with, besides
 // its answer (chat-tell.mjs).
 const SendFilesTool = "send_files"
+
+// PostTool is the tool the agent proposes a post in the Slack channel with
+// (chat-tell.mjs).
+const PostTool = "post_in_channel"
+
+// Post is a message for a Slack channel: Markdown, with files of the home.
+// Place is PlaceChannel for a new message there; else it goes in the thread
+// the question was asked in.
+type Post struct {
+	Text  string
+	Files []string
+	Place string
+}
+
+// PlaceChannel is Post.Place of a new message in the channel.
+const PlaceChannel = "channel"
 
 // Question is what Ask sends: a message's text and the files of the
 // caller's home that go with it, as a message sent in the browser has them.
@@ -155,6 +174,7 @@ const (
 	maxText  = 64 << 10
 	maxPlans = 20
 	maxFiles = 20
+	maxPosts = 5
 )
 
 // planID is a plan id a reply may name: the chat app is not trusted to
@@ -193,6 +213,7 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 	running := map[string]bool{}
 	questions := map[string]*Asked{}
 	files := map[string][]string{}
+	posts := map[string]Post{}
 	br := bufio.NewReaderSize(r, 64<<10)
 	for {
 		data, err := readEvent(br)
@@ -248,6 +269,10 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 				var in struct{ Paths []string }
 				_ = json.Unmarshal(c.Input, &in)
 				files[c.ToolCallID] = in.Paths
+			case PostTool:
+				var in Post
+				_ = json.Unmarshal(c.Input, &in)
+				posts[c.ToolCallID] = in
 			default:
 				if len(texts) > 0 {
 					before, texts = texts, nil
@@ -265,6 +290,9 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 			if c.Type == "tool-output-available" {
 				out.Files = append(out.Files, files[c.ToolCallID]...)
 				out.Files = out.Files[:min(len(out.Files), maxFiles)]
+				if p, ok := posts[c.ToolCallID]; ok && len(out.Posts) < maxPosts {
+					out.Posts = append(out.Posts, p)
+				}
 			}
 			m := c.ToolMetadata.Tapas
 			if m.Kind == chatbridge.MarkApproval && len(out.Plans) < maxPlans && planID.MatchString(m.PlanID) && !slices.Contains(out.Plans, m.PlanID) {

@@ -33,7 +33,8 @@ func answerMessage(markdown string, notes, links []string) message {
 	for _, n := range append(notes, links...) {
 		blocks = append(blocks, map[string]any{"type": "context", "elements": []any{map[string]any{"type": "mrkdwn", "text": n}}})
 	}
-	text := escape(strings.NewReplacer("**", "", "`", "").Replace(plain))
+	// Marks taken out can leave a group's name.
+	text := quiet(escape(strings.NewReplacer("**", "", "`", "").Replace(plain)))
 	return message{text: strings.Join(append([]string{text}, append(notes, links...)...), "\n\n"), blocks: blocks}
 }
 
