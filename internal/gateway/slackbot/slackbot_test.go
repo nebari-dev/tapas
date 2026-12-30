@@ -1301,6 +1301,12 @@ func inChannel(t *testing.T, change ...func(*slackbot.Config)) *fixture {
 	return f
 }
 
+// inDM starts what the channel reads of an answer in private: a link to its
+// thread in the person's direct messages.
+func inDM(ts string) string {
+	return "<https://team.slack.example/archives/C0001/p1?thread_ts=" + ts + "&amp;cid=D0001|Replying in DM>: "
+}
+
 // askedIn is what the agent is told of where a mention was sent.
 const askedIn = "\n\nI asked this in the Slack channel with the id C0001."
 
@@ -1328,7 +1334,7 @@ func TestAMentionIsAnsweredPrivatelyWithItsThread(t *testing.T) {
 	if len(posts) != 6 || posts[0].Channel != "C0001" || !slices.Contains(f.deleted, "ts-1") {
 		t.Fatalf("posted %+v, deleted %v", posts, f.deleted)
 	}
-	if p := posts[2]; p.Channel != "C0001" || p.Thread != "1700000000.000010" || p.Text != "Replying in DM: needs connector access." {
+	if p := posts[2]; p.Channel != "C0001" || p.Thread != "1700000000.000010" || p.Text != inDM("ts-2")+"needs connector access." {
 		t.Errorf("told the channel %+v", p)
 	}
 	posts = slices.Delete(posts[1:], 1, 2)
@@ -1350,7 +1356,7 @@ func TestAMentionIsAnsweredPrivatelyWithItsThread(t *testing.T) {
 func TestAPrivateAnswerIsToldToItsPersonWhereTheChannelTakesNoPost(t *testing.T) {
 	t.Parallel()
 	f := inChannel(t)
-	f.refusePosts = "Replying in DM"
+	f.refusePosts = "<https://team.slack.example/archives/C0001/p1?thread_ts="
 	f.deliver(mentioned("U0001", "<@U0BOT> why?", map[string]any{"thread_ts": "1700000000.000010"}), nil)
 	if !slices.ContainsFunc(f.asked, func(a string) bool {
 		return strings.HasPrefix(a, "/chat.postEphemeral ") && strings.Contains(a, `"user":"U0001"`) && strings.Contains(a, `"thread_ts":"1700000000.000010"`)

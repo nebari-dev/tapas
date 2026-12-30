@@ -153,7 +153,7 @@ func TestWhatTheChannelsAgentCannotDoIsAnsweredInPrivate(t *testing.T) {
 			if _, ran := f.got(); len(ran) != 1 || f.count("The private answer") != 1 {
 				t.Fatalf("ran %+v, posted %+v", ran, f.posts)
 			}
-			if got, want := f.left(), []string{"Replying in DM: " + tc.why + "."}; !slices.Equal(got, want) {
+			if got, want := f.left(), []string{inDM("ts-2") + tc.why + "."}; !slices.Equal(got, want) {
 				t.Errorf("left %q in the channel, want %q", got, want)
 			}
 			for _, p := range f.posts {

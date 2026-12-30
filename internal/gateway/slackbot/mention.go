@@ -92,15 +92,26 @@ func (h *Handler) toDirect(ctx context.Context, m Message, user string) (Message
 	if why == "" {
 		why = needs[""]
 	}
-	notice := tell(inDirect(why))
+	notice := tell(h.inDirect(ctx, m, why))
 	if why == needs[""] || why == needs["connected_account"] {
 		m.at.Notice = notice
 	}
 	return m, true
 }
 
-// inDirect tells a channel why a mention is answered in private.
-func inDirect(why string) string { return "Replying in DM: " + why + "." }
+// inDirect tells a channel why m, a mention there, is answered in private,
+// with a link to the thread of the answer, which opens for its person only.
+func (h *Handler) inDirect(ctx context.Context, m Message, why string) string {
+	where := "Replying in DM"
+	if keys, err := h.keys.load(); err == nil {
+		url, err := h.api.permalink(ctx, keys.token, m.Channel, m.ThreadTS)
+		if err == nil && strings.HasPrefix(url, "https://") && !strings.Contains(url, "?") {
+			// As Slack links a reply: with the thread open.
+			where = link(url+"?thread_ts="+m.ThreadTS+"&cid="+m.Channel, where)
+		}
+	}
+	return where + ": " + why + "."
+}
 
 // uses has the channel m was asked in read which connector the answer in
 // private takes, once the agent calls the first: its name and the tool's as
@@ -121,7 +132,7 @@ func (h *Handler) uses(ctx context.Context, m Message, slug, tool string) {
 	m.at.Notice = ""
 	h.keep(ctx, m)
 	// The answer does not wait for it.
-	h.wg.Go(func() { h.update(ctx, m.open(), notice, message{text: inDirect(why)}) })
+	h.wg.Go(func() { h.update(ctx, m.open(), notice, message{text: h.inDirect(ctx, m, why)}) })
 }
 
 // withThread is m's text with the channel thread it was asked in, when

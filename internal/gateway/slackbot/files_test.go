@@ -189,7 +189,7 @@ func TestAMentionInAThreadBringsItsFiles(t *testing.T) {
 		t.Errorf("text %q", text)
 	}
 	if posts, _ := f.got(); slices.ContainsFunc(posts, func(p post) bool {
-		return p.Channel != "D0001" && p.Text != "Working on it." && !strings.HasPrefix(p.Text, "Replying in DM: ")
+		return p.Channel != "D0001" && p.Text != "Working on it." && !strings.Contains(p.Text, "Replying in DM>: ")
 	}) {
 		t.Errorf("posted outside the direct messages: %+v", posts)
 	}

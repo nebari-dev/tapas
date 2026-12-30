@@ -102,7 +102,7 @@ func TestWhatCannotBeAnsweredInTheOpenIsAnsweredInPrivate(t *testing.T) {
 					said = append(said, p.Text)
 				}
 			}
-			if want := "Replying in DM: " + tc.why + "."; !slices.Equal(said, []string{want}) {
+			if want := inDM("ts-2") + tc.why + "."; !slices.Equal(said, []string{want}) {
 				t.Errorf("left %q in the channel, want %q", said, want)
 			}
 			if f.count("The private answer") != 1 {
@@ -123,10 +123,10 @@ func TestTheChannelIsToldWhichConnectorItTook(t *testing.T) {
 		needs string
 		want  []string
 	}{
-		"a tool":          {[][2]string{{"gcalendar", "list_events"}, {"gcalendar", "get_event"}}, "calendar", []string{"Replying in DM: needs Google Calendar (list events)."}},
-		"no reason given": {[][2]string{{"gcalendar", "list_events"}}, "", []string{"Replying in DM: needs Google Calendar (list events)."}},
-		"no such tool":    {[][2]string{{"gcalendar", "her_salary_is_10"}}, "calendar", []string{"Replying in DM: needs Google Calendar."}},
-		"no connector":    {[][2]string{{"salary", "x"}, {"gcalendar", "list_events"}}, "calendar", []string{"Replying in DM: needs Google Calendar (list events)."}},
+		"a tool":          {[][2]string{{"gcalendar", "list_events"}, {"gcalendar", "get_event"}}, "calendar", []string{inDM("ts-2") + "needs Google Calendar (list events)."}},
+		"no reason given": {[][2]string{{"gcalendar", "list_events"}}, "", []string{inDM("ts-2") + "needs Google Calendar (list events)."}},
+		"no such tool":    {[][2]string{{"gcalendar", "her_salary_is_10"}}, "calendar", []string{inDM("ts-2") + "needs Google Calendar."}},
+		"no connector":    {[][2]string{{"salary", "x"}, {"gcalendar", "list_events"}}, "calendar", []string{inDM("ts-2") + "needs Google Calendar (list events)."}},
 		"off":             {[][2]string{{"gmail", "send"}}, "calendar", nil},
 		"their files":     {[][2]string{{"gcalendar", "list_events"}}, "files", nil},
 		"none":            {nil, "calendar", nil},
@@ -150,7 +150,7 @@ func TestTheChannelIsToldWhichConnectorItTook(t *testing.T) {
 			f.deliver(mentioned("U0001", "<@U0BOT> when am I free?", nil), nil)
 			notice := ""
 			for i, p := range f.posts {
-				if p.Channel == "C0001" && strings.HasPrefix(p.Text, "Replying in DM") {
+				if p.Channel == "C0001" && strings.Contains(p.Text, "Replying in DM>: ") {
 					notice = "ts-" + strconv.Itoa(i+1) + " "
 				}
 			}
