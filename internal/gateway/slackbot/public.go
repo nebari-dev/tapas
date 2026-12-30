@@ -110,7 +110,7 @@ var needs = map[string]string{
 	"connected_account": "needs connector access",
 	"apps":              "needs app access",
 	"history":           "needs chat history",
-	"action":            "asks for an action",
+	"action":            "changes are made with your account",
 }
 
 // Why else a mention is answered in private.
