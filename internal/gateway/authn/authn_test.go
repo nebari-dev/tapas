@@ -773,9 +773,8 @@ func TestIsJobConnectorsChangeIsAWriteOfAJobsCallList(t *testing.T) {
 	}
 }
 
-// Every API token gets the job connectors refusal on the route, before its
-// scope is asked.
-func TestSessionOnlyRefusalNamesTheJobConnectorsRoute(t *testing.T) {
+// Every API token gets the refusal of these routes, before its scope is asked.
+func TestSessionOnlyRefusalNamesTheRoute(t *testing.T) {
 	for _, tc := range []struct {
 		method, path string
 		want         reasons.MessageCode
@@ -783,6 +782,9 @@ func TestSessionOnlyRefusalNamesTheJobConnectorsRoute(t *testing.T) {
 	}{
 		{"DELETE", "/api/jobs/{name}/connectors", reasons.MsgJobConnectorsSessionOnly, true},
 		{"DELETE", "/api/jobs/nightly/connectors", reasons.MsgJobConnectorsSessionOnly, true},
+		{"DELETE", "/api/workspaces/{name}/confined", reasons.MsgConfineSession, true},
+		{"DELETE", "/api/workspaces//videos/confined/", reasons.MsgConfineSession, true},
+		{"DELETE", "/api/workspaces/videos", "", false},
 		{"GET", "/api/jobs/nightly", "", false},
 		{"DELETE", "/api/jobs/nightly", "", false},
 	} {
