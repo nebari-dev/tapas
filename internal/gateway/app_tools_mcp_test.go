@@ -382,3 +382,43 @@ func lastCallRow(t *testing.T, f *mcpFixture) store.AuditEvent {
 	t.Fatal("no connector.call row")
 	return store.AuditEvent{}
 }
+
+// The app's page lists its tools as the people it is shared with get them:
+// named as on the MCP endpoint, each saying whether it asks for approval.
+// A stopped app says so; an app that offers none answers 404.
+func TestAppPageListsItsTools(t *testing.T) {
+	t.Parallel()
+	f := newAppToolsFixture(t, appToolsSetup{})
+	w := f.Do("GET", "/api/workspaces/notes/tools", "", f.alice)
+	wantCode(t, "list", w, http.StatusOK)
+	var out struct {
+		Tools []struct {
+			Name, Title, Description string
+			ReadOnly                 bool
+		}
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, tl := range out.Tools {
+		got[tl.Name] = tl.ReadOnly
+	}
+	if len(got) != 3 || !got[f.slug+"__lookup"] || got[f.slug+"__save"] {
+		t.Fatalf("tools %s", w.Body)
+	}
+	if v := f.app.posts(); v[len(v)-1].ViewerID != apitest.LocalAlice() {
+		t.Fatalf("the app was asked as %q", v[len(v)-1].ViewerID)
+	}
+
+	wantCode(t, "carol", f.Do("GET", "/api/workspaces/notes/tools?owner="+apitest.LocalAlice(), "", f.Session(apitest.PersonID("carol"))), http.StatusNotFound)
+
+	stopped := newAppToolsFixture(t, appToolsSetup{paused: true})
+	w = stopped.Do("GET", "/api/workspaces/notes/tools", "", stopped.alice)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "is not running") {
+		t.Fatalf("stopped: %d %s", w.Code, w.Body)
+	}
+
+	wantCode(t, "turn off", f.Do("PUT", "/api/workspaces/notes/tools", `{"path":""}`, f.alice), http.StatusOK)
+	wantCode(t, "none offered", f.Do("GET", "/api/workspaces/notes/tools", "", f.alice), http.StatusNotFound)
+}

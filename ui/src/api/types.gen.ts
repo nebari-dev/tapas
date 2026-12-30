@@ -391,6 +391,13 @@ export type AppLogs = {
     restarts: number;
 };
 
+export type AppTool = {
+    description: string;
+    name: string;
+    readOnly: boolean;
+    title?: string;
+};
+
 export type AppVersionView = {
     at: string;
     /**
@@ -4479,6 +4486,13 @@ export type ToolsInputBody = {
      * The path of the app where it serves its tools over MCP (Streamable HTTP), such as /mcp; empty stops offering them. People who may open the app then use its tools from chat and coding agents, and the app learns who calls.
      */
     path: string;
+};
+
+export type ToolsListOutputBody = {
+    /**
+     * The app's tools as the caller gets them on the MCP endpoint, in the app's order
+     */
+    tools: Array<AppTool> | null;
 };
 
 export type TotalsStruct = {
@@ -15212,6 +15226,62 @@ export type SetWorkspaceThumbnailResponses = {
 };
 
 export type SetWorkspaceThumbnailResponse = SetWorkspaceThumbnailResponses[keyof SetWorkspaceThumbnailResponses];
+
+export type ListWorkspaceToolsData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/tools';
+};
+
+export type ListWorkspaceToolsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Too Many Requests
+     */
+    429: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+};
+
+export type ListWorkspaceToolsError = ListWorkspaceToolsErrors[keyof ListWorkspaceToolsErrors];
+
+export type ListWorkspaceToolsResponses = {
+    /**
+     * OK
+     */
+    200: ToolsListOutputBody;
+};
+
+export type ListWorkspaceToolsResponse = ListWorkspaceToolsResponses[keyof ListWorkspaceToolsResponses];
 
 export type SetWorkspaceToolsData = {
     body: ToolsInputBody;

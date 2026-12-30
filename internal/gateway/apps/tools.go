@@ -2,12 +2,16 @@ package apps
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/appmcp"
 	"github.com/nebari-dev/javo/internal/authz"
+	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/model"
@@ -22,11 +26,23 @@ type toolsInput struct {
 	}
 }
 
+// ToolLister lists an app's tools as a person gets them on the MCP
+// endpoint: appmcp.Source.
+type ToolLister interface {
+	Tools(ctx context.Context, app *model.App, caller connectors.Caller) ([]appmcp.AppTool, error)
+}
+
+type toolsListOutput struct {
+	Body struct {
+		Tools []appmcp.AppTool `json:"tools" doc:"The app's tools as the caller gets them on the MCP endpoint, in the app's order"`
+	}
+}
+
 // toolsAllowed reports whether app may offer its tools: the platform allows
 // it (connectors.apps.enabled) and app is not a preview, which runs a pull
 // request's code under its parent's name.
 func (s *Workspaces) toolsAllowed(app *model.App) bool {
-	return s.cfg.AppTools && app.ParentID == ""
+	return s.cfg.Tools != nil && app.ParentID == ""
 }
 
 func (s *Workspaces) registerTools(api huma.API) {
@@ -47,6 +63,39 @@ func (s *Workspaces) registerTools(api huma.API) {
 			return nil, err
 		}
 		return s.output(ctx, app)
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "listWorkspaceTools", Method: http.MethodGet, Path: "/api/workspaces/{name}/tools",
+		Summary: "The tools an app offers, as the caller gets them in chat",
+		Description: "Asks the running app for its tools as the caller, with the checks and limits of the MCP endpoint. " +
+			"409 when the app is not running; 404 when it offers none or the caller may not use them.",
+		Tags:   []string{"workspaces"},
+		Errors: []int{http.StatusUnauthorized, http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests, http.StatusBadGateway},
+	}, func(ctx context.Context, in *nameInput) (*toolsListOutput, error) {
+		app, err := s.authorized(ctx, in, authz.ActManageApp)
+		if err != nil {
+			return nil, err
+		}
+		if !s.toolsAllowed(app) {
+			return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgAppToolsOff))
+		}
+		u := authn.User(ctx)
+		tools, err := s.cfg.Tools.Tools(ctx, app, connectors.Caller{Principal: u, Roles: s.rolesOf(u)})
+		switch {
+		case errors.Is(err, connectors.ErrNotForCaller):
+			return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgAppToolsOff))
+		case errors.Is(err, connectors.ErrUnavailable):
+			return nil, problem.New(http.StatusTooManyRequests, reasons.Msg(reasons.MsgTooManyToolCalls))
+		case errors.Is(err, connectors.ErrNotConnected):
+			return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgAppToolsStopped, app.DisplayName))
+		case err != nil:
+			slog.Info("app_tools.list_failed", "app_id", app.ID, "err", err)
+			return nil, problem.New(http.StatusBadGateway, reasons.Msg(reasons.MsgAppToolsFailed))
+		}
+		out := &toolsListOutput{}
+		out.Body.Tools = tools
+		return out, nil
 	})
 }
 

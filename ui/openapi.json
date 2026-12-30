@@ -920,6 +920,29 @@
         ],
         "type": "object"
       },
+      "AppTool": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "readOnly": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "readOnly"
+        ],
+        "type": "object"
+      },
       "AppVersionView": {
         "additionalProperties": false,
         "properties": {
@@ -10823,6 +10846,25 @@
         },
         "required": [
           "path"
+        ],
+        "type": "object"
+      },
+      "ToolsListOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "tools": {
+            "description": "The app's tools as the caller gets them on the MCP endpoint, in the app's order",
+            "items": {
+              "$ref": "#/components/schemas/AppTool"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "tools"
         ],
         "type": "object"
       },
@@ -31334,6 +31376,118 @@
       }
     },
     "/api/workspaces/{name}/tools": {
+      "get": {
+        "description": "Asks the running app for its tools as the caller, with the checks and limits of the MCP endpoint. 409 when the app is not running; 404 when it offers none or the caller may not use them.",
+        "operationId": "listWorkspaceTools",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Identity name of the app's owner; default the caller",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Identity name of the app's owner; default the caller",
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolsListOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "The tools an app offers, as the caller gets them in chat",
+        "tags": [
+          "workspaces"
+        ]
+      },
       "put": {
         "description": "With a path, the app's MCP server at that path joins the platform's MCP endpoint for everyone who may open the app, as connector tools do: writes ask for approval and every call is checked and recorded. Only the owner turns it on or moves it; whoever may manage the app may turn it off with an empty path.",
         "operationId": "setWorkspaceTools",

@@ -20,6 +20,7 @@ const (
 	MsgTooManyWrongLogins MessageCode = "TooManyWrongLogins" // arg: minutes until the account can be tried again
 	MsgTooManyAppOpens    MessageCode = "TooManyAppOpens"
 	MsgTooManySearches    MessageCode = "TooManySearches"
+	MsgTooManyToolCalls   MessageCode = "TooManyToolCalls"
 	MsgNotAllowedFromApp  MessageCode = "NotAllowedFromApp"
 	// The proxy while apps share an origin: with the UI (one host) or with
 	// each other (path mode with an apps host). These, MsgTooManyAppOpens
@@ -757,6 +758,7 @@ var messages = map[MessageCode]string{
 	MsgTooManyAttempts:           "Too many sign-in attempts. Wait a minute, then try again.",
 	MsgTooManyWrongLogins:        "Too many wrong passwords for this account. Try again in %d minutes.",
 	MsgTooManySearches:           "Too many searches in a short time. Wait a moment, then try again.",
+	MsgTooManyToolCalls:          "Too many calls of this app's tools in a short time. Wait a moment, then try again.",
 	MsgNotAllowedFromApp:         "Changes cannot be made from inside an app or from another site. Use the web UI, or an API token from Settings.",
 	MsgOwnerOnlyOpens:            "Only its owner opens this app: it runs code as its owner, with their files and secrets. You can still start, stop, delete it and see its logs. Ask the owner to show you.",
 	MsgOpenedFromAnotherApp:      "This app cannot be opened from inside another app. Open it from its own address or from your list of apps.",

@@ -1053,9 +1053,10 @@ type Config struct {
 	// AppModels is ai.agent.apps: owners may let apps whose template sets
 	// modelAccess call the model endpoint (model-access).
 	AppModels bool
-	// AppTools is connectors.apps.enabled with connectors on: owners may
-	// offer their apps' own MCP tools (tools.go).
-	AppTools bool
+	// Tools is the app connectors (connectors.apps.enabled with connectors
+	// on): owners may offer their apps' own MCP tools (tools.go). nil while
+	// off.
+	Tools ToolLister
 	// ExtraActions join the app actions in the catalog plans are made
 	// from: the connectors' connector-call, when connectors are on.
 	ExtraActions []actions.Action

@@ -54,6 +54,8 @@ import {
   setWorkspaceSourceToken,
   setWorkspaceApiAccess,
   setWorkspaceModelAccess,
+  setWorkspaceTools,
+  listWorkspaceTools,
   setWorkspaceIdleStop,
   setWorkspaceTrust,
   newWorkspaceFolders,
@@ -407,6 +409,28 @@ export function useSetModelAccess(name: string) {
       qc.setQueryData(keys.workspace(name), ws)
       void qc.invalidateQueries({ queryKey: keys.workspaces, exact: true })
     },
+  })
+}
+
+/** Offer the app's own MCP tools at a path of the app, or stop offering them with "". */
+export function useSetTools(name: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (path: string) => (await setWorkspaceTools({ path: { name }, body: { path }, throwOnError: true })).data,
+    onSuccess: (ws) => {
+      qc.setQueryData(keys.workspace(name), ws)
+      void qc.invalidateQueries({ queryKey: keys.workspaces, exact: true })
+    },
+  })
+}
+
+/** The app's tools as the caller gets them in chat, asked of the app again when its path or phase changes. */
+export function useAppTools(name: string, path: string, phase: string) {
+  return useQuery({
+    queryKey: [...keys.workspace(name), 'tools', path, phase] as const,
+    queryFn: async () => (await listWorkspaceTools({ path: { name }, throwOnError: true })).data.tools ?? [],
+    enabled: path !== '',
+    retry: false,
   })
 }
 

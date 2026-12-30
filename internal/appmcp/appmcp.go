@@ -294,3 +294,38 @@ func (w withApps) BySlug(ctx context.Context, slug string) (connectors.Connector
 	}
 	return connectors.Connector{}, store.ErrNotFound
 }
+
+// AppTool is one of an app's tools as a person gets it on the MCP endpoint:
+// its name there (the app's slug, connectors.ToolSeparator, its own name),
+// its title and description as cleaned, and whether the app says it only
+// reads (a tool that does not asks for approval).
+type AppTool struct {
+	Name        string `json:"name"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description"`
+	ReadOnly    bool   `json:"readOnly"`
+}
+
+// Tools are app's tools as caller gets them on the MCP endpoint, asked of
+// the app as caller, with the same checks and limits as a listing there:
+// connectors.ErrNotForCaller when caller may not use them (or app offers
+// none), connectors.ErrNotConnected when app is not running.
+func (s *Source) Tools(ctx context.Context, app *model.App, caller connectors.Caller) ([]AppTool, error) {
+	if !offers(app) {
+		return nil, connectors.ErrNotForCaller
+	}
+	conn := connectorOf(app)
+	bearer, err := appTokens{s: s}.TokenFor(ctx, conn, caller)
+	if err != nil {
+		return nil, err
+	}
+	tools, err := appForwarder{s: s}.ListTools(ctx, client.Target{URL: conn.URL}, bearer)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AppTool, len(tools))
+	for i, t := range tools {
+		out[i] = AppTool{Name: conn.Slug + connectors.ToolSeparator + t.Name, Title: t.Title, Description: t.Description, ReadOnly: t.Annotations.ReadOnlyHint}
+	}
+	return out, nil
+}

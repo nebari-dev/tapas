@@ -5,6 +5,7 @@ package gateway
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/nebari-dev/javo/internal/appmcp"
+	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/proxy"
@@ -34,14 +36,13 @@ func newAppTools(cfg Config) appTools {
 	if addr == nil && cfg.Executor != nil {
 		addr = cfg.Executor.Addr
 	}
-	if addr == nil {
-		return nil
-	}
-	resolve := proxy.ResolveAt(cfg.Exposure, addr)
 	return appmcp.New(appmcp.Config{
 		Apps: cfg.Store.Apps(), Templates: cfg.Store.Templates(),
 		Resolve: func(ctx context.Context, app *model.App, tpl *model.Template) (appmcp.Backend, error) {
-			be, err := resolve(ctx, app, tpl)
+			if addr == nil {
+				return appmcp.Backend{}, errors.New("no executor tells where apps listen")
+			}
+			be, err := proxy.ResolveAt(cfg.Exposure, addr)(ctx, app, tpl)
 			return appmcp.Backend{URL: be.URL, Prefix: be.Prefix, StripPrefix: be.StripPrefix, Headers: be.Headers}, err
 		},
 		AppURL:   appAddress(cfg),
@@ -75,6 +76,15 @@ func issuerOf(cfg Config) string {
 		return cfg.URLs.URLScheme() + "://" + host
 	}
 	return ""
+}
+
+// appToolLister is a as the apps' routes take it: nil while off, never a
+// typed nil.
+func appToolLister(a appTools) apps.ToolLister {
+	if a == nil {
+		return nil
+	}
+	return a
 }
 
 type appKeysOutput struct {

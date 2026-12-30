@@ -11,6 +11,7 @@ import (
 	"github.com/nebari-dev/javo/internal/buildinfo"
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/executor"
+	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/calendar"
 	"github.com/nebari-dev/javo/internal/gateway/frames"
@@ -40,6 +41,8 @@ type appTools = *struct{}
 func newAppTools(Config) appTools { return nil }
 
 func mountAppIdentity(huma.API, appTools) {}
+
+func appToolLister(appTools) apps.ToolLister { return nil }
 
 func connectorActions(connectorBroker, config.Roles, serviceTokens) []actions.Action { return nil }
 

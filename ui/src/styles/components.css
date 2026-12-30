@@ -640,7 +640,7 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .devwarn svg{flex:none;color:var(--warn)}
 .device-form{max-width:420px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0;padding:0}
-.chip{display:inline-flex;align-items:center;gap:var(--space-4);min-height:24px;padding:3px var(--space-8);border-radius:var(--radius-sm);font:var(--type-label-s)}
+.chip{display:inline-flex;align-items:center;gap:var(--space-4);min-height:24px;padding:3px var(--space-8);border-radius:var(--radius-sm);font:var(--type-label-s);white-space:nowrap}
 .chip.ok{background:var(--ok-soft);color:var(--ok)}
 .chip.warn{background:var(--warn-soft);color:var(--warn)}
 .chip.err{background:var(--err-soft);color:var(--err)}
