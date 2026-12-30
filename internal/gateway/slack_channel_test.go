@@ -1,0 +1,304 @@
+//go:build !local
+
+package gateway_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/nebari-dev/javo/internal/chatbridge"
+	"github.com/nebari-dev/javo/internal/gateway/apitest"
+	"github.com/nebari-dev/javo/internal/gateway/slackbot"
+	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/store"
+	"github.com/nebari-dev/javo/internal/workload"
+)
+
+// channelPod is the pod of the app that works for a channel: it says it was
+// built for channel, and gives what it was asked.
+type channelPod struct {
+	srv *httptest.Server
+	mu  sync.Mutex
+	// channel is what it says; onAsk runs before it answers.
+	channel string
+	asked   []string
+	onAsk   func()
+}
+
+func (p *channelPod) questions() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.asked)
+}
+
+const channelAnswer = "data: {\"type\":\"start\"}\n\ndata: {\"type\":\"text-delta\",\"id\":\"t1\",\"delta\":\"The app is up.\"}\n\ndata: {\"type\":\"finish\"}\n\ndata: [DONE]\n\n"
+
+// mentionFixture is a gateway on Kubernetes whose alice mentions the app in
+// C0001, where her chat's agent in the open says it takes work.
+type mentionFixture struct {
+	*apitest.Fixture
+	t     *testing.T
+	alice string
+	chat  *fakeBridge
+	pod   *channelPod
+	mu    sync.Mutex
+	posts []struct{ Channel, Text, Markdown string }
+}
+
+func newMentionFixture(t *testing.T, opts ...func(*apitest.Options)) *mentionFixture {
+	t.Helper()
+	m := &mentionFixture{t: t, alice: apitest.LocalAlice(), pod: &channelPod{}}
+	m.chat = newFakeBridge(t, m.alice)
+	m.chat.onMessage = func(body string) string {
+		if m.chat.requests()[len(m.chat.requests())-1][:16] == "POST /v1/public/" {
+			return "data: {\"type\":\"tool-input-available\",\"toolCallId\":\"c1\",\"toolName\":\"work_here\",\"input\":{}}\n\ndata: {\"type\":\"finish\"}\n\ndata: [DONE]\n\n"
+		}
+		return strings.Replace(channelAnswer, "The app is up.", "The private answer.", 1)
+	}
+	m.pod.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		m.pod.mu.Lock()
+		defer m.pod.mu.Unlock()
+		w.Header().Set(chatbridge.ChannelHeader, m.pod.channel)
+		if r.Method == http.MethodPost {
+			m.pod.asked = append(m.pod.asked, string(body))
+			if m.pod.onAsk != nil {
+				m.pod.onAsk()
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			io.WriteString(w, channelAnswer)
+		}
+	}))
+	t.Cleanup(m.pod.srv.Close)
+	slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Channel, Text string
+			Blocks        []struct{ Text any }
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		switch {
+		case r.URL.Path == "/chat.postMessage":
+			m.mu.Lock()
+			m.posts = append(m.posts, struct{ Channel, Text, Markdown string }{in.Channel, in.Text, fmt.Sprint(in.Blocks)})
+			m.mu.Unlock()
+		case r.URL.Path == "/conversations.open":
+			io.WriteString(w, `{"ok":true,"channel":{"id":"D0001"}}`)
+			return
+		}
+		io.WriteString(w, `{"ok":true,"ts":"1700000000.000200"}`)
+	}))
+	t.Cleanup(slack.Close)
+	secretFile, tokenFile := filepath.Join(t.TempDir(), "signing-secret"), filepath.Join(t.TempDir(), "bot-token")
+	for file, text := range map[string]string{secretFile: slackSecret, tokenFile: "xoxb-test-1"} {
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	o := apitest.Options{
+		PublicURL: "https://tapas.example.org", Policy: "Enforced",
+		AppAddr: func(_ context.Context, ref workload.Ref, _ int32) (string, error) {
+			if ref.Name == "alice--chat" || strings.HasSuffix(ref.Name, "chat") {
+				return strings.TrimPrefix(m.chat.srv.URL, "http://"), nil
+			}
+			return strings.TrimPrefix(m.pod.srv.URL, "http://"), nil
+		},
+		Slack: slackbot.Config{
+			Enabled: true, SigningSecretFile: secretFile, BotTokenFile: tokenFile, TeamID: "T0001", Connector: "slack", SlackAPI: slack.URL,
+		},
+	}
+	for _, set := range opts {
+		set(&o)
+	}
+	channel := chatTemplate()
+	channel.Name, channel.Spec.Kind, channel.Spec.Hidden = "channel", model.KindChannel, true
+	m.Fixture = apitest.New(t, o, chatTemplate(), channel, chatApp(m.alice, "chat", "Running"))
+	m.LoginAlice()
+	ctx := context.Background()
+	conn, err := m.Db.Connectors().Create(ctx, model.Actor{Person: m.alice}, store.Connector{
+		Slug: "slack", Name: "Slack", URL: "https://mcp.slack.example/mcp", Enabled: true, OAuthRegistration: "static",
+		OAuthClientID: "client-1", AllowedGroups: []string{"*"},
+		OAuthAuthorizeURL: "https://slack.com/oauth/v2_user/authorize", OAuthTokenURL: "https://slack.com/api/oauth.v2.user.access",
+	}, func(string) ([]byte, error) { return []byte("sealed"), nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Db.ConnectorConnections().Put(ctx, model.Actor{Person: m.alice}, store.ConnectorConnection{
+		ConnectorID: conn.ID, Subject: m.alice, ConnectedBy: m.alice, Resource: conn.URL, AccountTeam: "T0001", AccountUser: "U0001",
+	}, conn.SignInBinding(), func(id string) ([]byte, []byte, error) { return []byte("sealed:" + id), nil, nil }); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func (m *mentionFixture) mention(event, text string) {
+	m.t.Helper()
+	body, _ := json.Marshal(map[string]any{
+		"type": "event_callback", "team_id": "T0001", "event_id": event,
+		"event": map[string]any{"type": "app_mention", "channel": "C0001", "user": "U0001", "text": "<@U0BOT> " + text, "ts": "1700000000.000100"},
+	})
+	slackSend(m.t, m.Fixture, slackbot.Route, string(body))
+}
+
+// said waits for a post with text and returns the channel it is in.
+func (m *mentionFixture) said(text string) string {
+	m.t.Helper()
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		m.mu.Lock()
+		for _, p := range m.posts {
+			if strings.Contains(p.Text+p.Markdown, text) {
+				m.mu.Unlock()
+				return p.Channel
+			}
+		}
+		m.mu.Unlock()
+	}
+	m.t.Fatalf("nobody said %q: %+v", text, m.posts)
+	return ""
+}
+
+// madeChannel waits until alice's channel is made.
+func (m *mentionFixture) madeChannel() model.Channel {
+	m.t.Helper()
+	var all []model.Channel
+	waitUntil(m.t, func() bool {
+		var err error
+		all, err = m.Db.Channels().List(context.Background())
+		return err == nil && len(all) == 1
+	})
+	return all[0]
+}
+
+// ready does the controller's part: the volume of the channel, then its app.
+func (m *mentionFixture) ready(c model.Channel) model.App {
+	m.t.Helper()
+	ctx := context.Background()
+	for _, app := range m.Apps() {
+		if app.Channel != "" {
+			m.t.Fatal("an app before its volume")
+		}
+	}
+	if err := m.Db.Channels().SetStatus(ctx, c.ID, model.HomeStatus{ClaimName: "channel-x", Prepared: true}); err != nil {
+		m.t.Fatal(err)
+	}
+	var app model.App
+	waitUntil(m.t, func() bool {
+		i := slices.IndexFunc(m.Apps(), func(a model.App) bool { return a.Channel == c.ID })
+		if i >= 0 {
+			app = m.Apps()[i]
+		}
+		return i >= 0
+	})
+	m.status(app, "Running")
+	return app
+}
+
+func (m *mentionFixture) status(app model.App, phase string) {
+	m.t.Helper()
+	st := app.Status
+	st.Phase = phase
+	if err := m.Db.Apps().SetStatus(context.Background(), app.ID, app.Version, st); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
+// A mention that takes work starts an app of the channel's own, once its
+// volume is there, asks that one and nothing else, and posts its answer in
+// the channel. The next mention there uses the same.
+func TestAMentionThatTakesWorkStartsTheChannelsApp(t *testing.T) {
+	t.Parallel()
+	m := newMentionFixture(t)
+	m.mention("Ev0001", "make an app")
+	c := m.madeChannel()
+	if c.Owner != m.alice || c.Place != "T0001/C0001" {
+		t.Fatalf("made %+v", c)
+	}
+	m.pod.mu.Lock()
+	m.pod.channel = c.ID
+	m.pod.mu.Unlock()
+	app := m.ready(c)
+	if app.Owner != m.alice || app.Template != "channel" || app.DisplayName != "Slack C0001" {
+		t.Errorf("made %+v", app)
+	}
+	if at := m.said("The app is up."); at != "C0001" {
+		t.Errorf("answered in %s", at)
+	}
+	m.mention("Ev0002", "and another")
+	waitUntil(t, func() bool { return len(m.pod.questions()) == 2 })
+	if n := len(m.Apps()); n != 2 {
+		t.Errorf("%d apps", n)
+	}
+	for _, r := range m.chat.requests() {
+		if !strings.HasPrefix(r, "POST /v1/public/") {
+			t.Errorf("her own chat got %s", r)
+		}
+	}
+}
+
+// A pod that does not say it was built for the channel is asked nothing: a
+// controller of an earlier version builds it with the person's home.
+func TestAPodNotBuiltForTheChannelIsAskedNothing(t *testing.T) {
+	t.Parallel()
+	m := newMentionFixture(t)
+	m.mention("Ev0001", "make an app")
+	app := m.ready(m.madeChannel())
+	time.Sleep(2500 * time.Millisecond) // two looks at it
+	if got := m.pod.questions(); len(got) != 0 {
+		t.Errorf("asked %q", got)
+	}
+	m.status(app, "Failed")
+	if at := m.said("The private answer."); at != "D0001" {
+		t.Errorf("answered in %s", at)
+	}
+}
+
+// What was written while something private may have got into the channel's
+// volume is not posted there, and a later mention starts anew.
+func TestAnAnswerOfAClosedChannelIsNotPosted(t *testing.T) {
+	t.Parallel()
+	m := newMentionFixture(t)
+	m.mention("Ev0001", "make an app")
+	c := m.madeChannel()
+	m.pod.mu.Lock()
+	m.pod.channel, m.pod.onAsk = c.ID, func() { _ = m.Db.Channels().Close(context.Background(), c.ID, time.Now()) }
+	m.pod.mu.Unlock()
+	m.ready(c)
+	if at := m.said("The private answer."); at != "D0001" {
+		t.Errorf("answered in %s", at)
+	}
+	m.mu.Lock()
+	for _, p := range m.posts {
+		if strings.Contains(p.Text+p.Markdown, "The app is up.") {
+			t.Errorf("posted %+v", p)
+		}
+	}
+	m.mu.Unlock()
+}
+
+// Where nothing holds what its pod reaches, nothing is made and the person
+// is answered in private, told why.
+func TestWithoutAnEnforcedNetworkPolicyNothingStarts(t *testing.T) {
+	t.Parallel()
+	m := newMentionFixture(t, func(o *apitest.Options) { o.Policy = "NotEnforced" })
+	m.mention("Ev0001", "make an app")
+	if at := m.said("The private answer."); at != "D0001" {
+		t.Errorf("answered in %s", at)
+	}
+	m.said("I could not start there: ")
+	if at := m.said("Replying in DM: could not start here."); at != "C0001" {
+		t.Errorf("told %s", at)
+	}
+	if all, err := m.Db.Channels().List(context.Background()); err != nil || len(all) != 0 {
+		t.Errorf("made %+v, %v", all, err)
+	}
+}

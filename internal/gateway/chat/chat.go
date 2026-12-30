@@ -102,6 +102,10 @@ type API struct {
 	// Frames is whether agents reach the organization's Frames: a chat app
 	// whose template sets agentFrames then has /frames and /frame.
 	Frames bool
+	// StartChannel makes or starts the caller's app that works for the Slack
+	// channel place (apps.Workspaces.StartChannel); the app is nil while its
+	// volume is being made. Nil answers no channel.
+	StartChannel func(ctx context.Context, place string) (model.Channel, *model.App, error)
 	// Client calls the chat app. Nil is a client of its own.
 	Client *http.Client
 	Log    *slog.Logger
@@ -441,7 +445,12 @@ func (a *API) chatApp(ctx context.Context) (target, error) {
 	if a.Addr == nil {
 		return target{}, problem.Unavailable()
 	}
-	found, tpl, err := a.findApp(ctx)
+	channel, inChannel := ctx.Value(channelKey{}).(string)
+	find := a.findApp
+	if inChannel {
+		find = a.channelApp
+	}
+	found, tpl, err := find(ctx)
 	if err != nil {
 		return target{}, err
 	}
@@ -457,6 +466,9 @@ func (a *API) chatApp(ctx context.Context) (target, error) {
 	if err != nil {
 		a.Log.Warn("chat app address", "app", found.ID, "error", err)
 		return target{}, chatProblem(http.StatusBadGateway, reasons.MsgChatUnavailable)
+	}
+	if inChannel && !a.worksFor(ctx, "http://"+addr, channel) {
+		return target{}, errors.Join(chatProblem(http.StatusBadGateway, reasons.MsgChatUnavailable), ErrAway)
 	}
 	if a.Activity != nil {
 		a.Activity.Touch(found.ID)

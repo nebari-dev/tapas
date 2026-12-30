@@ -133,6 +133,8 @@ type fixture struct {
 	openErr    error
 	openly     []chat.Question
 	openIDs    []string
+	// here is the channel's own agent (channel_test.go).
+	here here
 	// hold, when set, keeps every answer back until it is closed or the
 	// work's time runs out.
 	hold chan struct{}
@@ -193,6 +195,11 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 		}
 		return c.f.openAnswer, c.f.openErr
 	}
+	if ctx.Value(hereKey{}) != nil {
+		defer c.f.mu.Unlock()
+		c.f.here.asked, c.f.here.ids = append(c.f.here.asked, q), append(c.f.here.ids, id)
+		return c.f.here.answer, c.f.here.err
+	}
 	c.f.ran = append(c.f.ran, slackbot.Message{Person: p.ID, Text: q.Text})
 	c.f.questions = append(c.f.questions, q)
 	c.f.ids = append(c.f.ids, id)
@@ -219,8 +226,13 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 }
 
 // Rejoin reads the answer to a question asked before.
-func (c fakeChat) Rejoin(_ context.Context, _, question string, w chat.Watch) (chat.Answer, error) {
+func (c fakeChat) Rejoin(ctx context.Context, _, question string, w chat.Watch) (chat.Answer, error) {
 	c.f.mu.Lock()
+	if ctx.Value(hereKey{}) != nil {
+		defer c.f.mu.Unlock()
+		c.f.here.rejoined = append(c.f.here.rejoined, question)
+		return c.f.here.answer, c.f.here.err
+	}
 	c.f.rejoined = append(c.f.rejoined, question)
 	plans := c.f.plans
 	answer, err := next(&c.f.lates, c.f.late, c.f.lateErr)
@@ -244,8 +256,12 @@ func (c fakeChat) Stop(_ context.Context, id string) error {
 }
 
 // OpenFile opens a file of the person's home.
-func (c fakeChat) OpenFile(_ context.Context, p string) (io.ReadCloser, int64, error) {
-	text, ok := c.f.home[p]
+func (c fakeChat) OpenFile(ctx context.Context, p string) (io.ReadCloser, int64, error) {
+	home := c.f.home
+	if ctx.Value(hereKey{}) != nil {
+		home = c.f.here.files
+	}
+	text, ok := home[p]
 	if !ok {
 		return nil, 0, problem.New(http.StatusNotFound, "No such file.")
 	}

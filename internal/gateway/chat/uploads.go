@@ -202,6 +202,9 @@ func onceOpen[T any](ctx context.Context, do func() (T, error)) (T, error) {
 // does, and says its size. The read is audited. A home that is not open yet
 // is waited for.
 func (a *API) OpenFile(ctx context.Context, rel string) (io.ReadCloser, int64, error) {
+	if ctx.Value(channelKey{}) != nil {
+		return a.openChannelFile(ctx, rel)
+	}
 	type opened struct {
 		io.ReadCloser
 		size int64

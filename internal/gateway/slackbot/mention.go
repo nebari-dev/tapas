@@ -83,7 +83,7 @@ func (h *Handler) toDirect(ctx context.Context, m Message, user string) (Message
 		where = link(url, "your message")
 	}
 	m.ThreadTS = ""
-	m.ThreadTS = h.post(ctx, m, aboutMessage(keys.signing, m, "About "+where+" in <#"+m.from.channel+">:"))
+	m.ThreadTS = h.post(ctx, m, aboutMessage(keys.signing, m, strings.TrimSpace("About "+where+" in <#"+m.from.channel+">: "+escape(m.at.Detail))))
 	if m.ThreadTS == "" {
 		tell("I could not write to " + who + " in a direct message to answer this in private. Send me a direct message instead.")
 		return m, false

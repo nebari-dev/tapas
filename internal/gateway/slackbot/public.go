@@ -118,6 +118,7 @@ const (
 	whyFiles      = "has files"
 	whyNoThread   = "could not read this thread"
 	whyNotAnswer  = "could not answer here"
+	whyNotStarted = "could not start here"
 	whyNotKnown   = "Slack account not connected"
 	whySignIn     = "sign-in expired"
 	whyNotAllowed = "not allowed here"
@@ -180,18 +181,29 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 		h.keep(ctx, m)
 	}
 	stop := h.follow(there, m.at.Note, doing)
-	wctx, cancel := context.WithTimeout(ctx, h.c.WorkTimeout)
-	defer cancel()
-	// Its own conversation: what is private never gets into it.
-	answer, err := h.answer(wctx, pctx, m, conversationID(person+"\x00public", there.at1()), func() chat.Question {
-		return chat.Question{Text: text, Public: true}
-	}, chat.Watch{Step: func(s chat.Step) {
+	watch := chat.Watch{Step: func(s chat.Step) {
 		if !m.at.Begun {
 			m.at.Begun = true
 			h.keep(ctx, m)
 		}
 		doing.set(s)
-	}})
+	}}
+	var answer chat.Answer
+	if !m.at.Here {
+		wctx, cancel := context.WithTimeout(pctx, h.c.WorkTimeout)
+		// Its own conversation: what is private never gets into it.
+		answer, err = h.answer(wctx, wctx, m, conversationID(person+"\x00public", there.at1()), func() chat.Question {
+			return chat.Question{Text: text, Public: true}
+		}, watch)
+		cancel()
+		if err == nil && answer.Here && !answer.Private {
+			m.at.Here, m.at.Question, m.at.Begun = true, "", false
+			h.keep(ctx, m)
+		}
+	}
+	if m.at.Here && ctx.Err() == nil {
+		pctx, answer, err = h.here(ctx, pctx, m, text, doing, watch)
+	}
 	stop()
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return stay("")
@@ -199,6 +211,8 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 	if err == nil && !answer.Private && answer.Question == nil && len(answer.Plans) == 0 && answer.Text != "" {
 		if h.post(context.WithoutCancel(ctx), there, answerMessage(quiet(answer.Text), nil, nil)) != "" {
 			h.unpost(ctx, there, m.at.Note)
+			there.Person = person
+			h.share(context.WithoutCancel(ctx), context.WithoutCancel(pctx), there, answer.Files)
 			return true, true
 		}
 	} else if err != nil {
@@ -206,6 +220,8 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 	}
 	why := whyNotAnswer
 	switch {
+	case errors.Is(err, errNotStarted):
+		why = whyNotStarted
 	case answer.Private:
 		if why = needs[answer.Needs]; why == "" {
 			why = needs[""]
@@ -230,7 +246,7 @@ func (h *Handler) closeOpen(ctx context.Context, m Message) {
 		return
 	}
 	h.unpost(ctx, m.open(), m.at.Note)
-	m.at.Note, m.at.Question, m.at.Begun = "", "", false
+	m.at.Note, m.at.Question, m.at.Begun, m.at.Here, m.at.GoneOn = "", "", false, false, 0
 }
 
 // quiet is an answer's text that names no one and no group so that Slack

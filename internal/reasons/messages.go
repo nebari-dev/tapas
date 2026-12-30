@@ -446,6 +446,10 @@ const (
 	MsgChatOff                MessageCode = "ChatOff"
 	MsgChatNoApp              MessageCode = "ChatNoApp"
 	MsgChatNotRunning         MessageCode = "ChatNotRunning"
+	MsgChannelUnavailable     MessageCode = "ChannelUnavailable"
+	MsgChannelNoNetworkPolicy MessageCode = "ChannelNoNetworkPolicy"
+	MsgChannelClosed          MessageCode = "ChannelClosed"
+	MsgChannelSlow            MessageCode = "ChannelSlow"
 	MsgChatUnavailable        MessageCode = "ChatUnavailable"
 	MsgChatAppOutdated        MessageCode = "ChatAppOutdated"
 	MsgChatNotFound           MessageCode = "ChatNotFound"
@@ -1167,6 +1171,10 @@ var messages = map[MessageCode]string{
 	MsgChatNotForAppTokens:    "An app's or job's own API token cannot use chat. Chat is for the person, in the browser or with a personal API token.",
 	MsgChatOff:                "Chat is turned off on this platform.",
 	MsgChatNoApp:              "You have no chat app. Open Home to create one, then try again.",
+	MsgChannelUnavailable:     "This install cannot run a computer for a Slack channel.",
+	MsgChannelNoNetworkPolicy: "This cluster does not enforce NetworkPolicy, so nothing would keep a computer for a Slack channel from your other apps.",
+	MsgChannelClosed:          "Something private may have got into this channel's computer, so its answers are not shown there any more. The next request there starts a new one.",
+	MsgChannelSlow:            "The channel's computer did not start in time.",
 	MsgChatNotRunning:         "Your chat app is not running. Start it, then try again.",
 	MsgChatUnavailable:        "Your chat app did not answer. Try again in a moment.",
 	MsgChatAppOutdated:        "Your chat app started before the platform was updated and cannot do this yet. Stop and start it in Apps, then try again.",

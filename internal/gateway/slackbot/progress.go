@@ -22,8 +22,13 @@ type progress struct {
 	// Public is set once a mention was asked in the open (public.go); it is
 	// what the rest is about until Thread is set.
 	Public bool `json:"public,omitempty"`
+	// Here is set once a mention asked in the open went on to the channel's
+	// own agent (channel.go).
+	Here bool `json:"here,omitempty"`
 	// Why says why a mention is answered in private (reasons in public.go).
 	Why string `json:"why,omitempty"`
+	// Detail tells the person what kept it from being answered there.
+	Detail string `json:"detail,omitempty"`
 	// Notice is the post that says so in its channel, until that names the
 	// connector used (uses).
 	Notice string `json:"notice,omitempty"`
@@ -133,7 +138,7 @@ func (h *Handler) answer(ctx, pctx context.Context, m Message, id string, ask fu
 				continue
 			}
 		}
-		if !errors.Is(err, chat.ErrReplyBroken) || ctx.Err() != nil || m.at.GoneOn == maxGoneOn || m.at.Public && m.at.Thread == "" {
+		if !errors.Is(err, chat.ErrReplyBroken) || ctx.Err() != nil || m.at.GoneOn == maxGoneOn || m.at.Public && !m.at.Here && m.at.Thread == "" {
 			return with(answer), err
 		}
 		slog.Warn("slack.answer_gone_on", "person", m.Person)
