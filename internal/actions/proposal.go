@@ -29,7 +29,7 @@ const (
 	ConnectorCall = "connector-call"
 	// JobConnectors creates or changes a job together with the connector
 	// calls it may make and the job rules that guard them (target the
-	// job's short name, param "job", a JSON object). It is hidden from the
+	// job's short name, params "job", a JSON object, and "words"). It is hidden from the
 	// generic propose tools: a coding agent proposes it through
 	// POST /api/plans or the MCP tool propose_plan.
 	JobConnectors = "job-connectors"
@@ -59,8 +59,8 @@ type Proposal struct {
 	Params map[string]string `json:"params,omitempty"`
 }
 
-// WordsParam is the parameter of a ConnectorCall that says what the call
-// does in the words of the agent that proposed it, for the person who
-// approves it. It is shown and nothing else: what is sent is the call's
-// arguments.
+// WordsParam is the parameter of a ConnectorCall or a JobConnectors plan that
+// says what the call, or the job, does in the words of the agent that
+// proposed it, for the person who approves it. It is shown and nothing else:
+// what is sent is the call's arguments, and what runs is the job.
 const WordsParam = "words"

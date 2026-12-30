@@ -3,6 +3,7 @@ package connectors
 import (
 	"slices"
 
+	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/connectors/policy"
 	"github.com/nebari-dev/javo/internal/model"
 )
@@ -44,6 +45,16 @@ type JobPlanned struct {
 	// OwnerEmail is the owner's email as their row has it now
 	// (model.Person.Email): the one a grant copies and GrantVoid compares.
 	OwnerEmail string
+	// DisplayName is what people call the job, before the change of one.
+	DisplayName string
+	// Settings is all the job is set to, for the person who approves it, a
+	// line each in the platform's words, with what it changes from. Unshown
+	// names what there are no words for.
+	Settings []actions.Change
+	Unshown  []string
+	// Had is the call list the job has now, while its approval holds; nil
+	// for none.
+	Had *model.JobConnectors
 }
 
 // Pin is what a plan keeps of the job it was checked against.

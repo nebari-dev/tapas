@@ -310,7 +310,7 @@ func proposal(name string, form map[string]any, calls []string, rules []map[stri
 	}
 	job := mustJSON(map[string]any{"job": form, "calls": calls, "rules": rules})
 	return map[string]any{"source": "mcp:e2e", "proposal": map[string]any{
-		"action": "job-connectors", "target": name, "params": map[string]string{"job": job},
+		"action": "job-connectors", "target": name, "params": map[string]string{"job": job, "words": "Runs " + name + " with the connector calls it lists."},
 	}}
 }
 

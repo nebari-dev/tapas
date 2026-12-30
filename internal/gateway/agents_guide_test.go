@@ -138,6 +138,7 @@ func TestAgentsGuideTeachesScheduledWorkWithConnectors(t *testing.T) {
 	guide := strings.Join(strings.Fields(string(raw)), " ")
 	want := []struct{ name, text string }{
 		{"the plan action", actions.JobConnectors},
+		{"what the job does, for the person who approves it", "words:process.argv[3]"},
 		{"the helper address", "http://127.0.0.1:7690/mcp"},
 		{"the refused-call reason", string(reasons.ConnectorCallRefused)},
 		{"the lapsed-connection reason", string(reasons.ConnectorNotConnected)},

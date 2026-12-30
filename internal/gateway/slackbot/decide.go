@@ -46,11 +46,11 @@ type Plans interface {
 }
 
 // cardActions are the changes a card can show whole, by what they change
-// field by field. The others (a new app's files, a job's rules) are
-// approved where all of it is shown.
+// field by field; a job, by its settings and calls (job.go). The others (a
+// new app's files) are approved where all of it is shown.
 var cardActions = []string{
 	actions.Start, actions.Stop, actions.Restart, actions.Resize, actions.Delete,
-	actions.AttachSecret, actions.DetachSecret, actions.ConnectorCall,
+	actions.AttachSecret, actions.DetachSecret, actions.ConnectorCall, actions.JobConnectors,
 }
 
 // maxSection is the most text Slack takes in a section block, in characters.
@@ -69,6 +69,9 @@ func said(pl actions.Planned) string {
 func titleOf(pl actions.Planned) string {
 	title := said(pl)
 	if title == "" {
+		title = jobTitle(pl)
+	}
+	if title == "" {
 		title = pl.Summary
 	}
 	title, _ = cut(title, maxSection/2)
@@ -81,6 +84,10 @@ func titleOf(pl actions.Planned) string {
 // card cannot show all of the change, which then is not approved in Slack:
 // so too a call its agent did not put in words.
 func changesText(pl actions.Planned) (text string, whole bool) {
+	if pl.Job != nil || pl.Action == actions.JobConnectors {
+		text, why := jobText(pl)
+		return text, why == ""
+	}
 	var lines []string
 	for _, c := range pl.Changes {
 		line := c.Field + ": " + c.To
@@ -90,7 +97,7 @@ func changesText(pl actions.Planned) (text string, whole bool) {
 		lines = append(lines, strings.ReplaceAll(line, "\n", "\n    "))
 	}
 	text = strings.Join(lines, "\n")
-	whole = slices.Contains(cardActions, pl.Action) && pl.Job == nil && !hides(text) && !hides(pl.Summary) && !hides(pl.TargetName)
+	whole = slices.Contains(cardActions, pl.Action) && !hides(text) && !hides(pl.Summary) && !hides(pl.TargetName)
 	if pl.Action == actions.ConnectorCall {
 		text = said(pl)
 		whole = whole && text != "" && !hides(text)
@@ -241,6 +248,8 @@ func effects(pl actions.Planned) string {
 		s = "The app is offline for a moment."
 	case actions.Delete:
 		s = "The app and its link are removed. Its home folder is kept."
+	case actions.JobConnectors:
+		s = jobEffects
 	}
 	if pl.Destructive {
 		s = strings.TrimSpace(s + " This cannot be undone.")
@@ -278,7 +287,7 @@ func footnote(element map[string]any) map[string]any {
 func (h *Handler) planCard(p plans.Plan, channel string, key []byte) message {
 	text, whole := changesText(p.Planned)
 	title := titleOf(p.Planned)
-	if n := p.Planned.TargetName; n != "" && !strings.Contains(title, n) {
+	if n := p.Planned.TargetName; n != "" && jobTitle(p.Planned) == "" && !strings.Contains(title, n) {
 		title += " (" + n + ")"
 	}
 	blocks := []any{map[string]any{"type": "section", "text": mrkdwn("*Approve this change?*")}}
@@ -287,6 +296,9 @@ func (h *Handler) planCard(p plans.Plan, channel string, key []byte) message {
 		blocks = append(blocks, section(title))
 	} else {
 		by = p.Planned.TargetName + " · " + by
+	}
+	if w := jobWords(p.Planned); w != "" {
+		blocks = append(blocks, richText("rich_text_quote", w))
 	}
 	if text != "" {
 		blocks = append(blocks, lined(text))
@@ -311,7 +323,9 @@ func (h *Handler) planCard(p plans.Plan, channel string, key []byte) message {
 	blocks = append(blocks, map[string]any{"type": "actions", "elements": buttons})
 	switch {
 	case !whole:
-		blocks = append(blocks, footnote(mrkdwn(link(h.approvalURL(p.ID), "Review it in "+h.c.Product+" to approve it"))))
+		blocks = append(blocks, footnote(mrkdwn(jobWhy(p.Planned)+link(h.approvalURL(p.ID), "Review it in "+h.c.Product+" to approve it"))))
+	case p.Planned.Job != nil:
+		blocks = append(blocks, footnote(mrkdwn(link(h.approvalURL(p.ID), "See each call and rule in full"))))
 	case said(p.Planned) != "":
 		// The words are the agent's own: what is sent is a press away.
 		blocks = append(blocks, footnote(mrkdwn(link(h.approvalURL(p.ID), "See exactly what is sent"))))

@@ -629,6 +629,7 @@ const (
 	MsgJobPlanTokenRefused        MessageCode = "JobPlanTokenRefused"
 	MsgJobPlanOwnerOnly           MessageCode = "JobPlanOwnerOnly"
 	MsgJobPlanBodyInvalid         MessageCode = "JobPlanBodyInvalid"
+	MsgJobPlanWords               MessageCode = "JobPlanWords" // arg: the most characters
 	MsgJobPlanNoCalls             MessageCode = "JobPlanNoCalls"
 	MsgJobPlanTooManyCalls        MessageCode = "JobPlanTooManyCalls"        // arg: the most calls a job may list
 	MsgJobPlanTooManyRules        MessageCode = "JobPlanTooManyRules"        // arg: the most rules a job may have
@@ -1297,6 +1298,7 @@ var messages = map[MessageCode]string{
 	MsgJobPlanTokenRefused:                "Only a person's own token, or their coding agent's, can propose a job that calls connectors. An app's or a job's own token cannot.",
 	MsgJobPlanOwnerOnly:                   "Only the job's owner can propose connector calls for it.",
 	MsgJobPlanBodyInvalid:                 "Give param job as one JSON object with exactly the fields job (the jobs form), calls (a list of connector__tool names) and rules (a list of objects with template and params), each named once. The platform makes the examples itself, so send none.",
+	MsgJobPlanWords:                       "Say what the job does in param words, beside param job: the person who approves it decides from this text, in Slack for example. Write one to three sentences for someone who does not code, at most %d characters: what it does, with what, and who gets the result.",
 	MsgJobPlanNoCalls:                     "List at least one connector call. A job that calls no connector is made on the jobs page or through the jobs API.",
 	MsgJobPlanTooManyCalls:                "A job may list at most %d connector calls.",
 	MsgJobPlanTooManyRules:                "A job may have at most %d job rules.",

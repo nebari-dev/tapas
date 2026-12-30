@@ -314,7 +314,7 @@ export function describe(plan: Plan): Request {
           toast: `${done} The job ${app} may make these calls.`,
           verb: j.creates ? `create ${app}` : `let ${app} make these calls`,
           past: j.creates ? `You created ${app}.` : 'You allowed the calls.',
-          body: <JobConnectorsPlan job={j} />,
+          body: <JobConnectorsPlan job={j} words={p.params?.words} />,
           details: [{ label: 'Job', value: app }, { label: 'Template', value: j.template }, { label: 'Runs as', value: <code>{j.runsAs}</code> }],
         }
       }

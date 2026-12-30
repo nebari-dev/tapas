@@ -1455,7 +1455,7 @@ const chatHistory = [
       { type: 'step-start' },
       {
         type: 'dynamic-tool', toolName: 'mcp__tapas__propose_plan', toolCallId: 'c6', state: 'output-available',
-        input: { action: 'job-connectors', target: jobConnectorsPlan.planned.target, params: { job: '{"job":{"displayName":"nightly-sync"},"calls":["fake__echo","fake__post"]}' } },
+        input: { action: 'job-connectors', target: jobConnectorsPlan.planned.target, params: { job: '{"job":{"displayName":"nightly-sync"},"calls":["fake__echo","fake__post"]}', words: 'Syncs your Fake records every morning and posts a summary.' } },
         output: { content: [{ type: 'text', text: JSON.stringify({ planId: jobConnectorsPlan.id, state: 'awaiting_approval' }) }] },
         toolMetadata: { tapas: { kind: 'approval', planId: jobConnectorsPlan.id } },
       },

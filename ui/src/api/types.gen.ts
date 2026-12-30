@@ -2403,12 +2403,25 @@ export type JobPlan = {
     calls: Array<JobPlanCall> | null;
     command: string;
     creates: boolean;
+    displayName?: string;
     examples: Array<JobPlanExample> | null;
+    /**
+     * What the job may call before this change; absent when it may call nothing
+     */
+    had?: JobPlanHad;
     rules: Array<JobPlanRule> | null;
     runsAs: string;
     schedule?: string;
     secrets?: Array<string> | null;
+    /**
+     * All the job is set to, a line each; from is empty where the plan changes nothing
+     */
+    settings?: Array<Change> | null;
     template: string;
+    /**
+     * What the job has that settings does not show
+     */
+    unshown?: Array<string> | null;
 };
 
 export type JobPlanCall = {
@@ -2416,6 +2429,10 @@ export type JobPlanCall = {
     connectorName: string;
     mode: string;
     tool: string;
+    /**
+     * No rule checks what the job sends
+     */
+    unchecked?: boolean;
 };
 
 export type JobPlanExample = {
@@ -2424,6 +2441,11 @@ export type JobPlanExample = {
     expect: string;
     title: string;
     tool: string;
+};
+
+export type JobPlanHad = {
+    calls: Array<JobPlanCall> | null;
+    rules: Array<JobPlanRule> | null;
 };
 
 export type JobPlanRule = {

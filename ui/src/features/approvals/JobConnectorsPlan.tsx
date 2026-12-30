@@ -1,6 +1,6 @@
 import { Ban, CircleCheck, TriangleAlert } from 'lucide-react'
 import type { JobPlan } from '../../api'
-import { visibleText } from '../../lib/visibleText'
+import { visibleLines, visibleText } from '../../lib/visibleText'
 import { cronText } from '../jobs/format'
 
 /** One call a job may make: the full tool name, its mode, and the connector's name when the server gave it. */
@@ -155,37 +155,55 @@ export function ConnectorGrant({ calls, rules, examples }: { calls: GrantCall[];
 /**
  * A job-connectors plan on its approval card: the schedule, the command, the
  * secrets, each call and rule with examples, and that the script file's
- * contents are not part of the approval. All words are Tapas's own.
+ * contents are not part of the approval. All words are Tapas's own but `words`, its agent's.
  */
-export function JobConnectorsPlan({ job }: { job: JobPlan }) {
+export function JobConnectorsPlan({ job, words }: { job: JobPlan; words?: string }) {
   const secrets = job.secrets ?? []
+  // What the job is set to, as the server words it; missing on a plan stored before it did.
+  const settings = (job.settings ?? []).filter((s) => !['Schedule', 'Command', 'Secrets'].includes(s.field) || s.from)
+  const listed = (field: string) => settings.some((s) => s.field === field)
+  const unshown = (job.unshown ?? []).filter((u) => u !== 'its schedule')
   return (
     <div className="jc">
+      {words && <p className="jc-note">{visibleText(words)}</p>}
       <dl className="values" role="group" aria-label="The job">
-        <div>
-          <dt>Schedule</dt>
-          <dd>{job.schedule ? scheduleText(job.schedule) : 'Run on demand'}</dd>
-        </div>
-        <div>
-          <dt>Command</dt>
-          <dd>
-            <code>{visibleText(job.command)}</code>
-          </dd>
-        </div>
-        <div>
-          <dt>Secrets</dt>
-          <dd>
-            {secrets.length === 0
-              ? 'None'
-              : secrets.map((s, i) => (
-                  <span key={s}>
-                    {i > 0 && ', '}
-                    <code>{s}</code>
-                  </span>
-                ))}
-          </dd>
-        </div>
+        {!listed('Schedule') && (
+          <div>
+            <dt>Schedule</dt>
+            <dd>{job.schedule ? scheduleText(job.schedule) : 'Run on demand'}</dd>
+          </div>
+        )}
+        {!listed('Command') && (
+          <div>
+            <dt>Command</dt>
+            <dd>
+              <code>{visibleText(job.command)}</code>
+            </dd>
+          </div>
+        )}
+        {!listed('Secrets') && (
+          <div>
+            <dt>Secrets</dt>
+            <dd>
+              {secrets.length === 0
+                ? 'None'
+                : secrets.map((s, i) => (
+                    <span key={s}>
+                      {i > 0 && ', '}
+                      <code>{s}</code>
+                    </span>
+                  ))}
+            </dd>
+          </div>
+        )}
+        {settings.map((s) => (
+          <div key={s.field}>
+            <dt>{visibleText(s.field)}</dt>
+            <dd>{visibleLines(s.from ? `${s.from} → ${s.to}` : s.to)}</dd>
+          </div>
+        ))}
       </dl>
+      {unshown.length > 0 && <p className="jc-note">This page does not show {unshown.join(' and ')}. Ask the agent about it before you approve.</p>}
       <ConnectorGrant calls={job.calls ?? []} rules={job.rules ?? []} examples={job.examples ?? []} />
       <p className="jc-note">
         This approval covers the command, not the contents of the files it runs. If a script changes later, the job keeps these calls.

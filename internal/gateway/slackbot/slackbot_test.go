@@ -1227,14 +1227,13 @@ func TestWhatCannotBePostedIsSaid(t *testing.T) {
 // where all of it is shown, whatever a press says.
 func TestAChangeTheCardCannotShowIsNotApprovedInSlack(t *testing.T) {
 	t.Parallel()
-	long, hidden, kind, job := restart(), restart(), restart(), restart()
+	long, hidden, kind := restart(), restart(), restart()
 	long.Changes[0].To = strings.Repeat("x", 4000)
 	hidden.Changes[0].To = "ok\u202e"
 	kind.Action = actions.CreateApp
-	job.Job = &actions.JobPlan{}
 	blank, name := restart(), restart()
 	blank.Changes[0].To, name.TargetName = "ok\u3164", "Vi\u202edeos"
-	for name, pl := range map[string]actions.Planned{"long": long, "hidden characters": hidden, "a new app": kind, "a job": job, "blank letters": blank, "hidden in the name": name} {
+	for name, pl := range map[string]actions.Planned{"long": long, "hidden characters": hidden, "a new app": kind, "blank letters": blank, "hidden in the name": name} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f, fp := withPlan(t, pl)

@@ -90,12 +90,15 @@ A job can make calls to your connectors, such as GitHub or Gmail (connected unde
 
 Your admin turns these plans on for the install (`connectors.jobs.enabled` in the platform config). Until then, the agent's proposal is refused with a message saying so; jobs whose calls you already approved keep running.
 
-Only you can approve the plan, in your browser. The approval page shows:
+Only you can approve the plan, in your browser or, when you asked from [Slack](/using/connected-accounts/), on its card there. Both show:
 
-- the schedule and the command the job runs;
+- what the job does, in the agent's words;
+- the schedule, the command the job runs and its other settings, and for a job you already have, what changes from what;
 - each connector call the job may make;
-- the job's own rules, each with a title, a description and examples of what it allows and refuses, written by Tapas and not by the agent;
+- the job's own rules, written by Tapas and not by the agent;
 - that the job runs as you.
+
+The approval page adds each rule's description and examples of what it allows and refuses. The Slack card has no **Approve** for a job it cannot show whole, such as one with a very long script or a schedule it has no words for: it says why and links to the approval page.
 
 Check the rules before you approve. A job that sends mail has a rule that the mail goes only to you, and a job that changes GitHub has a rule naming the organisations it may touch. Your admin's rules still apply on top of the job's rules, and a refusal from either wins. Jobs that use connectors need jobs to run on Kubernetes.
 

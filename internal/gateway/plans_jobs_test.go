@@ -56,6 +56,12 @@ func newJobPlans(t *testing.T) *jobPlans {
 // on or off.
 func newJobPlansWith(t *testing.T, jobPlansOn bool) *jobPlans {
 	t.Helper()
+	return newJobPlansOpts(t, func(o *apitest.Options) { o.JobPlans = jobPlansOn })
+}
+
+// newJobPlansOpts is newJobPlans with options set by opts, and objs besides.
+func newJobPlansOpts(t *testing.T, opts func(*apitest.Options), objs ...any) *jobPlans {
+	t.Helper()
 	ctx := context.Background()
 	pi := apitest.AgentTemplate()
 	pi.Name, pi.Spec.AgentDeploy, pi.Spec.AgentModel, pi.Spec.Category = "pi", true, true, model.CategoryAgents
@@ -70,11 +76,13 @@ func newJobPlansWith(t *testing.T, jobPlansOn bool) *jobPlans {
 	tok := apitest.JobTemplateObj()
 	tok.Name, tok.Spec.APIToken = "tok", true
 	fake := connectorstest.NewConnector(t, "tok-fake")
-	f := apitest.New(t, apitest.Options{
-		Mcp: true, Connectors: true, JobRules: true, JobPlans: jobPlansOn, ConnectorInternalHosts: []string{"127.0.0.1"},
+	o := apitest.Options{
+		Mcp: true, Connectors: true, JobRules: true, JobPlans: true, ConnectorInternalHosts: []string{"127.0.0.1"},
 		ConnectorTokens: connectorstest.StaticToken("tok-fake"), ConnectorHTTP: &http.Client{},
 		People: []apitest.TestPerson{apitest.SignedIn("bob", time.Time{})},
-	}, pi, piApp, mo, moApp, apitest.AgentTemplate(), plain, tok, apitest.JobTemplateObj())
+	}
+	opts(&o)
+	f := apitest.New(t, o, append([]any{pi, piApp, mo, moApp, apitest.AgentTemplate(), plain, tok, apitest.JobTemplateObj()}, objs...)...)
 	s := httptest.NewServer(f.Srv)
 	t.Cleanup(s.Close)
 	cookie := f.LoginAlice() // her person row, before her tokens
@@ -136,7 +144,7 @@ func jobPlanBody(t *testing.T, source, target, job string) string {
 		t.Fatal(err)
 	}
 	body, err := json.Marshal(map[string]any{"source": source, "proposal": actions.Proposal{
-		Action: actions.JobConnectors, Target: target, Params: map[string]string{"job": string(param)},
+		Action: actions.JobConnectors, Target: target, Params: map[string]string{"job": string(param), "words": "Syncs the records."},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -390,7 +398,7 @@ func TestAnAgentProposesAJobPlanThroughProposePlan(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return map[string]any{"action": actions.JobConnectors, "target": "nightly-sync", "params": map[string]any{"job": string(param)}}
+		return map[string]any{"action": actions.JobConnectors, "target": "nightly-sync", "params": map[string]any{"job": string(param), "words": "Syncs the records."}}
 	}
 	t.Run("on", func(t *testing.T) {
 		t.Parallel()

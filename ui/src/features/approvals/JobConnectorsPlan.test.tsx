@@ -33,10 +33,34 @@ describe('A job-connectors plan on its approval page', () => {
   })
 
   it('says a job with no secrets has none, and one with no schedule runs on demand', async () => {
-    open({ schedule: undefined })
+    open({ schedule: undefined, settings: undefined })
     const job = within(await screen.findByRole('article', { name: QUESTION })).getByRole('group', { name: 'The job' })
     expect(within(job).getByText('None')).toBeTruthy()
     expect(within(job).getByText('Run on demand')).toBeTruthy()
+  })
+
+  it('shows what the job does in the words of its agent, and each setting, from what to what', async () => {
+    const planned = {
+      ...jobConnectorsPlan.planned,
+      params: { ...jobConnectorsPlan.planned.params, words: 'Syncs your records.' },
+      job: {
+        ...jobConnectorsPlan.planned.job,
+        settings: [
+          { field: 'Schedule', from: 'Every day at 05:00 (UTC)', to: 'Every day at 06:00 (UTC)' },
+          { field: 'Command', from: '', to: 'python sync.py' },
+          { field: 'Variable REGION', from: '', to: 'eu' },
+        ],
+        unshown: ['one of its settings'],
+      },
+    }
+    open({}, { [`GET /api/plans/${ID}`]: { body: { ...jobConnectorsPlan, planned } } })
+    const card = await screen.findByRole('article', { name: QUESTION })
+    expect(within(card).getByText('Syncs your records.')).toBeTruthy()
+    const job = within(card).getByRole('group', { name: 'The job' })
+    expect(within(job).getAllByRole('term').map((e) => e.textContent)).toEqual(['Command', 'Secrets', 'Schedule', 'Variable REGION'])
+    expect(within(job).getByText('Every day at 05:00 (UTC) → Every day at 06:00 (UTC)')).toBeTruthy()
+    expect(within(job).getByText('eu')).toBeTruthy()
+    expect(within(card).getByText(/does not show one of its settings/)).toBeTruthy()
   })
 
   it('lists each call with its connector and mode, and each rule in the words of Tapas', async () => {

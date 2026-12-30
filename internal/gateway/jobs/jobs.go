@@ -818,6 +818,9 @@ func (s *API) draftJob(ctx context.Context, target string, body json.RawMessage)
 	if d.current != nil {
 		d.planned.Version, d.planned.ID = d.current.Version, d.current.ID
 	}
+	if err := s.show(ctx, d, &next, tpl); err != nil {
+		return nil, err
+	}
 	return d, nil
 }
 

@@ -4,4 +4,5 @@ package slackbot
 var (
 	Every    = everyTick
 	NoteHead = noteHead
+	JobText  = jobText
 )

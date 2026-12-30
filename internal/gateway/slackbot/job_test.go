@@ -1,0 +1,273 @@
+package slackbot_test
+
+import (
+	"encoding/json"
+	"net/http"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/gateway/slackbot"
+)
+
+// weeklyJob is a new job that runs each Monday and may make one call, as its
+// plan carries it.
+func weeklyJob() actions.Planned {
+	return actions.Planned{
+		Proposal: actions.Proposal{Action: actions.JobConnectors, Target: "candidates-waiting", Owner: "alice", Params: map[string]string{
+			"words": "Lists the candidates who wait for feedback and saves the list in your files.",
+		}},
+		TargetName: "candidates-waiting", Summary: "Create job candidates-waiting with the connector calls it may make",
+		Job: &actions.JobPlan{
+			Creates: true, RunsAs: "alice", Template: "jobs-python", Schedule: "0 9 * * 1 Europe/London", Command: "python agents/waiting/run.py",
+			DisplayName: "Candidates waiting",
+			Settings: []actions.Change{
+				{Field: "Schedule", To: "Every Monday at 09:00 (Europe/London)"}, {Field: "Command", To: "python agents/waiting/run.py"},
+				{Field: "Template", To: "jobs-python"}, {Field: "Secrets", To: "None"}, {Field: "API token", To: "None"},
+			},
+			Calls:    []actions.JobPlanCall{{Connector: "hiring", ConnectorName: "Hiring", Tool: "hiring__list_candidates", Mode: "read"}},
+			Rules:    []actions.JobPlanRule{{Template: "max-calls-per-run", Tool: "hiring__list_candidates", Title: "At most 5 calls of hiring__list_candidates per run", Description: "d"}},
+			Examples: []actions.JobPlanExample{{Title: "e", Tool: "hiring__list_candidates", Arguments: json.RawMessage(`{}`), Expect: "allowed"}},
+		},
+	}
+}
+
+// movedJob is weeklyJob, made already, run on Tuesday instead and allowed one
+// more call.
+func movedJob() actions.Planned {
+	pl := weeklyJob()
+	j := pl.Job
+	j.Creates, pl.Params["words"] = false, "Runs the list on Tuesday and posts it."
+	j.Had = &actions.JobPlanHad{Calls: slices.Clone(j.Calls), Rules: slices.Clone(j.Rules)}
+	j.Settings[0].From, j.Settings[0].To = j.Settings[0].To, "Every Tuesday at 08:30 (Europe/London)"
+	j.Calls = append(j.Calls, actions.JobPlanCall{Connector: "chat", ConnectorName: "Chat", Tool: "chat__post", Mode: "write", Unchecked: true})
+	j.Rules = append(j.Rules, actions.JobPlanRule{Template: "max-calls-per-run", Tool: "chat__post", Title: "At most 1 call of chat__post per run", Description: "d"})
+	return pl
+}
+
+// A job is on its card whole, in plain words: what it does in its agent's
+// words, when it runs and what, and, first of what matters, the calls it then
+// makes unasked.
+func TestAJobIsShownWholeOnItsCard(t *testing.T) {
+	t.Parallel()
+	const effects = "Each service sees the calls as made by the account you connected. " +
+		"This approval covers the command, not the contents of the files it runs. If a script changes later, the job keeps these calls."
+	full := "<" + publicURL + "/approvals/p-1|See each call and rule in full>"
+	for name, tc := range map[string]struct {
+		pl   actions.Planned
+		want []string
+	}{
+		"a new job": {weeklyJob(), []string{
+			"*Approve this change?*",
+			"Create the job Candidates waiting and let it call Hiring",
+			"Lists the candidates who wait for feedback and saves the list in your files.",
+			"Schedule: Every Monday at 09:00 (Europe/London)",
+			"Command: python agents/waiting/run.py",
+			"Template: jobs-python",
+			"Secrets: None",
+			"API token: None",
+			"Runs as: You",
+			"",
+			"Its runs make the calls below without asking you again. Any other call is refused.",
+			"• Hiring: list candidates (reads)",
+			"    At most 5 calls of list candidates per run",
+			effects, "Asked by you, signed in", full,
+		}},
+		"a change": {movedJob(), []string{
+			"*Approve this change?*",
+			"Change the job Candidates waiting and let it call Hiring and Chat",
+			"Runs the list on Tuesday and posts it.",
+			"Schedule: Every Monday at 09:00 (Europe/London) → Every Tuesday at 08:30 (Europe/London)",
+			"Command: python agents/waiting/run.py",
+			"Template: jobs-python",
+			"Secrets: None",
+			"API token: None",
+			"Runs as: You",
+			"",
+			"Its runs make the calls below without asking you again. Any other call is refused.",
+			"• Hiring: list candidates (reads)",
+			"    At most 5 calls of list candidates per run",
+			"• Chat: post (writes)",
+			"    At most 1 call of post per run",
+			"    What it sends is not checked. The job may send anything to this tool, up to the call limit.",
+			"",
+			"Before this change it may make these calls:",
+			"• Hiring: list candidates (reads)",
+			"    At most 5 calls of list candidates per run",
+			effects, "Asked by you, signed in", full,
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, _ := withPlan(t, tc.pl)
+			f.card()
+			card := f.shown[1]
+			if !slices.Equal(card.Notes, tc.want) {
+				t.Errorf("card\n%s\nwant\n%s", strings.Join(card.Notes, "\n"), strings.Join(tc.want, "\n"))
+			}
+			if !slices.Equal(card.Buttons, []string{"Approve plan_approve", "Deny plan_deny"}) {
+				t.Errorf("buttons %q", card.Buttons)
+			}
+		})
+	}
+}
+
+// What a job could call before a change is said also when it is the same, or
+// nothing.
+func TestAChangedJobsCardSaysWhatItCouldCall(t *testing.T) {
+	t.Parallel()
+	same, nothing := movedJob(), movedJob()
+	same.Job.Had = &actions.JobPlanHad{Calls: same.Job.Calls, Rules: same.Job.Rules}
+	nothing.Job.Had = nil
+	// A script's own blank lines hide nothing.
+	same.Job.Settings[1].To = "The bash script echo a\n\necho b\n"
+	for want, pl := range map[string]actions.Planned{"It may make the same calls already.": same, "Before this change it may make no calls.": nothing} {
+		if text, why := slackbot.JobText(pl); why != "" || !strings.HasSuffix(text, "\n\n"+want) {
+			t.Errorf("%q, %q does not end with %q", text, why, want)
+		}
+	}
+}
+
+// Approve and Deny decide a job as any change, once, and the card says what
+// became of it.
+func TestAJobIsDecidedOnItsCard(t *testing.T) {
+	t.Parallel()
+	const title = "Create the job Candidates waiting and let it call Hiring"
+	for name, tc := range map[string]struct {
+		action, decided, card string
+		err                   error
+	}{
+		"approve": {slackbot.ApproveAction, "true slack", "Approved: " + title, nil},
+		"deny":    {slackbot.DenyAction, "false slack", "Denied: " + title, nil},
+		"changed": {slackbot.ApproveAction, "true slack", "Approved, but it failed: " + title + "\nThe job was changed.", problem.New(http.StatusConflict, "The job was changed.")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, fp := withPlan(t, weeklyJob())
+			fp.err = tc.err
+			v := f.card()
+			for range 2 {
+				f.press(click("T0001", "U0001", tc.action, v[tc.action]), nil)
+			}
+			if want := []string{f.alice + " " + tc.decided}; !slices.Equal(fp.decided, want) {
+				t.Errorf("decided %v, want %v", fp.decided, want)
+			}
+			if got := f.updates[len(f.updates)-1]; got != "ts-2 "+tc.card {
+				t.Errorf("card became %q", got)
+			}
+		})
+	}
+}
+
+// A job its card cannot show whole has no Approve there: the card says why
+// and links to where it is approved, and a press that says otherwise decides
+// nothing.
+func TestAJobTheCardCannotShowIsApprovedInTheBrowser(t *testing.T) {
+	t.Parallel()
+	const hidden, partly = "The job has characters or blank space that a card does not show.", "This card cannot show all of the job."
+	for name, tc := range map[string]struct {
+		change func(pl *actions.Planned)
+		why    string
+	}{
+		"a long script": {func(pl *actions.Planned) {
+			pl.Job.Settings[1].To = "The bash script " + strings.Repeat("echo hello\n", 300)
+		}, "The job is too long for a card."},
+		"a schedule with no words": {func(pl *actions.Planned) { pl.Job.Unshown = []string{"its schedule"} }, "This card cannot show its schedule."},
+		"hidden characters":        {func(pl *actions.Planned) { pl.Job.Settings[1].To = "python a.py\u202e" }, hidden},
+		"hidden in the words":      {func(pl *actions.Planned) { pl.Params["words"] = "Lists\u200b them" }, hidden},
+		"hidden in the name":       {func(pl *actions.Planned) { pl.Job.DisplayName = "Li\u2800st" }, hidden},
+		"a name of two lines":      {func(pl *actions.Planned) { pl.Job.DisplayName = "List\nSchedule: never" }, hidden},
+		"pushed out of view":       {func(pl *actions.Planned) { pl.Job.Settings[1].To = "python a.py" + strings.Repeat(" ", 60) + "--all" }, hidden},
+		"no words of its agent's":  {func(pl *actions.Planned) { delete(pl.Params, "words") }, "The agent did not say what the job does."},
+		"planned before cards":     {func(pl *actions.Planned) { pl.Job.Settings = nil }, partly},
+		"another person's rights":  {func(pl *actions.Planned) { pl.Job.RunsAs = "bob" }, partly},
+		"fields besides the job's": {func(pl *actions.Planned) { pl.Changes = []actions.Change{{Field: "state", To: "gone"}} }, partly},
+		"another action":           {func(pl *actions.Planned) { pl.Action = actions.Restart }, partly},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			pl := weeklyJob()
+			tc.change(&pl)
+			f, fp := withPlan(t, pl)
+			v := f.card()
+			card := f.shown[1]
+			if want := tc.why + " <" + publicURL + "/approvals/p-1|Review it in PowerShift to approve it>"; !slices.Equal(card.Buttons, []string{"Deny plan_deny"}) ||
+				!slices.Contains(card.Notes, want) {
+				t.Errorf("buttons %q, notes %q, want %q", card.Buttons, card.Notes, want)
+			}
+			// A card posted while the job was whole keeps its stamped button.
+			fp.plan.Planned = weeklyJob()
+			f.deliver(strings.Replace(dm("Ev0002", "T0001", "U0001", "again", nil), "1700000000.000100", "1700000000.000900", 1), nil)
+			fp.plan.Planned = pl
+			for _, b := range f.shown {
+				if a := b.Values[slackbot.ApproveAction]; a != "" {
+					f.press(click("T0001", "U0001", slackbot.ApproveAction, a), nil)
+				}
+			}
+			if len(fp.decided) != 0 {
+				t.Errorf("decided %v", fp.decided)
+			}
+			f.press(click("T0001", "U0001", slackbot.DenyAction, v[slackbot.DenyAction]), nil)
+			if want := []string{f.alice + " false slack"}; !slices.Equal(fp.decided, want) {
+				t.Errorf("decided %v, want %v", fp.decided, want)
+			}
+		})
+	}
+}
+
+// Every field of a job's plan changes its card when it changes, or keeps the
+// job from being approved there. A field added later that the card does not
+// name fails this test, and is not approved in Slack until it does.
+func TestNoFieldOfAJobsPlanGoesUnseen(t *testing.T) {
+	t.Parallel()
+	aside := map[string]string{
+		"Template": "said in Settings", "Schedule": "said in Settings", "Command": "said in Settings", "Secrets": "said in Settings",
+		"Examples":           "made up by the platform, a press away",
+		"Rules.Template":     "said in the title",
+		"Rules.Description":  "the title in more words, a press away",
+		"Had.Rules.Template": "said in the title", "Had.Rules.Description": "the title in more words",
+	}
+	var walk func(v reflect.Value, path string, pl actions.Planned)
+	text, _ := slackbot.JobText(movedJob())
+	walk = func(v reflect.Value, path string, pl actions.Planned) {
+		switch v.Kind() {
+		case reflect.Pointer:
+			walk(v.Elem(), path, pl)
+			return
+		case reflect.Struct:
+			for i := range v.NumField() {
+				at := strings.TrimPrefix(path+"."+v.Type().Field(i).Name, ".")
+				if aside[at] == "" {
+					walk(v.Field(i), at, pl)
+				}
+			}
+			return
+		case reflect.Slice:
+			if v.Len() > 0 && v.Index(0).Kind() == reflect.Struct {
+				walk(v.Index(0), path, pl)
+				return
+			}
+		}
+		was := reflect.New(v.Type()).Elem()
+		was.Set(v)
+		defer v.Set(was)
+		switch v.Kind() {
+		case reflect.String:
+			v.SetString(v.String() + "x")
+		case reflect.Bool:
+			v.SetBool(!v.Bool())
+		case reflect.Slice:
+			v.Set(reflect.Append(v, reflect.ValueOf("x")))
+		default:
+			t.Fatalf("%s: say here how it changes", path)
+		}
+		if got, why := slackbot.JobText(pl); got == text && why == "" && path != "DisplayName" {
+			t.Errorf("a change of %s is not on the card, which can still approve the job", path)
+		}
+	}
+	pl := movedJob()
+	walk(reflect.ValueOf(pl.Job), "", pl)
+}
