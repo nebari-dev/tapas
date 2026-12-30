@@ -320,8 +320,25 @@ func TestCallsThatReadTheSameAreToldApart(t *testing.T) {
 	}{
 		"two connectors of one name": {
 			calls: []actions.JobPlanCall{a, call("hiring2", "hiring ", "https://b.example.com/mcp", "list_all")},
-			title: "Hiring (hiring) and hiring  (hiring2)",
-			want:  []string{"• Hiring (hiring): list all (reads)", "• hiring  (hiring2): list all (reads)"},
+			title: "Hiring and hiring  (hiring2)",
+			want:  []string{"• Hiring: list all (reads)", "• hiring  (hiring2): list all (reads)"},
+		},
+		"one that has the name of another not on the card": {
+			calls: []actions.JobPlanCall{call("hiring2", "Hiring", a.Address, "list_all")},
+			title: "Hiring (hiring2)",
+			want:  []string{"• Hiring (hiring2): list all (reads)"},
+		},
+		"one whose name has a letter that looks the same": {
+			calls: []actions.JobPlanCall{call("hiring2", "H\u0456ring", a.Address, "list_all")},
+			title: "H\u0456ring (hiring2)",
+			want:  []string{"• H\u0456ring (hiring2): list all (reads)"},
+		},
+		"another short name and another address than before": {
+			calls: []actions.JobPlanCall{call("hiring2", "Hiring", a.Address, "list_all")},
+			had:   []actions.JobPlanCall{call("hiring2", "Hiring", "https://b.example.com/mcp", "list_all")},
+			title: "Hiring (hiring2, https://a.example.com/mcp)",
+			want: []string{"• Hiring (hiring2, https://a.example.com/mcp): list all (reads)",
+				"• Hiring (hiring2, https://b.example.com/mcp): list all (reads)"},
 		},
 		"two tools": {
 			calls: []actions.JobPlanCall{a, call("hiring", "Hiring", a.Address, "list all"), call("hiring", "Hiring", a.Address, "show_one")},

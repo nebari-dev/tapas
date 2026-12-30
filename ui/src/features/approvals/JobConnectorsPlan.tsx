@@ -41,12 +41,11 @@ function split(full: string): { connector: string; tool: string } {
   return i < 0 ? { connector: '', tool: full } : { connector: full.slice(0, i), tool: full.slice(i + 2) }
 }
 
-/** A call's connector by name, with its short name beside it when another on the list has the same name. */
-export function connectorLabel(c: GrantCall, calls: GrantCall[]): string {
+/** A call's connector by name, with its short name, which no other has, beside it when the two differ. */
+export function connectorLabel(c: GrantCall): string {
   const slug = split(c.tool).connector
   const name = c.connectorName || slug
-  const twin = calls.some((o) => split(o.tool).connector !== slug && (o.connectorName || '').trim().toLowerCase() === name.trim().toLowerCase())
-  return twin ? `${name} (${slug})` : name
+  return !slug || name.toLowerCase() === slug.toLowerCase() ? name : `${name} (${slug})`
 }
 
 /**
@@ -117,7 +116,7 @@ export function ConnectorGrant({ calls, rules, examples }: { calls: GrantCall[];
               <li key={c.tool}>
                 <span className="jc-call">
                   <code>{visibleText(t.tool)}</code>
-                  <span className="muted">in {visibleText(connectorLabel(c, calls))}</span>
+                  <span className="muted">in {visibleText(connectorLabel(c))}</span>
                   <span className={`jc-mode ${modeOf(c)}`}>{MODES[c.mode] ?? visibleText(c.mode)}</span>
                 </span>
                 {unchecked.has(c.tool) && (

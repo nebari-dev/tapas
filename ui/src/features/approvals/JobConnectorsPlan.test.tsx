@@ -103,10 +103,16 @@ describe('A job-connectors plan on its approval page', () => {
         { connector: 'fake2', connectorName: 'fake', tool: 'fake2__echo', mode: 'read' },
       ],
     })
-    const card = await screen.findByRole('article', { name: 'Create the job nightly-sync and let it call Fake (fake) and fake (fake2)?' })
+    const card = await screen.findByRole('article', { name: 'Create the job nightly-sync and let it call Fake and fake (fake2)?' })
     const calls = items(card, 'Calls it may make')
-    expect(calls[0].textContent).toContain('in Fake (fake)')
+    expect(calls[0].textContent).toContain('in FakeReads')
     expect(calls[1].textContent).toContain('in fake (fake2)')
+  })
+
+  it('shows the short name of a connector that has the name of another not on the page', async () => {
+    open({ calls: [{ connector: 'fake2', connectorName: 'Fake', tool: 'fake2__echo', mode: 'read' }] })
+    const card = await screen.findByRole('article', { name: 'Create the job nightly-sync and let it call Fake (fake2)?' })
+    expect(items(card, 'Calls it may make')[0].textContent).toContain('in Fake (fake2)')
   })
 
   it('warns that a write call covered only by a call limit has unchecked arguments', async () => {

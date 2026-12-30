@@ -291,7 +291,7 @@ export function describe(plan: Plan): Request {
         const j = p.job
         // Without the job there is nothing to show: the server's own summary.
         if (!j) break
-        const services = andList([...new Set((j.calls ?? []).map((c, _, all) => connectorLabel(c, all) || c.connector))]) || 'connectors'
+        const services = andList([...new Set((j.calls ?? []).map((c) => connectorLabel(c) || c.connector))]) || 'connectors'
         const to = `/jobs/${encodeURIComponent(p.target)}`
         // A job the plan creates has no page yet.
         const job = j.creates ? <b>{app}</b> : <Link className="app-ref" to={to}>{app}</Link>

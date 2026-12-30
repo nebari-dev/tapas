@@ -85,25 +85,21 @@ func alike(a, b string) bool {
 	return strings.EqualFold(strings.Join(strings.Fields(a), " "), strings.Join(strings.Fields(b), " "))
 }
 
-// connector is what c's connector is called, with its short name beside it
-// when another has the same name, or its address when that is the same too.
+// connector is what c's connector is called: its name, with its short name,
+// which no other connector has, beside it when the two differ, and its
+// address when it had another before.
 func (n callNames) connector(c actions.JobPlanCall) string {
-	more := ""
-	for _, o := range n {
-		if !alike(o.ConnectorName, c.ConnectorName) {
-			continue
-		}
-		if o.Connector != c.Connector && more == "" {
-			more = c.Connector
-		}
-		if o.Connector == c.Connector && o.Address != c.Address {
-			more = c.Address
-		}
+	var more []string
+	if !strings.EqualFold(c.Connector, c.ConnectorName) {
+		more = append(more, c.Connector)
 	}
-	if more == "" {
+	if slices.ContainsFunc(n, func(o actions.JobPlanCall) bool { return o.Connector == c.Connector && o.Address != c.Address }) {
+		more = append(more, c.Address)
+	}
+	if len(more) == 0 {
 		return c.ConnectorName
 	}
-	return c.ConnectorName + " (" + more + ")"
+	return c.ConnectorName + " (" + strings.Join(more, ", ") + ")"
 }
 
 // tool is c's tool in words, or its own name when another of the connector's
