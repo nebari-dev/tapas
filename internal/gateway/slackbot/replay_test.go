@@ -126,9 +126,9 @@ func TestAMentionKeepsItsThreadAcrossARestart(t *testing.T) {
 	next.Resume(ctx)
 	next.Wait()
 	posts, _ := f.got()
-	// In the channel only the note, taken back; the offer to share comes last.
+	// In the channel the note, taken back, and why; the offer to share comes last.
 	last := posts[len(posts)-2]
-	if f.count("About ") != 1 || !strings.Contains(last.Text, "Sales is stopped.") || last.Thread != posts[2].Thread || last.Thread == "" || len(f.openly) != 1 {
+	if f.count("About ") != 1 || !strings.Contains(last.Text, "Sales is stopped.") || last.Thread != posts[3].Thread || last.Thread == "" || len(f.openly) != 1 {
 		t.Fatalf("posts %+v", posts)
 	}
 }

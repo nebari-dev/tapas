@@ -166,7 +166,7 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 		defer c.f.mu.Unlock()
 		c.f.openly, c.f.openIDs = append(c.f.openly, q), append(c.f.openIDs, id)
 		if !c.f.open {
-			return chat.Answer{Private: true}, nil
+			return chat.Answer{Private: true, Needs: "calendar"}, nil
 		}
 		return c.f.openAnswer, c.f.openErr
 	}
@@ -1218,7 +1218,7 @@ func mentioned(user, text string, extra map[string]any) string {
 }
 
 // A mention in a channel's thread is answered with the thread as context,
-// in the person's direct messages; in the channel only they are told.
+// in the person's direct messages; the channel's thread says so to everyone.
 func TestAMentionIsAnsweredPrivatelyWithItsThread(t *testing.T) {
 	t.Parallel()
 	f := inChannel(t)
@@ -1230,10 +1230,13 @@ func TestAMentionIsAnsweredPrivatelyWithItsThread(t *testing.T) {
 		t.Fatalf("ran %+v, want %q", ran, want)
 	}
 	// The note in the channel is taken back when the agent there hands over.
-	if len(posts) != 5 || posts[0].Channel != "C0001" || !slices.Contains(f.deleted, "ts-1") {
+	if len(posts) != 6 || posts[0].Channel != "C0001" || !slices.Contains(f.deleted, "ts-1") {
 		t.Fatalf("posted %+v, deleted %v", posts, f.deleted)
 	}
-	posts = posts[1:]
+	if p := posts[2]; p.Channel != "C0001" || p.Thread != "1700000000.000010" || p.Text != "I am answering <@U0001> in a direct message, because it needs their calendar." {
+		t.Errorf("told the channel %+v", p)
+	}
+	posts = slices.Delete(posts[1:], 1, 2)
 	if posts[0].Thread != "" || posts[0].Text != "About <https://team.slack.example/archives/C0001/p1|your message> in <#C0001>:" ||
 		posts[2].Thread != "ts-2" || !strings.HasPrefix(posts[2].Text, "Done.") {
 		t.Errorf("posted %+v", posts)
@@ -1243,10 +1246,21 @@ func TestAMentionIsAnsweredPrivatelyWithItsThread(t *testing.T) {
 			t.Errorf("posted in %s", p.Channel)
 		}
 	}
+	if slices.ContainsFunc(f.asked, func(a string) bool { return strings.HasPrefix(a, "/chat.postEphemeral ") }) {
+		t.Errorf("asked %v, want one note, for everyone", f.asked)
+	}
+}
+
+// Where the app may not post in the channel, the person at least is told.
+func TestAPrivateAnswerIsToldToItsPersonWhereTheChannelTakesNoPost(t *testing.T) {
+	t.Parallel()
+	f := inChannel(t)
+	f.refusePosts = "I am answering"
+	f.deliver(mentioned("U0001", "<@U0BOT> why?", map[string]any{"thread_ts": "1700000000.000010"}), nil)
 	if !slices.ContainsFunc(f.asked, func(a string) bool {
 		return strings.HasPrefix(a, "/chat.postEphemeral ") && strings.Contains(a, `"user":"U0001"`) && strings.Contains(a, `"thread_ts":"1700000000.000010"`)
-	}) {
-		t.Errorf("asked %v, want a note only alice sees", f.asked)
+	}) || f.count("Done.") != 1 {
+		t.Errorf("asked %v, posted %+v", f.asked, f.posts)
 	}
 }
 
@@ -1291,7 +1305,8 @@ func TestAMentionByNoPersonRunsNothing(t *testing.T) {
 	t.Parallel()
 	f := inChannel(t)
 	f.deliver(mentioned("U0009", "<@U0BOT> hi", nil), nil)
-	if posts, ran := f.got(); len(ran) != 0 || len(posts) != 2 || !strings.HasPrefix(posts[1].Text, "Connect your Slack account") || posts[1].Channel != "D0001" {
+	if posts, ran := f.got(); len(ran) != 0 || len(posts) != 3 || !strings.HasPrefix(posts[2].Text, "Connect your Slack account") || posts[2].Channel != "D0001" ||
+		posts[1].Channel != "C0001" || !strings.HasSuffix(posts[1].Text, "because I first need them to connect their Slack account.") {
 		t.Errorf("posted %+v, ran %+v", posts, ran)
 	}
 	for name, extra := range map[string]map[string]any{

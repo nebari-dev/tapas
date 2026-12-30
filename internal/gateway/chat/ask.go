@@ -38,6 +38,9 @@ type Answer struct {
 	// Private is set when the agent of a public question (Question.Public)
 	// handed it over: it takes the person's own access to answer.
 	Private bool
+	// Needs is what of the person's it takes, one of the tool's words
+	// (chat-public.mjs, NEEDS), as the agent gave it: not to be shown as it is.
+	Needs string
 }
 
 // PrivatelyTool is the tool of pi's that sets Answer.Private
@@ -249,6 +252,10 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 			flush()
 			if c.ToolName == PrivatelyTool {
 				out.Private = true
+				var in struct{ Needs string }
+				if json.Unmarshal(c.Input, &in) == nil && in.Needs != "" {
+					out.Needs = in.Needs
+				}
 			}
 			if c.ToolName == AskTool {
 				questions[c.ToolCallID] = asked(c.Input)

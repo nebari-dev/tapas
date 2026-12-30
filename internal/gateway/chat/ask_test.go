@@ -142,8 +142,9 @@ func TestCollectKeepsTheQuestion(t *testing.T) {
 func TestCollectTellsAQuestionHandedOver(t *testing.T) {
 	got, err := collect(strings.NewReader(sse(
 		`{"type":"tool-input-start","toolCallId":"c1","toolName":"answer_privately"}`,
+		`{"type":"tool-input-available","toolCallId":"c1","toolName":"answer_privately","input":{"needs":"calendar"}}`,
 		`{"type":"tool-output-available","toolCallId":"c1","output":{}}`, `{"type":"finish"}`, "[DONE]")), Watch{})
-	if err != nil || !got.Private {
+	if err != nil || !got.Private || got.Needs != "calendar" {
 		t.Fatalf("got %+v, %v", got, err)
 	}
 }

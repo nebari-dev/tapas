@@ -44,8 +44,9 @@ const emptyMention = "Read this thread and help with what it asks."
 
 // toDirect moves m, a mention in a channel by the Slack user user, to their
 // direct messages with the app, as a thread of its own: the answer is made
-// with their access, so only they see it. In the channel, only they are
-// told. False when no direct message can be opened.
+// with their access, so only they see it. The channel's thread says so, for
+// the others there would else think the app broken. False when no direct
+// message can be opened.
 func (h *Handler) toDirect(ctx context.Context, m Message, user string) (Message, bool) {
 	ctx, cancel := context.WithTimeout(ctx, replyTimeout)
 	defer cancel()
@@ -54,11 +55,15 @@ func (h *Handler) toDirect(ctx context.Context, m Message, user string) (Message
 		slog.Warn("slack.mention_skipped", "channel", m.from.channel, "reason", "no bot token")
 		return m, false
 	}
-	thread := m.from.thread
+	who, there := "<@"+user+">", m.open()
 	tell := func(text string) {
+		if h.reply(ctx, there, text) != "" {
+			return
+		}
+		// Not in the channel, or not allowed to post there.
 		args := map[string]any{"channel": m.from.channel, "user": user, "text": text}
-		if thread != "" {
-			args["thread_ts"] = thread
+		if m.from.thread != "" {
+			args["thread_ts"] = m.from.thread
 		}
 		if err := h.api.call(ctx, keys.token, "chat.postEphemeral", args, nil); err != nil {
 			slog.Warn("slack.mention_notice_failed", "channel", m.from.channel, "err", err)
@@ -67,7 +72,7 @@ func (h *Handler) toDirect(ctx context.Context, m Message, user string) (Message
 	m.Channel, err = h.api.open(ctx, keys.token, user)
 	if err != nil || !channelPattern.MatchString(m.Channel) {
 		slog.Warn("slack.mention_failed", "channel", m.from.channel, "err", err)
-		tell("I could not open a direct message with you, so I cannot answer here. Send me a direct message instead.")
+		tell("I could not open a direct message with " + who + " to answer this in private. Send me a direct message instead.")
 		return m, false
 	}
 	where := "a message"
@@ -79,7 +84,11 @@ func (h *Handler) toDirect(ctx context.Context, m Message, user string) (Message
 	if m.ThreadTS == "" {
 		return m, false
 	}
-	tell("I am answering in our direct messages, so only you see it.")
+	why := m.at.Why
+	if why == "" {
+		why = needs[""]
+	}
+	tell("I am answering " + who + " in a direct message, because " + why + ".")
 	return m, true
 }
 
