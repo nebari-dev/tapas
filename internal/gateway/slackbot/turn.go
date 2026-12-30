@@ -228,14 +228,19 @@ func (h *Handler) as(ctx context.Context, c store.Connector, m Message) (context
 		h.reply(ctx, m, wentWrong)
 		return nil, false
 	}
-	p := authn.User(pctx)
-	if !authz.Decide(p, authz.RolesOf(p, h.c.Roles), authz.ActUseConnector, authz.Object{
-		Connector: &authz.ConnectorAsk{Enabled: c.Enabled, Groups: c.AllowedGroups},
-	}).Allowed {
+	if !h.mayUse(pctx, c) {
 		h.reply(ctx, m, connectFirst(h.c.Product, h.c.PublicURL))
 		return nil, false
 	}
 	return pctx, true
+}
+
+// mayUse reports whether the person in pctx may use the connector c.
+func (h *Handler) mayUse(pctx context.Context, c store.Connector) bool {
+	p := authn.User(pctx)
+	return authz.Decide(p, authz.RolesOf(p, h.c.Roles), authz.ActUseConnector, authz.Object{
+		Connector: &authz.ConnectorAsk{Enabled: c.Enabled, Groups: c.AllowedGroups},
+	}).Allowed
 }
 
 // conversationID is person's chat conversation of m's thread: the same for

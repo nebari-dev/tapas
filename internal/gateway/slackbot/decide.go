@@ -282,8 +282,10 @@ type interaction struct {
 var planIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // Interactions serves InteractionsRoute: a press on a question the agent
-// asked (question.go), or of Approve or Deny on a card, checked as an event is (Slack's signature, the workspace), decides
-// the plan as the person who pressed it, never as the one it was shown to.
+// asked (question.go), on one a workflow asked (workflow.go), or of Approve
+// or Deny on a card, checked as an event is (Slack's signature, the
+// workspace), is taken as the person who pressed it, never as the one it
+// was shown to.
 // The card must be the app's own: its button carries the app's stamp for
 // this channel, and the message is not the person's, whose agent may post
 // as them and could copy a button (only they and the app write in their
@@ -304,10 +306,17 @@ func (h *Handler) Interactions(w http.ResponseWriter, r *http.Request) {
 	}
 	a := in.Actions[0]
 	question := a.ActionID == SendAction || strings.HasPrefix(a.ActionID, PickAction)
+	workflow := a.ActionID == WorkflowSend || strings.HasPrefix(a.ActionID, WorkflowPick)
 	id, _, _ := strings.Cut(a.Value, ".")
 	switch {
+	case workflow:
+		if h.c.Questions == nil || !planIDPattern.MatchString(id) {
+			return
+		}
 	case !question && (h.c.Plans == nil || a.ActionID != ApproveAction && a.ActionID != DenyAction || !planIDPattern.MatchString(id)):
 		return
+	}
+	switch {
 	case in.Team.ID != h.c.TeamID, in.User.TeamID != "" && in.User.TeamID != h.c.TeamID:
 		return
 	case !userPattern.MatchString(in.User.ID), !channelPattern.MatchString(in.Channel.ID), in.Message.TS == "":
@@ -334,7 +343,11 @@ func (h *Handler) Interactions(w http.ResponseWriter, r *http.Request) {
 		// A card from before the signing secret changed has another stamp.
 		if !hmac.Equal([]byte(a.Value), []byte(stamp(keys.signing, a.ActionID, m.Channel, id))) {
 			slog.Warn("slack.button_refused", "channel", m.Channel, "reason", "stamp")
-			h.reply(ctx, m, "That button does not work any more. "+link(strings.TrimRight(h.c.PublicURL, "/")+"/approvals", "Open your approvals"))
+			h.reply(ctx, m, "That button does not work any more. "+link(strings.TrimRight(h.c.PublicURL, "/")+"/activity", "See what waits on you"))
+			return
+		}
+		if workflow {
+			h.answerWorkflow(ctx, m, in.User.ID, id, in.Message.TS, a.ActionID, in.State.Values)
 			return
 		}
 		h.decide(ctx, m, in.User.ID, id, in.Message.TS, a.ActionID == ApproveAction)

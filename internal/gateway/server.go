@@ -562,7 +562,8 @@ func NewServer(cfg Config) *Server {
 		}).Register(api)
 	}
 	jobsAPI.Register(api)
-	(&workflowrun.API{DB: cfg.Store, People: cfg.Store.People(store.IDRange{}), Limiter: ratelimit.NewBuckets(), Now: cfg.Now}).Register(api)
+	questions := &workflowrun.API{DB: cfg.Store, People: cfg.Store.People(store.IDRange{}), Limiter: ratelimit.NewBuckets(), Now: cfg.Now}
+	questions.Register(api)
 	if cfg.Approvals != nil {
 		(&approvalsapi.API{Service: cfg.Approvals, Apps: cfg.Store.Apps()}).Register(api)
 	}
@@ -578,7 +579,7 @@ func NewServer(cfg Config) *Server {
 	slack.DB, slack.PublicURL, slack.Product = cfg.Store, cfg.MCP.PublicURL, cfg.Branding.ShortName()
 	// A sender's message runs as them, as a personal token of theirs does,
 	// in their own chat: the browser's path.
-	slack.Roles, slack.Persons, slack.Chat, slack.Plans = cfg.Roles, a, chatAPI, ws
+	slack.Roles, slack.Persons, slack.Chat, slack.Plans, slack.Questions = cfg.Roles, a, chatAPI, ws, questions
 	bot := slackbot.New(slack)
 	mux.Handle("POST "+slackbot.Route, bot)
 	mux.HandleFunc("POST "+slackbot.InteractionsRoute, bot.Interactions)

@@ -136,8 +136,9 @@ func (qs *Questions) Thread(ctx context.Context, jobID, person string, limit int
 // no longer open is ErrConflict. When its job is an installed copy with the
 // answer trigger, a run of it is requested (TriggerAnswer) in the same
 // transaction and named in WokeRun. It is audited as job.question.answer or
-// job.question.decline by actor.
-func (qs *Questions) Close(ctx context.Context, actor model.Actor, id, person, state, answer string) (model.Question, error) {
+// job.question.decline by actor, with from when it is not "": where they
+// answered, if not in the browser.
+func (qs *Questions) Close(ctx context.Context, actor model.Actor, id, person, state, answer, from string) (model.Question, error) {
 	if state != model.QuestionAnswered && state != model.QuestionDeclined {
 		return model.Question{}, errors.New("store: a person answers or declines a question")
 	}
@@ -154,7 +155,11 @@ func (qs *Questions) Close(ctx context.Context, actor model.Actor, id, person, s
 		if q.Person != person {
 			return effect{}, ErrNotFound
 		}
-		return closeQuestion(ctx, tx, q, state, answer, "job.question."+map[string]string{model.QuestionAnswered: "answer", model.QuestionDeclined: "decline"}[state])
+		eff, err := closeQuestion(ctx, tx, q, state, answer, "job.question."+map[string]string{model.QuestionAnswered: "answer", model.QuestionDeclined: "decline"}[state])
+		if err == nil && from != "" {
+			eff.audit.detail.(map[string]any)["answered_in"] = from
+		}
+		return eff, err
 	})
 	if err != nil {
 		return model.Question{}, err
