@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -221,8 +222,55 @@ func TestABadEventStartsNoRun(t *testing.T) {
 	if w := send(t, f, a.URL, a.Secret, "two\nlines", `{}`, time.Now()); w.Code == http.StatusAccepted {
 		t.Errorf("an id of two lines: %d", w.Code)
 	}
+	// A dot would let the signed text split into id, time and body more
+	// than one way.
+	if w := send(t, f, a.URL, a.Secret, "ev.1", `{}`, time.Now()); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("an id with a dot: %d %s, want 422", w.Code, w.Body)
+	}
 	if runs := bobsRuns(t, f); len(runs) != 0 {
 		t.Errorf("runs %+v", runs)
+	}
+}
+
+// knock posts an unsigned event to path from the client at remote.
+func knock(f *apitest.Fixture, path, remote string) int {
+	r := httptest.NewRequest("POST", path, strings.NewReader(`{}`))
+	r.RemoteAddr = remote
+	w := httptest.NewRecorder()
+	f.Srv.ServeHTTP(w, r)
+	return w.Code
+}
+
+// The receiver turns away an address that cannot exist before counting
+// it, and limits deliveries per client, an IPv6 client by its /64, and
+// across all clients, before reading any address.
+func TestTheEventReceiverLimitsCallers(t *testing.T) {
+	t.Parallel()
+	f, _, _ := published(t, eventsOn(60))
+	unknown := "/hooks/events/" + strings.Repeat("A", 22)
+	for range 100 {
+		if c := knock(f, "/hooks/events/not-an-address", "203.0.113.9:1"); c != http.StatusNotFound {
+			t.Fatalf("an address of the wrong shape: %d, want 404", c)
+		}
+	}
+	if c := knock(f, unknown, "203.0.113.9:1"); c != http.StatusNotFound {
+		t.Errorf("after addresses of the wrong shape: %d, want 404 (they count for nothing)", c)
+	}
+	for i := 0; knock(f, unknown, "[2001:db8::1]:1") != http.StatusTooManyRequests; i++ {
+		if i > 1000 {
+			t.Fatal("one client is never limited")
+		}
+	}
+	if c := knock(f, unknown, "[2001:db8::2]:1"); c != http.StatusTooManyRequests {
+		t.Errorf("another address of the same /64: %d, want 429", c)
+	}
+	if c := knock(f, unknown, "[2001:db8:0:1::1]:1"); c != http.StatusNotFound {
+		t.Errorf("another /64: %d, want 404", c)
+	}
+	for i := 2; knock(f, unknown, fmt.Sprintf("[2001:db8:%x::1]:1", i)) != http.StatusTooManyRequests; i++ {
+		if i > 5000 {
+			t.Fatal("many clients together are never limited")
+		}
 	}
 }
 

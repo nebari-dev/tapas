@@ -701,6 +701,14 @@ type Workflow struct {
 	SourcePath  string
 }
 
+type WorkflowEventDelivery struct {
+	JobID     string
+	Source    string
+	EventID   string
+	RunID     string
+	CreatedAt dbtime.Time
+}
+
 type WorkflowEventHook struct {
 	JobID     string
 	HookID    string

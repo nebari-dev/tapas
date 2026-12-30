@@ -42,7 +42,7 @@ access:                       # optional: the connector calls a run makes, as a 
 |---|---|
 | `task` | The pixi task of `pixi.toml`'s `[tasks]` (default environment) a run starts. |
 | `triggers[].kind` | `schedule`: the copy runs on a schedule its owner picks, or only when they ask. `event`: the copy runs when an event is delivered to it (see [Starting on an event](#starting-on-an-event)). |
-| `triggers[].inputs` | `event` only: the declared inputs an event fills, each from its field of the same name. The installer does not fill them, and any other field is ignored. |
+| `triggers[].inputs` | `event` only: the declared inputs an event fills, each from its field of the same name. The installer does not fill them, and any other field is ignored. With the answer trigger as well, not `key`, `answer` or `status`. |
 | `triggers[].cron`, `triggers[].timeZone` | A suggested schedule, shown on install; never imposed. |
 | `inputs[].name`, `type`, `default`, `description` | A value the installer fills in, checked against its type, given to every run. |
 | `access.calls` | The connector calls a run needs. Each installer approves them for their own copy. |
@@ -161,7 +161,7 @@ The sender POSTs the event, a JSON object of at most 64 KiB, to the address with
 
 | Header | What it holds |
 |---|---|
-| `X-Event-Id` | The sender's own id for the event, one line of at most 200 characters. The same id starts one run: sending it again (a retry) starts nothing more. |
+| `X-Event-Id` | The sender's own id for the event, one line of at most 200 characters, with no `.`. The same id starts one run: sending it again within a day (a retry) starts nothing more. |
 | `X-Event-Timestamp` | When it was sent, in Unix seconds. One more than 5 minutes off the platform's clock is refused, so a copied request cannot be sent again later. |
 | `X-Event-Signature` | `sha256=` and the hex HMAC-SHA256, keyed with the secret, of the id, `.`, the timestamp, `.` and the body exactly as sent. |
 
@@ -171,7 +171,7 @@ sig=$(printf '%s.%s.%s' "$id" "$ts" "$body" | openssl dgst -sha256 -hmac "$SECRE
 curl -X POST "$ADDRESS" -H "X-Event-Id: $id" -H "X-Event-Timestamp: $ts" -H "X-Event-Signature: sha256=$sig" -d "$body"
 ```
 
-The answer is 202 when the event started a run (or was one already taken), 404 for anything wrong with the address or the signature (the same answer either way: nothing says whether an address exists), 422 for a body or value that is not taken, 413 for a body over 64 KiB, and 429 when the copy has started as many runs from events as your admin allows in an hour (60 unless they changed it). The run's page shows the event that started it: where it came from, its id and its time.
+The answer is 202 when the event started a run (or was one already taken), 404 for anything wrong with the address or the signature (the same answer either way: nothing says whether an address exists), 422 for an id, body or value that is not taken, 413 for a body over 64 KiB, and 429 when the copy has started as many runs from events as your admin allows in an hour (60 unless they changed it). The run's page shows the event that started it: where it came from, its id and its time.
 
 
 **Keeping state.** Each installed copy has a small key-value store of JSON values (at most 256 keys, 64 KiB a value, 1 MiB in all), with a revision per key so two runs at once do not lose a write. Its owner reads it, read-only, on the workflow's page under **What it keeps between runs**, in the browser only: it may hold other people's answers, which no token (and so no agent) reads. It goes when the copy is deleted.

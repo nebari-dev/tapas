@@ -7,8 +7,12 @@ ON CONFLICT (job_id) DO UPDATE SET hook_id = excluded.hook_id, secret = excluded
 -- name: GetEventHook :one
 SELECT * FROM workflow_event_hooks WHERE job_id = $1;
 
--- name: GetEventHookByID :one
-SELECT * FROM workflow_event_hooks WHERE hook_id = $1;
+-- The address hook_id while it takes events: turned on, of a job not
+-- deleted. One query whether or not it exists, so the receiver does the
+-- same work for an address that does not.
+-- name: GetLiveEventHook :one
+SELECT h.job_id, h.secret FROM workflow_event_hooks h JOIN jobs j ON j.id = h.job_id
+WHERE h.hook_id = $1 AND h.approved = 1 AND j.deleted_at IS NULL;
 
 -- name: ApproveEventHook :execrows
 UPDATE workflow_event_hooks SET approved = 1 WHERE job_id = $1 AND hook_id = $2 AND approved = 0;

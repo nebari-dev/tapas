@@ -13,13 +13,6 @@ SELECT * FROM job_runs WHERE id = $1;
 -- name: GetRunByHandle :one
 SELECT * FROM job_runs WHERE job_id = $1 AND handle = $2;
 
--- name: GetRunByEvent :one
-SELECT * FROM job_runs WHERE job_id = $1 AND event_source = $2 AND event_id = $3 AND event_id <> '';
-
--- The runs events started of a job since a time, for its event rate limit.
--- name: CountEventRunsSince :one
-SELECT COUNT(*) FROM job_runs WHERE job_id = $1 AND event_id <> '' AND created_at >= $2;
-
 -- name: GetRunBySlot :one
 SELECT * FROM job_runs WHERE job_id = $1 AND slot = $2;
 

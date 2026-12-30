@@ -167,6 +167,43 @@ func TestEventsAreRateLimitedPerCopy(t *testing.T) {
 	}
 }
 
+// Pruning finished runs forgets neither an event already delivered nor the
+// runs events started within the limit's time: the same id stays one run
+// and the limit still holds once the runs are gone.
+func TestPrunedRunsKeepEventsDeliveredAndCounted(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	job := eventJob(t, db, true)
+	limit := store.EventLimit{Runs: 2, Per: time.Hour}
+	first, err := db.Events().Deliver(ctx, job.ID, event("ev-1", `{}`), limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Events().Deliver(ctx, job.ID, event("ev-2", `{}`), limit); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := db.Jobs().Runs(ctx, job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range runs {
+		r.StartTime, r.FinishTime, r.Outcome = time.Now(), time.Now(), model.RunOutcomeSucceeded
+		if _, err := db.Jobs().RecordRun(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := db.Jobs().PruneRuns(ctx, model.Actor{System: model.SystemController}, job.ID, 0, nil); err != nil || n != 2 {
+		t.Fatalf("PruneRuns = %d, %v; want 2", n, err)
+	}
+	if got, err := db.Events().Deliver(ctx, job.ID, event("ev-1", `{}`), roomy); err != nil || !got.Duplicate || got.Run != first.Run {
+		t.Errorf("ev-1 again after its run was pruned = %+v, %v; want the duplicate of %s", got, err, first.Run)
+	}
+	if _, err := db.Events().Deliver(ctx, job.ID, event("ev-3", `{}`), limit); !errors.Is(err, store.ErrLimit) {
+		t.Errorf("a third event in the hour after pruning: %v, want ErrLimit", err)
+	}
+}
+
 // A copy's address is made with a secret shown once and stored sealed;
 // one an API token made waits for its owner, who turns on the address they
 // saw; a new one replaces the old at once; removing it ends it.

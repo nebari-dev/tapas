@@ -49,9 +49,15 @@ const Window = 5 * time.Minute
 // MaxBody is the largest event read (64 KiB).
 const MaxBody = 64 << 10
 
-// limit bounds deliveries per client address, before any database work:
-// a sender delivers in bursts, a scan of addresses spends its own bucket.
-var limit = ratelimit.Spec{Every: 500 * time.Millisecond, Burst: 60}
+// limit bounds deliveries per client address (an IPv6 client by its /64),
+// before any database work: a sender delivers in bursts, a scan of
+// addresses spends its own bucket. limitAll bounds them across all
+// clients, so many clients cannot make unbounded lookups or limiter
+// entries.
+var (
+	limit    = ratelimit.Spec{Every: 500 * time.Millisecond, Burst: 60}
+	limitAll = ratelimit.Spec{Every: 10 * time.Millisecond, Burst: 200}
+)
 
 // Receiver takes events at copies' addresses. It sits outside /api, so no
 // session, origin or token check applies: the signature is the credential.
@@ -70,11 +76,15 @@ type Receiver struct {
 // delivers it.
 func (h *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	hookID := r.PathValue("hook")
-	key := ratelimit.ClientIP(r, h.Trusted)
+	if !store.IsHookID(hookID) {
+		notFound(w)
+		return
+	}
+	key := ratelimit.AddrKey(ratelimit.ClientIP(r, h.Trusted))
 	if ratelimit.SharedPeer(r, h.Trusted) {
 		key = "event:" + hookID
 	}
-	if wait, ok := h.Limiter.Take(ratelimit.Bucket{Key: key, Spec: limit}); !ok {
+	if wait, ok := h.Limiter.Take(ratelimit.Bucket{Key: key, Spec: limit}, ratelimit.Bucket{Key: "events", Spec: limitAll}); !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		problem.Write(w, http.StatusTooManyRequests, reasons.Msg(reasons.MsgWebhookRateLimited))
 		return
@@ -96,6 +106,10 @@ func (h *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	jobID, id, at, ok := h.signed(r, hookID, body)
 	if !ok {
 		notFound(w)
+		return
+	}
+	if strings.Contains(id, ".") { // the signed id.time.body would split more than one way
+		problem.Write(w, http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgEventInvalid, "the event id may not contain a dot"))
 		return
 	}
 	var fields map[string]json.RawMessage
@@ -125,7 +139,7 @@ func (h *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // signed reports whether the delivery's headers name a time within Window
 // and carry the signature of hook's secret over its id, time and body, and
 // answers hook's job, the id and the time. An unknown hook is checked
-// against a random key, so it costs what a known one does.
+// against a random key, so it costs about what a known one does.
 func (h *Receiver) signed(r *http.Request, hookID string, body []byte) (jobID, id string, at time.Time, ok bool) {
 	id, ts := r.Header.Get(HeaderID), r.Header.Get(HeaderTimestamp)
 	sig, hasPrefix := strings.CutPrefix(r.Header.Get(HeaderSignature), "sha256=")

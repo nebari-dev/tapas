@@ -24,6 +24,11 @@ type EventLimit struct {
 	Per  time.Duration
 }
 
+// RememberEvents is how long a copy remembers an event it took (longer when
+// its limit's time is longer): the same source and id again within it
+// starts nothing, even once the run is pruned.
+const RememberEvents = 24 * time.Hour
+
 // Delivered is what became of an event: the run it requested, or for an
 // event the copy already had (Duplicate), the run that one requested.
 type Delivered struct {
@@ -43,8 +48,10 @@ func (s *Store) Events() *Events { return &Events{s} }
 // (WorkflowEvent.Params, with the copy's EventInputs) and ev's source, id
 // and time recorded on the run. The job must be an installed copy, not
 // deleted, whose version has the event trigger (else ErrNotFound). An
-// event of the same source and id the copy already had starts nothing and
-// answers that run (Duplicate). Beyond limit the answer is ErrLimit, and a
+// event of the same source and id the copy took within RememberEvents
+// starts nothing and answers that run (Duplicate). Beyond limit, counted
+// over the events the copy took (pruning its runs does not reset it), the
+// answer is ErrLimit, and a
 // bad id or value a *model.ValidationError, and nothing is stored. The
 // owner's write lock is held while it counts, so two deliveries at once
 // cannot both pass the limit. It is audited as job.event by the gateway,
@@ -63,14 +70,19 @@ func (e *Events) Deliver(ctx context.Context, jobID string, ev model.WorkflowEve
 		if err != nil {
 			return effect{}, err
 		}
-		switch had, err := tx.GetRunByEvent(ctx, sqlcgen.GetRunByEventParams{JobID: job.ID, EventSource: ev.Source, EventID: ev.ID}); {
+		at := now()
+		forget := sqlcgen.DeleteEventDeliveriesBeforeParams{JobID: job.ID, CreatedAt: dbtime.From(at.Add(-max(RememberEvents, limit.Per)))}
+		if err := tx.DeleteEventDeliveriesBefore(ctx, forget); err != nil {
+			return effect{}, err
+		}
+		switch had, err := tx.GetEventDelivery(ctx, sqlcgen.GetEventDeliveryParams{JobID: job.ID, Source: ev.Source, EventID: ev.ID}); {
 		case err == nil:
-			out = Delivered{Run: had.ID, Duplicate: true}
+			out = Delivered{Run: had.RunID, Duplicate: true}
 			return effect{}, nil
 		case !errors.Is(err, sql.ErrNoRows):
 			return effect{}, err
 		}
-		n, err := tx.CountEventRunsSince(ctx, sqlcgen.CountEventRunsSinceParams{JobID: job.ID, CreatedAt: dbtime.From(now().Add(-limit.Per))})
+		n, err := tx.CountEventDeliveriesSince(ctx, sqlcgen.CountEventDeliveriesSinceParams{JobID: job.ID, CreatedAt: dbtime.From(at.Add(-limit.Per))})
 		if err != nil {
 			return effect{}, err
 		}
@@ -81,9 +93,15 @@ func (e *Events) Deliver(ctx context.Context, jobID string, ev model.WorkflowEve
 		if err != nil {
 			return effect{}, err
 		}
-		run := model.Run{ID: newID(), JobID: job.ID, Trigger: TriggerEvent, RequestedAt: now(), Parameters: params,
+		run := model.Run{ID: newID(), JobID: job.ID, Trigger: TriggerEvent, RequestedAt: at, Parameters: params,
 			Event: &model.RunEvent{Source: ev.Source, ID: ev.ID, At: ev.At}}
 		if err := insertRun(ctx, tx, run); err != nil {
+			return effect{}, err
+		}
+		err = tx.InsertEventDelivery(ctx, sqlcgen.InsertEventDeliveryParams{
+			JobID: job.ID, Source: ev.Source, EventID: ev.ID, RunID: run.ID, CreatedAt: dbtime.From(at),
+		})
+		if err != nil {
 			return effect{}, err
 		}
 		out = Delivered{Run: run.ID}
@@ -187,18 +205,13 @@ func (e *Events) Hook(ctx context.Context, jobID string) (EventHook, error) {
 
 // ByHook is the job and secret of the address hookID while it works: made
 // or approved by the owner, of a copy not deleted. Any other id is
-// ErrNotFound.
+// ErrNotFound, after the same query and a failed opening of a sealed
+// secret, so it costs about what a working one does.
 func (e *Events) ByHook(ctx context.Context, hookID string) (jobID string, secret []byte, err error) {
-	row, err := e.s.q.GetEventHookByID(ctx, hookID)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && row.Approved == 0 {
+	row, err := e.s.q.GetLiveEventHook(ctx, hookID)
+	if errors.Is(err, sql.ErrNoRows) {
+		e.s.openMiss(hookID)
 		return "", nil, ErrNotFound
-	}
-	if err != nil {
-		return "", nil, err
-	}
-	job, err := e.s.Jobs().Get(ctx, row.JobID)
-	if err == nil && !job.DeletedAt.IsZero() {
-		err = ErrNotFound
 	}
 	if err != nil {
 		return "", nil, err

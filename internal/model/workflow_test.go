@@ -247,4 +247,11 @@ func TestParseWorkflowSpecChecksTheEventTrigger(t *testing.T) {
 			wantInvalid(t, err, tc.field, tc.msg)
 		})
 	}
+	// With the answer trigger, its inputs say a person answered: an event
+	// may not fill them. Without it they are inputs like any other.
+	inputs := "inputs:\n  - {name: answer, type: string}\n  - {name: title, type: string}\n"
+	_, err := model.ParseWorkflowSpec([]byte("task: run\ntriggers: [{kind: answer}, {kind: event, inputs: [title, answer]}]\n" + inputs))
+	wantInvalid(t, err, "triggers[1].inputs[1]", "answer trigger")
+	_, err = model.ParseWorkflowSpec([]byte("task: run\ntriggers: [{kind: event, inputs: [title, answer]}]\n" + inputs))
+	valid(t, err)
 }

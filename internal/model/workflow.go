@@ -224,6 +224,9 @@ func (in WorkflowInput) DefaultValue() string {
 	return *in.Default
 }
 
+// answerInputs are the inputs the answer trigger sets.
+var answerInputs = []string{AnswerInputKey, AnswerInputAnswer, AnswerInputStatus}
+
 // TriggerInputs are the inputs a run is given by its trigger, not by the
 // installer: with the answer trigger, those of AnswerInputKey,
 // AnswerInputAnswer and AnswerInputStatus the workflow declares; with the
@@ -231,7 +234,7 @@ func (in WorkflowInput) DefaultValue() string {
 func (s *WorkflowSpec) TriggerInputs() []string {
 	out := []string{}
 	if s.HasTrigger(WorkflowTriggerAnswer) {
-		for _, name := range []string{AnswerInputKey, AnswerInputAnswer, AnswerInputStatus} {
+		for _, name := range answerInputs {
 			if slices.ContainsFunc(s.Inputs, func(in WorkflowInput) bool { return in.Name == name }) {
 				out = append(out, name)
 			}
@@ -265,16 +268,21 @@ func (s *WorkflowSpec) EventInputs() []string {
 }
 
 // validateEventInputs checks trigger t's inputs, at field f: the event
-// trigger's only, each a declared input, once.
+// trigger's only, each a declared input, once, and none the answer trigger
+// sets, so an event cannot pass for a person's answer.
 func (s *WorkflowSpec) validateEventInputs(v *validator, f string, t WorkflowTrigger) {
 	if len(t.Inputs) > 0 && t.Kind != WorkflowTriggerEvent {
 		v.add(f+".inputs", "only an event trigger fills inputs")
 		return
 	}
+	answered := s.HasTrigger(WorkflowTriggerAnswer)
 	for i, name := range t.Inputs {
 		g := indexed(f+".inputs", i)
 		if !slices.ContainsFunc(s.Inputs, func(in WorkflowInput) bool { return in.Name == name }) {
 			v.add(g, fmt.Sprintf("%q names no input of the workflow", name))
+		}
+		if answered && slices.Contains(answerInputs, name) {
+			v.add(g, fmt.Sprintf("input %q is set by the answer trigger", name))
 		}
 		if slices.Index(t.Inputs, name) != i {
 			v.add(g, fmt.Sprintf("input %q is listed more than once", name))

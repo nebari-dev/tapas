@@ -57,20 +57,23 @@ func (q *Queries) GetEventHook(ctx context.Context, jobID string) (WorkflowEvent
 	return i, err
 }
 
-const getEventHookByID = `-- name: GetEventHookByID :one
-SELECT job_id, hook_id, secret, approved, created_at FROM workflow_event_hooks WHERE hook_id = $1
+const getLiveEventHook = `-- name: GetLiveEventHook :one
+SELECT h.job_id, h.secret FROM workflow_event_hooks h JOIN jobs j ON j.id = h.job_id
+WHERE h.hook_id = $1 AND h.approved = 1 AND j.deleted_at IS NULL
 `
 
-func (q *Queries) GetEventHookByID(ctx context.Context, hookID string) (WorkflowEventHook, error) {
-	row := q.db.QueryRowContext(ctx, getEventHookByID, hookID)
-	var i WorkflowEventHook
-	err := row.Scan(
-		&i.JobID,
-		&i.HookID,
-		&i.Secret,
-		&i.Approved,
-		&i.CreatedAt,
-	)
+type GetLiveEventHookRow struct {
+	JobID  string
+	Secret string
+}
+
+// The address hook_id while it takes events: turned on, of a job not
+// deleted. One query whether or not it exists, so the receiver does the
+// same work for an address that does not.
+func (q *Queries) GetLiveEventHook(ctx context.Context, hookID string) (GetLiveEventHookRow, error) {
+	row := q.db.QueryRowContext(ctx, getLiveEventHook, hookID)
+	var i GetLiveEventHookRow
+	err := row.Scan(&i.JobID, &i.Secret)
 	return i, err
 }
 

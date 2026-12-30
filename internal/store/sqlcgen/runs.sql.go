@@ -11,23 +11,6 @@ import (
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 )
 
-const countEventRunsSince = `-- name: CountEventRunsSince :one
-SELECT COUNT(*) FROM job_runs WHERE job_id = $1 AND event_id <> '' AND created_at >= $2
-`
-
-type CountEventRunsSinceParams struct {
-	JobID     string
-	CreatedAt dbtime.Time
-}
-
-// The runs events started of a job since a time, for its event rate limit.
-func (q *Queries) CountEventRunsSince(ctx context.Context, arg CountEventRunsSinceParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countEventRunsSince, arg.JobID, arg.CreatedAt)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const deleteRun = `-- name: DeleteRun :execrows
 DELETE FROM job_runs WHERE id = $1
 `
@@ -46,46 +29,6 @@ SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, star
 
 func (q *Queries) GetRun(ctx context.Context, id string) (JobRun, error) {
 	row := q.db.QueryRowContext(ctx, getRun, id)
-	var i JobRun
-	err := row.Scan(
-		&i.ID,
-		&i.JobID,
-		&i.Handle,
-		&i.Trigger,
-		&i.CreatedAt,
-		&i.RequestedAt,
-		&i.ScheduledAt,
-		&i.StartedAt,
-		&i.FinishedAt,
-		&i.Outcome,
-		&i.Reason,
-		&i.Message,
-		&i.OutputPath,
-		&i.Outputs,
-		&i.Parameters,
-		&i.CancelRequested,
-		&i.NotifiedAt,
-		&i.Slot,
-		&i.Result,
-		&i.EventSource,
-		&i.EventID,
-		&i.EventAt,
-	)
-	return i, err
-}
-
-const getRunByEvent = `-- name: GetRunByEvent :one
-SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot, result, event_source, event_id, event_at FROM job_runs WHERE job_id = $1 AND event_source = $2 AND event_id = $3 AND event_id <> ''
-`
-
-type GetRunByEventParams struct {
-	JobID       string
-	EventSource string
-	EventID     string
-}
-
-func (q *Queries) GetRunByEvent(ctx context.Context, arg GetRunByEventParams) (JobRun, error) {
-	row := q.db.QueryRowContext(ctx, getRunByEvent, arg.JobID, arg.EventSource, arg.EventID)
 	var i JobRun
 	err := row.Scan(
 		&i.ID,

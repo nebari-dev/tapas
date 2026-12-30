@@ -141,7 +141,7 @@ func NewLogin(now func() time.Time) *Login {
 
 // Allow takes one attempt from the per-address buckets.
 func (l *Login) Allow(ip, username string) (time.Duration, bool) {
-	addr := addrKey(ip)
+	addr := AddrKey(ip)
 	return l.Take(
 		Bucket{"ip:" + addr, perIPLimit},
 		Bucket{"userip:" + username + "\x00" + addr, perUserIPLimit},
@@ -206,9 +206,9 @@ func (l *Login) Attempt(username string) (settle func(Outcome), wait time.Durati
 	}, 0, true
 }
 
-// addrKey is the key of a client address: an IPv6 address by its /64, which
+// AddrKey is the key of a client address: an IPv6 address by its /64, which
 // one client usually holds whole.
-func addrKey(ip string) string {
+func AddrKey(ip string) string {
 	a, err := netip.ParseAddr(ip)
 	if err != nil || !a.Is6() || a.Is4In6() {
 		return ip
