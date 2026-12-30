@@ -1194,7 +1194,7 @@ Global Flags:
 ```text
 Finds the person by identity name (such as alice-1a2b3c4d), by local account name, or by the username or email they sign in with (ignoring case). When more than one person matches, nothing is removed and the command lists them; rerun with the identity name of the one to remove.
 
-A local account is deleted, so it cannot sign in again. Someone who signs in through the identity provider can sign in again, as the same person, until the provider stops them.
+A local account is deleted, so it cannot sign in again. Someone who signs in through the identity provider can sign in again, as the same person, until the provider stops them. Until they do, their last sign-in counts as revoked: nothing acts for them and nothing is mailed to them.
 
 While the person has apps or jobs nothing is removed, unless --delete-apps-and-jobs deletes them too.
 

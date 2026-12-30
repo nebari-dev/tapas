@@ -128,7 +128,7 @@ A job acts as you only while your last sign-in to Tapas is recent: by default no
 
 When your admin has set up notifications, a failed run sends a notice to the recipients the admin configured. The job page shows what the job notifies on. The notice carries at most the first 500 characters of the failure message, with mentions and links made inactive. A job that keeps failing sends at most one notice every 5 minutes.
 
-A job with `notify: {onSuccess: true}` tells its owner when a run succeeds, once, with the job's name and a link to the run, never its output. It reaches you in Slack when you connected it and your admin turned Slack on, otherwise by email at your verified address when your admin set up email.
+A job with `notify: {onSuccess: true}` tells its owner when a run succeeds, once, with the job's name and a link to the run, never its output. Like failure notices, one job tells at most once every 5 minutes; the runs in between tell nobody. It reaches you in Slack when you connected it and your admin turned Slack on, otherwise by email at your verified address when your admin set up email.
 
 ## Share a workflow
 
