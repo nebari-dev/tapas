@@ -9,6 +9,7 @@ import { brand, shortName } from '../../lib/brand'
 import { YOUR_FEEDBACK } from '../gaps/BackLink'
 import { CreateAppFiles, planFiles } from './CreateAppFiles'
 import { JobConnectorsPlan } from './JobConnectorsPlan'
+import { SkillChangeFiles } from './SkillChangeFiles'
 import { fieldsOf, type Field } from './values'
 
 /** How a consequence weighs on the person: safe or reversible, interrupts an app, cannot be undone. */
@@ -355,6 +356,33 @@ export function describe(plan: Plan): Request {
           verb: `import ${app}`,
           past: `You imported ${app}.`,
           details: (p.changes ?? []).map((c) => ({ label: cap(c.field), value: c.field === 'commit' || c.field === 'digest' ? <code>{c.to}</code> : c.to })),
+        }
+      }
+      case 'skill-change': {
+        const ask = `${p.summary}?`
+        const lower = `${ask.charAt(0).toLowerCase()}${ask.slice(1)}`
+        return {
+          ...base,
+          question: ask,
+          questionText: ask,
+          banner: `${agent} asks: ${lower}`,
+          bannerText: `${agent} asks: ${lower}`,
+          say: 'Read each file as it is now and as it would be. Nothing changes until you approve.',
+          body: <SkillChangeFiles changes={p.changes ?? []} />,
+          chips: [
+            { tone: 'ok', icon: CircleCheck, text: 'From your next message', detail: 'The chat reads the skill as approved from your next message on.' },
+            { tone: 'ok', icon: Undo2, text: 'You can go back', detail: 'Knowledge keeps each version you approved, under Skills.' },
+          ],
+          primary: 'Approve',
+          applied: (
+            <>
+              Done. See it in <Link to="/knowledge/skills">Skills</Link>.
+            </>
+          ),
+          toast: 'Done.',
+          verb: 'change the skill',
+          past: 'You approved it.',
+          details: [{ label: 'Skill', value: <code>{visibleText(p.target)}</code> }],
         }
       }
       case 'create-app': {

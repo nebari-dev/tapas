@@ -429,4 +429,3 @@ func TestOnlyThePersonChangesASkill(t *testing.T) {
 		t.Errorf("a token changed the skill's files")
 	}
 }
-

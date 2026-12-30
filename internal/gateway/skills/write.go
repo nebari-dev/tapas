@@ -46,15 +46,18 @@ func (a *API) remove(ctx context.Context, actor model.Actor, owner, p string) (s
 	return v, nil
 }
 
-// write puts fileset in the folder p of owner's home in place of what it
-// holds, then records it as a version of kind.
-func (a *API) write(ctx context.Context, actor model.Actor, owner, p, kind string, fileset map[string][]byte) (store.SkillVersion, error) {
+// write puts fileset in the folder p of owner's home, in place of what it
+// holds with replace and only where nothing is without, then records it as
+// a version of kind.
+func (a *API) write(ctx context.Context, actor model.Actor, owner, p, kind string, fileset map[string][]byte, replace bool) (store.SkillVersion, error) {
 	archive, total, err := tarball(fileset)
 	if err != nil {
 		return store.SkillVersion{}, err
 	}
-	_, err = a.Homes.Unpack(ctx, owner, p, archive, files.UploadLimits{Bytes: total, Entries: len(fileset)}, true)
+	_, err = a.Homes.Unpack(ctx, owner, p, archive, files.UploadLimits{Bytes: total, Entries: len(fileset)}, replace)
 	switch {
+	case errors.Is(err, files.ErrExists) && !replace:
+		return store.SkillVersion{}, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgSkillExists))
 	case errors.Is(err, files.ErrExists):
 		// Something other than a folder is at p, such as a link.
 		return store.SkillVersion{}, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgSkillNotAFolder))

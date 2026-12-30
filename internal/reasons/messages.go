@@ -401,6 +401,18 @@ const (
 	MsgSkillsUnreadable     MessageCode = "SkillsUnreadable" // the home could not be read
 	MsgSkillVersionNotFound MessageCode = "SkillVersionNotFound"
 	MsgSkillNotAFolder      MessageCode = "SkillNotAFolder"
+	MsgSkillExists          MessageCode = "SkillExists"
+	MsgSkillChangedSince    MessageCode = "SkillChangedSince"
+	MsgSkillNoChange        MessageCode = "SkillNoChange"
+	MsgSkillFiles           MessageCode = "SkillFiles" // arg: what is wrong with the files
+	MsgSkillOp              MessageCode = "SkillOp"
+	MsgActionSkillAdd       MessageCode = "ActionSkillAdd"     // arg: the skill's name
+	MsgActionSkillChange    MessageCode = "ActionSkillChange"  // arg: the skill's name
+	MsgActionSkillRemove    MessageCode = "ActionSkillRemove"  // arg: the skill's name
+	MsgActionSkillRestore   MessageCode = "ActionSkillRestore" // args: the version, the skill's name
+	MsgActionSkillKeep      MessageCode = "ActionSkillKeep"    // arg: the skill's name
+	MsgActionSkillOff       MessageCode = "ActionSkillOff"     // arg: the skill's name
+	MsgActionSkillOn        MessageCode = "ActionSkillOn"      // arg: the skill's name
 
 	// Report a gap (gapReports).
 	MsgGapReportsOff           MessageCode = "GapReportsOff"
@@ -1092,6 +1104,18 @@ var messages = map[MessageCode]string{
 	MsgSkillNotFound:        "No skill there. A skill is a folder with a SKILL.md in .pi/agent/skills or .agents/skills of your home.",
 	MsgSkillVersionNotFound: "No such version of this skill. Open the skill to see the versions you confirmed.",
 	MsgSkillNotAFolder:      "Something other than a folder, such as a link, is at this skill's path. Move it away in Files, then try again.",
+	MsgSkillExists:          "There is already a skill or folder there. Propose a change to it, or pick another folder.",
+	MsgSkillChangedSince:    "The skill's files changed after this was proposed, so it was not made. Ask again to see the change as it would be now.",
+	MsgSkillNoChange:        "This changes none of the skill's files.",
+	MsgSkillFiles:           "The skill's files cannot be written: %s.",
+	MsgSkillOp:              "Give op as add, change, remove, restore, keep, off or on.",
+	MsgActionSkillAdd:       "Add the skill %s",
+	MsgActionSkillChange:    "Change the skill %s",
+	MsgActionSkillRemove:    "Remove the skill %s",
+	MsgActionSkillRestore:   "Go back to version %d of the skill %s",
+	MsgActionSkillKeep:      "Keep the skill %s as it is",
+	MsgActionSkillOff:       "Turn off the skill %s",
+	MsgActionSkillOn:        "Turn on the skill %s",
 	MsgSkillPath:            "Give a skill's folder as a path in your home, inside .pi/agent/skills or .agents/skills.",
 	MsgSkillTooLarge:        "Too large to read whole: a skill is read up to %s.",
 	MsgSkillUnreadable:      "SKILL.md does not read: %s. The agent may skip this skill.",

@@ -1149,6 +1149,16 @@ const launchFiles: Record<string, string> = {
 // token, asks to restart one app and delete another.
 const pendingPlans = [
   plan({
+    id: 'a0', source: 'mcp:pi', requestedBy: { app: 'chat', appName: 'Chat', appKind: 'chat' }, createdAt: minutesAgo(1),
+    planned: { action: 'skill-change', target: '.pi/agent/skills/csv-report', targetName: 'csv-report', params: { op: 'change', digest: 'sha256:0' }, destructive: false,
+      summary: 'Change the skill csv-report', changes: [
+        { field: 'skill', from: '.pi/agent/skills/csv-report', to: '.pi/agent/skills/csv-report' },
+        { field: 'file:SKILL.md', from: '---\nname: csv-report\ndescription: Turn a CSV file into a short report with a chart.\n---\n\n1. Read the file.\n2. Write three sentences.\n',
+          to: '---\nname: csv-report\ndescription: Turn a CSV file into a short report with a chart.\n---\n\n1. Read the file with scripts/summary.py.\n2. Write three sentences.\n3. Draw one chart.\n' },
+        { field: 'file:scripts/summary.py', from: '', to: 'import sys\nimport polars as pl\n\nprint(pl.read_csv(sys.argv[1]).describe())\n' },
+      ] },
+  }),
+  plan({
     id: 'a1', source: 'mcp:pi', requestedBy: { app: 'pi-agent', appName: 'Sales agent', appKind: 'pi' }, createdAt: minutesAgo(2),
     planned: { action: 'attach-secret', target: 'plots', targetName: 'Plot explorer', params: { secret: 'STRIPE_KEY', env: 'STRIPE_API_KEY' }, destructive: false,
       summary: 'Give Plot explorer your secret STRIPE_KEY as STRIPE_API_KEY (it restarts)', changes: [{ field: 'STRIPE_API_KEY', from: '', to: 'secret STRIPE_KEY' }] },

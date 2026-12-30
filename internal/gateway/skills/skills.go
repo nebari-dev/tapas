@@ -254,7 +254,7 @@ func (a *API) restoreRoute(ctx context.Context, in *skillChangeInput) (*struct{ 
 	if err != nil {
 		return nil, err
 	}
-	return changed(a.write(ctx, actor, owner, in.Body.Path, store.SkillRestore, v.Files))
+	return changed(a.write(ctx, actor, owner, in.Body.Path, store.SkillRestore, v.Files, true))
 }
 
 func (a *API) version(ctx context.Context, in *versionInput) (*struct{ Body SkillVersionText }, error) {

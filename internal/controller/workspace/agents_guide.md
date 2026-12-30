@@ -791,12 +791,44 @@ To bring in a newer commit of a workflow already imported, propose the same
 `url` and `path` again: it becomes the next version, and copies installed from
 it show that a newer version is out.
 
+## The person's skills
+
+A skill is a folder with a `SKILL.md` (the Agent Skills format: front matter
+with `name` and `description`, then the instructions) in `~/.pi/agent/skills`
+or `~/.agents/skills`, where the chat's pi finds it. The person sees them in
+Knowledge, under Skills. Read them with `javo-api /api/skills` (each skill's
+`path`, `name`, `description`, whether it is `off`, and its `state`) and
+`javo-api '/api/skills/detail?path=.pi/agent/skills/NAME'` (its text, files and
+versions); pi's tools are `list_skills`, `get_skill` and `get_skill_version`.
+
+To add, change, remove or turn off a skill, propose a `skill-change` plan; the
+person sees each file before and after, and nothing changes until they
+approve. Do not write the files yourself: you can, but Knowledge then marks the
+skill as not confirmed, and the person has to check it.
+
+```sh
+javo-api POST /api/plans '{"source":"mcp:agent","proposal":{"action":"skill-change","target":".pi/agent/skills/csv-report","params":{"op":"add","files":"{\"SKILL.md\":\"---\\nname: csv-report\\ndescription: Turn a CSV file into a short report.\\n---\\nRead the file, then write three sentences.\\n\"}"}}}'
+```
+
+- `target`: the skill's folder in the home, inside one of the two folders.
+- `op`: `add` (a new skill: `files` must hold `SKILL.md`), `change` (`files`
+  are written over or added, and `remove`, a JSON array as a string, deletes
+  paths; the other files stay), `remove`, `restore` (with `version`, from the
+  skill's versions), `keep` (confirm it as it is), `off` or `on`.
+- `files`: a JSON object, as a string, of each path in the skill's folder to
+  its text. At most 64 files and 1 MiB, `SKILL.md` up to 256 KiB.
+
+With `propose_plan`, send `action` `skill-change`, the `target` and the same
+`params`. A skill the person turned off is not offered to the chat: say so if
+they ask for it, and propose `on` if they want it back. If the folder changes
+after you propose, approving the plan fails: propose again.
+
 ## MCP
 
 Tapas's MCP server is already connected here, as the server `tapas`, with
 the person's access (your helper adds it; there is nothing to sign in to).
 Its tools are `mcp__tapas__...`: the person's connectors, `propose_plan`,
-and, as the admin sets them, their apps' and jobs' read tools (list apps,
+the read tools of their skills, and, as the admin sets them, their apps' and jobs' read tools (list apps,
 an app, its diagnosis, events and logs, list jobs, a job). Where those are
 not declared to you, find them with `tool_search`, or read the same thing
 with `javo-api`. The connectors' tools are declared to you from the start, so
