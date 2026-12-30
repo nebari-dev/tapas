@@ -45,7 +45,8 @@ func TestStepOf(t *testing.T) {
 }
 
 // A failed step is named by what it is: the environment install by its
-// exit code, a step of an app from Git by what it printed, and any other
+// exit code, a step of an app from Git by what it printed, the wait for the network
+// policy by its name, and any other
 // as a sample that could not be copied.
 func TestFailed(t *testing.T) {
 	for _, c := range []struct {
@@ -59,6 +60,7 @@ func TestFailed(t *testing.T) {
 		{pixienv.InstallContainer, 1, "boom", reasons.EnvironmentInstallFailed, false},
 		{pixienv.InstallContainer, pixienv.ExitProgramMissing, "", reasons.EnvironmentLacksProgram, false},
 		{source.BuildContainer, 1, "npm ERR!", reasons.BuildFailed, true},
+		{model.NetworkPolicyContainer, 1, "the address answers", reasons.NetworkPolicyLate, false},
 		{"sample-copy", 3, "cp: no such folder", reasons.SampleMissing, false},
 	} {
 		code, lines := startup.Failed(c.name, c.exit, c.said)

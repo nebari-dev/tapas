@@ -186,6 +186,9 @@ const (
 	// LimitRange of limits.namespace in a per-user or per-team namespace.
 	RoleNamespaceLimits = "namespace-limits"
 
+	// NetworkPolicyContainer names the first step of an app of a channel: it
+	// ends once the pod's network policy is in force.
+	NetworkPolicyContainer = "network-policy"
 	// SampleCopyContainer is the init container that copies a template's
 	// sample into the home; its failure is reported as SampleMissing.
 	SampleCopyContainer = "sample-copy"

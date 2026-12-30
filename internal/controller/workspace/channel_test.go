@@ -103,7 +103,7 @@ func TestAChannelsAppHasNothingOfThePersons(t *testing.T) {
 			}
 		}
 		// Nothing the channel's agent wrote runs before the network policy holds.
-		if first := pod.Spec.InitContainers[0]; first.Name != heldContainer || first.Image != "example.com/runner:1" ||
+		if first := pod.Spec.InitContainers[0]; first.Name != model.NetworkPolicyContainer || first.Image != "example.com/runner:1" ||
 			!slices.Equal(first.Command, []string{"/javo", "netprobe", "held", "--control=http://gateway.example/healthz"}) || len(first.VolumeMounts) != 0 {
 			t.Errorf("%s: first runs %+v", app.Name, first)
 		}
