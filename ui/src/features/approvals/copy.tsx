@@ -495,6 +495,7 @@ export function outcomeText(plan: Plan, r: Request, earlier = false): string {
   switch (plan.state) {
     case 'applied':
     case 'applying':
+      if (plan.planned.atOnce) return 'Done at once: this change did not need your approval.'
       return earlier ? `Already decided. ${r.past}` : r.toast
     case 'rejected':
       return earlier ? 'Already decided. You declined it. Nothing changed.' : 'Declined. Nothing changed.'

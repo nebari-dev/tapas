@@ -32,6 +32,7 @@ const editingGuide = "Change an app the person can edit"
 // identity of its own and no terminal.
 type chatAgent struct {
 	t        *testing.T
+	token    string
 	commands []string
 	env      []string
 	subst    *strings.Replacer
@@ -78,7 +79,7 @@ func newChatAgent(t *testing.T, f *codeFixture, tok string) *chatAgent {
 	}
 	me := f.GetWorkspace(apitest.AliceID, "report")
 	return &chatAgent{
-		t: t, commands: guideCommands(t),
+		t: t, token: tok, commands: guideCommands(t),
 		env: []string{
 			"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
 			"HOME=" + t.TempDir(), "GIT_CONFIG_NOSYSTEM=1",
@@ -155,6 +156,24 @@ func (f *codeFixture) bobsDrafts(t *testing.T) []agentDraft {
 	return apitest.Decode[struct{ Items []agentDraft }](t, f.Do("GET", "/api/workspaces/report/drafts?owner="+apitest.AliceID, "", f.Session(apitest.BobID))).Items
 }
 
+// chatAgentOf is a codeFixture with who's chat app, and its agent.
+func chatAgentOf(t *testing.T, who string) (*codeFixture, *chatAgent) {
+	t.Helper()
+	chatTpl := apitest.CodingAgentTemplate()
+	chatTpl.Name, chatTpl.Spec.Kind, chatTpl.Spec.APIToken = "chat", "chat", true
+	chat := gatewaytest.Workspace("chat", who, "Chat")
+	chat.Template = "chat"
+	f := newCodeFixture(t, chatTpl, chat)
+	tok, _, err := f.Tokens.Create(context.Background(), model.Actor{System: model.SystemController}, token.Token{
+		Name: "chat", Owner: who, Scope: token.ScopeReadWrite,
+		App: &token.App{Namespace: chat.Namespace, Name: chat.ObjectName(), Short: "chat"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f, newChatAgent(t, f, tok)
+}
+
 // Bob asks his chat for a change to alice's app, which she lets him edit:
 // his chat's agent follows the guide's "Change an app the person can edit"
 // to the letter, with the chat app's own token held by its helper. The
@@ -164,19 +183,7 @@ func (f *codeFixture) bobsDrafts(t *testing.T) []agentDraft {
 // settle the clash the way bob chose, and the draft no longer clashes.
 func TestChatAgentFollowsTheGuideToEditAnApp(t *testing.T) {
 	t.Parallel()
-	chatTpl := apitest.CodingAgentTemplate()
-	chatTpl.Name, chatTpl.Spec.Kind, chatTpl.Spec.APIToken = "chat", "chat", true
-	chat := gatewaytest.Workspace("chat", apitest.BobID, "Chat")
-	chat.Template = "chat"
-	f := newCodeFixture(t, chatTpl, chat)
-	tok, _, err := f.Tokens.Create(context.Background(), model.Actor{System: model.SystemController}, token.Token{
-		Name: "chat", Owner: apitest.BobID, Scope: token.ScopeReadWrite,
-		App: &token.App{Namespace: chat.Namespace, Name: chat.ObjectName(), Short: "chat"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := newChatAgent(t, f, tok)
+	f, a := chatAgentOf(t, apitest.BobID)
 
 	project := t.TempDir()
 	if out := a.mustRun(project, "javo-draft list"); !strings.Contains(out, apitest.AliceID+"/report") {
@@ -262,4 +269,58 @@ func (a *chatAgent) mustRunGit(dir string, args ...string) string {
 		a.t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
 	return string(out)
+}
+
+// Alice asks her chat to change her own app: the guide's steps end with the
+// draft put live at once, with no approval, and the history says who made
+// it. While the app holds a secret of hers, and for an editor's draft she
+// has not looked at, her chat's publish waits for her.
+func TestChatAgentPutsItsOwnersChangeLive(t *testing.T) {
+	t.Parallel()
+	f, a := chatAgentOf(t, apitest.AliceID)
+	project := t.TempDir()
+	work := filepath.Join(project, "report")
+	change := func(text string) {
+		t.Helper()
+		a.mustRun(project, "javo-draft open")
+		if err := os.WriteFile(filepath.Join(work, "app.py"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		a.mustRun(work, "javo-draft save \"")
+	}
+	change("print('priority')\n")
+	if out := a.mustRun(work, "javo-draft publish"); !strings.Contains(out, "is live") {
+		t.Fatalf("publish said:\n%s", out)
+	}
+	if live := f.liveFile(t); live != "print('priority')\n" {
+		t.Fatalf("the live app: %q", live)
+	}
+
+	bobs := f.pushDraft(t, apitest.BobID, "colours", "Colour the totals")
+	if p := a.propose(t, f, apitest.BobID, "colours", bobs); p.State != "pending" {
+		t.Fatalf("bob's draft: %q", p.State)
+	}
+
+	f.WithSecretKeys()
+	f.CreateSecret(f.Session(apitest.AliceID), "API_KEY", apitest.SecretValue)
+	if w := f.Do("PUT", "/api/workspaces/report/env", `{"env":[{"name":"KEY","secret":"API_KEY"}]}`, f.Session(apitest.AliceID)); w.Code != http.StatusOK {
+		t.Fatalf("bind a secret: %d %s", w.Code, w.Body)
+	}
+	change("print('again')\n")
+	if out := a.mustRun(work, "javo-draft publish"); !strings.Contains(out, "/approvals/") {
+		t.Fatalf("publish to an app with a secret said:\n%s", out)
+	}
+	if live := f.liveFile(t); live != "print('priority')\n" {
+		t.Fatalf("the live app changed: %q", live)
+	}
+}
+
+// propose asks, with the chat's token, for author's draft to be put live.
+func (a *chatAgent) propose(t *testing.T, f *codeFixture, author, draft, head string) apitest.PlanJSON {
+	t.Helper()
+	w := f.Bearer("POST", "/api/plans", `{"source":"mcp:chat","proposal":{"action":"publish-draft","target":"report","params":{"author":"`+author+`","draft":"`+draft+`","head":"`+head+`"}}}`, a.token, nil)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("propose: %d %s", w.Code, w.Body)
+	}
+	return apitest.Decode[apitest.PlanJSON](t, w)
 }

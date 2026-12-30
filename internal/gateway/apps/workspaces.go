@@ -323,6 +323,9 @@ func (s *Workspaces) registerWorkspaces(api huma.API) {
 			if err != nil {
 				return nil, err
 			}
+			if err := s.agentAsks(ctx, act.verb, app); err != nil {
+				return nil, err
+			}
 			if !act.paused {
 				s.keepNebi(ctx, app)
 			}
@@ -355,6 +358,9 @@ func (s *Workspaces) registerWorkspaces(api huma.API) {
 	}), func(ctx context.Context, in *nameInput) (*struct{}, error) {
 		app, err := s.authorizedEdit(ctx, in, authz.ActManageApp)
 		if err != nil {
+			return nil, err
+		}
+		if err := s.agentAsks(ctx, actions.Delete, app); err != nil {
 			return nil, err
 		}
 		return nil, s.deleteApp(ctx, app)

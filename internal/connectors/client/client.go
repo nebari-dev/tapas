@@ -35,6 +35,9 @@ type Target struct {
 	// confirms a server's confirmation form (form elicitation) only then,
 	// and declines it otherwise.
 	Approved bool
+	// Declined, when set, is made true once a form was declined: the
+	// connector then did nothing, for want of the confirmation.
+	Declined *atomic.Bool
 }
 
 // Forwarder lists and calls a connector's tools with the bearer given.
@@ -281,7 +284,11 @@ func (c *Client) open(ctx context.Context, t Target, bearer string) (*sdk.Client
 	hc := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return httpx.ErrRedirect }}
 	cl := sdk.NewClient(&sdk.Implementation{Name: model.ProductName, Version: "v1alpha1"}, &sdk.ClientOptions{
 		ElicitationHandler: func(_ context.Context, req *sdk.ElicitRequest) (*sdk.ElicitResult, error) {
-			return confirm(t.Approved, req.Params), nil
+			res := confirm(t.Approved, req.Params)
+			if t.Declined != nil && res.Action != "accept" {
+				t.Declined.Store(true)
+			}
+			return res, nil
 		},
 	})
 	cctx, cancel := context.WithTimeout(ctx, or(c.ConnectTimeout, ConnectTimeout))

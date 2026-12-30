@@ -34,6 +34,9 @@ const CategoryOther = "other"
 // an ssh-agent sidecar.
 const CategoryAgents = "agents"
 
+// categoryNotebooks is the category of the notebook and code editor templates.
+const categoryNotebooks = "notebooks"
+
 // TemplateCategory is a group of templates on New app and the Templates page.
 type TemplateCategory struct {
 	ID    string
@@ -43,7 +46,7 @@ type TemplateCategory struct {
 // TemplateCategories are the categories a template may name, in the order
 // they are shown: the most used first, Other last.
 var TemplateCategories = []TemplateCategory{
-	{"notebooks", "Notebooks and IDEs"},
+	{categoryNotebooks, "Notebooks and IDEs"},
 	{"dashboards", "Dashboards and visualization"},
 	{"web", "Web apps and APIs"},
 	{CategoryAgents, "Coding agents"},
@@ -242,9 +245,9 @@ type TemplateSpec struct {
 
 	// AgentDeploy lets the own API token of an app from this template, a
 	// coding agent working for its owner, do more than the read-only
-	// workload allow-list: create, change, start, restart and delete the
-	// owner's apps and jobs that hold no secret, API token or Nebi token
-	// (authn.AgentDeployWrites). Anything else stays refused and is left to
+	// workload allow-list: create, change, start and restart the owner's
+	// apps and jobs, and delete jobs, that hold no secret, API token or Nebi
+	// token (authn.AgentDeployWrites, internal/consent). Anything else stays refused and is left to
 	// the person in the browser. Needs apiToken and apps that are never
 	// shared (maxSharing Private).
 	AgentDeploy bool `json:"agentDeploy,omitempty"`
@@ -659,6 +662,16 @@ var codeEditorKinds = []string{"vscode", "rstudio", "marimo", "pluto"}
 // RunsAnyCode reports whether whoever opens an app from t can run any code
 // as its owner (a code editor kind).
 func RunsAnyCode(t *Template) bool { return slices.Contains(codeEditorKinds, t.Spec.Kind) }
+
+// RunsForVisitor reports whether an app from t is one that runs what its
+// visitor tells it as its owner: a shell, a notebook kernel, a code editor or
+// a coding agent. True for a missing template, which cannot be known.
+func RunsForVisitor(t *Template) bool {
+	return t == nil || RunsAnyCode(t) || slices.Contains(privateOnlyKinds, t.Spec.Kind) ||
+		t.Spec.Category == CategoryAgents || t.Spec.Category == categoryNotebooks ||
+		t.Spec.ServesKernels || t.Spec.Activity == ActivityJupyter ||
+		t.Spec.Agent != "" || t.Spec.AgentDeploy || t.Spec.AgentModel || t.Spec.AgentFrames
+}
 
 // MaxSharing is the most open level an app from t may be shared at, whatever
 // spec.maxSharing says above it: Private for a missing template, a

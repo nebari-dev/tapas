@@ -299,6 +299,17 @@ func AppGetsToken(app *model.App, tpl *model.Template) bool {
 	return model.APIAccessOf(app, tpl) != model.APIAccessNone || model.NebiTokenFor(app, tpl) || tpl.Spec.AgentModel
 }
 
+// HoldsNone is whether app is bound to none of its owner's secrets and runs
+// with no token of theirs; false when that cannot be told.
+func HoldsNone(ctx context.Context, db *store.Store, app *model.App) bool {
+	t, err := db.Templates().Get(ctx, app.Template)
+	if err != nil {
+		return false
+	}
+	held, err := holdsCredentials(ctx, db, authz.Object{App: app, Template: &t})
+	return err == nil && !held
+}
+
 // holdsCredentials is whether target's app or job is bound to any of its
 // owner's secrets, or runs with a token that acts as its owner: an app with
 // API access, its owner's Nebi token or a model key, a job whose template

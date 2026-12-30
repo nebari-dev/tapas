@@ -53,7 +53,7 @@ Events come from the places in Tapas that change something or use a right. The m
 |---|---|
 | Sign-in | `session.create` |
 | People, groups and local accounts | `person.create`, `group.create`, `account.put` |
-| Apps | `app.create`, `app.delete`, `app.admin_open` (an admin opening another person's app), `app.start_on_open` (a person opening a shared app that stopped when idle, which starts it) |
+| Apps | `app.create`, `app.delete`, `app.admin_open` (an admin opening another person's app), `app.agent_use` (the chat sending a request to an app of its person's: one event when it is sent, one when the app answered or did not), `app.start_on_open` (a person opening a shared app that stopped when idle, which starts it) |
 | Jobs | `job.create`, `job.update`, `job.run`, `job.cancel`, `job.delete` |
 | Templates | `template.put` |
 | Connectors | `connector.call`, `connector.disconnect`, `connector.refresh_failed` |
@@ -63,11 +63,11 @@ Events come from the places in Tapas that change something or use a right. The m
 | Files in a home folder | `file.read`, `file.save`, `file.upload` |
 | Homes and backups | `home.resize`, `backup.run` |
 
-The list is not complete, and the Action filter below takes any action. Most actions are a kind and a verb, such as `app.create`. A plan that someone approves, rejects or that fails is listed as `plan.applied`, `plan.rejected` or `plan.failed` on the object it was about.
+The list is not complete, and the Action filter below takes any action. Most actions are a kind and a verb, such as `app.create`. A plan that someone approves, rejects or that fails is listed as `plan.applied`, `plan.rejected` or `plan.failed` on the object it was about. A change the person's own coding agent [made without asking](/using/chat/#what-pi-does-without-asking) is listed the same way, with `decided_by` `at_once` in its detail.
 
 ## What is not recorded
 
-- **File names and paths.** A file event names no file or folder. Events from Tapas 0.5.46 and earlier did hold a path in the database; an upgrade removes it (see [Upgrades](/admin/upgrades/#changes-that-cannot-be-undone)).
+- **File names and paths.** A file event names no file or folder. Events from Tapas 0.5.46 and earlier did hold a path in the database; an upgrade removes it (see [Upgrades](/admin/upgrades/#changes-that-cannot-be-undone)). The one exception is `app.agent_use`: its rows in the database hold the method, the path in the app (without what follows a `?`) and the status, which may name a file. The page and the export leave them out.
 - **Refusals, apart from connector calls.** A call to a connector that Tapas refuses is recorded as refused. No other refusal is recorded today, so a refused result means a connector call.
 
 ## Filters

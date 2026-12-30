@@ -84,8 +84,8 @@ spec:
   # runs in, and the home folder is /home/user.
   apiToken: true
   apiGuidePaths: [/home/AGENTS.md]
-  # Its token may create, change, restart and delete the owner's apps and
-  # jobs that hold no secret, API token or Nebi token; anything else is left
+  # Its token may create, change and restart the owner's apps and jobs, and
+  # delete jobs, that hold no secret, API token or Nebi token; anything else is left
   # to the person in the browser.
   agentDeploy: true
   # It gets the admin's agent model (or the person's own key) and the first

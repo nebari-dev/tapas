@@ -164,6 +164,18 @@ type Sharing struct {
 	Groups []string `json:"groups,omitempty"`
 }
 
+// OwnerOnly reports whether s lets in nobody besides the owner. A level it
+// does not know lets others in.
+func (s Sharing) OwnerOnly() bool {
+	switch s.Access {
+	case "", AccessPrivate:
+		return true
+	case AccessRestricted:
+		return len(s.Users)+len(s.Groups) == 0
+	}
+	return false
+}
+
 // WiderThan reports whether s lets in anyone old did not: a higher access
 // level, or a person or group old did not name. A name added while the level
 // drops counts, so a change is either wider or it only takes away.

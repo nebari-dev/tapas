@@ -47,10 +47,10 @@ func (b *Broker) forward(ctx context.Context, c *call) *sdk.CallToolResult {
 	var res *sdk.CallToolResult
 	var err error
 	c.bearer, err = b.withToken(ctx, c.caller, c.conn, c.bearer, func(bearer string) error {
-		res, err = b.c.Forwarder.CallTool(ctx, client.Target{URL: c.conn.URL, Approved: c.phase == phaseApply}, bearer, c.tool, c.args)
+		res, err = b.c.Forwarder.CallTool(ctx, client.Target{URL: c.conn.URL, Approved: c.phase == phaseApply, Declined: c.atOnce}, bearer, c.tool, c.args)
 		return err
 	})
-	if err != nil && (c.phase == phaseApply || c.job != nil && c.job.listed.Mode == string(connectors.ToolWrite)) {
+	if err != nil && (c.phase == phaseApply || c.atOnce != nil || c.job != nil && c.job.listed.Mode == string(connectors.ToolWrite)) {
 		return b.mayHaveActed(c, err)
 	}
 	if err != nil {
@@ -76,7 +76,7 @@ func (b *Broker) failed(c *call, err error) *sdk.CallToolResult {
 	return errorResult(c, outcomeOf(err), upstreamText(err))
 }
 
-// mayHaveActed is the end of an approved call the connector received but
+// mayHaveActed is the end of an approved call, or one made at once, the connector received but
 // whose answer took too long or was too large: it may have made the
 // change, and a second approval could make it twice, so the person is told
 // to check first. A job's listed write is answered the same way: its

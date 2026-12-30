@@ -88,10 +88,8 @@ func TestCollectTakesWhatTheAgentTells(t *testing.T) {
 	got, err := collect(strings.NewReader(sse(
 		`{"type":"start"}`, `{"type":"reasoning-start","id":"r1"}`, `{"type":"reasoning-delta","id":"r1","delta":"**Finding the file**\n"}`,
 		`{"type":"text-start","id":"t1"}`, `{"type":"text-delta","id":"t1","delta":"Let me look."}`,
-		`{"type":"tool-input-start","toolCallId":"c0","toolName":"report_progress"}`,
-		`{"type":"tool-input-available","toolCallId":"c0","toolName":"report_progress","input":{"message":"Drawing the plot"}}`,
-		`{"type":"tool-input-available","toolCallId":"c1","toolName":"bash","input":{"command":"pip install x"}}`,
-		`{"type":"tool-output-available","toolCallId":"c0","output":{}}`,
+		`{"type":"tool-input-start","toolCallId":"c1","toolName":"bash"}`,
+		`{"type":"tool-input-available","toolCallId":"c1","toolName":"bash","title":"Drawing the plot","input":{"command":"pip install x"}}`,
 		`{"type":"tool-output-available","toolCallId":"c1","output":{}}`,
 		`{"type":"tool-input-available","toolCallId":"c2","toolName":"stop","input":{}}`,
 		`{"type":"tool-output-available","toolCallId":"c2","preliminary":true,"toolMetadata":{"tapas":{"kind":"approval","planId":"p1"}}}`,
@@ -99,14 +97,14 @@ func TestCollectTakesWhatTheAgentTells(t *testing.T) {
 		`{"type":"text-start","id":"t3"}`, `{"type":"text-delta","id":"t3","delta":"Here it is."}`,
 		`{"type":"tool-input-available","toolCallId":"c3","toolName":"send_files","input":{"paths":["none.svg"]}}`,
 		`{"type":"tool-output-error","toolCallId":"c3","errorText":"no such file"}`,
-		`{"type":"tool-input-available","toolCallId":"c4","toolName":"send_files","input":{"paths":["out/a.svg"]}}`,
+		`{"type":"tool-input-available","toolCallId":"c4","toolName":"send_files","title":"Sending it","input":{"paths":["out/a.svg"]}}`,
 		`{"type":"tool-output-available","toolCallId":"c4","output":{}}`, `{"type":"finish"}`, "[DONE]")),
 		Watch{Step: func(s Step) {
 			if s != (Step{}) {
 				steps = append(steps, s)
 			}
 		}})
-	if want := []Step{{Doing: "Drawing the plot"}, {Waiting: true}}; err != nil || !slices.Equal(steps, want) {
+	if want := []Step{{Doing: "Drawing the plot"}, {Waiting: true}, {Doing: "Sending it"}}; err != nil || !slices.Equal(steps, want) {
 		t.Errorf("steps %+v, %v", steps, err)
 	}
 	if got.Text != "Here it is." || !slices.Equal(got.Files, []string{"out/a.svg"}) {
