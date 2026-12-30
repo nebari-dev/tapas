@@ -10,11 +10,11 @@ package slackbot
 // them.
 var BotScopes = []string{
 	"app_mentions:read", // the app_mention event: a mention in a channel
-	"channels:history",  // a public channel's thread (conversations.replies)
+	"channels:history",  // the message.channels event, and a public channel's thread (conversations.replies)
 	"chat:write",        // replies, notes and cards: post, update, delete
 	"files:read",        // a file sent or shared: files.info and its download
 	"files:write",       // posting a file an answer links to in its thread
-	"groups:history",    // a private channel's thread
+	"groups:history",    // the message.groups event, and a private channel's thread
 	"im:history",        // the message.im event, and a direct message's thread
 	"im:write",          // opening a direct message for a mention's answer
 	"mpim:history",      // a group direct message's thread
@@ -41,4 +41,4 @@ var methodScopes = map[string][]string{
 
 // eventScopes are the scopes the app needs for what is not a method call:
 // the events it subscribes to, and downloading a file.
-var eventScopes = []string{"app_mentions:read", "im:history", "files:read"}
+var eventScopes = []string{"app_mentions:read", "channels:history", "groups:history", "im:history", "files:read"}

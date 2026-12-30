@@ -89,6 +89,9 @@ type Message struct {
 	// goesOn is set for a reply in a thread of the direct messages, which
 	// already links to its chat.
 	goesOn bool
+	// unnamed is set for a reply in a channel's thread that does not mention
+	// the app: it is taken when its sender did there before (reply.go).
+	unnamed bool
 	// from is where in a channel it was sent; Channel and ThreadTS are then
 	// the person's direct messages with the app (mention.go).
 	from mention
@@ -156,11 +159,12 @@ type Config struct {
 
 // Handler serves Route.
 type Handler struct {
-	c    Config
-	api  *client
-	keys *secretFiles
-	wg   sync.WaitGroup
-	line line
+	c       Config
+	api     *client
+	keys    *secretFiles
+	wg      sync.WaitGroup
+	line    line
+	replies replies
 	// notes is how many notes are kept up to date now (follow).
 	notes atomic.Int64
 	// working ends, by stop, when the gateway stops: the work under way is
@@ -195,7 +199,8 @@ func New(c Config) *Handler {
 	working, stop := context.WithCancel(context.Background())
 	return &Handler{
 		working: working, stop: stop,
-		c: c, api: &client{base: c.SlackAPI, http: c.HTTP, wait: c.RetryWait},
+		replies: replies{slots: make(chan struct{}, maxLookups)},
+		c:       c, api: &client{base: c.SlackAPI, http: c.HTTP, wait: c.RetryWait},
 		keys: &secretFiles{signingFile: c.SigningSecretFile, tokenFile: c.BotTokenFile, now: c.Now},
 	}
 }
@@ -261,6 +266,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	m, ok := h.message(env)
 	if !ok {
 		w.WriteHeader(http.StatusOK)
+		return
+	}
+	if !h.addressed(r.Context(), w, m, env.Event.User) {
 		return
 	}
 	// The event is kept until it is answered, so a gateway that stops
@@ -558,11 +566,13 @@ func signed(key []byte, ts string, sig, body []byte) bool {
 
 // message is the message env carries, when it is one to take: a new one a
 // person (not a bot) of the app's workspace sent to the app in a direct
-// message, or one in a channel that mentions it.
+// message, one in a channel that mentions it, or one in a channel's thread
+// that mentions no one (unnamed).
 func (h *Handler) message(env envelope) (Message, bool) {
 	e := env.Event
 	direct := e.Type == "message" && e.ChannelType == "im" && channelPattern.MatchString(e.Channel)
-	inChannel := e.Type == "app_mention" && roomPattern.MatchString(e.Channel)
+	unnamed := e.Type == "message" && (e.ChannelType == "channel" || e.ChannelType == "group") && repliesUnnamed(e)
+	inChannel := (e.Type == "app_mention" || unnamed) && roomPattern.MatchString(e.Channel)
 	switch {
 	case env.Type != "event_callback", env.TeamID != h.c.TeamID, !eventIDPattern.MatchString(env.EventID):
 		return Message{}, false
@@ -580,7 +590,7 @@ func (h *Handler) message(env envelope) (Message, bool) {
 		if text == "" && e.ThreadTS != "" && len(e.Files) == 0 {
 			text = emptyMention
 		}
-		return Message{Text: text, from: mention{e.Channel, e.TS, e.ThreadTS}, files: e.Files}, true
+		return Message{Text: text, from: mention{e.Channel, e.TS, e.ThreadTS}, files: e.Files, unnamed: unnamed}, true
 	}
 	thread := e.TS
 	if e.ThreadTS != "" {
@@ -610,9 +620,14 @@ func (m Message) conversation() string {
 // thread is the thread m is answered in.
 func (m Message) thread() string { return m.Channel + "/" + m.ThreadTS }
 
-// turnOf is what m's turn goes by when the Slack user user sent it.
+// turnOf is what m's turn goes by when the Slack user user sent it. Slack
+// may deliver a message in a channel as two events, a mention and a message.
 func (m Message) turnOf(user string) store.SlackTurn {
-	return store.SlackTurn{Conversation: m.conversation(), Sender: user}
+	turn := store.SlackTurn{Conversation: m.conversation(), Sender: user}
+	if m.from.channel != "" {
+		turn.Message = m.conversation()
+	}
+	return turn
 }
 
 // handle finds who sent m, as the Slack user user, and runs what they
@@ -622,12 +637,18 @@ func (m Message) turnOf(user string) store.SlackTurn {
 // WorkTimeout bounds the work, not the wait. False when ctx ended before m
 // was dealt with: its event is then to be handed on.
 func (h *Handler) handle(ctx context.Context, m Message, user string, place *place, mayWait bool) bool {
-	if m.from.channel != "" && m.at.Thread == "" && (mayWait || h.begin(ctx, m, place)) {
-		if !h.await(ctx, m, place) {
+	if m.from.channel != "" && m.at.Thread == "" {
+		turn := mayWait || h.begin(ctx, m, place)
+		if turn && !h.await(ctx, m, place) {
 			return false
 		}
-		if done, ok := h.openly(ctx, m, user); done || !ok {
-			return ok
+		if h.toldBefore(ctx, m, user) {
+			return true
+		}
+		if turn {
+			if done, ok := h.openly(ctx, m, user); done || !ok {
+				return ok
+			}
 		}
 	}
 	// Only what was asked in the open went to the chat so far.
