@@ -23,6 +23,9 @@ type Planned struct {
 	Changes    []Change `json:"changes"`
 	// Destructive is true for a change that cannot be undone (deleting an app).
 	Destructive bool `json:"destructive"`
+	// AtOnce is true for a change made without asking the person
+	// (internal/consent): it never waited for them.
+	AtOnce bool `json:"atOnce,omitempty" doc:"The change was made at once, without waiting for the person"`
 	// Job is what the approval page shows of a job-connectors plan; nil for
 	// every other action, which then has no job key at all.
 	Job *JobPlan `json:"job,omitempty" doc:"The job, its connector calls and job rules, for a job-connectors plan only"`

@@ -14,12 +14,17 @@ import (
 
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/connectors/client"
+	"github.com/nebari-dev/javo/internal/consent"
 	"github.com/nebari-dev/javo/internal/model"
 )
 
 // proposeNote ends a write tool's description, as on Tapas's own propose
 // tools.
 const proposeNote = " Proposes the change only: it waits for you to approve it in the browser at the approveUrl returned."
+
+// atOnceNote follows proposeNote for a tool that may affect nobody but the
+// person (consent.MayStayWithin).
+const atOnceNote = " A call of your own coding agent's that affects nobody else is made at once instead, and answers what the connector said."
 
 // wordsField is the argument Tapas adds to a tool an agent proposes with:
 // what the call does, in the agent's own words, for the person who approves
@@ -211,6 +216,9 @@ func offered(conn connectors.Connector, t *sdk.Tool, keep keepFunc) *sdk.Tool {
 	desc := conn.Name + ": " + t.Description + toolNotes[conn.CatalogID][t.Name]
 	if mode == connectors.ToolWrite && keep == nil {
 		desc += proposeNote
+		if consent.MayStayWithin(conn.CatalogID, t.Name) {
+			desc += atOnceNote
+		}
 	}
 	schema := t.InputSchema
 	if schema == nil {

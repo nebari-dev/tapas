@@ -376,6 +376,13 @@ describe('One request', () => {
     expect(await screen.findByText('Already decided. You declined it. Nothing changed.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Restart' })).toBeNull()
   })
+
+  it('never says the person decided a change that was made at once', async () => {
+    mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans/p3': { body: { ...restart, state: 'applied', planned: { ...restart.planned, atOnce: true } } } })
+    renderApp('/approvals/p3')
+    expect(await screen.findByText('Done at once: this change did not need your approval.')).toBeTruthy()
+    expect(screen.queryByText(/Already decided/)).toBeNull()
+  })
 })
 
 describe('App page', () => {

@@ -2957,6 +2957,10 @@ export type PlanCreateInputBody = {
 
 export type Planned = {
     action: string;
+    /**
+     * The change was made at once, without waiting for the person
+     */
+    atOnce?: boolean;
     changes: Array<Change> | null;
     destructive: boolean;
     /**

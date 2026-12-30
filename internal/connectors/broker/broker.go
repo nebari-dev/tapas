@@ -1,7 +1,7 @@
 // Package broker puts connectors' tools on Tapas's MCP endpoint. A call
 // passes, in order: identify (who calls, from the verified Tapas token),
 // authorize (authz), the tool and its arguments, checkPolicy (the policy
-// hook), propose (writes become plans), token (the connection's bearer),
+// hook), propose (writes become plans, but for one made at once: atonce.go), token (the connection's bearer),
 // forward (to the connector) and record (the audit row). A job's call
 // passes grantRun (its run and approved list) before authorize, grantPin
 // (the approved connector) after it, and count (the run's calls) around
@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -157,6 +158,11 @@ type call struct {
 	// could not answer (none configured, an error, an answer of no known
 	// effect), not from a rule's decision.
 	policyFailed bool
+	// atOnce is set while a write is made without asking (atonce.go), and
+	// true once the connector's own confirmation form was declined.
+	atOnce *atomic.Bool
+	// look is a read Tapas makes to tell whom a write affects (atonce.go).
+	look bool
 	// withheld and unasked are the windows a narrowed listing left out
 	// (narrow.go), joined where they touch.
 	withheld, unasked []Window
@@ -216,11 +222,13 @@ func (b *Broker) run(ctx context.Context, c *call) *sdk.CallToolResult {
 		steps = []func(context.Context, *call) *sdk.CallToolResult{
 			b.grantRun, b.identify, b.authorize, b.grantPin, b.token, b.resolve, b.count, b.checkPolicy, b.count, b.forward,
 		}
+	case c.look:
+		steps = append(steps, b.readsOnly, b.forward)
 	case c.phase == phasePlan:
 	case c.phase == phaseApply:
 		steps = append(steps, b.forward)
 	case c.phase == phasePage:
-		steps = []func(context.Context, *call) *sdk.CallToolResult{b.identify, b.authorize, b.token, b.resolve, b.pageOnly, b.checkPolicy, b.forward}
+		steps = []func(context.Context, *call) *sdk.CallToolResult{b.identify, b.authorize, b.token, b.resolve, b.readsOnly, b.checkPolicy, b.forward}
 	default:
 		steps = append(steps, b.propose, b.forward)
 	}

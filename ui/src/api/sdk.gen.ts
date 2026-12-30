@@ -2094,9 +2094,9 @@ export const listPlans = <ThrowOnError extends boolean = false>(options?: Option
 });
 
 /**
- * Propose a change for review; nothing changes until it is approved
+ * Propose a change for review; what the person's own coding agent may do at once is made, the rest waits
  *
- * A create-app proposal may bring the new app's files, as much as a folder upload may write (api.limits.uploadBytes); any other proposal is at most 1 MiB.
+ * The person's own coding agent creates an app, updates, starts, restarts or resizes one, and stops one nobody else can open, at once: the answer's state is applied. Any other change, and one anyone else asks for, waits: its state is pending. A create-app proposal may bring the new app's files, as much as a folder upload may write (api.limits.uploadBytes); any other proposal is at most 1 MiB.
  */
 export const createPlan = <ThrowOnError extends boolean = false>(options: Options<CreatePlanData, ThrowOnError>): RequestResult<CreatePlanResponses, CreatePlanErrors, ThrowOnError> => (options.client ?? client).post<CreatePlanResponses, CreatePlanErrors, ThrowOnError>({
     security: [{
