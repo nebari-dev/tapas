@@ -355,8 +355,9 @@ curl -sS --fail-with-body --unix-socket "$JAVO_API_SOCKET" -F "file=@clip.mov" h
    headers it sets. What it makes in the browser first, make here: `ffprobe`
    tells a video's length and size, `ffmpeg` takes a still from it. When the
    app answers with a full `https://` address to send a file to (storage),
-   send the file there directly with `curl -T FILE`, not through
-   `/api/open/`, and then make the request that tells the app it arrived.
+   send the file to that address itself with `curl -T FILE`, without
+   `$JAVO_API_SOCKET`, and then make the request that tells the app it
+   arrived.
 4. Read the app again as its page does and find what you sent in it. Say it
    is done only then; a file that was accepted is not yet in the app.
 
