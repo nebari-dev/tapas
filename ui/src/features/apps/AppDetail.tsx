@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import type { Event as KubeEvent, PodRun, Step, Workspace } from '../../api'
 import { ApiAccessChoices, apiAccessLabel, type ApiAccess } from './ApiAccess'
+import { ToolsCard, ToolsRow } from './AppTools'
 import { Banner } from '../../components/Banner'
 import { AppApprovals } from '../approvals/AppApprovals'
 import { Button } from '../../components/Button'
@@ -758,11 +759,13 @@ export function AppDetail() {
               <EnvironmentRow env={ws.environment} />
               <ApiAccessRow ws={ws} managed={managed} />
               <ModelAccessRow ws={ws} managed={managed} />
+              <ToolsRow ws={ws} managed={managed} />
               {!managed && <EnvRow ws={ws} />}
               <IdleStopRow ws={ws} managed={managed} />
             </dl>
             <ScratchFolders />
           </Card>
+          <ToolsCard ws={ws} />
           {!managed && <TrustCard ws={ws} />}
           {ws.run && <WhatRuns run={ws.run} />}
           {ws.source?.previewsAvailable && !managed && <PreviewsCard ws={ws} />}

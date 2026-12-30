@@ -399,7 +399,7 @@ const apps = [
     ].join('\n'),
   }),
   ws('plots', 'Plot explorer', 'Running', recordedSteps(), {
-    kind: 'bokeh', template: 'bokeh', file: 'plots/app.py', filePath: '/home/user/plots/app.py', idleStopMinutes: 60,
+    kind: 'bokeh', template: 'bokeh', file: 'plots/app.py', filePath: '/home/user/plots/app.py', idleStopMinutes: 60, toolsAvailable: true,
     run: { image: 'ghcr.io/example/pixi:1', command: [], line: '/opt/javo/pod-user.sh bokeh serve /home/user/plots/app.py --port 8080', environment: '' },
     env: [{ name: 'LOG_LEVEL', value: 'info' }, { name: 'OPENAI_API_KEY', secret: 'OPENAI_KEY' }, { name: 'PGPASSWORD', secret: 'WAREHOUSE_PASSWORD' }],
   }),
@@ -417,7 +417,8 @@ const apps = [
   ws('notebook', 'Idle notebook', 'Stopped', stoppedIdle('60 minutes'), { kind: 'jupyterlab', template: 'jupyterlab', file: '', idleStopMinutes: 60, stoppedIdleAfter: 60 }),
   ws('gpu-run', 'GPU run', 'Stopped', stoppedByAdmin(), { kind: 'jupyterlab', template: 'jupyterlab', file: '' }),
   ws('restored', 'Restored dashboard', 'Pending', heldSteps(), { kind: 'panel', template: 'panel', file: 'dash/app.py' }),
-  ws('orders-api', 'Orders API', 'Running', allReady(), { kind: 'custom', template: 'custom', file: '', command: './orders-api --port={{.Port}}', apiAccess: 'Read' }),
+  // Offers its own tools in chat at /mcp.
+  ws('orders-api', 'Orders API', 'Running', allReady(), { kind: 'custom', template: 'custom', file: '', command: './orders-api --port={{.Port}}', apiAccess: 'Read', toolsAvailable: true, toolsPath: '/mcp' }),
   ws('clock', 'Server clock', 'Running', allReady(), {
     template: 'custom',
     kind: 'custom',
@@ -2111,6 +2112,24 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (!w) return reply(404, { title: 'No app with that name.' })
     w.apiAccess = (await req.json()).apiAccess
     return reply(200, w)
+  }
+  const tools = url.pathname.match(/^\/api\/workspaces\/([^/]+)\/tools$/)
+  if (tools) {
+    const w = apps.find((a) => a.name === tools[1])
+    if (!w) return reply(404, { title: 'No app with that name.' })
+    if (req.method === 'PUT') {
+      w.toolsPath = (await req.json()).path
+      return reply(200, w)
+    }
+    if (!w.toolsPath) return reply(404, { title: 'This app offers no tools now.' })
+    if (w.phase !== 'Running') return reply(409, { title: `${w.displayName} is not running, so the call was not made. Ask its owner to start it, then try again.` })
+    return reply(200, {
+      tools: [
+        { name: 'app-k3v9q2m4xa__find_order', description: 'Finds an order by its number or the customer email.', readOnly: true },
+        { name: 'app-k3v9q2m4xa__list_late_orders', description: 'Lists orders past their ship date.', readOnly: true },
+        { name: 'app-k3v9q2m4xa__refund_order', description: 'Refunds an order in full or in part.', readOnly: false },
+      ],
+    })
   }
   const opens = url.pathname.match(/^\/api\/workspaces\/([^/]+)\/folders$/)
   if (req.method === 'PUT' && opens) {

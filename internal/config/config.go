@@ -683,6 +683,14 @@ type ConnectorsCfg struct {
 	Policy ConnectorPolicyCfg `json:"policy"`
 	// Jobs gates coding agents' plans for jobs that call connectors.
 	Jobs ConnectorJobsCfg `json:"jobs"`
+	// Apps lets an app's owner offer the app's own MCP tools on the
+	// platform's MCP endpoint, to the people who may open the app.
+	Apps ConnectorAppsCfg `json:"apps"`
+}
+
+// ConnectorAppsCfg is connectors.apps: off by default. Needs connectors on.
+type ConnectorAppsCfg struct {
+	Enabled bool `json:"enabled"`
 }
 
 // WorkflowsCfg turns on sharing workflows (#319): a person publishes a

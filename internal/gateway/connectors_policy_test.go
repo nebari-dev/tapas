@@ -68,21 +68,11 @@ func newPolicyFixture(t *testing.T, files map[string]string) (*mcpFixture, *conn
 // lastCall is the newest connector.call row's detail.
 func lastCall(t *testing.T, f *mcpFixture) map[string]any {
 	t.Helper()
-	all, err := f.Db.Audit().List(context.Background(), 1000)
-	if err != nil {
+	var d map[string]any
+	if err := json.Unmarshal(lastCallRow(t, f).Detail, &d); err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range all {
-		if r.Action == "connector.call" {
-			var d map[string]any
-			if err := json.Unmarshal(r.Detail, &d); err != nil {
-				t.Fatal(err)
-			}
-			return d
-		}
-	}
-	t.Fatal("no connector.call row")
-	return nil
+	return d
 }
 
 // Through /mcp: a call the rules allow is made, one they deny never

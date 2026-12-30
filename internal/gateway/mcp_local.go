@@ -8,9 +8,11 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/appidentity"
 	"github.com/nebari-dev/javo/internal/buildinfo"
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/executor"
+	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/calendar"
 	"github.com/nebari-dev/javo/internal/gateway/frames"
@@ -31,7 +33,17 @@ func mountMCP(*http.ServeMux, *huma.OpenAPI, []actions.Info, *authn.Authenticato
 // connector.
 type connectorBroker = *struct{}
 
-func newConnectorBroker(Config) connectorBroker { return nil }
+func newConnectorBroker(Config, appTools) connectorBroker { return nil }
+
+// appTools is nothing: a binary built with the tag local offers no app's
+// tools, as it reaches no connector.
+type appTools = *struct{}
+
+func newAppTools(Config) appTools { return nil }
+
+func appIdentityOf(appTools) *appidentity.Identity { return nil }
+
+func appToolLister(appTools) apps.ToolLister { return nil }
 
 func connectorActions(connectorBroker, config.Roles, serviceTokens) []actions.Action { return nil }
 

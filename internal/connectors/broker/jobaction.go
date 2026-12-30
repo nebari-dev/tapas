@@ -483,6 +483,11 @@ func (b *Broker) listJobCalls(ctx context.Context, caller connectors.Caller, nam
 		if res == nil && c.conn.ID == connectors.FramesConnectorID {
 			return nil, &Refusal{Kind: RefusedRejected, Message: reasons.Msg(reasons.MsgJobPlanFramesTool, name)}
 		}
+		if res == nil && connectors.ValidAppSlug(c.conn.Slug) {
+			// An app's tools change as its owner's code does, with nobody
+			// there to approve a run's calls.
+			return nil, &Refusal{Kind: RefusedRejected, Message: reasons.Msg(reasons.MsgJobPlanAppTool, name)}
+		}
 		if res == nil {
 			res = b.token(ctx, c)
 		}

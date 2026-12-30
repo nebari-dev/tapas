@@ -71,6 +71,25 @@ A listed host may use plain `http`, and Tapas finds its sign-in service the same
 
 Not yet done: a NetworkPolicy so that in-cluster connectors accept traffic only from the gateway (it needs NetworkPolicy enforced on the cluster).
 
+## Apps' own tools
+
+An app can offer tools of its own, served over MCP at a path of the app. Turn it on with connectors:
+
+```yaml
+connectors:
+  enabled: true
+  apps:
+    enabled: true
+```
+
+The app's owner then sets the path on the app page (an agent can propose it; the owner approves). The tools reach only people who may open the app by its sharing, checked on every call: its owner, the people it is shared with, everyone signed in for a public app. An admin's right to open any app gives no tools, and nobody signed out gets any. They are listed as `app-<10 letters and digits>__<tool>`, a name no connector can have.
+
+A tool the app does not mark read only asks for approval, as a connector's write does. Your rules see each call and the audit log records it as a connector call; see [Connector policy](/admin/connector-policy/#what-the-rules-see). Jobs cannot use app tools yet.
+
+Each call goes only to that app's own server, follows no redirect, and waits at most 30 seconds. A stopped app is answered at once. Calls are limited per person and per app. Tool lists are cut to 50 tools, with short names and descriptions and no titles, and answers to 256 KB of text.
+
+Listing an app's tools tells the app nobody's name. On a call, the app learns who calls from the same `X-Tapas-` headers its pages get, and from a token in `Authorization: Bearer` that lasts 60 seconds, made for that app only and useless for the platform's API. Apps check it against the public key at `/api/app-identity/keys`; see [Apps](/using/apps/#tools-in-chat).
+
 ## Ask from Slack
 
 Optional, off by default. A person sends a direct message to your Slack app and their agent answers in the message's thread. It runs as them, in their own chat: their groups from their last sign-in (never an admin's roles), their connectors, the connector policy and the approval queue, exactly as in the browser. A change the agent proposes shows as a card with **Approve** and **Deny**, which decide it as the person who presses them, by the browser's own checks. A change the card cannot show whole, such as a new app's files or a job's rules, can be denied there and is approved in the browser. The audit log records `decided_in: slack`. A question a workflow asks a person who connected Slack is sent to them the same way, its text, context and choices included, with the choices as buttons; only they can answer it, and the audit log records `answered_in: slack`.

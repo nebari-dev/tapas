@@ -20,6 +20,7 @@ const (
 	MsgTooManyWrongLogins MessageCode = "TooManyWrongLogins" // arg: minutes until the account can be tried again
 	MsgTooManyAppOpens    MessageCode = "TooManyAppOpens"
 	MsgTooManySearches    MessageCode = "TooManySearches"
+	MsgTooManyToolCalls   MessageCode = "TooManyToolCalls"
 	MsgNotAllowedFromApp  MessageCode = "NotAllowedFromApp"
 	// The proxy while apps share an origin: with the UI (one host) or with
 	// each other (path mode with an apps host). These, MsgTooManyAppOpens
@@ -63,6 +64,15 @@ const (
 	MsgModelAccessNeedsReadWrite MessageCode = "ModelAccessNeedsReadWrite"
 	MsgModelAccessOwnerOnly      MessageCode = "ModelAccessOwnerOnly"
 	MsgModelAccessShareOwnerOnly MessageCode = "ModelAccessShareOwnerOnly"
+	// Tools an app offers (PUT /api/workspaces/{name}/tools, internal/appmcp).
+	MsgAppToolsNotAllowed MessageCode = "AppToolsNotAllowed"
+	MsgAppToolsOwnerOnly  MessageCode = "AppToolsOwnerOnly"
+	MsgAppToolsPath       MessageCode = "AppToolsPath"
+	MsgAppToolsStopped    MessageCode = "AppToolsStopped"   // arg: the app's name as tools show it
+	MsgAppToolsOff        MessageCode = "AppToolsOff"       // the app offers no tools now
+	MsgAppToolsFailed     MessageCode = "AppToolsFailed"    // the app's tools could not be listed
+	MsgActionAppTools     MessageCode = "ActionAppTools"    // args: app display name, path
+	MsgActionAppToolsOff  MessageCode = "ActionAppToolsOff" // arg: app display name
 	// Stop when idle (authz.ActIdleStop and the stopped app's status).
 	MsgIdleStopOutOfRange    MessageCode = "IdleStopOutOfRange" // args: the shortest and longest timeout in words
 	MsgIdleStopOffNotAllowed MessageCode = "IdleStopOffNotAllowed"
@@ -634,6 +644,7 @@ const (
 	MsgJobPlanTooManyRules        MessageCode = "JobPlanTooManyRules"        // arg: the most rules a job may have
 	MsgJobPlanCallTwice           MessageCode = "JobPlanCallTwice"           // arg: the tool
 	MsgJobPlanFramesTool          MessageCode = "JobPlanFramesTool"          // arg: the tool
+	MsgJobPlanAppTool             MessageCode = "JobPlanAppTool"             // arg: the tool
 	MsgJobPlanCallRefused         MessageCode = "JobPlanCallRefused"         // args: the tool, why, a sentence with its full stop
 	MsgJobPlanRulesRefused        MessageCode = "JobPlanRulesRefused"        // arg: why, without a full stop
 	MsgJobPlanExampleDenied       MessageCode = "JobPlanExampleDenied"       // args: the example's title, its tool, the policy's reason without a full stop
@@ -760,6 +771,7 @@ var messages = map[MessageCode]string{
 	MsgTooManyAttempts:           "Too many sign-in attempts. Wait a minute, then try again.",
 	MsgTooManyWrongLogins:        "Too many wrong passwords for this account. Try again in %d minutes.",
 	MsgTooManySearches:           "Too many searches in a short time. Wait a moment, then try again.",
+	MsgTooManyToolCalls:          "Too many calls of this app's tools in a short time. Wait a moment, then try again.",
 	MsgNotAllowedFromApp:         "Changes cannot be made from inside an app or from another site. Use the web UI, or an API token from Settings.",
 	MsgOwnerOnlyOpens:            "Only its owner opens this app: it runs code as its owner, with their files and secrets. You can still start, stop, delete it and see its logs. Ask the owner to show you.",
 	MsgOpenedFromAnotherApp:      "This app cannot be opened from inside another app. Open it from its own address or from your list of apps.",
@@ -792,6 +804,12 @@ var messages = map[MessageCode]string{
 	MsgModelAccessNeedsReadWrite: "Model access needs Read and write API access first: model calls are POST requests.",
 	MsgModelAccessOwnerOnly:      "Only the app's owner can turn its model access on, in the browser or with a personal token: its model calls count as theirs.",
 	MsgModelAccessShareOwnerOnly: "Only the app's owner can share it with more people while it can call the model, in the browser or with a personal token: its model calls count as theirs.",
+	MsgAppToolsNotAllowed:        "Apps cannot offer tools here: your admin has not turned this on, or this app is a preview.",
+	MsgAppToolsOwnerOnly:         "Only the app's owner can turn its tools on or move them, in the browser or with a personal token.",
+	MsgAppToolsPath:              "Give a path of the app, such as /mcp: letters, digits and - . _ ~ /, at most 200 characters, with no . or .. part.",
+	MsgAppToolsStopped:           "%s is not running, so the call was not made. Ask its owner to start it, then try again.",
+	MsgAppToolsOff:               "This app offers no tools now.",
+	MsgAppToolsFailed:            "The app did not list its tools. Check that it is running and serves MCP at its tools path.",
 	MsgIdleStopOutOfRange:        "Pick between %s and %s.",
 	MsgIdleStopOffNotAllowed:     "Apps here must stop when idle. Pick how long they may sit unused.",
 	MsgStoppedIdle:               "Stopped after %s without use",
@@ -951,19 +969,21 @@ var messages = map[MessageCode]string{
 	MsgStorageSummaryShared:     "Files are on shared storage that every machine can use.",
 	MsgStorageNothingNeeded:     "Nothing needs attention.",
 
-	MsgActionStart:      "Start %s",
-	MsgActionStop:       "Stop %s",
-	MsgActionRestart:    "Restart %s",
-	MsgActionDelete:     "Delete %s. Its home folder is kept.",
-	MsgActionResize:     "Run %s at size %s (it restarts)",
-	MsgActionNotNeeded:  "%s is already like that, so there is nothing to change.",
-	MsgActionNotAllowed: "That change cannot be asked for here.",
-	MsgPlanNotFound:     "No change with that id.",
-	MsgPlanDone:         "This change was already %s.",
-	MsgPlanStateApplied: "applied",
-	MsgPlanStateReject:  "turned down",
-	MsgPlanStateFailed:  "tried and failed",
-	MsgPlanSessionOnly:  "Changes can only be approved in the browser, signed in. API tokens and agents cannot approve them.",
+	MsgActionStart:       "Start %s",
+	MsgActionStop:        "Stop %s",
+	MsgActionRestart:     "Restart %s",
+	MsgActionDelete:      "Delete %s. Its home folder is kept.",
+	MsgActionResize:      "Run %s at size %s (it restarts)",
+	MsgActionNotNeeded:   "%s is already like that, so there is nothing to change.",
+	MsgActionAppTools:    "Let people who can open %s use its tools in chat, served at %s",
+	MsgActionAppToolsOff: "Stop offering the tools of %s in chat",
+	MsgActionNotAllowed:  "That change cannot be asked for here.",
+	MsgPlanNotFound:      "No change with that id.",
+	MsgPlanDone:          "This change was already %s.",
+	MsgPlanStateApplied:  "applied",
+	MsgPlanStateReject:   "turned down",
+	MsgPlanStateFailed:   "tried and failed",
+	MsgPlanSessionOnly:   "Changes can only be approved in the browser, signed in. API tokens and agents cannot approve them.",
 
 	MsgActionAttachSecret:        "Give %s your secret %s as %s (it restarts)",
 	MsgActionAttachSecretInfo:    "Give one of your apps one of your secrets as an environment variable, by the secret's name; nobody sees the value",
@@ -1298,6 +1318,7 @@ var messages = map[MessageCode]string{
 	MsgJobPlanTooManyRules:                "A job may have at most %d job rules.",
 	MsgJobPlanCallTwice:                   "%s is on the call list more than once. List each tool once.",
 	MsgJobPlanFramesTool:                  "%s is a Frames tool. Jobs cannot read or change Frames, so leave it off the call list.",
+	MsgJobPlanAppTool:                     "%s is an app's own tool. Jobs cannot use apps' tools yet, so leave it off the call list.",
 	MsgJobPlanCallRefused:                 "%s cannot go on the job's call list: %s",
 	MsgJobPlanRulesRefused:                "The job's rules cannot be approved: %s.",
 	MsgJobPlanExampleDenied:               "The example %q on %s, which the job's rules allow, would be refused when the job runs: the platform's policy does not allow it: %s. Change the calls or the rules, or ask an admin about the policy.",
