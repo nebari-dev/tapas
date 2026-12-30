@@ -413,8 +413,9 @@ func (h *Handler) drain() {
 // Resume takes up the events whose hold ran out before they were done,
 // where the work on them was left. The answer to a question that went to
 // the chat already is read there. One tried too often is not run again:
-// its sender is told.
+// its sender is told. So with what a person pressed Post for (post.go).
 func (h *Handler) Resume(ctx context.Context) {
+	h.resumePosts(ctx)
 	evs, err := h.c.DB.SlackEvents().Claim(ctx, h.c.Now(), holdFor, maxTurns)
 	if err != nil {
 		slog.Error("slack.event_record", "err", err)

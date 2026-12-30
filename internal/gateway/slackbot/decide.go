@@ -370,7 +370,8 @@ type interaction struct {
 var planIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // Interactions serves InteractionsRoute: a press on a question the agent
-// asked (question.go), on one a workflow asked (workflow.go), or of Approve
+// asked (question.go), on one a workflow asked (workflow.go), on what may be
+// posted in a channel (post.go, public.go), or of Approve
 // or Deny on a card, checked as an event is (Slack's signature, the
 // workspace), is taken as the person who pressed it, never as the one it
 // was shown to.
@@ -396,8 +397,13 @@ func (h *Handler) Interactions(w http.ResponseWriter, r *http.Request) {
 	question := a.ActionID == SendAction || strings.HasPrefix(a.ActionID, PickAction)
 	workflow := a.ActionID == WorkflowSend || strings.HasPrefix(a.ActionID, WorkflowPick)
 	id, _, _ := strings.Cut(a.Value, ".")
-	toChannel := a.ActionID == ShareAction
+	toChannel := a.ActionID == ShareAction || a.ActionID == ShareChannelAction
+	proposed := a.ActionID == PostAction || a.ActionID == CancelAction
 	switch {
+	case proposed:
+		if !planIDPattern.MatchString(id) {
+			return
+		}
 	case toChannel:
 		if !sharePattern.MatchString(id) {
 			return
@@ -440,7 +446,11 @@ func (h *Handler) Interactions(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if toChannel {
-			h.shareAnswer(ctx, m, in.User.ID, id, in.Message.TS)
+			h.shareAnswer(ctx, m, in.User.ID, id, in.Message.TS, a.ActionID == ShareChannelAction)
+			return
+		}
+		if proposed {
+			h.decidePost(ctx, m, in.User.ID, id, in.Message.TS, a.ActionID == PostAction)
 			return
 		}
 		if workflow {

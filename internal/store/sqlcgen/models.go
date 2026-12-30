@@ -651,6 +651,16 @@ type SlackPlanCard struct {
 	CardedAt dbtime.Time
 }
 
+type SlackPost struct {
+	ID        string
+	Person    string
+	Post      string
+	Card      string
+	State     int64
+	HeldUntil dbtime.Time
+	CreatedAt dbtime.Time
+}
+
 type SlackQuestion struct {
 	QuestionID string
 	Channel    string
