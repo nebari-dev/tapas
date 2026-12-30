@@ -1,0 +1,169 @@
+package slackbot
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"regexp"
+	"strings"
+
+	"github.com/nebari-dev/javo/internal/gateway/chat"
+)
+
+// ShareAction is the button under a private answer to a mention that posts
+// it in the channel's thread. Its value is where, and the question's
+// digest, with the app's stamp: "<channel>_<seconds>-<micros>_<digest>".
+const ShareAction = "answer_share"
+
+var sharePattern = regexp.MustCompile(`^([CG][A-Z0-9]{2,30})_([0-9]{1,20})-([0-9]{1,10})_([0-9a-f]{64})$`)
+
+// open is m, a mention, in the channel's thread it was sent in, or that it
+// starts: where everyone in the channel reads.
+func (m Message) open() Message {
+	m.Channel, m.ThreadTS = m.from.channel, m.from.thread
+	if m.ThreadTS == "" {
+		m.ThreadTS = m.from.ts
+	}
+	return m
+}
+
+// openly answers m, a mention, in the channel's thread, by an agent that
+// has nothing of the person's (chat.Question.Public), so there is nothing
+// of theirs it could say there. Not done when the question takes their
+// access, comes with files, or could not be answered so for any reason: it
+// is then asked again in their direct messages, as if it had not been. ok
+// is false when ctx was canceled meanwhile.
+func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok bool) {
+	stay := func() (bool, bool) {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return false, false
+		}
+		h.closeOpen(ctx, m)
+		return false, true
+	}
+	c, person, err := h.sender(ctx, user)
+	if err != nil || len(m.files) > 0 || m.Text == "" {
+		return stay()
+	}
+	pctx, err := h.c.Persons.PersonContext(ctx, person)
+	if err != nil || !h.mayUse(pctx, c) {
+		return stay()
+	}
+	text, _, err := h.threaded(ctx, m)
+	if err != nil {
+		return stay()
+	}
+	m.Person, m.user = person, user
+	there := m.open()
+	doing := &status{}
+	if m.at.Note == "" {
+		m.at.Public, m.at.Note = true, h.post(ctx, there, doing.note(0, 0))
+		h.keep(ctx, m)
+	}
+	stop := h.follow(there, m.at.Note, doing)
+	wctx, cancel := context.WithTimeout(ctx, h.c.WorkTimeout)
+	defer cancel()
+	// Its own conversation: what is private never gets into it.
+	answer, err := h.answer(wctx, pctx, m, conversationID(person+"\x00public", there.at1()), func() chat.Question {
+		return chat.Question{Text: text, Public: true}
+	}, chat.Watch{Step: func(s chat.Step) {
+		if !m.at.Begun {
+			m.at.Begun = true
+			h.keep(ctx, m)
+		}
+		doing.set(s, h.words(ctx, s))
+	}})
+	stop()
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return stay()
+	}
+	if err == nil && !answer.Private && answer.Question == nil && len(answer.Plans) == 0 && answer.Text != "" {
+		// Links to the platform's pages are made whole; no file is opened.
+		shown, _ := h.withLinks(answer.Text)
+		if h.post(context.WithoutCancel(ctx), there, answerMessage(quiet(shown), nil, nil)) != "" {
+			h.unpost(ctx, there, m.at.Note)
+			return true, true
+		}
+	} else if err != nil {
+		slog.Warn("slack.public_answer_failed", "person", person, "err", err)
+	}
+	return stay()
+}
+
+// at1 is m with its own message as the thread: each mention is asked in a
+// conversation of its own, whatever the thread it was sent in.
+func (m Message) at1() Message {
+	m.ThreadTS = m.from.ts
+	return m
+}
+
+// closeOpen ends what m left in the channel, so that it starts afresh in
+// the person's direct messages.
+func (h *Handler) closeOpen(ctx context.Context, m Message) {
+	if m.at == nil || !m.at.Public || m.at.Thread != "" {
+		return
+	}
+	h.unpost(ctx, m.open(), m.at.Note)
+	m.at.Note, m.at.Question, m.at.Begun = "", "", false
+}
+
+// quiet is an answer's text that names no one and no group so that Slack
+// would notify them: a thread's text may have asked for it.
+func quiet(s string) string {
+	return strings.NewReplacer("<!", "< !", "<@", "< @", "@channel", "@\u2060channel", "@here", "@\u2060here", "@everyone", "@\u2060everyone").Replace(s)
+}
+
+// offer asks, under the private answer to the mention m, whether to share
+// it in the channel. Slack asks once more before it is.
+func (h *Handler) offer(ctx context.Context, m Message) {
+	keys, err := h.keys.load()
+	if err != nil {
+		return
+	}
+	id := m.from.channel + "_" + strings.Replace(m.open().ThreadTS, ".", "-", 1) + "_" + m.at.Question
+	if !sharePattern.MatchString(id) {
+		return
+	}
+	where := "<#" + m.from.channel + ">"
+	h.post(ctx, m, message{text: "Only you see this answer. Share it in " + where + "?", blocks: []any{
+		footnote(mrkdwn("Only you see this answer. Sharing posts all of it in " + where + ", where everyone can read it.")),
+		map[string]any{"type": "actions", "elements": []any{map[string]any{
+			"type": "button", "action_id": ShareAction, "text": plain("Share in channel"), "value": stamp(keys.signing, ShareAction, m.Channel, id),
+			"confirm": map[string]any{
+				"title": plain("Share this answer?"), "text": mrkdwn("Everyone in " + where + " will read the whole answer above. Check it for anything private first."),
+				"confirm": plain("Share"), "deny": plain("Cancel"),
+			},
+		}}},
+	}})
+}
+
+// shareAnswer posts the answer named by id in the channel's thread, for
+// the person whose Slack account user pressed ShareAction on the message
+// ts. The answer is read from their own chat, as they were shown it; its
+// files are not shared.
+func (h *Handler) shareAnswer(ctx context.Context, m Message, user, id, ts string) {
+	c, person, ok := h.known(ctx, m, user)
+	if !ok {
+		return
+	}
+	m.Person = person
+	pctx, ok := h.as(ctx, c, m)
+	if !ok {
+		return
+	}
+	p := sharePattern.FindStringSubmatch(id)
+	there := Message{Channel: p[1], ThreadTS: p[2] + "." + p[3]}
+	where := "<#" + there.Channel + ">"
+	answer, err := h.c.Chat.Rejoin(pctx, conversationID(person, m), p[4], chat.Watch{})
+	if err != nil || answer.Text == "" {
+		slog.Warn("slack.share_unread", "person", person, "err", err)
+		h.reply(ctx, m, "I could not read that answer from your chat, so I shared nothing. Try again in a minute.")
+		return
+	}
+	text, _ := h.withLinks(answer.Text)
+	if h.post(ctx, there, answerMessage(quiet(text), nil, []string{"Shared by <@" + user + ">"})) == "" {
+		h.reply(ctx, m, "I could not post in "+where+". The app may need to be invited there.")
+		return
+	}
+	h.update(ctx, m, ts, message{text: "Shared in " + where + "."})
+}

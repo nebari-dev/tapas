@@ -113,7 +113,7 @@ func (s *status) note(n int, took time.Duration) message {
 			blocks = append(blocks, footnote(plain(text)))
 		}
 	}
-	if s.begun {
+	if s.begun && s.chat != "" {
 		blocks = append(blocks, footnote(map[string]any{"type": "mrkdwn", "text": s.chat}))
 	}
 	return message{text: working, blocks: blocks}
@@ -182,6 +182,10 @@ func (h *Handler) words(ctx context.Context, step chat.Step) string {
 		return short(step.Topic)
 	case step.Tool == "":
 		return "Thinking"
+	case step.Tool == "public_repo":
+		return "Reading public code and guides"
+	case step.Tool == chat.PrivatelyTool:
+		return "Moving this to your direct messages"
 	case step.Tool == "read" && (name == "SKILL.md" || name == "AGENTS.md"):
 		return "Reading up on how to do this"
 	case step.Tool == "read" && step.File != "":

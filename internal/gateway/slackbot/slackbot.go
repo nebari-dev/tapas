@@ -434,7 +434,7 @@ func (h *Handler) Resume(ctx context.Context) {
 			continue
 		case ev.Tries > maxEventTries:
 			tell = triedTooOften
-		case ev.Asked && m.from.channel != "" && m.at.Thread == "":
+		case ev.Asked && m.from.channel != "" && m.at.Thread == "" && !m.at.Public:
 			// Asked by a version that kept no thread: where is not known.
 			tell = askedBefore
 		default:
@@ -451,6 +451,7 @@ func (h *Handler) Resume(ctx context.Context) {
 
 // giveUp tells the Slack user user why m is not answered.
 func (h *Handler) giveUp(ctx context.Context, m Message, user, why string) {
+	h.closeOpen(ctx, m)
 	m, ok := h.direct(ctx, m, user)
 	if !ok {
 		return
@@ -613,6 +614,18 @@ func (m Message) conversation() string {
 // WorkTimeout bounds the work, not the wait. False when ctx ended before m
 // was dealt with: its event is then to be handed on.
 func (h *Handler) handle(ctx context.Context, m Message, user string, place *place) bool {
+	if m.from.channel != "" && m.at.Thread == "" && place != nil {
+		select {
+		case <-place.start:
+		case <-ctx.Done():
+			return false
+		}
+		if done, ok := h.openly(ctx, m, user); done || !ok {
+			return ok
+		}
+	}
+	// Only what was asked in the open went to the chat so far.
+	m.asked = m.asked && (!m.at.Public || m.at.Question != "")
 	m, ok := h.direct(ctx, m, user)
 	if !ok {
 		return ctx.Err() == nil

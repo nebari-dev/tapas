@@ -122,6 +122,14 @@ type fixture struct {
 	steps []chat.Step
 	// alice and bob are the people's names.
 	alice, bob string
+	// open answers a mention in the channel with openAnswer; without it the
+	// agent there hands every question over. openly are the questions it got,
+	// and openIDs their conversations.
+	open       bool
+	openAnswer chat.Answer
+	openErr    error
+	openly     []chat.Question
+	openIDs    []string
 	// hold, when set, keeps every answer back until it is closed or the
 	// work's time runs out.
 	hold chan struct{}
@@ -153,6 +161,14 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 	c.f.mu.Lock()
 	if !p.MemberOnly {
 		c.f.t.Errorf("asked as %s with admin roles", p.ID)
+	}
+	if q.Public {
+		defer c.f.mu.Unlock()
+		c.f.openly, c.f.openIDs = append(c.f.openly, q), append(c.f.openIDs, id)
+		if !c.f.open {
+			return chat.Answer{Private: true}, nil
+		}
+		return c.f.openAnswer, c.f.openErr
 	}
 	c.f.ran = append(c.f.ran, slackbot.Message{Person: p.ID, Text: q.Text})
 	c.f.questions = append(c.f.questions, q)
@@ -1213,8 +1229,13 @@ func TestAMentionIsAnsweredPrivatelyWithItsThread(t *testing.T) {
 	if len(ran) != 1 || ran[0].Person != f.alice || ran[0].Text != want {
 		t.Fatalf("ran %+v, want %q", ran, want)
 	}
-	if len(posts) != 3 || posts[0].Thread != "" || posts[0].Text != "About <https://team.slack.example/archives/C0001/p1|your message> in <#C0001>:" ||
-		posts[2].Thread != "ts-1" || !strings.HasPrefix(posts[2].Text, "Done.") {
+	// The note in the channel is taken back when the agent there hands over.
+	if len(posts) != 5 || posts[0].Channel != "C0001" || !slices.Contains(f.deleted, "ts-1") {
+		t.Fatalf("posted %+v, deleted %v", posts, f.deleted)
+	}
+	posts = posts[1:]
+	if posts[0].Thread != "" || posts[0].Text != "About <https://team.slack.example/archives/C0001/p1|your message> in <#C0001>:" ||
+		posts[2].Thread != "ts-2" || !strings.HasPrefix(posts[2].Text, "Done.") {
 		t.Errorf("posted %+v", posts)
 	}
 	for _, p := range posts {

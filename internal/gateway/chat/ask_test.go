@@ -137,3 +137,13 @@ func TestCollectKeepsTheQuestion(t *testing.T) {
 		t.Errorf("a refused question is kept: %+v", got.Question)
 	}
 }
+
+// An agent that hands a public question over says so in the answer.
+func TestCollectTellsAQuestionHandedOver(t *testing.T) {
+	got, err := collect(strings.NewReader(sse(
+		`{"type":"tool-input-start","toolCallId":"c1","toolName":"answer_privately"}`,
+		`{"type":"tool-output-available","toolCallId":"c1","output":{}}`, `{"type":"finish"}`, "[DONE]")), Watch{})
+	if err != nil || !got.Private {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}

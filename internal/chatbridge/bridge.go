@@ -40,14 +40,19 @@ const ViaAppProxyHeader = "X-Javo-App-Proxy"
 
 // The bridge's routes. The gateway calls them; see internal/gateway/chat.
 const (
-	RouteList     = "GET /v1/conversations"
-	RouteGet      = "GET /v1/conversations/{id}"
-	RouteSend     = "POST /v1/conversations/{id}/messages"
-	RouteStream   = "GET /v1/conversations/{id}/stream"
-	RouteStop     = "POST /v1/conversations/{id}/stop"
-	RouteDelete   = "DELETE /v1/conversations/{id}"
-	RouteReplying = "GET /v1/replying"
-	RouteHealth   = "GET /healthz"
+	RouteList = "GET /v1/conversations"
+	RouteGet  = "GET /v1/conversations/{id}"
+	RouteSend = "POST /v1/conversations/{id}/messages"
+	// RouteSendPublic starts a conversation whose answer others read, with a
+	// pi that has no access of the person's (Command.Public). It takes one
+	// message, in a conversation that is not there yet. A route of its own:
+	// an older bridge refuses it, and never answers with all their access.
+	RouteSendPublic = "POST /v1/public/{id}/messages"
+	RouteStream     = "GET /v1/conversations/{id}/stream"
+	RouteStop       = "POST /v1/conversations/{id}/stop"
+	RouteDelete     = "DELETE /v1/conversations/{id}"
+	RouteReplying   = "GET /v1/replying"
+	RouteHealth     = "GET /healthz"
 	// RouteExtract reads the text of an upload and saves it beside it.
 	RouteExtract  = "POST /v1/extract"
 	StreamHeader  = "X-Vercel-Ai-Ui-Message-Stream"
@@ -150,6 +155,9 @@ type Replying struct {
 type Config struct {
 	// Start starts pi for a conversation (Command.Start).
 	Start Starter
+	// StartPublic starts pi for a public conversation (Command.Public); nil
+	// refuses them.
+	StartPublic Starter
 	// Sessions is the folder pi keeps the bridge's conversations in.
 	Sessions string
 	// Home is the home folder a message's images are read from. Empty
@@ -194,6 +202,8 @@ type conv struct {
 	// refs counts the requests using pi, from acquire to release. A pi in
 	// use is never stopped for being idle or to make room.
 	refs int
+	// public is a pi that has no access of the person's (Command.Public).
+	public bool
 	// run is the reply streaming now, nil when there is none: one at a
 	// time.
 	run  *run
@@ -316,6 +326,7 @@ func New(cfg Config) *Bridge {
 
 var (
 	errNotFound = errors.New("no such conversation")
+	errExists   = errors.New("the conversation has begun")
 	errTooMany  = errors.New("too many conversations at once")
 )
 
@@ -324,6 +335,16 @@ var (
 // refuses a conversation pi has not saved. A pi of id that is still being
 // stopped is waited for first.
 func (b *Bridge) acquire(ctx context.Context, id string, create bool) (*conv, error) {
+	if create {
+		return b.acquireNew(ctx, id, b.cfg.Start, false)
+	}
+	return b.acquireNew(ctx, id, nil, false)
+}
+
+// acquireNew is acquire with the starter of a conversation that is not
+// saved, nil to refuse it; fresh is for a public one, and refuses one that
+// has begun (errExists).
+func (b *Bridge) acquireNew(ctx context.Context, id string, create Starter, fresh bool) (*conv, error) {
 	b.mu.Lock()
 	for {
 		gone, ok := b.closing[id]
@@ -339,6 +360,10 @@ func (b *Bridge) acquire(ctx context.Context, id string, create bool) (*conv, er
 		b.mu.Lock()
 	}
 	defer b.mu.Unlock()
+	_, saved := sessionFile(b.cfg.Sessions, id)
+	if _, open := b.convs[id]; fresh && (saved || open) {
+		return nil, errExists
+	}
 	if c, ok := b.convs[id]; ok {
 		if c.pi.running() {
 			c.refs++
@@ -347,17 +372,21 @@ func (b *Bridge) acquire(ctx context.Context, id string, create bool) (*conv, er
 		}
 		delete(b.convs, id)
 	}
-	if _, saved := sessionFile(b.cfg.Sessions, id); !saved && !create {
-		return nil, errNotFound
+	start := b.cfg.Start
+	if !saved {
+		if create == nil {
+			return nil, errNotFound
+		}
+		start = create
 	}
 	if len(b.convs) >= b.cfg.Max && !b.evictLocked() {
 		return nil, errTooMany
 	}
-	p, err := startPi(ctx, b.cfg.Start, id)
+	p, err := startPi(ctx, start, id)
 	if err != nil {
 		return nil, err
 	}
-	c := &conv{pi: p, refs: 1, used: b.cfg.Now()}
+	c := &conv{pi: p, refs: 1, public: fresh, used: b.cfg.Now()}
 	b.convs[id] = c
 	return c, nil
 }
@@ -439,7 +468,8 @@ func (b *Bridge) Handler() http.Handler {
 	mux.HandleFunc(RouteHealth, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc(RouteList, b.list)
 	mux.HandleFunc(RouteGet, b.get)
-	mux.HandleFunc(RouteSend, b.send)
+	mux.HandleFunc(RouteSend, func(w http.ResponseWriter, r *http.Request) { b.send(w, r, false) })
+	mux.HandleFunc(RouteSendPublic, func(w http.ResponseWriter, r *http.Request) { b.send(w, r, true) })
 	mux.HandleFunc(RouteStream, b.stream)
 	mux.HandleFunc(RouteStop, b.stop)
 	mux.HandleFunc(RouteDelete, b.remove)
@@ -527,14 +557,16 @@ func (b *Bridge) list(w http.ResponseWriter, _ *http.Request) {
 
 // acquireOrFail holds the conversation of the request, or answers why it
 // cannot. The caller releases what it returns.
-func (b *Bridge) acquireOrFail(w http.ResponseWriter, r *http.Request, create bool) (string, *conv, bool) {
+func (b *Bridge) acquireOrFail(w http.ResponseWriter, r *http.Request, create Starter, fresh bool) (string, *conv, bool) {
 	id := r.PathValue("id")
 	if !ValidID(id) {
 		writeError(w, http.StatusNotFound, CodeNotFound, "There is no such conversation.")
 		return "", nil, false
 	}
-	c, err := b.acquire(r.Context(), id, create)
+	c, err := b.acquireNew(r.Context(), id, create, fresh)
 	switch {
+	case errors.Is(err, errExists):
+		writeError(w, http.StatusConflict, CodeBusy, "This conversation has begun already.")
 	case errors.Is(err, errNotFound):
 		writeError(w, http.StatusNotFound, CodeNotFound, "There is no such conversation.")
 	case errors.Is(err, errTooMany):
@@ -549,7 +581,7 @@ func (b *Bridge) acquireOrFail(w http.ResponseWriter, r *http.Request, create bo
 }
 
 func (b *Bridge) get(w http.ResponseWriter, r *http.Request) {
-	id, c, ok := b.acquireOrFail(w, r, false)
+	id, c, ok := b.acquireOrFail(w, r, nil, false)
 	if !ok {
 		return
 	}
@@ -863,7 +895,7 @@ func (b *Bridge) stop(w http.ResponseWriter, r *http.Request) {
 // four bytes each, JSON escaping aside.
 const maxBody = 6 * MaxMessage
 
-func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
+func (b *Bridge) send(w http.ResponseWriter, r *http.Request, public bool) {
 	// A page can post text/plain without asking first; only JSON is taken.
 	if ct, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";"); strings.TrimSpace(ct) != "application/json" {
 		writeError(w, http.StatusUnsupportedMediaType, CodeBadRequest, "The body must be JSON with the message's text.")
@@ -891,12 +923,20 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, CodeBadRequest, "connectorsOff must be connectors' slugs, at most 100.")
 		return
 	}
+	if public && (b.cfg.StartPublic == nil || len(body.Images) > 0 || body.Model != "" || strings.HasPrefix(strings.TrimSpace(body.Text), "/")) {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "A public conversation takes one message of text.")
+		return
+	}
 	images, err := readImages(b.cfg.Home, body.Images)
 	if ie := (*imageError)(nil); errors.As(err, &ie) {
 		writeError(w, ie.status, ie.code, ie.msg)
 		return
 	}
-	id, c, ok := b.acquireOrFail(w, r, true)
+	start := b.cfg.Start
+	if public {
+		start = b.cfg.StartPublic
+	}
+	id, c, ok := b.acquireOrFail(w, r, start, public)
 	if !ok {
 		return
 	}

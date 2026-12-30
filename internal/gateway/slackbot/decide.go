@@ -308,7 +308,12 @@ func (h *Handler) Interactions(w http.ResponseWriter, r *http.Request) {
 	question := a.ActionID == SendAction || strings.HasPrefix(a.ActionID, PickAction)
 	workflow := a.ActionID == WorkflowSend || strings.HasPrefix(a.ActionID, WorkflowPick)
 	id, _, _ := strings.Cut(a.Value, ".")
+	toChannel := a.ActionID == ShareAction
 	switch {
+	case toChannel:
+		if !sharePattern.MatchString(id) {
+			return
+		}
 	case workflow:
 		if h.c.Questions == nil || !planIDPattern.MatchString(id) {
 			return
@@ -344,6 +349,10 @@ func (h *Handler) Interactions(w http.ResponseWriter, r *http.Request) {
 		if !hmac.Equal([]byte(a.Value), []byte(stamp(keys.signing, a.ActionID, m.Channel, id))) {
 			slog.Warn("slack.button_refused", "channel", m.Channel, "reason", "stamp")
 			h.reply(ctx, m, "That button does not work any more. "+link(strings.TrimRight(h.c.PublicURL, "/")+"/activity", "See what waits on you"))
+			return
+		}
+		if toChannel {
+			h.shareAnswer(ctx, m, in.User.ID, id, in.Message.TS)
 			return
 		}
 		if workflow {

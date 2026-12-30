@@ -76,7 +76,7 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 		h.update(ctx, m, m.at.Note, first)
 	}
 	stop := h.follow(m, m.at.Note, doing)
-	answer, err := h.answer(ctx, pctx, m, id, chat.Watch{
+	answer, err := h.answer(ctx, pctx, m, id, func() chat.Question { return h.question(ctx, pctx, m, id) }, chat.Watch{
 		Plan: func(plan string) {
 			if m.at.has(plan) {
 				return
@@ -111,11 +111,13 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	}
 	rctx, cancel := context.WithTimeout(ctx, replyTimeout)
 	defer cancel()
-	say := func(what message, instead string) {
+	say := func(what message, instead string) bool {
 		if h.post(rctx, m, what) == "" {
 			h.update(ctx, m, m.at.Note, message{text: instead})
 			m.at.Note = ""
+			return false
 		}
+		return true
 	}
 	failed := func(why string) {
 		text := strings.Join(append([]string{escape(why) + " " + chatLink}, notes...), "\n\n")
@@ -150,8 +152,11 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	if text == "" {
 		text = "(No text in the answer.)"
 	}
-	say(answerMessage(text, notes, []string{chatLink}),
+	said := say(answerMessage(text, notes, []string{chatLink}),
 		strings.Join(append([]string{"I have an answer but could not post it here. " + chatLink}, notes...), "\n\n"))
+	if said && err == nil && m.from.channel != "" && answer.Text != "" {
+		h.offer(rctx, m)
+	}
 	return true
 }
 

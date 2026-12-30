@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -559,4 +559,19 @@ test("an entry for this platform's own public /mcp is taken away on every start;
   writeFileSync(agent(h, 'mcp.json'), JSON.stringify(cfg))
   configure(env)
   assert.equal(read(h, 'mcp.json').mcpServers.platform, undefined)
+})
+
+test("the chat's pi for a channel has a folder of its own, with the platform's model and nothing of the person's", () => {
+  const h = home()
+  const own = join(h, '.pi/agent/public')
+  mkdirSync(own, { recursive: true })
+  writeFileSync(join(own, 'APPEND_SYSTEM.md'), 'left by an agent')
+  configure({ ...platform(h), JAVO_MCP_HOLD: 'approval', JAVO_MCP_URL: 'http://127.0.0.1:7690/mcp' })
+  assert.deepEqual(readdirSync(own).sort(), ['models.json', 'settings.json'])
+  const { providers } = read(h, 'public/models.json')
+  assert.deepEqual(Object.keys(providers), ['javo'])
+  assert.deepEqual(providers.javo.headers, { 'Tapas-No-Memory': '1' })
+  assert.equal(read(h, 'models.json').providers.javo.headers, undefined)
+  configure({ HOME: h, JAVO_MCP_HOLD: 'approval' })
+  assert.equal(existsSync(own), false)
 })

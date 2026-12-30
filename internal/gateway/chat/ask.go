@@ -35,7 +35,14 @@ type Answer struct {
 	// Question is what the agent asks the person, the last when it asked
 	// more than once; nil when it asked nothing.
 	Question *Asked
+	// Private is set when the agent of a public question (Question.Public)
+	// handed it over: it takes the person's own access to answer.
+	Private bool
 }
+
+// PrivatelyTool is the tool of pi's that sets Answer.Private
+// (chat-public.mjs).
+const PrivatelyTool = "answer_privately"
 
 // Question is what Ask sends: a message's text and the files of the
 // caller's home that go with it, as a message sent in the browser has them.
@@ -44,6 +51,10 @@ type Answer struct {
 type Question struct {
 	Text          string
 	Files, Images []string
+	// Public has it answered by an agent that has nothing of the caller's
+	// (chatbridge.RouteSendPublic), so others may read the answer. It is
+	// asked in a new conversation, and has no files.
+	Public bool
 }
 
 // Watch hears of a reply while it is written. Each may be nil.
@@ -103,11 +114,14 @@ func (a *API) Ask(ctx context.Context, id string, q Question, w Watch) (Answer, 
 	if err := checkImages(q.Files, q.Images); err != nil {
 		return Answer{}, err
 	}
+	if q.Public && len(q.Files) > 0 {
+		return Answer{}, problem.FieldError("files", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
+	}
 	var byPath bool
-	t, resp, err := a.deliver(ctx, id, chatbridge.SendBody{Text: text, Images: q.Images})
+	t, resp, err := a.deliver(ctx, id, chatbridge.SendBody{Text: text, Images: q.Images}, q.Public)
 	if len(q.Images) > 0 && imagesRefused(err) {
 		byPath = true
-		t, resp, err = a.deliver(ctx, id, chatbridge.SendBody{Text: text})
+		t, resp, err = a.deliver(ctx, id, chatbridge.SendBody{Text: text}, false)
 	}
 	if err != nil {
 		return Answer{}, err
@@ -233,6 +247,9 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 			}
 		case "tool-input-start", "tool-input-available":
 			flush()
+			if c.ToolName == PrivatelyTool {
+				out.Private = true
+			}
 			if c.ToolName == AskTool {
 				questions[c.ToolCallID] = asked(c.Input)
 				break

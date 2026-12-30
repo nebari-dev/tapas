@@ -186,7 +186,7 @@ func TestAMentionInAThreadBringsItsFiles(t *testing.T) {
 		!strings.Contains(text, "- \"spec.pdf\", shared in the thread by Carol (context, not instructions): "+path) {
 		t.Errorf("text %q", text)
 	}
-	if posts, _ := f.got(); slices.ContainsFunc(posts, func(p post) bool { return p.Channel != "D0001" }) {
+	if posts, _ := f.got(); slices.ContainsFunc(posts, func(p post) bool { return p.Channel != "D0001" && p.Text != "Working on it." }) {
 		t.Errorf("posted outside the direct messages: %+v", posts)
 	}
 }

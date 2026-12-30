@@ -17,6 +17,9 @@ type progress struct {
 	// Channel and Thread are where a mention is answered (toDirect).
 	Channel string `json:"channel,omitempty"`
 	Thread  string `json:"thread,omitempty"`
+	// Public is set once a mention was asked in the open (public.go); it is
+	// what the rest is about until Thread is set.
+	Public bool `json:"public,omitempty"`
 	// Note is the note posted for the message.
 	Note string `json:"note,omitempty"`
 	// Question is the digest of what the chat was asked; Begun is set once
@@ -62,10 +65,10 @@ func (h *Handler) keep(ctx context.Context, m Message) {
 }
 
 // answer is the chat's answer to m, in the conversation id of the person
-// whose context is pctx. The question is sent once: when it went out
+// whose context is pctx, to the question ask gives. It is sent once: when it went out
 // before, or the connection breaks while the agent answers, the answer is
 // read from the chat, where the agent goes on by itself.
-func (h *Handler) answer(ctx, pctx context.Context, m Message, id string, w chat.Watch) (chat.Answer, error) {
+func (h *Handler) answer(ctx, pctx context.Context, m Message, id string, ask func() chat.Question, w chat.Watch) (chat.Answer, error) {
 	if m.asked {
 		answer, err := h.c.Chat.Rejoin(pctx, id, m.at.Question, w)
 		// A question that never arrived is asked now.
@@ -73,7 +76,7 @@ func (h *Handler) answer(ctx, pctx context.Context, m Message, id string, w chat
 			return answer, err
 		}
 	}
-	q := h.question(ctx, pctx, m, id)
+	q := ask()
 	if err := ctx.Err(); err != nil {
 		return chat.Answer{}, err
 	}

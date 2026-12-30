@@ -89,18 +89,27 @@ func (h *Handler) toDirect(ctx context.Context, m Message, user string) (Message
 // from it, and whatever it does is still bounded by the person's rights
 // and their approval of changes.
 func (h *Handler) withThread(ctx context.Context, m Message) (string, []found) {
-	if m.from.thread == "" {
-		return m.Text, nil
-	}
-	keys, err := h.keys.load()
-	if err != nil {
-		return m.Text, nil
-	}
-	msgs, whole, err := h.api.thread(ctx, keys.token, m.from.channel, m.from.thread)
+	text, files, err := h.threaded(ctx, m)
 	if err != nil {
 		slog.Warn("slack.thread_unread", "channel", m.from.channel, "err", err)
 		h.reply(ctx, m, "I could not read that thread, so I am answering from your message alone. The Slack app may need to be invited to the channel or allowed to read it.")
-		return m.Text, nil
+	}
+	return text, files
+}
+
+// threaded is withThread, with why the thread could not be read; its text
+// is then m's own.
+func (h *Handler) threaded(ctx context.Context, m Message) (string, []found, error) {
+	if m.from.thread == "" {
+		return m.Text, nil, nil
+	}
+	keys, err := h.keys.load()
+	if err != nil {
+		return m.Text, nil, nil
+	}
+	msgs, whole, err := h.api.thread(ctx, keys.token, m.from.channel, m.from.thread)
+	if err != nil {
+		return m.Text, nil, err
 	}
 	names := map[string]string{}
 	name := func(id string) string {
@@ -144,7 +153,7 @@ func (h *Handler) withThread(ctx context.Context, m Message) (string, []found) {
 		files = append(shared, files...)
 	}
 	if len(lines) == 0 {
-		return m.Text, nil
+		return m.Text, nil, nil
 	}
 	if !whole {
 		lines = append(lines, "(earlier messages left out)")
@@ -154,7 +163,7 @@ func (h *Handler) withThread(ctx context.Context, m Message) (string, []found) {
 	for i := len(lines) - 1; i >= 0; i-- {
 		b.WriteString("\n> " + strings.ReplaceAll(lines[i], "\n", "\n> "))
 	}
-	return b.String(), files
+	return b.String(), files, nil
 }
 
 // oneLine drops the characters that would break a line: a file's name is
