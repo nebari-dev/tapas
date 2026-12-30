@@ -1,4 +1,4 @@
-// Package dbcmd is `javo db`: migrate, back up and restore the database.
+// Package dbcmd is `javo db`: migrate, back up, restore and copy the database.
 package dbcmd
 
 import (
@@ -14,7 +14,7 @@ import (
 // New is `javo db`: the database commands. openStore nil means open the
 // database the flags name.
 func New(openStore dbflag.Opener) *cobra.Command {
-	db := &cobra.Command{Use: "db", Short: "Migrate, back up and restore the database"}
+	db := &cobra.Command{Use: "db", Short: "Migrate, back up, restore and copy the database"}
 	var flags dbflag.Flags
 	flags.Register(db.PersistentFlags())
 	if openStore == nil {
@@ -85,5 +85,38 @@ func New(openStore dbflag.Opener) *cobra.Command {
 			return nil
 		},
 	})
+	var dryRun bool
+	copyCmd := &cobra.Command{
+		Use:   "copy <sqlite file>",
+		Short: "Copy a SQLite database into an empty Postgres one",
+		Long: "Copies every row of the SQLite database <sqlite file> into the Postgres database the flags name, which must have " +
+			"no rows, and checks that every table arrived whole. It makes the schema first. Scale the server to 0 before: it refuses " +
+			"while any process has the SQLite database open. On any error, and with --dry-run, no row stays in Postgres; a dry run " +
+			"also takes a database in use, or a backup. Keep the same secrets key: what is sealed is copied as it is. See the " +
+			"Configuration page of the admin guide.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if flags.Engine != store.EnginePostgres {
+				return errors.New("copy is into Postgres: pass --database-engine postgres and --database-dsn-file")
+			}
+			s, err := openStore(cmd.Context())
+			if err != nil {
+				return err
+			}
+			defer s.Close()
+			done, err := s.CopySQLite(cmd.Context(), args[0], dryRun)
+			if err != nil {
+				return err
+			}
+			what := "copied"
+			if dryRun {
+				what = "dry run, nothing kept: would copy"
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "%s %d rows in %d tables, each table checked\n", what, done.Rows, done.Tables)
+			return nil
+		},
+	}
+	copyCmd.Flags().BoolVar(&dryRun, "dry-run", false, "copy and check, then undo it")
+	db.AddCommand(copyCmd)
 	return db
 }

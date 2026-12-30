@@ -64,7 +64,16 @@ gateway:
 - `helm uninstall` and Argo CD keep the Cluster and its data. To delete them: `kubectl -n javo-system delete cluster.postgresql.cnpg.io javo-db`.
 - A NetworkPolicy of your own in the release namespace must let the operator reach the database pods on ports 8000 and 5432, and those pods reach each other.
 
-Turning this on for an install that uses SQLite starts with an empty database: nothing is copied.
+Turning this on for an install that uses SQLite starts with an empty database. To bring its data, run `javo db copy` from Tapas's image, at the version the install runs, before the first start on Postgres:
+
+```sh
+javo db copy /data/javo.db --database-engine postgres --database-dsn-file /etc/javo/db/dsn --dry-run
+javo db copy /data/javo.db --database-engine postgres --database-dsn-file /etc/javo/db/dsn
+```
+
+`scripts/install/sqlite-to-postgres.sh` in the Tapas repository does the whole move in three commands: `prepare` makes the database beside the running install, `rehearse` is the dry run on the live data, and `move` stops Tapas, copies and starts it on Postgres, or on SQLite again when the copy fails.
+
+The command makes the schema, copies every row in one transaction and checks each table. The dry run undoes the copy, and also takes a database in use or a backup (one from an older version needs `javo db upgrade` first). The copy itself refuses a SQLite database that anything has open, so scale Tapas to 0 before it, and a Postgres database that has rows. The secrets key must stay the same. The SQLite volume is not changed by the move: keep it until you trust the new database.
 
 ## Security defaults to keep
 

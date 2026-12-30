@@ -25,6 +25,9 @@ import (
 // this or another process, has the database open.
 var ErrDatabaseInUse = errors.New("store: the database is open by another process; scale the server to 0 and run the restore again")
 
+// Copied is what CopySQLite copied.
+type Copied struct{ Tables, Rows int }
+
 // backuper takes a backup of the database into a new file. It is chosen once
 // in Open for the engine (like notifier).
 type backuper func(ctx context.Context, file string) error
