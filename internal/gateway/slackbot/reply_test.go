@@ -483,6 +483,26 @@ func TestASlowDatabaseIsNotWaitedFor(t *testing.T) {
 	}
 }
 
+// Messages go on arriving while a gateway that stops waits for its work: a
+// WaitGroup that is waited for meanwhile ends the process.
+func TestMessagesThatArriveWhileItWaitsForItsWork(t *testing.T) {
+	t.Parallel()
+	f := inChannel(t)
+	until := time.Now().Add(time.Second)
+	var senders sync.WaitGroup
+	for i := range 2 {
+		senders.Go(func() {
+			for n := 0; time.Now().Before(until); n++ {
+				f.deliver(spoken(fmt.Sprintf("Ev%d%06d", i, n), "U0009", "lunch?", nil), map[string]string{"wait": "no"})
+			}
+		})
+	}
+	for time.Now().Before(until) {
+		f.h.Wait()
+	}
+	senders.Wait()
+}
+
 // locked keeps every other writer of s waiting until the func it returns is
 // called.
 func locked(t *testing.T, s *store.Store) func() {

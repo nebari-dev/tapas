@@ -51,7 +51,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -169,7 +168,7 @@ type Handler struct {
 	c       Config
 	api     *client
 	keys    *secretFiles
-	wg      sync.WaitGroup
+	wg      work
 	line    line
 	replies replies
 	// limited is when it was last logged that Slack holds events back.
