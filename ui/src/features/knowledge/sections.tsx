@@ -2,6 +2,7 @@ import type { Place } from '../settings/sections'
 import { useFrames } from '../../lib/queries'
 import { Frames } from './Frames'
 import { Memories } from './Memories'
+import { Skills } from './Skills'
 
 /**
  * Knowledge: what the chat and a person's agents know, one tab each. Memories
@@ -11,6 +12,7 @@ import { Memories } from './Memories'
 export const KNOWLEDGE: Place[] = [
   { slug: 'memories', label: 'Memories', icon: 'memories', element: <Memories />, keywords: ['remember', 'memory', 'agent'] },
   { slug: 'frames', label: 'Frames', icon: 'frames', element: <Frames />, keywords: ['context', 'organization', 'terminology', 'style'] },
+  { slug: 'skills', label: 'Skills', icon: 'skills', element: <Skills />, keywords: ['skill', 'SKILL.md', 'instructions', 'agent'] },
 ]
 
 /**

@@ -26,6 +26,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -75,6 +76,9 @@ const (
 	// CodeNoConnectors: pi cannot turn connectors off: it runs without the
 	// extension that does (ConnectorsCommand).
 	CodeNoConnectors = "no-connectors"
+	// CodeNoSkills: pi cannot turn skills off: it runs without the
+	// extension that does (SkillsCommand).
+	CodeNoSkills = "no-skills"
 	// CodeNoImages: a message sent images, and the conversation's model
 	// takes text only.
 	CodeNoImages = "no-images"
@@ -97,6 +101,18 @@ const ConnectorsCommand = "javo-connectors-off"
 
 // MaxConnectorsOff is the most connectors a message may turn off.
 const MaxConnectorsOff = 100
+
+// SkillsCommand is the pi command that names the skills turned off for a
+// conversation: a JSON array of each skill's folder as a path in the home;
+// [] turns every one on. pod/files/agents/chat-skills.mjs registers it.
+const SkillsCommand = "tapas-skills-off"
+
+// MaxSkillsOff is the most skills a message may turn off, and maxSkillPath
+// the longest path of one, in bytes.
+const (
+	MaxSkillsOff = 200
+	maxSkillPath = 1024
+)
 
 // PiProvider is the provider, in pi's models.json, of the models the admin
 // allows (pod/files/agents/pi-setup.mjs writes it). A message's model is
@@ -126,8 +142,12 @@ type SendBody struct {
 	Text          string   `json:"text"`
 	Model         string   `json:"model,omitempty"`
 	ConnectorsOff []string `json:"connectorsOff,omitempty"`
-	Images        []string `json:"images,omitempty"`
-	RequestCap    int64    `json:"requestCap,omitempty"`
+	// SkillsOff are the skills pi does not use while it answers this
+	// message, each its folder's path in the home: every message says its
+	// own, and one with none has them all on.
+	SkillsOff  []string `json:"skillsOff,omitempty"`
+	Images     []string `json:"images,omitempty"`
+	RequestCap int64    `json:"requestCap,omitempty"`
 }
 
 // ConversationList is the answer of RouteList.
@@ -216,6 +236,8 @@ type conv struct {
 	// last given them; "" for none, as a pi just started has it. Only the
 	// request that holds run reads and writes it.
 	off string
+	// skillsOff is the same for SkillsCommand: skillList's form.
+	skillsOff string
 }
 
 // run is one reply: the stream's chunks, kept until it ends so that a
@@ -679,8 +701,6 @@ func (b *Bridge) useModel(ctx context.Context, c *conv, model string) error {
 	return nil
 }
 
-var errNoConnectors = errors.New("pi cannot turn connectors off")
-
 // slugPattern is a connector's slug (connectors.ValidSlug).
 var slugPattern = regexp.MustCompile(`^[a-z][a-z0-9]{1,30}$`)
 
@@ -700,34 +720,88 @@ func offList(off []string) (string, bool) {
 	return strings.Join(slices.Compact(list), " "), true
 }
 
+// skillList is the folders of off as SkillsCommand takes them: a JSON
+// array, sorted, each once; "" for none. False when one is not a clean path
+// inside the home or there are too many.
+func skillList(off []string) (string, bool) {
+	if len(off) > MaxSkillsOff {
+		return "", false
+	}
+	for _, p := range off {
+		if p == "" || len(p) > maxSkillPath || !utf8.ValidString(p) || path.IsAbs(p) || path.Clean(p) != p || p == ".." || strings.HasPrefix(p, "../") {
+			return "", false
+		}
+	}
+	if len(off) == 0 {
+		return "", true
+	}
+	list := slices.Clone(off)
+	slices.Sort(list)
+	b, err := json.Marshal(slices.Compact(list))
+	return string(b), err == nil
+}
+
 // useConnectors turns off, in conversation c's pi, the connectors of list
-// (offList) and no other, when they are not already. The list is the pi
-// process's, not the session's: a pi started again has none off. The
-// command is an extension's, sent as a prompt (pi 1.4.0,
-// docs/rpc-commands.md, prompt), so it is sent only to a pi that lists it:
-// any other would take it as a message. errNoConnectors when pi does not.
+// (offList) and no other, when they are not already; errNoCommand when pi
+// cannot (useList).
 func (b *Bridge) useConnectors(ctx context.Context, c *conv, list string) error {
 	if c.off == list {
 		return nil
 	}
+	if err := b.useList(ctx, c, ConnectorsCommand, strings.TrimSpace("/"+ConnectorsCommand+" "+list)); err != nil {
+		return err
+	}
+	c.off = list
+	return nil
+}
+
+// useSkills turns off, in conversation c's pi, the skills of list
+// (skillList) and no other, when they are not already; errNoCommand when
+// pi cannot (useList).
+func (b *Bridge) useSkills(ctx context.Context, c *conv, list string) error {
+	if c.skillsOff == list {
+		return nil
+	}
+	arg := list
+	if arg == "" {
+		arg = "[]"
+	}
+	if err := b.useList(ctx, c, SkillsCommand, "/"+SkillsCommand+" "+arg); err != nil {
+		return err
+	}
+	c.skillsOff = list
+	return nil
+}
+
+// errNoCommand is useList's error when pi does not have the command or did
+// not handle it.
+var errNoCommand = errors.New("pi did not take the command")
+
+// useList sends conversation c's pi message, the extension command command
+// with its list. The list is the pi process's, not the session's: a pi
+// started again has none, and the caller tracks that. The command is an
+// extension's, sent as a prompt (pi 1.4.0, docs/rpc-commands.md, prompt), so
+// it is sent only to a pi that lists it: any other would take it as a
+// message. errNoCommand when pi does not list it or did not handle it.
+func (b *Bridge) useList(ctx context.Context, c *conv, command, message string) error {
 	ctx, cancel := context.WithTimeout(ctx, b.cfg.Wait)
 	defer cancel()
 	resp, err := c.pi.request(ctx, map[string]any{"type": "get_commands"})
 	if err != nil {
 		return err
 	}
-	type command struct {
+	type cmd struct {
 		Name   string `json:"name"`
 		Source string `json:"source"`
 	}
 	var cmds struct {
-		Commands []command `json:"commands"`
+		Commands []cmd `json:"commands"`
 	}
-	has := func(c command) bool { return c.Name == ConnectorsCommand && c.Source == "extension" }
+	has := func(c cmd) bool { return c.Name == command && c.Source == "extension" }
 	if !resp.Success || json.Unmarshal(resp.Data, &cmds) != nil || !slices.ContainsFunc(cmds.Commands, has) {
-		return errNoConnectors
+		return errNoCommand
 	}
-	resp, err = c.pi.request(ctx, map[string]any{"type": "prompt", "message": strings.TrimSpace("/" + ConnectorsCommand + " " + list)})
+	resp, err = c.pi.request(ctx, map[string]any{"type": "prompt", "message": message})
 	if err != nil {
 		return err
 	}
@@ -735,9 +809,8 @@ func (b *Bridge) useConnectors(ctx context.Context, c *conv, list string) error 
 		Disposition string `json:"disposition"`
 	}
 	if !resp.Success || json.Unmarshal(resp.Data, &data) != nil || data.Disposition != "handled" {
-		return errNoConnectors
+		return errNoCommand
 	}
-	c.off = list
 	return nil
 }
 
@@ -911,7 +984,7 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request, public bool) {
 		return
 	}
 	if Reserved(body.Text) {
-		writeError(w, http.StatusBadRequest, CodeBadRequest, "Commands that start with /"+ReservedPrefix+" are the platform's own.")
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "Commands that start with /javo- or /tapas- are the platform's own.")
 		return
 	}
 	if _, isName, ok := Title(body.Text); isName && !ok {
@@ -921,6 +994,11 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request, public bool) {
 	off, ok := offList(body.ConnectorsOff)
 	if !ok {
 		writeError(w, http.StatusBadRequest, CodeBadRequest, "connectorsOff must be connectors' slugs, at most 100.")
+		return
+	}
+	skillsOff, ok := skillList(body.SkillsOff)
+	if !ok {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "skillsOff must be folders inside the home, at most 200.")
 		return
 	}
 	if public && (b.cfg.StartPublic == nil || len(body.Images) > 0 || body.Model != "" || strings.HasPrefix(strings.TrimSpace(body.Text), "/")) {
@@ -991,11 +1069,19 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request, public bool) {
 	}
 
 	switch err := b.useConnectors(r.Context(), c, off); {
-	case errors.Is(err, errNoConnectors):
+	case errors.Is(err, errNoCommand):
 		writeError(w, http.StatusConflict, CodeNoConnectors, "This chat app cannot turn connectors off. Restart the chat app, then try again.")
 		return
 	case err != nil:
 		writeError(w, http.StatusBadGateway, CodePiFailed, "The chat did not turn the connectors off.")
+		return
+	}
+	switch err := b.useSkills(r.Context(), c, skillsOff); {
+	case errors.Is(err, errNoCommand):
+		writeError(w, http.StatusConflict, CodeNoSkills, "This chat app cannot turn skills off. Restart the chat app, then try again.")
+		return
+	case err != nil:
+		writeError(w, http.StatusBadGateway, CodePiFailed, "The chat did not turn the skills off.")
 		return
 	}
 

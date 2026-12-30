@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -19,10 +20,16 @@ import (
 // skills and extension commands.
 const RouteCommands = "GET /v1/commands"
 
-// ReservedPrefix starts the names of the commands the bridge sends pi
-// itself (ConnectorsCommand, RecordCommand). They are never listed, and a
-// message that names one is refused.
-const ReservedPrefix = "javo-"
+// ReservedPrefixes start the names of the commands the bridge sends pi
+// itself (ConnectorsCommand, RecordCommand, SkillsCommand). They are never
+// listed, and a message that names one is refused.
+var ReservedPrefixes = []string{"javo-", "tapas-"}
+
+// IsReserved reports whether name, a command's name, is kept for the
+// bridge (ReservedPrefixes).
+func IsReserved(name string) bool {
+	return slices.ContainsFunc(ReservedPrefixes, func(p string) bool { return strings.HasPrefix(name, p) })
+}
 
 // RecordCommand is the pi command that keeps a command typed in the chat
 // in the saved conversation, as a custom entry of type RecordEntry, so the
@@ -63,6 +70,9 @@ type SlashCommand struct {
 	Description string `json:"description,omitempty"`
 	// Source is "prompt" (a prompt template), "skill" or "extension".
 	Source string `json:"source"`
+	// Path is a skill's folder as a path in the home, empty for a skill
+	// outside it and for every other command.
+	Path string `json:"path,omitempty"`
 }
 
 // SlashCommandList is the answer of RouteCommands.
@@ -115,10 +125,10 @@ func CommandName(text string) string {
 }
 
 // Reserved reports whether a message names one of the bridge's own
-// commands (ReservedPrefix).
+// commands (ReservedPrefixes).
 func Reserved(text string) bool {
 	name, _, ok := slashCommand(text)
-	return ok && strings.HasPrefix(name, ReservedPrefix)
+	return ok && IsReserved(name)
 }
 
 // Title is the title a /name message gives, and whether it gives one: its
@@ -137,7 +147,7 @@ func Title(text string) (title string, isName bool, ok bool) {
 // piCommands is pi's get_commands answer, without the bridge's own commands
 // and pi's built-in extensions (sourceInfo.source "builtin": /mcp and
 // /llama, which manage pi itself and need its terminal).
-func piCommands(ctx context.Context, p *pi) ([]SlashCommand, error) {
+func piCommands(ctx context.Context, p *pi, home string) ([]SlashCommand, error) {
 	resp, err := p.request(ctx, map[string]any{"type": "get_commands"})
 	if err != nil {
 		return nil, err
@@ -149,6 +159,7 @@ func piCommands(ctx context.Context, p *pi) ([]SlashCommand, error) {
 			Source      string `json:"source"`
 			SourceInfo  struct {
 				Source string `json:"source"`
+				Path   string `json:"path"`
 			} `json:"sourceInfo"`
 		} `json:"commands"`
 	}
@@ -157,15 +168,32 @@ func piCommands(ctx context.Context, p *pi) ([]SlashCommand, error) {
 	}
 	out := []SlashCommand{}
 	for _, c := range data.Commands {
-		if c.Name == "" || strings.HasPrefix(c.Name, ReservedPrefix) || c.SourceInfo.Source == "builtin" {
+		if c.Name == "" || IsReserved(c.Name) || c.SourceInfo.Source == "builtin" {
 			continue
 		}
 		if !slices.Contains([]string{"prompt", "skill", "extension"}, c.Source) {
 			continue
 		}
-		out = append(out, SlashCommand{Name: c.Name, Description: c.Description, Source: c.Source})
+		sc := SlashCommand{Name: c.Name, Description: c.Description, Source: c.Source}
+		if c.Source == "skill" {
+			sc.Path = homeFolder(home, c.SourceInfo.Path)
+		}
+		out = append(out, sc)
 	}
 	return out, nil
+}
+
+// homeFolder is the folder of file, as a path in home; empty when it is not
+// inside home.
+func homeFolder(home, file string) string {
+	if home == "" || !filepath.IsAbs(file) {
+		return ""
+	}
+	rel, err := filepath.Rel(home, filepath.Dir(file))
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	return filepath.ToSlash(rel)
 }
 
 // has reports whether pi lists the command name, of the bridge's own too,
@@ -230,7 +258,7 @@ func (b *Bridge) commands(w http.ResponseWriter, r *http.Request) {
 		held = c
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), b.cfg.Wait)
-	items, err := piCommands(ctx, held.pi)
+	items, err := piCommands(ctx, held.pi, b.cfg.Home)
 	cancel()
 	b.mu.Lock()
 	held.refs--

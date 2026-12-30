@@ -54,6 +54,14 @@ type Homes interface {
 	// RemoveFolder deletes the folder path and what it holds; a missing one
 	// is not an error.
 	RemoveFolder(ctx context.Context, userID, path string) error
+	// WriteFile writes one file, keeping the mode of a file it writes over;
+	// with exec, its owner may run it afterwards.
+	WriteFile(ctx context.Context, userID, path string, data []byte, exec bool) error
+	// DeleteFile deletes one plain file; a missing one is not an error.
+	DeleteFile(ctx context.Context, userID, path string) error
+	// Executables names the plain files of the folder dir their owner may
+	// run.
+	Executables(ctx context.Context, userID, dir string) ([]string, error)
 	Release(ctx context.Context, userID string) error
 	Touch(userID string)
 }

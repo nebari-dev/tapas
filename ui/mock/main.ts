@@ -2,7 +2,7 @@
 // looked at without a cluster (pnpm mock). Not part of the production build,
 // which starts from ui/index.html.
 import catalogJSON from '../../internal/connectors/catalog/catalog.json?raw'
-import type { ApprovalRequest, CatalogEntry } from '../src/api'
+import type { ApprovalRequest, CatalogEntry, SkillDetail } from '../src/api'
 import { FakeXHR } from '../src/test/xhr'
 import {
   allReady,
@@ -871,6 +871,41 @@ const memories = [
   { id: 'mem-9', text: 'Reviews happen on Thursdays, so finish drafts by Wednesday', createdAt: '2026-11-15T09:00:00Z', updatedAt: '2026-11-15T09:00:00Z' },
 ]
 
+/** The skills the chat's agent finds in the signed-in person's home, as GET /api/skills/detail answers. */
+const mockSkills: (SkillDetail & { files: NonNullable<SkillDetail['files']>; history: NonNullable<SkillDetail['history']> })[] = [
+  {
+    path: '.pi/agent/skills/csv-report',
+    name: 'csv-report',
+    description: 'Turn a CSV file into a short report with a chart. Use when a task names a CSV.',
+    folder: '.pi/agent/skills',
+    off: false,
+    state: 'confirmed',
+    version: 2,
+    text: '---\nname: csv-report\ndescription: Turn a CSV file into a short report with a chart. Use when a task names a CSV.\n---\n\n# CSV report\n\n1. Read the file with `scripts/summary.py <file>`.\n2. Write three sentences on what stands out.\n3. Draw one chart.\n',
+    files: [
+      { path: 'SKILL.md', size: 214 },
+      { path: 'scripts/summary.py', size: 812 },
+    ],
+    history: [
+      { version: 2, kind: 'change', createdAt: '2026-12-20T09:00:00Z', current: true },
+      { version: 1, kind: 'keep', createdAt: '2026-12-01T09:00:00Z', current: false },
+    ],
+  },
+  {
+    path: '.agents/skills/meeting-notes',
+    name: 'meeting-notes',
+    description: 'Write meeting notes as decisions, then actions with an owner each.',
+    folder: '.agents/skills',
+    off: true,
+    state: 'new',
+    text: '---\nname: meeting-notes\ndescription: Write meeting notes as decisions, then actions with an owner each.\n---\n\nList decisions first. Then actions, each with one owner and a date.\n',
+    files: [{ path: 'SKILL.md', size: 170 }],
+    history: [],
+  },
+]
+/** Skills removed in Knowledge, or whose folder went away. */
+const removedSkills: typeof mockSkills = []
+
 /** The organization's Frames the signed-in person may read, as list_frames and get_frame answer. */
 const mockFrames = [
   {
@@ -1113,6 +1148,16 @@ const launchFiles: Record<string, string> = {
 // Pi, inside an app of its own, asks for a secret; Claude Code, with an API
 // token, asks to restart one app and delete another.
 const pendingPlans = [
+  plan({
+    id: 'a0', source: 'mcp:pi', requestedBy: { app: 'chat', appName: 'Chat', appKind: 'chat' }, createdAt: minutesAgo(1),
+    planned: { action: 'skill-change', target: '.pi/agent/skills/csv-report', targetName: 'csv-report', params: { op: 'change', digest: 'sha256:0' }, destructive: false,
+      summary: 'Change the skill csv-report', changes: [
+        { field: 'skill', from: '.pi/agent/skills/csv-report', to: '.pi/agent/skills/csv-report' },
+        { field: 'file:SKILL.md', from: '---\nname: csv-report\ndescription: Turn a CSV file into a short report with a chart.\n---\n\n1. Read the file.\n2. Write three sentences.\n',
+          to: '---\nname: csv-report\ndescription: Turn a CSV file into a short report with a chart.\n---\n\n1. Read the file with scripts/summary.py.\n2. Write three sentences.\n3. Draw one chart.\n' },
+        { field: 'file:scripts/summary.py', from: '', to: 'import sys\nimport polars as pl\n\nprint(pl.read_csv(sys.argv[1]).describe())\n' },
+      ] },
+  }),
   plan({
     id: 'a1', source: 'mcp:pi', requestedBy: { app: 'pi-agent', appName: 'Sales agent', appKind: 'pi' }, createdAt: minutesAgo(2),
     planned: { action: 'attach-secret', target: 'plots', targetName: 'Plot explorer', params: { secret: 'STRIPE_KEY', env: 'STRIPE_API_KEY' }, destructive: false,
@@ -1913,6 +1958,44 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const i = memories.findIndex((m) => `/api/memories/${m.id}` === url.pathname)
       if (i < 0) return reply(404, { status: 404, title: 'No such memory.' })
       memories.splice(i, 1)
+      return reply(204, null)
+    }
+  }
+  // ?skills=none has no skills.
+  if (url.pathname.startsWith('/api/skills')) {
+    const list = params.get('skills') === 'none' ? [] : mockSkills
+    const view = ({ text: _t, files: _f, history: _h, ...s }: (typeof mockSkills)[number]) => s
+    if (key === 'GET /api/skills') return reply(200, { skills: list.map(view), removed: removedSkills.map(view) })
+    if (key === 'GET /api/skills/version') {
+      const s = [...list, ...removedSkills].find((x) => x.path === url.searchParams.get('path'))
+      const v = s?.history.find((h) => h.version === Number(url.searchParams.get('version')))
+      if (!s || !v) return reply(404, { status: 404, title: 'No such version of this skill.' })
+      return reply(200, { ...v, text: s.text, files: s.files })
+    }
+    if (req.method === 'POST' && ['/api/skills/keep', '/api/skills/remove', '/api/skills/restore'].includes(url.pathname)) {
+      const body = (await req.json()) as { path: string; version?: number }
+      const kind = url.pathname.slice('/api/skills/'.length) as 'keep' | 'remove' | 'restore'
+      const at = list.findIndex((x) => x.path === body.path)
+      const gone = removedSkills.findIndex((x) => x.path === body.path)
+      const s = at >= 0 ? list[at] : removedSkills[gone]
+      if (!s) return reply(404, { status: 404, title: 'There is no skill in that folder.' })
+      const version = (s.history[0]?.version ?? 0) + 1
+      s.history = [{ version, kind, createdAt: new Date().toISOString(), current: kind !== 'remove' }, ...s.history.map((h) => ({ ...h, current: false }))]
+      s.version = version
+      s.state = kind === 'remove' ? 'removed' : 'confirmed'
+      if (kind === 'remove') removedSkills.push(...list.splice(at, 1))
+      if (kind === 'restore' && gone >= 0) list.push(...removedSkills.splice(gone, 1))
+      return reply(200, { version })
+    }
+    if (key === 'GET /api/skills/detail') {
+      const s = list.find((x) => x.path === url.searchParams.get('path'))
+      return s ? reply(200, s) : reply(404, { status: 404, title: 'There is no skill in that folder.' })
+    }
+    if (key === 'PUT /api/skills/off') {
+      const body = (await req.json()) as { path: string; off: boolean }
+      const s = list.find((x) => x.path === body.path)
+      if (!s) return reply(404, { status: 404, title: 'There is no skill in that folder.' })
+      s.off = body.off
       return reply(204, null)
     }
   }

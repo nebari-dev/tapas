@@ -211,8 +211,9 @@ type Options struct {
 	JobPlans bool
 	// Workflows is Config.Workflows.
 	Workflows workflows.Options
-	// Homes, when set, serves every home in place of Files.
-	Homes *MemHomes
+	// Homes, when set, serves every home in place of Files: a MemHomes, or
+	// a files.Lister over a folder of this machine.
+	Homes storage.Homes
 	// Ready is Config.Ready: nil leaves the gateway always ready.
 	Ready func(context.Context) error
 	// Idle is the "Stop when idle" policy; the zero value is the chart's

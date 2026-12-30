@@ -449,18 +449,18 @@ const ProposePlanTool = "propose_plan"
 
 // proposePlanTool is ProposePlanTool. It offers the actions of cfg.Actions,
 // actions.JobConnectors (its one parameter is a JSON object the agents'
-// guide teaches), actions.ImportWorkflow, actions.CreateApp and actions.PublishDraft, which have
-// no propose tool of their own. A connector's call is left to the
+// guide teaches), actions.ImportWorkflow, actions.CreateApp, actions.PublishDraft and
+// actions.SkillChange, which have no propose tool of their own. A connector's call is left to the
 // connector's own tool. A nil tool when there is no action.
 func proposePlanTool(cfg Config) tool {
-	ids := make([]string, 0, len(cfg.Actions)+4)
+	ids := make([]string, 0, len(cfg.Actions)+5)
 	for _, a := range cfg.Actions {
 		ids = append(ids, a.ID)
 	}
 	if len(ids) == 0 {
 		return tool{}
 	}
-	ids = append(ids, actions.JobConnectors, actions.ImportWorkflow, actions.CreateApp, actions.PublishDraft)
+	ids = append(ids, actions.JobConnectors, actions.ImportWorkflow, actions.CreateApp, actions.PublishDraft, actions.SkillChange)
 	t := &sdk.Tool{
 		Name: ProposePlanTool,
 		Description: "Propose a change to the person's apps or jobs, as POST /api/plans takes it: action, target and params. " +
@@ -472,7 +472,12 @@ func proposePlanTool(cfg Config) tool {
 			"The files may hold as much as a folder upload to the person's home may (the server's uploadBytes and uploadFiles). " +
 			"The files go to a new folder deploys/<short name> of the person's home once the change is made, and not before. " +
 			"publish-draft puts a draft of an app live: target is the app's short name, params author (the identity name of whose draft it is), " +
-			"draft (its name) and head (its latest commit).",
+			"draft (its name) and head (its latest commit). " +
+			"skill-change changes one of the person's skills (list_skills, get_skill): target is the skill's folder in their home, " +
+			"such as .pi/agent/skills/<name>, and params op is add, change, remove, restore, keep, off or on. " +
+			"add and change take params files, a JSON object, as a string, of each path in the skill's folder to its text (add needs SKILL.md " +
+			"with name and description); change may also take remove, a JSON array, as a string, of paths to delete. restore takes version. " +
+			"The person sees each file before and after, and nothing changes until they approve.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{

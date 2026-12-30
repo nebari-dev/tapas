@@ -71,6 +71,7 @@ func TestChatRefusesCommandsItCannotRun(t *testing.T) {
 	for body, words := range map[string]string{
 		`{"text":"/javo-connectors-off slack"}`:                  "are the platform's own",
 		`{"text":"/javo-command-record {}"}`:                     "are the platform's own",
+		`{"text":"/tapas-skills-off []"}`:                        "are the platform's own",
 		`{"text":"/name"}`:                                       "a title after /name",
 		`{"text":"/name ` + strings.Repeat("t", 201) + `"}`:      "a title after /name",
 		`{"text":"/frames"}`:                                     "Frames are not available",

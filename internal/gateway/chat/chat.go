@@ -102,6 +102,10 @@ type API struct {
 	// Frames is whether agents reach the organization's Frames: a chat app
 	// whose template sets agentFrames then has /frames and /frame.
 	Frames bool
+	// SkillsOff is the skills, by folder, the chat app's owner turned off
+	// (store.Skills.Off): every message of theirs carries them, so the
+	// chat's pi is not told of them. Nil turns none off.
+	SkillsOff func(ctx context.Context, owner string) ([]string, error)
 	// Client calls the chat app. Nil is a client of its own.
 	Client *http.Client
 	Log    *slog.Logger
@@ -675,13 +679,20 @@ func (a *API) commands(ctx context.Context, _ *struct{}) (*commandsOutput, error
 	if err := decode(resp, &in); err != nil {
 		return nil, err
 	}
+	var off []string
+	if a.SkillsOff != nil {
+		if off, err = a.SkillsOff(ctx, t.app.Owner); err != nil {
+			return nil, err
+		}
+	}
 	out := &commandsOutput{CacheControl: "no-store"}
 	out.Body.Items = []ChatCommand{}
 	for _, c := range in.Items {
 		switch {
-		case !commandName.MatchString(c.Name), strings.HasPrefix(c.Name, chatbridge.ReservedPrefix),
+		case !commandName.MatchString(c.Name), chatbridge.IsReserved(c.Name),
 			!slices.Contains([]string{"prompt", "skill", "extension"}, c.Source),
-			slices.Contains(framesCommands, c.Name) && !a.frames(t):
+			slices.Contains(framesCommands, c.Name) && !a.frames(t),
+			c.Source == "skill" && c.Path != "" && slices.Contains(off, c.Path):
 			continue
 		}
 		d, _, _ := strings.Cut(strings.TrimSpace(c.Description), "\n")
@@ -798,6 +809,11 @@ func (a *API) deliver(ctx context.Context, id string, body chatbridge.SendBody, 
 	to := "/v1/conversations/"
 	if public {
 		to = "/v1/public/"
+	} else if a.SkillsOff != nil {
+		// A public conversation's pi loads no skills at all.
+		if body.SkillsOff, err = a.SkillsOff(ctx, t.app.Owner); err != nil {
+			return target{}, nil, err
+		}
 	}
 	resp, err := a.call(ctx, t, http.MethodPost, to+id+"/messages", body)
 	return t, resp, err

@@ -4,6 +4,7 @@ import type { FeatureModule } from '..'
 import { FramePage } from './FramePage'
 import { Knowledge } from './Knowledge'
 import { KNOWLEDGE } from './sections'
+import { SkillPage } from './SkillPage'
 
 export const knowledgeFeature: FeatureModule = {
   id: 'knowledge',
@@ -16,6 +17,7 @@ export const knowledgeFeature: FeatureModule = {
         { index: true, element: <Navigate to={KNOWLEDGE[0].slug} replace /> },
         ...KNOWLEDGE.map((t) => ({ path: t.slug, element: t.element })),
         { path: 'frames/:name', element: <FramePage /> },
+        { path: 'skills/*', element: <SkillPage /> },
       ],
     },
   ],

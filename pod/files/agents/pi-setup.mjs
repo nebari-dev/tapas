@@ -326,6 +326,10 @@ function ownAppendSystem(dir, managed) {
 const MCP_SERVER = 'tapas'
 const MCP_URL = new URL('mcp', HELPER_URL).href
 
+// SKILL_TOOLS are internal/mcp's read tools of the person's skills
+// (GET /api/skills, /api/skills/detail and /api/skills/version).
+const SKILL_TOOLS = ['list_skills', 'get_skill', 'get_skill_version']
+
 // MCP_ENTRY declares the connectors' tools to the model directly, so a
 // connector call is a tool call of its own that the chat can draw (its
 // service, an approval, a denial). Pi's default exposure, codemode, reaches
@@ -335,12 +339,18 @@ const MCP_URL = new URL('mcp', HELPER_URL).href
 // ProposePlanTool) is direct, so a change the agent proposes is a Tapas
 // tool call whose plan the chat shows as a card, and so is report_gap
 // (ReportGapTool), whose report the person approves the same way (the
-// chat's /report asks for it). APP_TOOLS, the read tools
+// chat's /report asks for it). SKILL_TOOLS, the read tools of the
+// person's skills, are direct too, so the chat manages them when asked
+// (each change to one is a skill-change plan). APP_TOOLS, the read tools
 // of the person's apps and jobs, take the admin's ai.agent.appTools
 // (JAVO_AGENT_APP_TOOLS): hidden (also with no or another value), deferred
 // (pi's tool_search finds them, and the server is described in the system
 // prompt, DEFERRED_DESCRIPTION) or direct (declared on every request).
-const MCP_ENTRY = { url: MCP_URL, exposure: 'hidden', toolExposure: { '*__*': 'direct', propose_plan: 'direct', report_gap: 'direct' } }
+const MCP_ENTRY = {
+  url: MCP_URL,
+  exposure: 'hidden',
+  toolExposure: { '*__*': 'direct', propose_plan: 'direct', report_gap: 'direct', ...Object.fromEntries(SKILL_TOOLS.map((t) => [t, 'direct'])) },
+}
 
 // APP_TOOLS are internal/mcp's read tools (the API's GET operations, in
 // snake case) of the person's apps and jobs.

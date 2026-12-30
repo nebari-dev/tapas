@@ -33,7 +33,7 @@ func kindsOf(action string) []string {
 
 // allKinds is every object kind Tapas writes, and one it does not.
 var allKinds = []string{"account", "app", "approval", "audit_event", "backup", "connector", "device", "file", "folder", "gap_report", "group", "home", "home_layout", "job", "person",
-	"restore", "secret", "settings", "storage", "template", "token", "workflow", "unheard_of"}
+	"restore", "secret", "settings", "skill", "storage", "template", "token", "workflow", "unheard_of"}
 
 var allVias = []string{"session", "token:t-1", "system", "trusted"}
 
@@ -94,6 +94,11 @@ func TestTranslateEveryAction(t *testing.T) {
 		"session.delete_for":   {detail: `{"sessions":2}`, count: n(2)},
 		"token.delete_for":     {detail: `{"tokens":2}`, count: n(2)},
 		"token.revoke_for_app": {detail: `{"tokens":1}`, count: n(1)},
+		"skill.add":            {detail: `{"version":1,"digest":"d","files":2}`, count: n(2)},
+		"skill.change":         {detail: `{"version":2,"digest":"d","files":3}`, count: n(3)},
+		"skill.keep":           {detail: `{"version":1,"digest":"d","files":1}`, count: n(1)},
+		"skill.remove":         {detail: `{"version":3,"digest":"d","files":3}`, count: n(3)},
+		"skill.restore":        {detail: `{"version":4,"digest":"d","files":3}`, count: n(3)},
 
 		// The number of waiting events an operator discarded.
 		"audit.waiting.discard": {detail: `{"count":12}`, count: n(12)},
@@ -122,7 +127,7 @@ func TestTranslateEveryAction(t *testing.T) {
 		"job.review", "job.run", "job.set_env", "job.update",
 		"job.workflow_version",
 		"person.create", "secret.create", "secret.delete", "secret.set_note", "secret.set_value", "session.create", "session.delete",
-		"storage.probe", "storage.retry", "storage.schedule", "template.delete", "template.put", "token.create", "token.revoke",
+		"skill.off", "skill.on", "storage.probe", "storage.retry", "storage.schedule", "template.delete", "template.put", "token.create", "token.revoke",
 		"workflow.import", "workflow.publish", "workflow.withdraw",
 	} {
 		tests[a] = nothing

@@ -527,6 +527,7 @@ var sessionOnlyRoutes = []struct {
 	{anyMethod(IsAgentAccess), reasons.MsgAgentAccessSessionOnly},
 	{IsConnectorChange, reasons.MsgConnectorChangeSessionOnly},
 	{anyMethod(IsMemoryDelete), reasons.MsgMemoryDeleteSessionOnly},
+	{IsSkillChange, reasons.MsgSkillSessionOnly},
 	{IsJobConnectorsChange, reasons.MsgJobConnectorsSessionOnly},
 	{anyMethod(IsApprovalDecision), reasons.MsgApprovalSessionOnly},
 	{IsWorkflowChange, reasons.MsgWorkflowSessionOnly},
@@ -1073,6 +1074,18 @@ func IsFoldersChange(p string) bool { return isAppRoute(p, "folders") }
 func IsMemoryDelete(p string) bool {
 	id, ok := strings.CutPrefix(path.Clean("/"+p), "/api/memories/")
 	return ok && id != "" && !strings.Contains(id, "/")
+}
+
+// IsSkillChange is true for any write under /api/skills, after path.Clean:
+// only the person, signed in in the browser, turns a skill off or on,
+// keeps, removes or restores one. An agent proposes such a change as a
+// plan instead.
+func IsSkillChange(method, p string) bool {
+	if method == http.MethodGet || method == http.MethodHead {
+		return false
+	}
+	p = path.Clean("/" + p)
+	return p == "/api/skills" || strings.HasPrefix(p, "/api/skills/")
 }
 
 // IsGapReportSend is true for a POST to /api/gaps and a PUT to

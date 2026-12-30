@@ -9798,6 +9798,338 @@
         ],
         "type": "object"
       },
+      "SkillChangeInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "The skill's folder, as a path in your home",
+            "maxLength": 1024,
+            "type": "string"
+          },
+          "version": {
+            "description": "For restore: the version to put back",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "SkillChanged": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "description": "The version recorded; going back to it undoes what came after",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
+      "SkillDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "SKILL.md's description; empty when it does not read",
+            "type": "string"
+          },
+          "files": {
+            "description": "The files of its folder, by path; empty when it could not be read whole",
+            "items": {
+              "$ref": "#/components/schemas/SkillFileView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "folder": {
+            "description": "Where in your home the chat's agent finds it",
+            "enum": [
+              ".pi/agent/skills",
+              ".agents/skills"
+            ],
+            "type": "string"
+          },
+          "history": {
+            "description": "The versions you confirmed, newest first",
+            "items": {
+              "$ref": "#/components/schemas/SkillVersionView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "SKILL.md's name, or the folder's when SKILL.md does not read (see problem)",
+            "type": "string"
+          },
+          "off": {
+            "description": "You turned it off: the chat's agent is not told of it, and /skill: of it does not load it",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "The skill's folder, as a path in your home; it names the skill in every other call",
+            "type": "string"
+          },
+          "problem": {
+            "description": "Why it could not be read whole or SKILL.md does not read",
+            "type": "string"
+          },
+          "state": {
+            "description": "confirmed: as you last kept or approved it. new: never confirmed, it came from outside Knowledge. changed: its files differ from the version you last confirmed. unchecked: too large or unreadable to compare. removed: you removed it; its last version puts it back. missing: its folder went away without your approval",
+            "enum": [
+              "confirmed",
+              "new",
+              "changed",
+              "unchecked",
+              "removed",
+              "missing"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "SKILL.md as written, as text; never rendered or run. Empty when it could not be read",
+            "type": "string"
+          },
+          "version": {
+            "description": "The last version you confirmed; absent when none",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "text",
+          "files",
+          "history",
+          "path",
+          "name",
+          "description",
+          "folder",
+          "off",
+          "state"
+        ],
+        "type": "object"
+      },
+      "SkillFileView": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "Its path in the skill's folder",
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "size"
+        ],
+        "type": "object"
+      },
+      "SkillList": {
+        "additionalProperties": false,
+        "properties": {
+          "removed": {
+            "description": "Skills you confirmed whose folder is gone: removed in Knowledge, or missing; each by path, named as its last version",
+            "items": {
+              "$ref": "#/components/schemas/SkillView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "skills": {
+            "description": "Your skills, by path",
+            "items": {
+              "$ref": "#/components/schemas/SkillView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "skills",
+          "removed"
+        ],
+        "type": "object"
+      },
+      "SkillOffInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "off": {
+            "description": "true turns it off, false on",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "The skill's folder, as a path in your home",
+            "maxLength": 1024,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "off"
+        ],
+        "type": "object"
+      },
+      "SkillVersionText": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "current": {
+            "description": "The skill's files are this version's now",
+            "type": "boolean"
+          },
+          "files": {
+            "description": "The files of this version, by path",
+            "items": {
+              "$ref": "#/components/schemas/SkillFileView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "keep: kept as found. add, change: written by a change you approved. remove: removed, with what it held. restore: put back from an earlier version",
+            "enum": [
+              "keep",
+              "add",
+              "change",
+              "remove",
+              "restore"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "SKILL.md of this version, as written; never rendered or run",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "text",
+          "files",
+          "version",
+          "kind",
+          "createdAt",
+          "current"
+        ],
+        "type": "object"
+      },
+      "SkillVersionView": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "current": {
+            "description": "The skill's files are this version's now",
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "keep: kept as found. add, change: written by a change you approved. remove: removed, with what it held. restore: put back from an earlier version",
+            "enum": [
+              "keep",
+              "add",
+              "change",
+              "remove",
+              "restore"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "kind",
+          "createdAt",
+          "current"
+        ],
+        "type": "object"
+      },
+      "SkillView": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "SKILL.md's description; empty when it does not read",
+            "type": "string"
+          },
+          "folder": {
+            "description": "Where in your home the chat's agent finds it",
+            "enum": [
+              ".pi/agent/skills",
+              ".agents/skills"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "SKILL.md's name, or the folder's when SKILL.md does not read (see problem)",
+            "type": "string"
+          },
+          "off": {
+            "description": "You turned it off: the chat's agent is not told of it, and /skill: of it does not load it",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "The skill's folder, as a path in your home; it names the skill in every other call",
+            "type": "string"
+          },
+          "problem": {
+            "description": "Why it could not be read whole or SKILL.md does not read",
+            "type": "string"
+          },
+          "state": {
+            "description": "confirmed: as you last kept or approved it. new: never confirmed, it came from outside Knowledge. changed: its files differ from the version you last confirmed. unchecked: too large or unreadable to compare. removed: you removed it; its last version puts it back. missing: its folder went away without your approval",
+            "enum": [
+              "confirmed",
+              "new",
+              "changed",
+              "unchecked",
+              "removed",
+              "missing"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "description": "The last version you confirmed; absent when none",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "name",
+          "description",
+          "folder",
+          "off",
+          "state"
+        ],
+        "type": "object"
+      },
       "SourceBody": {
         "additionalProperties": false,
         "properties": {
@@ -25499,6 +25831,672 @@
         "summary": "Sizes the caller can run an app at, and their custom amount allowance",
         "tags": [
           "workspaces"
+        ]
+      }
+    },
+    "/api/skills": {
+      "get": {
+        "description": "The skills in .pi/agent/skills and .agents/skills of your home, a folder with a SKILL.md at most three folders below one, each with its name and description, whether you turned it off, and whether its files are the version you last confirmed. 503 while your home cannot be read.",
+        "operationId": "listSkills",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Your skills: the SKILL.md folders the chat's agent finds in your home",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/api/skills/detail": {
+      "get": {
+        "description": "404 when the path is no skill of yours; 422 when it is not inside .pi/agent/skills or .agents/skills.",
+        "operationId": "getSkill",
+        "parameters": [
+          {
+            "description": "The skill's folder, as a path in your home",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "description": "The skill's folder, as a path in your home",
+              "maxLength": 1024,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "One of your skills, with SKILL.md as written and the versions you confirmed",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/api/skills/keep": {
+      "post": {
+        "description": "Records its files as a version, so a later change made without your approval shows. 422 when it is too large to read whole. Only you, signed in in the browser, can: an agent proposes it as a skill-change plan.",
+        "operationId": "keepSkill",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillChangeInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillChanged"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Confirm one of your skills as it is now (browser session only)",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/api/skills/off": {
+      "put": {
+        "description": "From your next message the chat's agent is not told of a skill that is off, and /skill: of it does not load it. Only you, signed in in the browser, can: an agent proposes it as a skill-change plan. 422 for a path that is not a skill folder.",
+        "operationId": "setSkillOff",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillOffInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Turn one of your skills off or on (browser session only)",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/api/skills/remove": {
+      "post": {
+        "description": "Records what it holds as a version, then deletes its folder; restoring that version undoes it. 422 when it is too large to read whole. Only you, signed in in the browser, can: an agent proposes it as a skill-change plan.",
+        "operationId": "removeSkill",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillChangeInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillChanged"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove one of your skills (browser session only)",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/api/skills/restore": {
+      "post": {
+        "description": "Writes that version's files that differ from the folder and deletes the files it lacks, leaving other files and links as they are; files that could run in that version can again. Records it as a new version. 404 when there is no such version; 409 when something other than a folder is at the path; 503 when the write stopped part way, with no version recorded. Only you, signed in in the browser, can: an agent proposes it as a skill-change plan.",
+        "operationId": "restoreSkill",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillChangeInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillChanged"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Put back a version of one of your skills (browser session only)",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/api/skills/version": {
+      "get": {
+        "description": "404 when there is no such version.",
+        "operationId": "getSkillVersion",
+        "parameters": [
+          {
+            "description": "The skill's folder, as a path in your home",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "description": "The skill's folder, as a path in your home",
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillVersionText"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "One version of a skill you confirmed, with its SKILL.md",
+        "tags": [
+          "skills"
         ]
       }
     },

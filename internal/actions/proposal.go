@@ -46,6 +46,12 @@ const (
 	// becomes one for the owner, and an agent proposes it through
 	// POST /api/plans or the MCP tool propose_plan.
 	PublishDraft = "publish-draft"
+	// SkillChange adds, changes, removes, restores, keeps, or turns off or
+	// on one of the person's skills (target the skill's folder in their
+	// home, params "op", and "files", "remove" or "version" as the op
+	// takes them). It is hidden from the generic propose tools: an agent
+	// proposes it through POST /api/plans or the MCP tool propose_plan.
+	SkillChange = "skill-change"
 )
 
 // Proposal names one catalog action, the object it targets (an app's short

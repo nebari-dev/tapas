@@ -292,6 +292,17 @@ func (d Direct) Upload(ctx context.Context, addr, dir, name string, data []byte)
 // keeps its content there. Taking the name does not follow a link put
 // there since the look; the link itself is replaced.
 func (d Direct) UploadStream(ctx context.Context, addr, dir, name string, r io.Reader) error {
+	return d.upload(ctx, addr, dir, name, r, false)
+}
+
+// UploadExec is Upload that leaves a file its owner may run: a new one is
+// rwxr-xr-x, one written over gets execute wherever it had read.
+func (d Direct) UploadExec(ctx context.Context, addr, dir, name string, data []byte) error {
+	return d.upload(ctx, addr, dir, name, bytes.NewReader(data), true)
+}
+
+// upload is UploadStream, and UploadExec with exec.
+func (d Direct) upload(ctx context.Context, addr, dir, name string, r io.Reader, exec bool) error {
 	dir, name, err := split(path.Join(dir, name))
 	if err != nil {
 		return err
@@ -313,8 +324,8 @@ func (d Direct) UploadStream(ctx context.Context, addr, dir, name string, r io.R
 			return err
 		}
 		_, err = io.Copy(f, &whileLive{ctx: ctx, r: r})
-		if err == nil && seen != nil {
-			err = f.Chmod(seen.Mode().Perm())
+		if err == nil && (seen != nil || exec) {
+			err = f.Chmod(modeOf(seen, exec))
 		}
 		if err = errors.Join(err, f.Close()); err == nil {
 			err = at.Rename(part, name)
@@ -324,6 +335,39 @@ func (d Direct) UploadStream(ctx context.Context, addr, dir, name string, r io.R
 		}
 		return nil
 	})
+}
+
+// modeOf is the mode of a file written over seen (nil for a new file):
+// seen's own, with execute added wherever it has read when exec.
+func modeOf(seen os.FileInfo, exec bool) os.FileMode {
+	mode := os.FileMode(0o644)
+	if seen != nil {
+		mode = seen.Mode().Perm()
+	}
+	if exec {
+		mode |= (mode & 0o444) >> 2
+	}
+	return mode
+}
+
+// Executables names the plain files of folder dir whose owner may run
+// them, sorted; links are left out, as List leaves them out.
+func (d Direct) Executables(ctx context.Context, addr, dir string) ([]string, error) {
+	l, err := d.List(ctx, addr, dataDir, dir)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	err = d.in(ctx, addr, dataDir, dir, false, func(at *os.Root) error {
+		for _, e := range l.Entries {
+			fi, err := at.Lstat(e.Name)
+			if err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o100 != 0 {
+				names = append(names, e.Name)
+			}
+		}
+		return nil
+	})
+	return names, err
 }
 
 // whileLive reads r until ctx ends.

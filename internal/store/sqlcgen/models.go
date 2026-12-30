@@ -630,6 +630,23 @@ type SharedFolder struct {
 	CreatedAt dbtime.Time
 }
 
+type SkillOff struct {
+	Owner     string
+	Path      string
+	UpdatedAt dbtime.Time
+}
+
+type SkillVersion struct {
+	Owner     string
+	Path      string
+	Version   int64
+	Kind      string
+	Digest    string
+	Files     string
+	Runnable  string
+	CreatedAt dbtime.Time
+}
+
 type SlackEvent struct {
 	EventID      string
 	TakenAt      dbtime.Time

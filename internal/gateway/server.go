@@ -72,6 +72,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
 	"github.com/nebari-dev/javo/internal/gateway/secrets"
 	"github.com/nebari-dev/javo/internal/gateway/sizing"
+	"github.com/nebari-dev/javo/internal/gateway/skills"
 	"github.com/nebari-dev/javo/internal/gateway/slackbot"
 	"github.com/nebari-dev/javo/internal/gateway/storage"
 	"github.com/nebari-dev/javo/internal/gateway/streams"
@@ -483,6 +484,11 @@ func NewServer(cfg Config) *Server {
 	// Report a gap: its report-gap action joins the plan catalog, so an
 	// agent's report is filed once the person approves it.
 	gapsAPI := &gaps.API{DB: cfg.Store, Off: !cfg.GapReports.IsEnabled(), Reviewers: cfg.GapReports.Reviewers, Repository: cfg.GapReports.GitHub.Repository, Roles: cfg.Roles, People: cfg.People, Decodes: decodes, Now: now}
+	var skillHomes skills.Homes
+	if cfg.Homes != nil {
+		skillHomes = cfg.Homes
+	}
+	skillsAPI := &skills.API{DB: cfg.Store, Homes: skillHomes}
 	wf := &workflows.API{DB: cfg.Store, Roles: cfg.Roles, Homes: cfg.Homes, Jobs: jobsAPI, Options: cfg.Workflows}
 	// Folder uploads, and the files of a create-app plan, are bound by api.limits.
 	st := &storage.API{
@@ -502,7 +508,7 @@ func NewServer(cfg Config) *Server {
 		Streams: logStreams, Decodes: decodes, Agent: cfg.Agent, Limit: limitOf(pack),
 		ExtraActions: slices.Concat(connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
 			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), cfg.JobPlans, ratelimit.NewBuckets()),
-			[]actions.Action{gapsAPI.Action(), wf.ImportAction()}),
+			[]actions.Action{gapsAPI.Action(), wf.ImportAction(), skillsAPI.ChangeAction()}),
 	})
 	ws.Register(api)
 	(&secrets.API{DB: cfg.Store, Roles: cfg.Roles}).Register(api)
@@ -541,9 +547,10 @@ func NewServer(cfg Config) *Server {
 	chatAPI := &chat.API{
 		DB: cfg.Store, Off: cfg.ChatOff, StartOnHome: cfg.ChatStartOnHome, Roles: cfg.Roles, Addr: chatAddr, Activity: cfg.Activity, Streams: logStreams, Models: cfg.Agent.Models,
 		Homes: chatHomes, Usage: cfg.Usage, Namespaces: nss, UploadLimit: cfg.ChatUploadBytes, UploadReadTimeout: limits.UploadReadTimeout.Duration,
-		RequestCap: requestCap(cfg.AgentModel), Frames: framesOn(cfg),
+		RequestCap: requestCap(cfg.AgentModel), Frames: framesOn(cfg), SkillsOff: cfg.Store.Skills().Off,
 	}
 	chatAPI.Register(api)
+	skillsAPI.Register(api)
 	gapsAPI.Chats = chatAPI
 	gapsAPI.Register(api)
 	st.Register(api)
