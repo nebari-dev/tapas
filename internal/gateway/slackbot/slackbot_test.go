@@ -97,6 +97,8 @@ type fixture struct {
 	downloads map[string]string
 	failing   map[string]int
 	fetched   []string
+	// cut is the path of a download that breaks off before its end.
+	cut string
 	// redirects send a download of a path elsewhere.
 	redirects map[string]string
 	// slackURL is where the fake Slack is.
@@ -393,6 +395,9 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 		if body, ok := f.downloads[r.URL.Path]; ok {
 			f.fetched = append(f.fetched, r.URL.Path+" "+r.Header.Get("Authorization"))
 			f.mu.Unlock()
+			if r.URL.Path == f.cut {
+				w.Header().Set("Content-Length", strconv.Itoa(len(body)+1))
+			}
 			io.WriteString(w, body)
 			return
 		}

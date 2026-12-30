@@ -9,27 +9,15 @@
 // until the bridge says otherwise, which it does before the next prompt.
 //
 // A connector's tools are the tapas server's, named
-// mcp__tapas__<slug>__<tool> (pi-setup.mjs, MCP_ENTRY). While a connector is
-// off its tools leave pi's active set, so the model is not told of them, and
-// a call to one is blocked, whatever declared it: pi activates an MCP
-// server's tools as the server connects, which can be after the list was
-// applied.
-import { SERVER } from './chat-results.mjs'
+// mcp__tapas__<slug>__<tool>. They are declared to the model once pi's
+// tool_search has loaded them (pi-setup.mjs, MCP_ENTRY). While a connector
+// is off tool_search does not find its tools, those loaded before leave pi's
+// active set, the list of connected accounts (connector-list.mjs) leaves it
+// out, and a call to one is blocked, whatever declared it.
+import { searchConnectors, SLUG, slugOf } from './connector-list.mjs'
 
 /** The command the bridge sets the list with (chatbridge.ConnectorsCommand). */
 export const COMMAND = 'javo-connectors-off'
-
-const PREFIX = `mcp__${SERVER}__`
-const SLUG = /^[a-z][a-z0-9]{1,30}$/
-
-/** The connector a pi tool belongs to, by its slug, or undefined for any other tool. */
-export function slugOf(toolName) {
-  if (typeof toolName !== 'string' || !toolName.startsWith(PREFIX)) return undefined
-  const rest = toolName.slice(PREFIX.length)
-  const cut = rest.indexOf('__')
-  const slug = cut > 0 ? rest.slice(0, cut) : ''
-  return SLUG.test(slug) ? slug : undefined
-}
 
 /** What the model reads when it calls a tool of a connector that is off. */
 export const blockedReason = (slug) =>
@@ -65,6 +53,7 @@ export function connectors(pi) {
       apply()
     },
     apply,
+    isOff,
     /** pi's tool_call handler: blocks a call to a connector that is off. */
     gate(event) {
       const slug = slugOf(event?.toolName)
@@ -75,12 +64,13 @@ export function connectors(pi) {
 
 export default function (pi) {
   const c = connectors(pi)
+  searchConnectors(pi, c.isOff)
   pi.registerCommand(COMMAND, {
     description: 'Tapas: the connectors turned off for this chat (set by the chat, not typed)',
     handler: async (args) => c.set(args),
   })
-  // Before each run and each model request: an MCP server that connected
-  // since has activated its tools.
+  // Before each run and each model request: a resumed conversation brings
+  // back the tools it had loaded as their server connects.
   pi.on('before_agent_start', () => c.apply())
   pi.on('turn_start', () => c.apply())
   pi.on('tool_call', (event) => c.gate(event))
