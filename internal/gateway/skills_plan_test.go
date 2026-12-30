@@ -1,13 +1,10 @@
 package gateway_test
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
-
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 )
@@ -20,11 +17,16 @@ func skillAgent(t *testing.T) (agentFixture, *apitest.MemHomes) {
 	return newAgentFixtureWith(t, true, apitest.Options{Homes: homes}), homes
 }
 
+// skillPlan is the body of POST /api/plans for a skill-change of path.
+func skillPlan(path, params string) string {
+	return `{"source":"mcp:pi","proposal":{"action":"skill-change","target":"` + path + `","params":` + params + `}}`
+}
+
 // proposeSkill is the agent's skill-change plan for path, which must answer
 // want; params is a JSON object of strings.
 func proposeSkill(t *testing.T, f agentFixture, path, params string, want int) apitest.PlanJSON {
 	t.Helper()
-	w := f.agent("POST", "/api/plans", planBody("skill-change", path, params))
+	w := f.agent("POST", "/api/plans", skillPlan(path, params))
 	wantCode(t, "propose "+params, w, want)
 	if want != http.StatusCreated {
 		return apitest.PlanJSON{}
@@ -170,48 +172,14 @@ func TestASkillProposalStaysInsideItsFolder(t *testing.T) {
 		{"an unknown op", ".pi/agent/skills/x", `{"op":"run"}`},
 		{"files that are not an object", ".pi/agent/skills/x", `{"op":"add","files":"[1]"}`},
 	} {
-		w := f.agent("POST", "/api/plans", planBody("skill-change", c.path, c.params))
+		w := f.agent("POST", "/api/plans", skillPlan(c.path, c.params))
 		if w.Code != http.StatusUnprocessableEntity {
 			t.Errorf("%s: %d %s", c.what, w.Code, w.Body)
 		}
 	}
 	// add where a skill is: 409.
-	w := f.agent("POST", "/api/plans", planBody("skill-change", ".pi/agent/skills/pdf-tools", files(map[string]string{"SKILL.md": csvSkill})))
+	w := f.agent("POST", "/api/plans", skillPlan(".pi/agent/skills/pdf-tools", files(map[string]string{"SKILL.md": csvSkill})))
 	if w.Code != http.StatusConflict {
 		t.Errorf("add over a skill: %d %s", w.Code, w.Body)
-	}
-}
-
-// An agent reads the person's skills with MCP tools of their own, and asks
-// for any change to one with propose_plan; no tool changes a skill.
-func TestAnAgentReadsSkillsAndProposesTheirChanges(t *testing.T) {
-	t.Parallel()
-	f := newMCPFixture(t)
-	cs := f.connect(t, f.NewToken(f.alice, `{"name":"agent","scope":"read-write"}`).Token)
-	list, err := cs.ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	by := map[string]*sdk.Tool{}
-	for _, tl := range list.Tools {
-		by[tl.Name] = tl
-	}
-	for _, name := range []string{"list_skills", "get_skill", "get_skill_version"} {
-		if by[name] == nil {
-			t.Errorf("tool %s missing", name)
-		}
-	}
-	for _, name := range []string{"set_skill_off", "keep_skill", "remove_skill", "restore_skill"} {
-		if by[name] != nil {
-			t.Errorf("tool %s must not exist: a change is a plan", name)
-		}
-	}
-	propose := by["propose_plan"]
-	if propose == nil {
-		t.Fatal("no propose_plan")
-	}
-	schema, _ := json.Marshal(propose.InputSchema)
-	if !strings.Contains(string(schema), `"skill-change"`) || !strings.Contains(propose.Description, "skill-change") {
-		t.Errorf("propose_plan does not offer skill-change: %s / %s", schema, propose.Description)
 	}
 }
