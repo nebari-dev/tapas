@@ -214,6 +214,39 @@ func TestATooLargeFileIsNotFetched(t *testing.T) {
 	}
 }
 
+// The size Slack gives for a file may not be that of the file it serves, as
+// for some videos: the file is saved as it was served.
+func TestAFileIsSavedWhateverSizeSlackGaveForIt(t *testing.T) {
+	t.Parallel()
+	for name, size := range map[string]int{"less": 4, "more": 40} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, nil)
+			f.withFile("F0001", "demo.mp4", "video bytes")
+			f.info["F0001"] = f.slackFile("F0001", "demo.mp4", size, "/dl/F0001", "D0001", "")
+			f.deliver(share("watch it", "F0001"), nil)
+			if len(f.uploads) != 1 || !strings.HasSuffix(f.uploads[0], " video bytes") || f.count("I could not use") != 0 {
+				posts, _ := f.got()
+				t.Errorf("saved %q, posted %+v", f.uploads, posts)
+			}
+		})
+	}
+}
+
+// A download that breaks off is not saved, also where what came is of the
+// size Slack gave.
+func TestADownloadThatBreaksOffIsNotSaved(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.withFile("F0001", "demo.mp4", "video bytes")
+	f.cut = "/dl/F0001"
+	f.deliver(share("watch it", "F0001"), nil)
+	if len(f.uploads) != 0 || f.count("I could not use demo.mp4: Slack did not hand it over.") != 1 {
+		posts, _ := f.got()
+		t.Errorf("saved %q, posted %+v", f.uploads, posts)
+	}
+}
+
 // The bot token goes to Slack's own file host only: a file Slack says is
 // elsewhere, over plain http, or that redirects elsewhere, is not fetched.
 func TestOnlySlacksFileHostIsAsked(t *testing.T) {
