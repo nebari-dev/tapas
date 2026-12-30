@@ -2,9 +2,13 @@ package slackbot_test
 
 import (
 	"encoding/json"
+	"net"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -106,6 +110,32 @@ func TestAMentionIsAnsweredInTheChannel(t *testing.T) {
 	}
 	if !strings.Contains(room, "The app Videos now opens only its own folder") {
 		t.Errorf("not told that an app was confined: %s", room)
+	}
+}
+
+// noWay is a network that a request finds no way into while left is above
+// zero: nothing of it reaches Slack.
+type noWay struct{ left atomic.Int32 }
+
+func (n *noWay) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.HasSuffix(r.URL.Path, "/chat.postMessage") && n.left.Add(-1) >= 0 {
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.EADDRNOTAVAIL}
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// A post that never left is sent again, and is no reason to go on in
+// private.
+func TestAPostThatNeverLeftIsSentAgain(t *testing.T) {
+	t.Parallel()
+	slack := &noWay{}
+	slack.left.Store(1)
+	f, _ := openWithPlan(t, func(c *slackbot.Config) { c.HTTP = &http.Client{Transport: slack} })
+	f.openAnswer = chat.Answer{Text: "Added."}
+	f.deliver(mentioned("U0001", "<@U0BOT> add this to the videos app", nil), nil)
+	posts, _ := f.got()
+	if len(posts) != 2 || posts[0].Channel != "C0001" || posts[1].Channel != "C0001" || len(f.notices()) != 0 {
+		t.Errorf("posted %+v, notices %q", posts, f.notices())
 	}
 }
 
