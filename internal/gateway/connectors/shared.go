@@ -164,7 +164,7 @@ func (a *API) registerShared(api huma.API, base string) {
 // and the connector's shared one with.
 func (a *API) registerUse(api huma.API) {
 	huma.Register(api, huma.Operation{
-		OperationID: "useConnection", Method: http.MethodPut, Path: "/api/connectors/{id}/use",
+		OperationID: "chooseConnection", Method: http.MethodPut, Path: "/api/connectors/{id}/use",
 		Summary:     "Choose whether your calls to a connector use your own connection or its shared one (browser session only)",
 		Description: "Only with a connection of your own (409 otherwise: your calls already use the shared one) and, to choose it, the shared connection open to you. The choice stays until you change it; if the connection you chose stops working, calls stop too rather than move to the other.",
 		Tags:        []string{"connectors"}, Security: authn.SessionOnly,

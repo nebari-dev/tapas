@@ -20,7 +20,10 @@ import {
   adminCreateConnector,
   adminDeleteConnector,
   adminListConnectors,
+  adminConnectSharedConnection,
+  adminDeleteSharedConnection,
   adminRefreshConnectorTools,
+  adminSetSharedConnection,
   adminUpdateConnector,
   adminListApps,
   adminListBackups,
@@ -45,6 +48,7 @@ import {
   type AdminSetAiModelsData,
   type AdminSetAiSettingsData,
   type ConnectorInput,
+  type SharedInput,
   type PolicyTry,
   type RestoreScope,
   type RunRequestBody,
@@ -453,6 +457,34 @@ export function useDeleteConnector() {
 export function useRefreshConnectorTools() {
   return useMutation({
     mutationFn: async (id: string) => (await adminRefreshConnectorTools({ path: { id }, throwOnError: true })).data,
+  })
+}
+
+/** Start an admin's sign-in for a connector's shared account, for groups: answers the vendor's sign-in address to send the browser to. */
+export function useConnectShared() {
+  return useMutation({
+    mutationFn: async ({ id, groups }: { id: string; groups: string[] }) =>
+      (await adminConnectSharedConnection({ path: { id }, body: { groups }, throwOnError: true })).data.authorizeUrl,
+  })
+}
+
+/** Give a key for a connector's shared account, or change its groups. The shared account has no rev: the list is asked again. */
+export function useSetShared() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, body }: { id: string; body: SharedInput }) => (await adminSetSharedConnection({ path: { id }, body, throwOnError: true })).data,
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.connectors }),
+  })
+}
+
+/** Remove a connector's shared account. */
+export function useDeleteShared() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await adminDeleteSharedConnection({ path: { id }, throwOnError: true })
+    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.connectors }),
   })
 }
 

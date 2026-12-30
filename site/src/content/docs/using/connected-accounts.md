@@ -22,6 +22,15 @@ When an agent's call fails for one of these reasons, the agent is told the same 
 
 **Disconnect** asks the service to forget the sign-in and deletes it in Tapas.
 
+## A shared account
+
+Your admin can give a connector a shared account for your group: one account at the service that everyone in the group uses as themselves. Its row says **Shared with your group: everyone in it sees what this account can see.**
+
+- Without an account of your own, your agents use the shared one, and the row says **Uses the shared account**. You can still **Connect** your own.
+- With your own account too, **Calls use** lets you choose **Mine** or **Shared**. Your choice stays until you change it. If the one you chose stops working, calls stop too; they never move to the other account on their own.
+
+Every call through the shared account is recorded under your name, saying it used the shared account. A change it proposes still waits for your approval. If you leave the group, your next call no longer uses it.
+
 ## Ask from Slack
 
 When your admin turned it on, connect Slack here, then send a direct message to your organization's Slack app. Your agent answers in the message's thread, as you, in your own chat (the reply links to it). When it needs you to choose something, such as a time for a call, it asks with buttons or a short form; times show in your own time zone, with what they are for the others. While it works, its note in the thread says what it is doing and for how long. Go on in the thread to go on in the same conversation; start another message to ask something else at the same time. A change it proposes shows with **Approve** and **Deny**, or with a link when it is too big to show whole there.

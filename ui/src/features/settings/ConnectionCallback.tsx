@@ -20,11 +20,12 @@ function answerOf(search: string): Answer {
   return { kind: 'code', state, code, iss: q.get('iss') ?? '' }
 }
 
-function Back() {
+/** Back to where the sign-in started: Connected accounts, or the connectors' settings for an admin's shared account. */
+function Back({ shared }: { shared: boolean }) {
   return (
-    <Link className="btn" to="/settings/connections">
+    <Link className="btn" to={shared ? '/admin/connectors' : '/settings/connections'}>
       <ArrowLeft size={16} aria-hidden="true" />
-      Back to Connected accounts
+      {shared ? 'Back to Connectors' : 'Back to Connected accounts'}
     </Link>
   )
 }
@@ -57,9 +58,15 @@ export function ConnectionCallback() {
   else if (answer.kind === 'missing')
     body = <Banner tone="err" title="This page is missing what the service sends back. Start connecting again from Connected accounts." />
   else if (complete.isError) body = <Banner tone="err" title={problemText(complete.error)} />
+  else if (complete.isSuccess && complete.data.shared)
+    body = (
+      <Banner tone="ok" title={`The shared account for ${complete.data.connector.name} is connected`}>
+        People in its groups can now use it. Everyone in them sees what this account can see.
+      </Banner>
+    )
   else if (complete.isSuccess)
     body = (
-      <Banner tone="ok" title={`${complete.data.name} is connected`}>
+      <Banner tone="ok" title={`${complete.data.connector.name} is connected`}>
         Your agents can now use its tools as you, through {shortName(brand().name)}.
       </Banner>
     )
@@ -71,7 +78,7 @@ export function ConnectionCallback() {
         {body}
         {(answer.kind !== 'code' || !complete.isPending) && (
           <div className="row">
-            <Back />
+            <Back shared={!!complete.data?.shared} />
           </div>
         )}
       </Card>

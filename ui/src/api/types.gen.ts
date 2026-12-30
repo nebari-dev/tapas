@@ -9051,7 +9051,7 @@ export type DisconnectConnectorResponses = {
 
 export type DisconnectConnectorResponse = DisconnectConnectorResponses[keyof DisconnectConnectorResponses];
 
-export type UseConnectionData = {
+export type ChooseConnectionData = {
     body: UseInput;
     path: {
         id: string;
@@ -9060,7 +9060,7 @@ export type UseConnectionData = {
     url: '/api/connectors/{id}/use';
 };
 
-export type UseConnectionErrors = {
+export type ChooseConnectionErrors = {
     /**
      * Unauthorized
      */
@@ -9087,16 +9087,16 @@ export type UseConnectionErrors = {
     500: ErrorModel;
 };
 
-export type UseConnectionError = UseConnectionErrors[keyof UseConnectionErrors];
+export type ChooseConnectionError = ChooseConnectionErrors[keyof ChooseConnectionErrors];
 
-export type UseConnectionResponses = {
+export type ChooseConnectionResponses = {
     /**
      * OK
      */
     200: CompleteOutputBody;
 };
 
-export type UseConnectionResponse = UseConnectionResponses[keyof UseConnectionResponses];
+export type ChooseConnectionResponse = ChooseConnectionResponses[keyof ChooseConnectionResponses];
 
 export type SearchDirectoryData = {
     body?: never;
