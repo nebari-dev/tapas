@@ -38,7 +38,14 @@ func sharedFixture(t *testing.T) *fixture {
 // keyedFixture is sharedFixture with key in place of teamKey.
 func keyedFixture(t *testing.T, key string) *fixture {
 	t.Helper()
-	f := newFixture(t, options{vault: true})
+	return keyedFixtureWith(t, key, options{})
+}
+
+// keyedFixtureWith is keyedFixture built with o, its connections in the vault.
+func keyedFixtureWith(t *testing.T, key string, o options) *fixture {
+	t.Helper()
+	o.vault = true
+	f := newFixture(t, o)
 	f.fake.AcceptKey("X-Api-Key", key)
 	if err := f.vault.PutSharedKey(ctx, admin, f.conn, []string{"team"}, key, "X-Api-Key"); err != nil {
 		t.Fatal(err)

@@ -59,6 +59,9 @@ type options struct {
 	forwarder client.Forwarder
 	audit     broker.Auditor
 	now       func() time.Time
+	// wrap, when set, puts its own connectors, token source and forwarder
+	// around the fixture's, as app tools do (internal/appmcp).
+	wrap func(broker.Connectors, connectors.TokenSource, client.Forwarder) (broker.Connectors, connectors.TokenSource, client.Forwarder)
 }
 
 func newFixture(t *testing.T, o options) *fixture {
@@ -95,8 +98,12 @@ func newFixture(t *testing.T, o options) *fixture {
 		o.policy = allowAll{}
 	}
 	ps := &plans.Service{DB: db}
+	var conns broker.Connectors = reg
+	if o.wrap != nil {
+		conns, o.tokens, o.forwarder = o.wrap(conns, o.tokens, o.forwarder)
+	}
 	b := broker.New(broker.Config{
-		Connectors: reg, Forwarder: o.forwarder, Tokens: o.tokens, Policy: o.policy, Audit: o.audit,
+		Connectors: conns, Forwarder: o.forwarder, Tokens: o.tokens, Policy: o.policy, Audit: o.audit,
 		PublicURL: "https://tapas.example.org", Now: o.now,
 		Plans: ps, HoldPoll: 5 * time.Millisecond, HoldPing: 20 * time.Millisecond,
 	})

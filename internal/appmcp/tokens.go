@@ -28,7 +28,10 @@ type appTokens struct {
 	s    *Source
 }
 
-var _ broker.CallerTokens = appTokens{}
+var (
+	_ broker.CallerTokens     = appTokens{}
+	_ broker.ConnectionTokens = appTokens{}
+)
 
 func (t appTokens) Token(ctx context.Context, c connectors.Connector, subject string) (string, error) {
 	if isApp(c) {
@@ -69,6 +72,27 @@ func (t appTokens) TokenFor(ctx context.Context, c connectors.Connector, caller 
 		return "", errors.Join(connectors.ErrNotConnected, connectors.ErrUnavailable)
 	}
 	return t.s.c.Identity.Mint(ctx, t.s.c.AppURL(app), caller.Principal)
+}
+
+// TokenVia is base's pick of the connection for every connector but an
+// app's (a person's own, or the connector's shared one), so wrapping base
+// changes nothing for them; an app's call gets the app's identity
+// (TokenFor) through no connection, an empty Via.
+func (t appTokens) TokenVia(ctx context.Context, c connectors.Connector, caller connectors.Caller) (string, connectors.Via, error) {
+	if pick, ok := t.base.(broker.ConnectionTokens); ok && !isApp(c) {
+		return pick.TokenVia(ctx, c, caller)
+	}
+	bearer, err := t.TokenFor(ctx, c, caller)
+	return bearer, connectors.Via{}, err
+}
+
+// InvalidateVia passes a refused token of every connector but an app's to
+// base, on the connection via names. An app's identity is not replaced.
+func (t appTokens) InvalidateVia(ctx context.Context, c connectors.Connector, caller connectors.Caller, via connectors.Via, refused string) error {
+	if pick, ok := t.base.(broker.ConnectionTokens); ok && !isApp(c) {
+		return pick.InvalidateVia(ctx, c, caller, via, refused)
+	}
+	return t.Invalidate(ctx, c, caller.Principal.ID, refused)
 }
 
 // Invalidate passes a refused token of an admin's connector to base, so the
