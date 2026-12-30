@@ -813,7 +813,8 @@ func (s *API) draftJob(ctx context.Context, target string, body json.RawMessage)
 	d.planned = connectors.JobPlanned{
 		Creates: d.create != nil, Name: next.Name, Template: tpl.Name, Schedule: scheduleText(next.Spec.Schedule),
 		Command: commandText(&next.Spec, &d.form), Secrets: secretNames(bound), RunsDigest: next.RunsDigest(), Size: sizeText(&next),
-		APIToken: model.DefaultAPIAccess(tpl) != model.APIAccessNone, OwnerEmail: email,
+		Namespace: next.Namespace,
+		APIToken:  model.DefaultAPIAccess(tpl) != model.APIAccessNone, OwnerEmail: email,
 	}
 	if d.current != nil {
 		d.planned.Version, d.planned.ID = d.current.Version, d.current.ID

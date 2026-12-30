@@ -671,7 +671,7 @@ func exampleInput(caller connectors.Caller, agent policy.Agent, plan string, pla
 var plannedFields = map[reflect.Type][]string{
 	reflect.TypeFor[connectors.JobPlanned](): {
 		"Creates", "Name", "Template", "Schedule", "Command", "Secrets", "APIToken", "DisplayName", "Settings", "Unshown", "Had",
-		"ID", "Version", "RunsDigest", "Size", "OwnerEmail",
+		"ID", "Version", "RunsDigest", "Size", "Namespace", "OwnerEmail",
 	},
 	reflect.TypeFor[actions.Change]():      nil,
 	reflect.TypeFor[model.JobConnectors](): nil,

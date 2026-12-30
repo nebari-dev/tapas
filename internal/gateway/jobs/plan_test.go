@@ -516,6 +516,7 @@ func TestTheJobsAPIPlansAJobAndAppliesItOnlyAtItsVersion(t *testing.T) {
 			}
 			want := tc.want(f)
 			want.Size = "None" // the fixture has no sizes
+			want.Namespace = gatewaytest.Namespace
 			if !want.Creates {
 				j := f.job(t, tc.target)
 				want.Version, want.ID = j.Version, j.ID
@@ -575,6 +576,7 @@ func TestTheJobsAPIAppliesOnlyTheJobAsPlanned(t *testing.T) {
 		{name: "other secrets", target: "keyedjob", job: `{"displayName": "keyedjob", "template": "lab", "engine": "papermill", "source": "reports/other.ipynb"}`,
 			pin: func(p *connectors.JobPin) { p.Secrets = nil }},
 		{name: "another size", target: "nightly-sync", job: newNightly, pin: func(p *connectors.JobPin) { p.Size = "huge" }},
+		{name: "another team", target: "nightly-sync", job: newNightly, pin: func(p *connectors.JobPin) { p.Namespace = "other" }},
 		{name: "another API-token setting", target: "nightly-sync", job: newNightly, pin: func(p *connectors.JobPin) { p.APIToken = true }},
 		{name: "a job of its name made after the checks", target: "nightly-sync", job: newNightly,
 			between: func(t *testing.T, f *planFixture) {
