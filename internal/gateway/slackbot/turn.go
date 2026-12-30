@@ -163,8 +163,15 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 		notes = append(notes, "The answer did not finish.")
 	}
 	text := answer.Text
-	// After the answer, which says what they are.
-	defer h.share(ctx, pctx, m, answer.Files)
+	// after is what follows the answer, which says what the files are.
+	after := func(whole bool) {
+		sums := h.share(ctx, pctx, m, answer.Files)
+		if len(answer.Posts) > 0 {
+			h.proposePosts(ctx, pctx, m, answer.Posts, sums)
+		} else if whole && err == nil {
+			h.offer(ctx, m, answer, sums)
+		}
+	}
 	// The chat is linked once in a thread, and where an answer is cut.
 	var links []string
 	if !m.goesOn || utf8.RuneCountInString(text) > maxAnswer {
@@ -179,9 +186,7 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 			h.reply(rctx, m, chatLink)
 		}
 		h.ask(rctx, m, answer.Question)
-		if err == nil {
-			h.offer(rctx, m, answer)
-		}
+		after(true)
 		return true
 	}
 	if text == "" {
@@ -189,9 +194,7 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	}
 	said := say(answerMessage(text, notes, links),
 		strings.Join(append([]string{"I have an answer but could not post it here. " + chatLink}, notes...), "\n\n"))
-	if said && err == nil && answer.Text != "" {
-		h.offer(rctx, m, answer)
-	}
+	after(said && answer.Text != "")
 	return true
 }
 
@@ -209,15 +212,17 @@ const (
 const nothingToRead = "Your message had no words or files I could read. Tell me in words what you need."
 
 // question is what m asks the chat, in the conversation id of the person
-// whose context is pctx: its words, the thread it was asked in, and every
+// whose context is pctx: its words, the thread it was asked in, the channel's
+// id (for what the agent is asked to do there, chat.PostTool), and every
 // file sent with it or shared in that thread, saved in their home as the
 // browser's uploads are. What Slack heard in the sender's own files, and
 // any file that could not be used, they are told.
 func (h *Handler) question(ctx, pctx context.Context, m Message, id string) chat.Question {
 	text, shared := h.withThread(ctx, m)
-	where := m.Channel
+	where, asked := m.Channel, ""
 	if m.from.channel != "" {
 		where = m.from.channel
+		asked = "\n\nI asked this in the Slack channel with the id " + where + "."
 	}
 	var list []found
 	for _, f := range m.files {
@@ -226,13 +231,13 @@ func (h *Handler) question(ctx, pctx context.Context, m Message, id string) chat
 	list = append(list, shared...)
 	keys, err := h.keys.load()
 	if len(list) == 0 || err != nil {
-		return chat.Question{Text: text}
+		return chat.Question{Text: text + asked}
 	}
 	// Transcripts get what the chat takes in one message (chatbridge.
 	// MaxMessage) less the text and the files' lines and paths, so it never
 	// refuses the message once its files are saved; at most as much as a
 	// thread.
-	room := min(maxThread, chatbridge.MaxMessage-utf8.RuneCountInString(text)-min(len(list), maxFiles)*fileRoom-utf8.RuneCountInString(filesIntro))
+	room := min(maxThread, chatbridge.MaxMessage-utf8.RuneCountInString(text+asked)-min(len(list), maxFiles)*fileRoom-utf8.RuneCountInString(filesIntro))
 	a := h.attach(ctx, pctx, keys.token, id, list, room)
 	if len(a.heard) > 0 {
 		h.reply(ctx, m, strings.Join(a.heard, "\n"))
@@ -247,7 +252,7 @@ func (h *Handler) question(ctx, pctx context.Context, m Message, id string) chat
 	if strings.TrimSpace(text) == "" {
 		text = "(No words: only the files below.)"
 	}
-	text += filesIntro + strings.Join(a.lines, "\n")
+	text += asked + filesIntro + strings.Join(a.lines, "\n")
 	return chat.Question{Text: text, Files: a.files, Images: a.images}
 }
 

@@ -56,6 +56,7 @@ test('asks for no narration, a short answer that leads with the result, and the 
     ['a limit on the length', /at most three sentences/i],
     ['no recap', /recap/i],
     ['the files they asked for', /send_files/],
+    ['what they want posted in the channel', /post_in_channel/],
     ['that a Slack thread is this conversation', /thread with the platform's Slack app is one conversation/i],
     ['the truth about a failure', /do not say it worked when it did not/i],
   ]) {
