@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/deliver"
@@ -78,7 +79,7 @@ func (qs *Questions) Ask(ctx context.Context, actor model.Actor, q model.Questio
 		if err != nil {
 			return effect{}, err
 		}
-		if err := addQuestionDeliveries(ctx, tx, q); err != nil {
+		if err := addQuestionDeliveries(ctx, tx, q, job); err != nil {
 			return effect{}, err
 		}
 		eff := jobKind.effect("job.question.ask", job, Change{"workflow_questions", q.ID})
@@ -91,10 +92,20 @@ func (qs *Questions) Ask(ctx context.Context, actor model.Actor, q model.Questio
 	return qs.Get(ctx, q.ID)
 }
 
-// addQuestionDeliveries tells q's person that it waits for them, and, when
-// it has a due date, reminds them once before it (deliver.RemindAt).
-func addQuestionDeliveries(ctx context.Context, tx *sqlcgen.Queries, q model.Question) error {
-	n := deliver.Notice{Kind: deliver.Waiting, Item: QuestionItem(q.ID), Person: q.Person, Words: q.Text, Link: "/questions/" + q.ID, DueAt: q.DueAt}
+// addQuestionDeliveries tells q's person that it, asked by job, waits for
+// them, and, when it has a due date, reminds them once before it
+// (deliver.RemindAt). Each says who asks as the person's question page does:
+// the owner's display name, else username, and the job's display name,
+// else its name.
+func addQuestionDeliveries(ctx context.Context, tx *sqlcgen.Queries, q model.Question, job model.Job) error {
+	owner := q.Owner
+	if p, err := tx.GetPersonByName(ctx, q.Owner); err == nil {
+		owner = cmpOr(p.DisplayName, p.Username, owner)
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	from := deliver.AskedBy(owner, cmpOr(job.Spec.DisplayName, job.Name), q.Owner == q.Person)
+	n := deliver.Notice{Kind: deliver.Waiting, Item: QuestionItem(q.ID), Person: q.Person, From: from, Words: q.Text, Link: "/questions/" + q.ID, DueAt: q.DueAt}
 	if err := addDelivery(ctx, tx, n, q.CreatedAt); err != nil {
 		return err
 	}
@@ -104,6 +115,16 @@ func addQuestionDeliveries(ctx context.Context, tx *sqlcgen.Queries, q model.Que
 	}
 	n.Kind = deliver.Reminder
 	return addDelivery(ctx, tx, n, at)
+}
+
+// cmpOr is the first of vs that is not blank.
+func cmpOr(vs ...string) string {
+	for _, v := range vs {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // orLimit is err, or ErrLimit when there is none: a count at its cap.

@@ -23,7 +23,7 @@ func addNotifications(mgr ctrl.Manager, db *store.Store, f notificationFlags, pl
 	n, err := notify.New(notify.Config{
 		Store: db, Kube: kube, Namespace: f.namespace,
 		ConfigMapName: f.configMap, SecretName: f.secret, Recipients: notify.NoRecipients{},
-		PublicURL: publicURL, Product: platform.Branding.ShortName(),
+		PublicURL: publicURL, Product: platform.Branding.ShortName(), SignInAge: platform.API.Tokens.GroupsMaxAge.Duration,
 	})
 	if err != nil {
 		return err

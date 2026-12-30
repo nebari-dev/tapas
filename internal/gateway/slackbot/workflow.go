@@ -147,18 +147,26 @@ func (c notices) Send(ctx context.Context, n deliver.Notice) error {
 	return h.c.DB.SlackQuestions().Posted(ctx, store.SlackCard{Question: id, Channel: channel, TS: ts})
 }
 
-// noticeMessage is n as a message: what kind of notice, its words as plain
-// text, its due date and a link to it.
+// noticeMessage is n as a message: what kind of notice and who it comes
+// from, its words as plain text, its due date and a link to it.
 func (h *Handler) noticeMessage(n deliver.Notice) message {
-	head := n.Words
+	var head []string
 	if lead := deliver.Lead(n.Kind); lead != "" {
-		head = lead + ": " + n.Words
+		head = append(head, lead+":")
+	}
+	if n.From != "" {
+		head = append(head, n.From)
+	}
+	var blocks []any
+	if len(head) > 0 {
+		blocks = append(blocks, footnote(plain(strings.Join(head, " "))))
 	}
 	small := link(strings.TrimRight(h.c.PublicURL, "/")+n.Link, "Open it in "+h.c.Product)
 	if !n.DueAt.IsZero() {
 		small = slackDate("Due", n.DueAt) + " · " + small
 	}
-	return message{text: escape(head), blocks: []any{section(head), footnote(mrkdwn(small))}}
+	blocks = append(blocks, section(n.Words), footnote(mrkdwn(small)))
+	return message{text: escape(strings.Join(append(head, n.Words), " ")), blocks: blocks}
 }
 
 // slackDate is what, then t as Slack shows a date in the reader's own time
@@ -196,10 +204,7 @@ func (h *Handler) endCard(ctx context.Context, token string, c store.SlackCard) 
 // workflowCard asks q of the person whose direct messages are channel, with
 // buttons stamped with key.
 func (h *Handler) workflowCard(q workflowrun.PersonQuestion, channel string, key []byte) message {
-	head := q.Owner + "'s workflow " + q.Workflow + " asks:"
-	if q.OwnerIsYou {
-		head = "Your workflow " + q.Workflow + " asks:"
-	}
+	head := deliver.AskedBy(q.Owner, q.Workflow, q.OwnerIsYou)
 	blocks := []any{footnote(plain(head)), section(q.Question)}
 	if q.Context != "" {
 		blocks = append(blocks, section(q.Context))

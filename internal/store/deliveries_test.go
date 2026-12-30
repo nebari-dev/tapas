@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -11,8 +12,14 @@ import (
 	"github.com/nebari-dev/javo/internal/store/storetest"
 )
 
-// mailGrace is how long the email outbox lets other channels go first.
-const mailGrace = 2 * time.Minute
+// mailGrace is how long the email outbox lets other channels go first;
+// signInAge is how recent a person's last sign-in must be to be mailed.
+const (
+	mailGrace = 2 * time.Minute
+	signInAge = 7 * 24 * time.Hour
+)
+
+func mailbox(db *store.Store) deliver.Outbox { return db.Deliveries().ByEmail(mailGrace, signInAge) }
 
 // personWith signs in username, with email as their verified address ("" for none).
 func personWith(t *testing.T, db *store.Store, username, email string) model.Person {
@@ -66,17 +73,18 @@ func TestAQuestionReachesItsPersonOnce(t *testing.T) {
 	job := questionJob(t, db, false)
 	q := ask(t, db, job, bob.Name, time.Time{})
 	ask(t, db, job, carol.Name, time.Time{})
-	mail := db.Deliveries().ByEmail(mailGrace)
+	mail := mailbox(db)
 	if got := take(t, mail, q.CreatedAt.Add(time.Minute)); len(got) != 0 {
 		t.Fatalf("offered before other channels had their turn: %+v", got)
 	}
 	at := q.CreatedAt.Add(mailGrace)
 	got := take(t, mail, at)
-	want := deliver.Notice{Kind: deliver.Waiting, Item: "question/" + q.ID, Person: bob.Name, To: "bob@example.com", Words: q.Text, Link: "/questions/" + q.ID}
+	want := deliver.Notice{Kind: deliver.Waiting, Item: "question/" + q.ID, Person: bob.Name, To: "bob@example.com",
+		From: "alice's workflow Talk asks:", Words: q.Text, Link: "/questions/" + q.ID}
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("offered %+v, want %+v", got, want)
 	}
-	if again := take(t, db.Deliveries().ByEmail(mailGrace), at); len(again) != 0 {
+	if again := take(t, mailbox(db), at); len(again) != 0 {
 		t.Fatalf("a second sender was offered %+v", again)
 	}
 	again := take(t, mail, at.Add(time.Minute+time.Second))
@@ -111,27 +119,38 @@ func TestNoNoticeOnceTheQuestionEnded(t *testing.T) {
 	if err := db.Jobs().MarkDeleted(ctx, model.Actor{Person: "alice"}, gone.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := take(t, db.Deliveries().ByEmail(mailGrace), late.CreatedAt.Add(48*time.Hour+mailGrace)); len(got) != 0 {
+	if got := take(t, mailbox(db), late.CreatedAt.Add(48*time.Hour+mailGrace)); len(got) != 0 {
 		t.Fatalf("offered %+v", got)
 	}
 }
 
-// What was due to go before a time is deleted, delivered or not.
-func TestOldNoticesArePruned(t *testing.T) {
+// A notice is deleted once it was due to go before a time, unless it is
+// still pending and its item still waits: a question still open keeps its
+// notice, for a channel that reaches its person later.
+func TestOldNoticesArePrunedButNotWhileTheirItemWaits(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	db := storetest.New(t)
 	bob := personWith(t, db, "bob", "bob@example.com")
+	carol := personWith(t, db, "carol", "")
 	job := questionJob(t, db, false)
-	old := ask(t, db, job, bob.Name, time.Time{})
-	if n, err := db.Deliveries().Prune(ctx, old.CreatedAt); err != nil || n != 0 {
-		t.Fatalf("pruned %d, %v before anything was due", n, err)
+	open := ask(t, db, job, carol.Name, time.Time{})
+	answered := ask(t, db, job, carol.Name, time.Time{})
+	if _, err := db.Questions().Close(ctx, model.Actor{Person: carol.Name}, answered.ID, carol.Name, model.QuestionAnswered, "Yes", ""); err != nil {
+		t.Fatal(err)
 	}
-	if n, err := db.Deliveries().Prune(ctx, old.CreatedAt.Add(time.Millisecond)); err != nil || n != 1 {
-		t.Fatalf("pruned %d, %v", n, err)
+	mailed := ask(t, db, job, bob.Name, time.Time{})
+	for _, n := range take(t, mailbox(db), mailed.CreatedAt.Add(mailGrace)) {
+		sent(t, mailbox(db), n)
 	}
-	if got := take(t, db.Deliveries().ByEmail(mailGrace), old.CreatedAt.Add(time.Hour)); len(got) != 0 {
-		t.Fatalf("offered %+v after it was pruned", got)
+	later := mailed.CreatedAt.Add(31 * 24 * time.Hour)
+	if n, err := db.Deliveries().Prune(ctx, later); err != nil || n != 2 {
+		t.Fatalf("pruned %d, %v; want the answered and the delivered one", n, err)
+	}
+	personWith(t, db, "carol", "carol@example.com") // signs in again, now with an address
+	got := take(t, mailbox(db), time.Now().Add(mailGrace))
+	if len(got) != 1 || got[0].Item != "question/"+open.ID {
+		t.Fatalf("offered %+v, want the open question", got)
 	}
 }
 
@@ -148,7 +167,7 @@ func TestAQuestionIsRemindedOnceBeforeItIsDue(t *testing.T) {
 	q := ask(t, db, job, bob.Name, due)
 	answered := ask(t, db, job, bob.Name, due)
 	last := ask(t, db, job, bob.Name, time.Time{})
-	mail := db.Deliveries().ByEmail(mailGrace)
+	mail := mailbox(db)
 	for _, n := range take(t, mail, last.CreatedAt.Add(mailGrace)) {
 		sent(t, mail, n)
 	}
@@ -160,7 +179,7 @@ func TestAQuestionIsRemindedOnceBeforeItIsDue(t *testing.T) {
 	}
 	got := take(t, mail, due.Add(-24*time.Hour+mailGrace))
 	want := deliver.Notice{Kind: deliver.Reminder, Item: "question/" + q.ID, Person: bob.Name, To: "bob@example.com", Words: q.Text, Link: "/questions/" + q.ID, DueAt: due}
-	if len(got) != 1 || got[0].Kind != want.Kind || got[0].Item != want.Item || !got[0].DueAt.Equal(due) {
+	if len(got) != 1 || got[0].Kind != want.Kind || got[0].Item != want.Item || got[0].From != "alice's workflow Talk asks:" || !got[0].DueAt.Equal(due) {
 		t.Fatalf("reminded %+v, want %+v", got, want)
 	}
 	sent(t, mail, got[0])
@@ -215,10 +234,61 @@ func TestASucceededRunTellsTheOwnerWhoAskedForIt(t *testing.T) {
 	run := record(asked, model.RunOutcomeSucceeded)
 	record(job("quiet", false), model.RunOutcomeSucceeded)
 	record(job("broken", true), model.RunOutcomeFailed)
-	got := take(t, db.Deliveries().ByEmail(mailGrace), time.Now().Add(mailGrace+time.Second))
+	got := take(t, mailbox(db), time.Now().Add(mailGrace+time.Second))
 	want := deliver.Notice{Kind: deliver.Info, Item: "run/" + run.ID, Person: alice.Name, To: "alice@example.com",
 		Words: "Report asked succeeded.", Link: "/jobs/asked/runs/" + run.ID}
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("offered %+v, want %+v", got, want)
+	}
+}
+
+// A job that succeeds again and again tells its owner at most once every
+// deliver.MinGap, as failure notices do.
+func TestSuccessNoticesOfOneJobAreSpacedOut(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	alice := personWith(t, db, "alice", "alice@example.com")
+	j, err := db.Jobs().Create(ctx, model.Actor{Person: alice.Name}, &model.Job{
+		Namespace: "javo-apps", Name: "often", Owner: alice.Name,
+		Spec: model.JobSpec{Template: "lab", Engine: "command", Command: []string{"run"}, Notify: model.JobNotify{OnSuccess: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().Add(-time.Hour).Truncate(time.Millisecond)
+	var runs []model.Run
+	for i, after := range []time.Duration{0, time.Minute, deliver.MinGap - time.Second, deliver.MinGap} {
+		r, err := db.Jobs().RecordRun(ctx, model.Run{JobID: j.ID, Trigger: "schedule", Handle: fmt.Sprintf("often-%d", i), Outcome: model.RunOutcomeSucceeded, FinishTime: start.Add(after)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		runs = append(runs, r)
+	}
+	got := take(t, mailbox(db), time.Now())
+	if len(got) != 2 || got[0].Item != "run/"+runs[0].ID || got[1].Item != "run/"+runs[3].ID {
+		t.Fatalf("offered %+v, want the first run and the one %v later", got, deliver.MinGap)
+	}
+}
+
+// Mail goes only to someone the platform still lets in without a live
+// sign-in: whose last sign-in is recent enough, and not revoked since.
+func TestMailGoesOnlyToSomeoneStillLetIn(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	bob := personWith(t, db, "bob", "bob@example.com")
+	carol := personWith(t, db, "carol", "carol@example.com")
+	job := questionJob(t, db, false)
+	ask(t, db, job, bob.Name, time.Time{})
+	q := ask(t, db, job, carol.Name, time.Time{})
+	if err := db.People(store.IDRange{}).Revoked(ctx, carol.Name); err != nil {
+		t.Fatal(err)
+	}
+	if got := take(t, mailbox(db), q.CreatedAt.Add(mailGrace)); len(got) != 1 || got[0].Person != bob.Name {
+		t.Fatalf("offered %+v, want bob's only", got)
+	}
+	if got := take(t, db.Deliveries().ByEmail(mailGrace, time.Millisecond), q.CreatedAt.Add(time.Hour)); len(got) != 0 {
+		t.Fatalf("offered %+v to someone whose sign-in is too old", got)
 	}
 }

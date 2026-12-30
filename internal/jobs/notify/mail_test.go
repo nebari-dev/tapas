@@ -95,7 +95,7 @@ func (s *smtpServer) serve(c net.Conn) {
 			body, _ := io.ReadAll(quotedprintable.NewReader(m.Body))
 			subject, _ := new(mime.WordDecoder).DecodeHeader(m.Header.Get("Subject"))
 			s.mu.Lock()
-			s.got = append(s.got, letter{to: to, subject: subject, body: string(body)})
+			s.got = append(s.got, letter{to: to, subject: subject, body: strings.ReplaceAll(string(body), "\r\n", "\n")})
 			s.mu.Unlock()
 			s.took <- struct{}{}
 			say("250 taken")
@@ -180,8 +180,9 @@ func askOf(t *testing.T, db *store.Store, person, text string, due time.Time) mo
 }
 
 // A question reaches a person without Slack by email, once, at their
-// verified address only: its words as plain text that links nothing and
-// mentions nobody, its due date and the link to answer it.
+// verified address only: who asks, as the Slack card says it, its words as
+// plain text that links nothing and mentions nobody, its due date and the
+// link to answer it.
 func TestAQuestionReachesItsPersonByEmail(t *testing.T) {
 	db := storetest.New(t)
 	smtp := newSMTP(t)
@@ -194,7 +195,7 @@ func TestAQuestionReachesItsPersonByEmail(t *testing.T) {
 
 	got := smtp.wait(t)
 	if got.to != "bob@example.com" || !strings.HasPrefix(got.subject, "Waiting for you: ") ||
-		!strings.Contains(got.body, "Approve &lt;b&gt;@\u200bhere&lt;/b&gt; at evil[.]example/x?") ||
+		!strings.HasPrefix(got.body, "alice's workflow Trips asks:\nApprove &lt;b&gt;@\u200bhere&lt;/b&gt; at evil[.]example/x?") ||
 		!strings.Contains(got.body, "Due 2 Jan 2099 15:04 UTC.") || !strings.Contains(got.body, "https://hub.example.com/questions/"+q.ID) || !strings.Contains(got.body, "PowerShift") {
 		t.Fatalf("mailed %+v", got)
 	}

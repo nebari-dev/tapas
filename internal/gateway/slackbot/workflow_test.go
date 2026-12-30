@@ -224,7 +224,8 @@ func TestAQuestionWaitsForSlack(t *testing.T) {
 }
 
 // A question with a due date is reminded in Slack once, a day before it:
-// its words as plain text, the due date and the link; one answered is not.
+// who asks, as on its card, its words as plain text, the due date and the
+// link; one answered is not.
 func TestAQuestionIsRemindedInSlackBeforeItIsDue(t *testing.T) {
 	t.Parallel()
 	a := workflowAsks(t)
@@ -239,7 +240,7 @@ func TestAQuestionIsRemindedInSlackBeforeItIsDue(t *testing.T) {
 	a.h.ShowQuestions(ctx)
 	a.h.ShowQuestions(ctx)
 	posts, _ := a.got()
-	if len(posts) != 3 || posts[2].Channel != "D0001" || posts[2].Text != "Reminder: Approve &lt;Dana&gt;?" ||
+	if len(posts) != 3 || posts[2].Channel != "D0001" || posts[2].Text != "Reminder: alice's workflow Trips asks: Approve &lt;Dana&gt;?" ||
 		!strings.Contains(a.raw[2], "/questions/"+q.ID) || !strings.Contains(a.raw[2], `"text":"Due \u003c!date^`) || len(a.shown[2].Buttons) != 0 {
 		t.Fatalf("posted %+v, last %s", posts, a.raw[len(a.raw)-1])
 	}

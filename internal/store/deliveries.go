@@ -36,13 +36,16 @@ func (x *Deliveries) BySlack(c Connector, team string) deliver.Outbox {
 	}}
 }
 
-// ByEmail is the outbox of the people with a verified email address: To is
-// that address. A notice is offered grace after it is due to go, so that a
-// channel that reaches its person at once delivers it first.
-func (x *Deliveries) ByEmail(grace time.Duration) deliver.Outbox {
+// ByEmail is the outbox of the people with a verified email address whose
+// last sign-in is at most signInAge old, so still let in without a live
+// sign-in (as identity.GroupsStale says; a sign-in their provider revoked,
+// or a removal, moves it to the epoch): To is that address. A notice is
+// offered grace after it is due to go, so that a channel that reaches its
+// person at once delivers it first.
+func (x *Deliveries) ByEmail(grace, signInAge time.Duration) deliver.Outbox {
 	return outbox{x.s, func(ctx context.Context, now time.Time, limit int) ([]sqlcgen.ListDeliveriesForSlackRow, error) {
 		rows, err := x.s.q.ListDeliveriesForEmail(ctx, sqlcgen.ListDeliveriesForEmailParams{
-			SendAt: dbtime.From(now.Add(-grace)), HeldUntil: dbtime.From(now), DueAt: nullTime(now), Limit: int32(limit),
+			LastLoginAt: dbtime.From(now.Add(-signInAge)), SendAt: dbtime.From(now.Add(-grace)), HeldUntil: dbtime.From(now), DueAt: nullTime(now), Limit: int32(limit),
 		})
 		out := make([]sqlcgen.ListDeliveriesForSlackRow, len(rows))
 		for i, r := range rows {
@@ -52,10 +55,12 @@ func (x *Deliveries) ByEmail(grace time.Duration) deliver.Outbox {
 	}}
 }
 
-// Prune deletes the notices that were due to go before before, delivered
-// or not, and says how many.
+// Prune deletes the notices that were due to go before before, and says how
+// many. A pending notice whose item still waits for its person (any kind
+// but deliver.Info) is kept: its item ending ends it, and a channel that
+// reaches the person later still delivers it.
 func (x *Deliveries) Prune(ctx context.Context, before time.Time) (int64, error) {
-	return x.s.q.PruneDeliveries(ctx, dbtime.From(before))
+	return x.s.q.PruneDeliveries(ctx, sqlcgen.PruneDeliveriesParams{SendAt: dbtime.From(before), Kind: string(deliver.Info)})
 }
 
 // outbox offers the notices list finds, claiming each: one not Sent is
@@ -78,7 +83,7 @@ func (o outbox) Take(ctx context.Context, now time.Time, limit int) ([]deliver.N
 			return out, err
 		}
 		if n == 1 {
-			out = append(out, deliver.Notice{Kind: deliver.Kind(r.Kind), Item: r.Item, Person: r.Person, To: r.Address, Words: r.Words, Link: r.Link, DueAt: timeOf(r.DueAt)})
+			out = append(out, deliver.Notice{Kind: deliver.Kind(r.Kind), Item: r.Item, Person: r.Person, To: r.Address, From: r.Origin, Words: r.Words, Link: r.Link, DueAt: timeOf(r.DueAt)})
 		}
 	}
 	return out, nil
@@ -93,7 +98,7 @@ func (o outbox) Sent(ctx context.Context, n deliver.Notice, channel string) erro
 // notice of each kind.
 func addDelivery(ctx context.Context, tx *sqlcgen.Queries, n deliver.Notice, sendAt time.Time) error {
 	return tx.AddDelivery(ctx, sqlcgen.AddDeliveryParams{
-		Kind: string(n.Kind), Item: n.Item, Person: n.Person, Words: n.Words, Link: n.Link, DueAt: nullTime(n.DueAt), SendAt: dbtime.From(sendAt),
+		Kind: string(n.Kind), Item: n.Item, Person: n.Person, Origin: n.From, Words: n.Words, Link: n.Link, DueAt: nullTime(n.DueAt), SendAt: dbtime.From(sendAt),
 	})
 }
 

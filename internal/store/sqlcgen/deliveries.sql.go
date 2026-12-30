@@ -12,8 +12,8 @@ import (
 )
 
 const addDelivery = `-- name: AddDelivery :exec
-INSERT INTO deliveries (kind, item, person, words, link, due_at, send_at, held_until, tries, state, channel)
-VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 0, 'pending', '')
+INSERT INTO deliveries (kind, item, person, origin, words, link, due_at, send_at, held_until, tries, state, channel)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, 0, 'pending', '')
 ON CONFLICT (item, kind) DO NOTHING
 `
 
@@ -21,6 +21,7 @@ type AddDeliveryParams struct {
 	Kind   string
 	Item   string
 	Person string
+	Origin string
 	Words  string
 	Link   string
 	DueAt  dbtime.NullTime
@@ -32,6 +33,7 @@ func (q *Queries) AddDelivery(ctx context.Context, arg AddDeliveryParams) error 
 		arg.Kind,
 		arg.Item,
 		arg.Person,
+		arg.Origin,
 		arg.Words,
 		arg.Link,
 		arg.DueAt,
@@ -65,6 +67,32 @@ func (q *Queries) ClaimDelivery(ctx context.Context, arg ClaimDeliveryParams) (i
 	return result.RowsAffected()
 }
 
+const countRunDeliveriesBetween = `-- name: CountRunDeliveriesBetween :one
+SELECT COUNT(*) FROM deliveries d JOIN job_runs r ON d.item = 'run/' || r.id
+WHERE r.job_id = $1 AND d.kind = $2 AND d.send_at > $3 AND d.send_at < $4
+`
+
+type CountRunDeliveriesBetweenParams struct {
+	JobID    string
+	Kind     string
+	SendAt   dbtime.Time
+	SendAt_2 dbtime.Time
+}
+
+// How many notices of kind $2 about a job's runs were due to go between $3
+// and $4.
+func (q *Queries) CountRunDeliveriesBetween(ctx context.Context, arg CountRunDeliveriesBetweenParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countRunDeliveriesBetween,
+		arg.JobID,
+		arg.Kind,
+		arg.SendAt,
+		arg.SendAt_2,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const endDeliveries = `-- name: EndDeliveries :exec
 UPDATE deliveries SET state = 'ended' WHERE item = $1 AND state = 'pending'
 `
@@ -86,23 +114,25 @@ func (q *Queries) EndQuestionDeliveriesByJob(ctx context.Context, jobID string) 
 }
 
 const listDeliveriesForEmail = `-- name: ListDeliveriesForEmail :many
-SELECT d.kind, d.item, d.person, d.words, d.link, d.due_at, d.tries, p.email AS address FROM deliveries d
-JOIN people p ON p.name = d.person AND p.email <> ''
-WHERE d.state = 'pending' AND d.send_at <= $1 AND d.held_until < $2 AND (d.due_at IS NULL OR d.due_at > $3)
-ORDER BY d.send_at, d.item LIMIT $4
+SELECT d.kind, d.item, d.person, d.origin, d.words, d.link, d.due_at, d.tries, p.email AS address FROM deliveries d
+JOIN people p ON p.name = d.person AND p.email <> '' AND p.last_login_at > $1
+WHERE d.state = 'pending' AND d.send_at <= $2 AND d.held_until < $3 AND (d.due_at IS NULL OR d.due_at > $4)
+ORDER BY d.send_at, d.item LIMIT $5
 `
 
 type ListDeliveriesForEmailParams struct {
-	SendAt    dbtime.Time
-	HeldUntil dbtime.Time
-	DueAt     dbtime.NullTime
-	Limit     int32
+	LastLoginAt dbtime.Time
+	SendAt      dbtime.Time
+	HeldUntil   dbtime.Time
+	DueAt       dbtime.NullTime
+	Limit       int32
 }
 
 type ListDeliveriesForEmailRow struct {
 	Kind    string
 	Item    string
 	Person  string
+	Origin  string
 	Words   string
 	Link    string
 	DueAt   dbtime.NullTime
@@ -110,9 +140,11 @@ type ListDeliveriesForEmailRow struct {
 	Address string
 }
 
-// The same, for people with a verified email address.
+// The same, for people with a verified email address whose last sign-in
+// is after $1 (a sign-in their provider revoked is at the epoch).
 func (q *Queries) ListDeliveriesForEmail(ctx context.Context, arg ListDeliveriesForEmailParams) ([]ListDeliveriesForEmailRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDeliveriesForEmail,
+		arg.LastLoginAt,
 		arg.SendAt,
 		arg.HeldUntil,
 		arg.DueAt,
@@ -129,6 +161,7 @@ func (q *Queries) ListDeliveriesForEmail(ctx context.Context, arg ListDeliveries
 			&i.Kind,
 			&i.Item,
 			&i.Person,
+			&i.Origin,
 			&i.Words,
 			&i.Link,
 			&i.DueAt,
@@ -149,7 +182,7 @@ func (q *Queries) ListDeliveriesForEmail(ctx context.Context, arg ListDeliveries
 }
 
 const listDeliveriesForSlack = `-- name: ListDeliveriesForSlack :many
-SELECT d.kind, d.item, d.person, d.words, d.link, d.due_at, d.tries, c.account_user AS address FROM deliveries d
+SELECT d.kind, d.item, d.person, d.origin, d.words, d.link, d.due_at, d.tries, c.account_user AS address FROM deliveries d
 JOIN connector_connections c ON c.subject = d.person AND c.connector_id = $1 AND c.account_team = $2
     AND c.status = $3 AND c.resource = $4 AND c.account_team <> '' AND c.account_user <> ''
 WHERE d.state = 'pending' AND d.send_at <= $5 AND d.held_until < $6 AND (d.due_at IS NULL OR d.due_at > $7)
@@ -171,6 +204,7 @@ type ListDeliveriesForSlackRow struct {
 	Kind    string
 	Item    string
 	Person  string
+	Origin  string
 	Words   string
 	Link    string
 	DueAt   dbtime.NullTime
@@ -203,6 +237,7 @@ func (q *Queries) ListDeliveriesForSlack(ctx context.Context, arg ListDeliveries
 			&i.Kind,
 			&i.Item,
 			&i.Person,
+			&i.Origin,
 			&i.Words,
 			&i.Link,
 			&i.DueAt,
@@ -223,11 +258,18 @@ func (q *Queries) ListDeliveriesForSlack(ctx context.Context, arg ListDeliveries
 }
 
 const pruneDeliveries = `-- name: PruneDeliveries :execrows
-DELETE FROM deliveries WHERE send_at < $1
+DELETE FROM deliveries WHERE send_at < $1 AND (state <> 'pending' OR kind = $2)
 `
 
-func (q *Queries) PruneDeliveries(ctx context.Context, sendAt dbtime.Time) (int64, error) {
-	result, err := q.db.ExecContext(ctx, pruneDeliveries, sendAt)
+type PruneDeliveriesParams struct {
+	SendAt dbtime.Time
+	Kind   string
+}
+
+// What was due to go before $1, but a pending notice whose item still
+// waits (any kind but $2): its item ending ends it first.
+func (q *Queries) PruneDeliveries(ctx context.Context, arg PruneDeliveriesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneDeliveries, arg.SendAt, arg.Kind)
 	if err != nil {
 		return 0, err
 	}

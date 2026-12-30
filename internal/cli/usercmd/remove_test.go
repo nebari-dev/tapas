@@ -717,3 +717,29 @@ func TestUserRemoveDeletesTheirGapReports(t *testing.T) {
 		t.Errorf("audit: %+v", deletes)
 	}
 }
+
+// Someone removed is no longer mailed what waits for them: removing them
+// counts as a sign-in their provider revoked, which every channel checks.
+func TestUserRemoveStopsMailToThem(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	alice := ssoPerson(t, e, "s-1", "alice", "alice@example.com")
+	bob := ssoPerson(t, e, "s-2", "bob", "bob@example.com")
+	j, err := e.db.Jobs().Create(ctx, model.Actor{Person: bob.Name}, &model.Job{
+		Namespace: "javo-apps", Name: "talk", Owner: bob.Name,
+		Spec: model.JobSpec{Template: "lab", Engine: model.EngineWorkflow, Source: model.JobSource{Path: "Workflows/talk/v1"}, Command: []string{"run"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Questions().Ask(ctx, model.Actor{Person: bob.Name}, model.Question{JobID: j.ID, Owner: bob.Name, Person: alice.Name, AskedAs: "alice", Text: "Ready?"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := runUser(t, e, "remove", alice.Name); err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.db.Deliveries().ByEmail(0, 7*24*time.Hour).Take(ctx, time.Now().Add(time.Second), 10)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("offered %+v, %v after the removal", got, err)
+	}
+}

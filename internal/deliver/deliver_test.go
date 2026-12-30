@@ -86,3 +86,15 @@ func TestAReminderComesBeforeTheDueDate(t *testing.T) {
 		t.Error("a question without a due date is reminded")
 	}
 }
+
+// Who asks is said the same way everywhere: the owner's workflow, or the
+// person's own.
+func TestAskedByNamesTheOwnersWorkflow(t *testing.T) {
+	t.Parallel()
+	if got := deliver.AskedBy("Alice", "Talk", false); got != "Alice's workflow Talk asks:" {
+		t.Errorf("someone else's: %q", got)
+	}
+	if got := deliver.AskedBy("Alice", "Talk", true); got != "Your workflow Talk asks:" {
+		t.Errorf("their own: %q", got)
+	}
+}

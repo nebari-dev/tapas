@@ -26,6 +26,7 @@ import (
 	"k8s.io/client-go/tools/cache"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
+	"github.com/nebari-dev/javo/internal/deliver"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
@@ -41,7 +42,7 @@ const emailService = "email"
 
 const (
 	defaultInterval = 15 * time.Second
-	defaultMinGap   = 5 * time.Minute
+	defaultMinGap   = deliver.MinGap
 )
 
 // RecipientResolver finds the verified email of a job's owner. Owners without
@@ -74,6 +75,10 @@ type Config struct {
 	// MailAfter is how long a notice (internal/deliver) waits for another
 	// channel before it is mailed. Zero means 2 minutes.
 	MailAfter time.Duration
+	// SignInAge is how old a person's last sign-in may be for them to be
+	// mailed (api.tokens.groupsMaxAge, the limit for acting for a person
+	// without a live sign-in). Zero means 7 days.
+	SignInAge time.Duration
 }
 
 // The notifier reads the operator's ConfigMap and Secret in the release
@@ -105,6 +110,9 @@ func New(cfg Config) (*Notifier, error) {
 	}
 	if cfg.MailAfter <= 0 {
 		cfg.MailAfter = defaultMailAfter
+	}
+	if cfg.SignInAge <= 0 {
+		cfg.SignInAge = defaultSignInAge
 	}
 	return &Notifier{Config: cfg, sent: map[string]time.Time{}}, nil
 }

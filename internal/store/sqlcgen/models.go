@@ -318,6 +318,7 @@ type Delivery struct {
 	Kind      string
 	Item      string
 	Person    string
+	Origin    string
 	Words     string
 	Link      string
 	DueAt     dbtime.NullTime

@@ -49,6 +49,9 @@ type Notice struct {
 	// To is the person's address on the channel that took the notice: a
 	// Slack account, an email address.
 	To string
+	// From says who the item comes from, as a line put before its words
+	// (AskedBy); "" for none. It holds names people chose: untrusted text.
+	From string
 	// Words are what the item says, written by someone else: untrusted
 	// text, shown as plain text.
 	Words string
@@ -96,6 +99,21 @@ func Pass(ctx context.Context, box Outbox, ch Channel, now time.Time, limit int)
 	}
 	return sent, err
 }
+
+// AskedBy is the From of a question the owner's workflow asks: the line a
+// question shows above its words wherever it is shown, so the person knows
+// whose it is. ownerIsYou when it asks its own owner.
+func AskedBy(owner, workflow string, ownerIsYou bool) string {
+	if ownerIsYou {
+		return "Your workflow " + workflow + " asks:"
+	}
+	return owner + "'s workflow " + workflow + " asks:"
+}
+
+// MinGap is the least time between two notices about one job's runs; the
+// runs in between tell nobody, so a job that runs every minute does not
+// flood its owner.
+const MinGap = 5 * time.Minute
 
 // remindBefore is how long before its due date a question is reminded, at
 // most; remindMin is the least time from asking to the due date for which

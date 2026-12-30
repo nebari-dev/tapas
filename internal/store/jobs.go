@@ -564,7 +564,8 @@ func (j *Jobs) RecordRun(ctx context.Context, run model.Run) (model.Run, error) 
 }
 
 // tellSucceeded tells the owner of run's job that it succeeded, when the
-// job asks for that (spec.notify.onSuccess).
+// job asks for that (spec.notify.onSuccess) and told them of no other run
+// within deliver.MinGap of this one.
 func tellSucceeded(ctx context.Context, q *sqlcgen.Queries, run model.Run) error {
 	job, err := readJob(ctx, q, run.JobID)
 	if err != nil || !job.Spec.Notify.OnSuccess {
@@ -577,6 +578,12 @@ func tellSucceeded(ctx context.Context, q *sqlcgen.Queries, run model.Run) error
 	at := run.FinishTime
 	if at.IsZero() {
 		at = now()
+	}
+	near, err := q.CountRunDeliveriesBetween(ctx, sqlcgen.CountRunDeliveriesBetweenParams{
+		JobID: job.ID, Kind: string(deliver.Info), SendAt: dbtime.From(at.Add(-deliver.MinGap)), SendAt_2: dbtime.From(at.Add(deliver.MinGap)),
+	})
+	if err != nil || near > 0 {
+		return err
 	}
 	return addDelivery(ctx, q, deliver.Notice{Kind: deliver.Info, Item: "run/" + run.ID, Person: job.Owner, Words: name + " succeeded.", Link: "/jobs/" + job.Name + "/runs/" + run.ID}, at)
 }

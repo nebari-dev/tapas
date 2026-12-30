@@ -16,6 +16,10 @@ import (
 // before it is mailed.
 const defaultMailAfter = 2 * time.Minute
 
+// defaultSignInAge is how old a person's last sign-in may be for them to be
+// mailed, as the platform's default api.tokens.groupsMaxAge.
+const defaultSignInAge = 7 * 24 * time.Hour
+
 // mailAtOnce is the most notices one pass mails.
 const mailAtOnce = 20
 
@@ -34,7 +38,7 @@ func (n *Notifier) mailNotices(ctx context.Context, factory api.Factory) error {
 		return nil
 	}
 	m := mailer{svc: svc, publicURL: strings.TrimRight(n.PublicURL, "/"), product: n.Product}
-	_, err = deliver.Pass(ctx, n.Store.Deliveries().ByEmail(n.MailAfter), m, time.Now(), mailAtOnce)
+	_, err = deliver.Pass(ctx, n.Store.Deliveries().ByEmail(n.MailAfter, n.SignInAge), m, time.Now(), mailAtOnce)
 	return err
 }
 
@@ -47,11 +51,12 @@ type mailer struct {
 
 func (mailer) Name() string { return emailService }
 
-// Send mails n to its person: the notice's words as plain text that links
-// nothing and mentions nobody (as a failure notice's job text is), and the
-// link to act on it.
+// Send mails n to its person: who it comes from and the notice's words, as
+// plain text that links nothing and mentions nobody (as a failure notice's
+// job text is), and the link to act on it.
 func (m mailer) Send(_ context.Context, n deliver.Notice) error {
-	words := escaper(emailService)(n.Words)
+	esc := escaper(emailService)
+	words := esc(n.Words)
 	// A subject is one line, whatever the words hold.
 	subject := strings.Join(strings.Fields(words), " ")
 	if lead := deliver.Lead(n.Kind); lead != "" {
@@ -61,6 +66,9 @@ func (m mailer) Send(_ context.Context, n deliver.Notice) error {
 		subject = string([]rune(subject)[:maxSubject]) + "..."
 	}
 	body := []string{words, ""}
+	if n.From != "" {
+		body = append([]string{esc(n.From)}, body...)
+	}
 	if !n.DueAt.IsZero() {
 		body = append(body, "Due "+n.DueAt.UTC().Format("2 Jan 2006 15:04 UTC")+".")
 	}
