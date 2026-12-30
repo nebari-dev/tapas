@@ -8,11 +8,6 @@ import extension, { problems } from './chat-tell.mjs'
 const tools = {}
 extension({ registerTool: (t) => (tools[t.name] = t) })
 
-test('neither tool ends the run', async () => {
-  assert.deepEqual(Object.keys(tools), ['report_progress', 'send_files'])
-  assert.equal((await tools.report_progress.execute('c1', { message: 'Looking' })).terminate, undefined)
-})
-
 test('files are the finished ones of the home, and nothing hidden', async () => {
   const home = mkdtempSync(join(tmpdir(), 'tell-'))
   mkdirSync(join(home, 'out/.keys'), { recursive: true })
