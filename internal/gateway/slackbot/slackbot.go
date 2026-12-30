@@ -663,6 +663,9 @@ func (h *Handler) handle(ctx context.Context, m Message, user string, place *pla
 			return true
 		}
 	}
+	// A mention goes on in the thread it was moved to, before what the
+	// person writes there.
+	h.line.move(place, m.Channel+"/"+m.ThreadTS)
 	ctx, cancel := context.WithTimeout(ctx, h.c.WorkTimeout)
 	defer cancel()
 	m.Person, m.user = person, user

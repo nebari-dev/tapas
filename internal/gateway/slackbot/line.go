@@ -47,6 +47,20 @@ func (l *line) join(person, conversation string) (*place, bool) {
 	return p, true
 }
 
+// move makes p part of conversation, where it goes on.
+func (l *line) move(p *place, conversation string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	p.conversation = conversation
+}
+
+// queued reports whether a message of conversation waits.
+func (l *line) queued(conversation string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.ContainsFunc(l.waiting, func(p *place) bool { return p.conversation == conversation })
+}
+
 // leave ends p's turn, or its wait, and starts those it held up.
 func (l *line) leave(p *place) {
 	l.mu.Lock()
