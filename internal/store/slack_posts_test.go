@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"errors"
+	"maps"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -51,7 +52,7 @@ func TestASlackPostIsPressedOnce(t *testing.T) {
 	if ok, err := x.Send(ctx, "p1"); err != nil || ok {
 		t.Fatalf("sent twice: %v, %v", ok, err)
 	}
-	if ok, err := x.End(ctx, "p1", store.SlackPostSending); err != nil || !ok {
+	if ok, err := x.End(ctx, "p1", "alice", store.SlackPostSending, map[string]any{"outcome": "posted"}); err != nil || !ok {
 		t.Fatalf("end: %v, %v", ok, err)
 	}
 	// Also long after.
@@ -92,11 +93,62 @@ func TestAPressedSlackPostIsTakenUpAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	claim(now.Add(2*time.Minute), 1)
-	if err := x.Reopen(ctx, "p1"); err != nil {
+	if err := x.Reopen(ctx, "p1", "alice", nil); err != nil {
 		t.Fatal(err)
 	}
 	claim(now.Add(time.Hour), 0)
 	if ok, err := x.Press(ctx, "p1", "alice", "c", now); err != nil || !ok {
 		t.Fatalf("pressed after a failure: %v, %v", ok, err)
+	}
+}
+
+// What became of a press, and a cancel, is audited once, by the person,
+// with what the caller says of it; a change that is not made is not.
+func TestSlackPostsAreAudited(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	x := s.SlackPosts()
+	now := time.Now()
+	for _, id := range []string{"p1", "p2"} {
+		if _, err := x.Add(ctx, id, "alice", []byte("the text"), now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ok, err := x.Cancel(ctx, "p1", "bob", false, nil); err != nil || ok {
+		t.Fatalf("bob cancels it: %v, %v", ok, err)
+	}
+	if ok, err := x.Cancel(ctx, "p1", "alice", false, map[string]any{"channel": "C1"}); err != nil || !ok {
+		t.Fatalf("cancel: %v, %v", ok, err)
+	}
+	if ok, err := x.Cancel(ctx, "p1", "alice", false, nil); err != nil || ok {
+		t.Fatalf("canceled twice: %v, %v", ok, err)
+	}
+	if _, err := x.Press(ctx, "p2", "alice", "c", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.Reopen(ctx, "p2", "alice", map[string]any{"outcome": "refused"}); err != nil {
+		t.Fatal(err)
+	}
+	// Forgotten, it can be added again.
+	if ok, err := x.Cancel(ctx, "p2", "alice", true, map[string]any{}); err != nil || !ok {
+		t.Fatalf("cancel: %v, %v", ok, err)
+	}
+	if _, err := x.Get(ctx, "p2", "alice"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("still there: %v", err)
+	}
+	events, err := s.Audit().Page(ctx, store.AuditFilter{ObjectKind: "slack_post"}, store.AuditCursor{}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, e := range events {
+		if e.Actor != "alice" || e.ObjectOwner != "alice" {
+			t.Errorf("event %+v", e)
+		}
+		got[e.Action+" "+e.ObjectID+" "+string(e.Detail)]++
+	}
+	want := map[string]int{`slack_post.cancel p1 {"channel":"C1"}`: 1, `slack_post.post p2 {"outcome":"refused"}`: 1, "slack_post.cancel p2 {}": 1}
+	if !maps.Equal(got, want) {
+		t.Errorf("audited %v, want %v", got, want)
 	}
 }

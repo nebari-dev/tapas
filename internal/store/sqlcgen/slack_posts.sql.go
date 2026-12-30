@@ -60,16 +60,17 @@ func (q *Queries) ClaimSlackPost(ctx context.Context, arg ClaimSlackPostParams) 
 }
 
 const endSlackPost = `-- name: EndSlackPost :execrows
-UPDATE slack_posts SET state = 3, post = '' WHERE id = $1 AND state = $2
+UPDATE slack_posts SET state = 3, post = '' WHERE id = $1 AND person = $2 AND state = $3
 `
 
 type EndSlackPostParams struct {
-	ID    string
-	State int64
+	ID     string
+	Person string
+	State  int64
 }
 
 func (q *Queries) EndSlackPost(ctx context.Context, arg EndSlackPostParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, endSlackPost, arg.ID, arg.State)
+	result, err := q.db.ExecContext(ctx, endSlackPost, arg.ID, arg.Person, arg.State)
 	if err != nil {
 		return 0, err
 	}
@@ -154,11 +155,16 @@ func (q *Queries) ReleaseSlackPost(ctx context.Context, id string) (int64, error
 }
 
 const reopenSlackPost = `-- name: ReopenSlackPost :execrows
-UPDATE slack_posts SET state = 0 WHERE id = $1 AND state IN (1, 2)
+UPDATE slack_posts SET state = 0 WHERE id = $1 AND person = $2 AND state IN (1, 2)
 `
 
-func (q *Queries) ReopenSlackPost(ctx context.Context, id string) (int64, error) {
-	result, err := q.db.ExecContext(ctx, reopenSlackPost, id)
+type ReopenSlackPostParams struct {
+	ID     string
+	Person string
+}
+
+func (q *Queries) ReopenSlackPost(ctx context.Context, arg ReopenSlackPostParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, reopenSlackPost, arg.ID, arg.Person)
 	if err != nil {
 		return 0, err
 	}

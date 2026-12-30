@@ -15,6 +15,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/chat"
+	"github.com/nebari-dev/javo/internal/store"
 )
 
 // The buttons under a private answer to a mention that post it for the
@@ -251,8 +252,8 @@ func quiet(s string) string {
 }
 
 // offer asks, under the private answer to m, whether to share it in the
-// channel, when m's thread began with a mention there. Slack asks once more
-// before it is. sums are the SHA-256 of the files the person was sent with
+// channel, when m's thread began with a mention there. They see
+// what is posted before it is (shareAnswer). sums are the SHA-256 of the files the person was sent with
 // it, by path: those go with it.
 func (h *Handler) offer(ctx context.Context, m Message, answer chat.Answer, sums map[string]string) {
 	ctx, cancel := context.WithTimeout(ctx, replyTimeout)
@@ -292,32 +293,26 @@ func sharedPaths(a chat.Answer) []string {
 // channel, with buttons stamped with key for the direct messages direct.
 func offerCard(channel, id string, names []string, direct string, key []byte) message {
 	where := "<#" + channel + ">"
-	all, whole := "all of it", "the whole answer above"
+	all := "all of it"
 	if len(names) > 0 {
 		all += ", with " + escape(strings.Join(names, ", ")) + ","
-		whole += " and get its files"
 	}
-	button := func(action, label, how string) map[string]any {
-		return map[string]any{
-			"type": "button", "action_id": action, "text": plain(label), "value": stamp(key, action, direct, id),
-			"confirm": map[string]any{
-				"title": plain("Share this answer?"), "text": mrkdwn(how + "Everyone in " + where + " will read " + whole + ". Check it for anything private first."),
-				"confirm": plain("Share"), "deny": plain("Cancel"),
-			},
-		}
+	button := func(action, label string) map[string]any {
+		return map[string]any{"type": "button", "action_id": action, "text": plain(label), "value": stamp(key, action, direct, id)}
 	}
 	return message{text: "Only you see this answer. Share it in " + where + "?", blocks: []any{
-		footnote(mrkdwn("Only you see this answer. Sharing posts " + all + " in " + where + ", where everyone can read it.")),
+		footnote(mrkdwn("Only you see this answer. Sharing posts " + all + " in " + where + ", where everyone can read it. You see what is posted first.")),
 		map[string]any{"type": "actions", "elements": []any{
-			button(ShareAction, "Share in thread", ""),
-			button(ShareChannelAction, "Share in channel", "It is posted as a new message. "),
+			button(ShareAction, "Share in thread"),
+			button(ShareChannelAction, "Share in channel"),
 		}},
 	}}
 }
 
-// shareAnswer posts the answer named by id in the channel, as a new message
-// or in the thread it was asked in, for the person whose Slack account user
-// pressed a button on the message ts. The answer is read from their own
+// shareAnswer has the message ts, whose button the person with the Slack
+// account user pressed, show what sharing the answer named by id posts in the
+// channel, as a new message (anew) or in the thread it was asked in, for them
+// to press Post (post.go). The answer is read from their own
 // chat, as they were shown it, and its files are those they were sent.
 func (h *Handler) shareAnswer(ctx context.Context, m Message, user, id, ts string, anew bool) {
 	c, person, ok := h.known(ctx, m, user)
@@ -353,18 +348,30 @@ func (h *Handler) shareAnswer(ctx context.Context, m Message, user, id, ts strin
 			out.Files = append(out.Files, homeFile{paths[i], sum})
 		}
 	}
-	// One id for both buttons: the answer is shared once. What a press that
-	// failed left may name the other place.
-	post := postID(m.Channel, ts)
-	if err = h.c.DB.SlackPosts().Forget(ctx, post, person); err == nil {
-		_, err = h.addPost(ctx, post, person, out)
-	}
-	if err != nil {
-		slog.Error("slack.post_record", "err", err)
-		h.reply(ctx, m, wentWrong)
+	if hides(answer.Text) || answer.Question != nil && hides(askedLines(answer.Question)) {
+		h.reply(ctx, m, "I cannot share that answer: its text has characters that do not show.")
 		return
 	}
-	h.pressed(ctx, pctx, m, post, ts)
+	// The same for the same button, so that the card shows what is posted.
+	row, err := h.addPost(ctx, postID(m.Channel, ts, id, out.Thread), person, out)
+	keys, kerr := h.keys.load()
+	switch {
+	case err != nil || kerr != nil:
+		slog.Error("slack.post_record", "err", errors.Join(err, kerr))
+		h.reply(ctx, m, wentWrong)
+	case row.State == store.SlackPostEnded:
+		h.reply(ctx, m, "That was posted or canceled already.")
+	case row.State == store.SlackPostWaiting:
+		if err := json.Unmarshal(row.Post, &out); err != nil {
+			slog.Error("slack.post_unread", "post", row.ID, "err", err)
+			h.reply(ctx, m, wentWrong)
+			return
+		}
+		if err := h.api.update(ctx, keys.token, m.Channel, ts, postCard(out, row.ID, m.Channel, keys.signing)); err != nil {
+			slog.Warn("slack.update_failed", "channel", m.Channel, "err", err)
+			h.reply(ctx, m, "I could not show you what would be posted, so I shared nothing. Try again in a minute.")
+		}
+	}
 }
 
 // sharedBy says who had the app post something in a channel.
@@ -381,6 +388,14 @@ func sharedMessage(markdown string, q *chat.Asked, user string) message {
 	if markdown != "" {
 		out = answerMessage(markdown, nil, nil)
 	}
+	lines := askedLines(q)
+	out.text = strings.TrimSpace(out.text + "\n\n" + lines + "\n\n" + by)
+	out.blocks = append(out.blocks, map[string]any{"type": "section", "expand": true, "text": mrkdwn(lines)}, footnote(mrkdwn(by)))
+	return out
+}
+
+// askedLines is q and its choices, a line each, in Slack's markup.
+func askedLines(q *chat.Asked) string {
 	question, _ := cut(strings.TrimSpace(q.Question), maxQuestion)
 	lines := escape(quiet(question))
 	for _, f := range q.Fields[:min(len(q.Fields), maxFields)] {
@@ -392,7 +407,5 @@ func sharedMessage(markdown string, q *chat.Asked, user string) message {
 			lines += line
 		}
 	}
-	out.text = strings.TrimSpace(out.text + "\n\n" + lines + "\n\n" + by)
-	out.blocks = append(out.blocks, map[string]any{"type": "section", "expand": true, "text": mrkdwn(lines)}, footnote(mrkdwn(by)))
-	return out
+	return lines
 }

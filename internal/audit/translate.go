@@ -185,6 +185,11 @@ var actions = map[string]mapping{
 	"session.delete":     {},
 	"session.delete_for": {count: "sessions"},
 
+	// A post in a Slack channel (slackbot): what became of a person's press.
+	// The channel and the files' names stay in the row.
+	"slack_post.cancel": {},
+	"slack_post.post":   {outcome: "outcome", outcomes: same("posted", "without_files", "refused", "changed", "unconfirmed")},
+
 	"storage.probe":    {},
 	"storage.retry":    {},
 	"storage.schedule": {},

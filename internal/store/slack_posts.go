@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 	"github.com/nebari-dev/javo/internal/store/sqlcgen"
 )
@@ -67,10 +68,31 @@ func (x *SlackPosts) Get(ctx context.Context, id, person string) (SlackPost, err
 	return slackPostOf(r), err
 }
 
-// Forget drops person's post id while it waits.
-func (x *SlackPosts) Forget(ctx context.Context, id, person string) error {
-	_, err := x.s.q.ForgetSlackPost(ctx, sqlcgen.ForgetSlackPostParams{ID: id, Person: person})
-	return err
+// Cancel ends person's post id while it waits, or, with again, forgets it, so
+// that it can be added again; false when it did not wait. It is audited as
+// slack_post.cancel by person with detail.
+func (x *SlackPosts) Cancel(ctx context.Context, id, person string, again bool, detail map[string]any) (bool, error) {
+	return x.close(ctx, "slack_post.cancel", id, person, detail, func(q *sqlcgen.Queries) (int64, error) {
+		if again {
+			return q.ForgetSlackPost(ctx, sqlcgen.ForgetSlackPostParams{ID: id, Person: person})
+		}
+		return q.EndSlackPost(ctx, sqlcgen.EndSlackPostParams{ID: id, Person: person, State: SlackPostWaiting})
+	})
+}
+
+// close makes one change of person's post id, audited as action by person
+// with detail in the same transaction; false, and no row, when it changed
+// nothing.
+func (x *SlackPosts) close(ctx context.Context, action, id, person string, detail map[string]any, change func(*sqlcgen.Queries) (int64, error)) (bool, error) {
+	done := false
+	err := x.s.mutate(ctx, model.Actor{Person: person}, func(q *sqlcgen.Queries) (effect, error) {
+		n, err := change(q)
+		if done = n == 1; err != nil || !done {
+			return effect{}, err
+		}
+		return effect{audit: &auditRow{action: action, kind: "slack_post", id: id, owner: person, detail: detail}}, nil
+	})
+	return done && err == nil, err
 }
 
 // Press takes person's press on the card of the post id, held by the caller
@@ -93,17 +115,22 @@ func (x *SlackPosts) Release(ctx context.Context, id string) error {
 	return err
 }
 
-// Reopen has the pressed id, which was not posted, wait for another press.
-func (x *SlackPosts) Reopen(ctx context.Context, id string) error {
-	_, err := x.s.q.ReopenSlackPost(ctx, id)
+// Reopen has person's pressed post id, which was not posted, wait for
+// another press; audited as End does.
+func (x *SlackPosts) Reopen(ctx context.Context, id, person string, detail map[string]any) error {
+	_, err := x.close(ctx, "slack_post.post", id, person, detail, func(q *sqlcgen.Queries) (int64, error) {
+		return q.ReopenSlackPost(ctx, sqlcgen.ReopenSlackPostParams{ID: id, Person: person})
+	})
 	return err
 }
 
-// End ends the post id, in the state from, and forgets what it said; false
-// when it was in another.
-func (x *SlackPosts) End(ctx context.Context, id string, from int64) (bool, error) {
-	n, err := x.s.q.EndSlackPost(ctx, sqlcgen.EndSlackPostParams{ID: id, State: from})
-	return n == 1, err
+// End ends person's post id, in the state from, and forgets what it said;
+// false when it was in another. It is audited as slack_post.post by person
+// with detail: what became of their press.
+func (x *SlackPosts) End(ctx context.Context, id, person string, from int64, detail map[string]any) (bool, error) {
+	return x.close(ctx, "slack_post.post", id, person, detail, func(q *sqlcgen.Queries) (int64, error) {
+		return q.EndSlackPost(ctx, sqlcgen.EndSlackPostParams{ID: id, Person: person, State: from})
+	})
 }
 
 // Claim takes, until until, at most limit posts that were pressed and whose

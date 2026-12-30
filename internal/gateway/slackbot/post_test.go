@@ -1,7 +1,11 @@
 package slackbot_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +14,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/gateway/slackbot"
+	"github.com/nebari-dev/javo/internal/store"
 )
 
 // proposing is an answered mention in a thread of C0001 whose agent asks to
@@ -34,8 +39,14 @@ func video(t *testing.T) *fixture {
 	})
 }
 
-// button is the value of the last button with that action; "" when none.
+// button is the value of the last button with that action, on a card that
+// was changed or as posted; "" when none.
 func (f *fixture) button(action string) string {
+	for i := len(f.changed) - 1; i >= 0; i-- {
+		if v := f.changed[i].Values[action]; v != "" {
+			return v
+		}
+	}
 	for i := len(f.posts) - 1; i >= 0; i-- {
 		if v := f.shown[i].Values[action]; v != "" {
 			return v
@@ -90,7 +101,7 @@ func TestAPostGoesInTheChannelWhenItsPersonPresses(t *testing.T) {
 	last := len(f.posts) - 1
 	card := f.shown[last]
 	notes := strings.Join(card.Notes, "\n")
-	if f.posts[last].Channel != "D0001" || card.Markdown != "The **launch** video is ready." ||
+	if f.posts[last].Channel != "D0001" || !strings.Contains(notes, "The **launch** video is ready.") ||
 		!strings.Contains(notes, "*Post this in <#C0001>, as a new message?*") || !strings.Contains(notes, "launch.mp4") ||
 		!slices.Equal(card.Buttons, []string{"Post " + slackbot.PostAction, "Cancel " + slackbot.CancelAction}) {
 		t.Fatalf("card %+v in %+v", card, f.posts[last])
@@ -100,7 +111,7 @@ func TestAPostGoesInTheChannelWhenItsPersonPresses(t *testing.T) {
 	}
 	f.pressOn(slackbot.PostAction)
 	at := f.inC()
-	if len(at) != 1 || f.posts[at[0]].Thread != "" || f.shown[at[0]].Markdown != card.Markdown ||
+	if len(at) != 1 || f.posts[at[0]].Thread != "" || f.shown[at[0]].Markdown != "The **launch** video is ready." ||
 		!slices.Contains(f.shown[at[0]].Notes, "Shared by <@U0001>") {
 		t.Fatalf("posted %+v", f.posts)
 	}
@@ -278,6 +289,7 @@ func TestWhatCannotBePostedHasNoCard(t *testing.T) {
 		"no words":          {chat.Post{Text: " \n", Files: []string{"a.csv"}}, "it has no text"},
 		"too long":          {chat.Post{Text: strings.Repeat("x", 3001)}, "longer than 3000 characters"},
 		"hidden characters": {chat.Post{Text: "Hi\U000e0041"}, "characters that do not show"},
+		"hidden selectors":  {chat.Post{Text: "Hi\U000e0101"}, "characters that do not show"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -293,14 +305,14 @@ func TestWhatCannotBePostedHasNoCard(t *testing.T) {
 func TestAPostNotifiesNoOne(t *testing.T) {
 	t.Parallel()
 	f := proposing(t, nil, chat.Post{Text: "<!channel> @here <@U0002> <!subteam^S1> look", Place: chat.PlaceChannel})
-	card := f.shown[len(f.posts)-1].Markdown
+	card := strings.Join(f.shown[len(f.posts)-1].Notes, "\n")
 	f.pressOn(slackbot.PostAction)
 	at := f.inC()
-	if len(at) != 1 || f.shown[at[0]].Markdown != card {
+	if len(at) != 1 || !strings.Contains(card, f.shown[at[0]].Markdown) {
 		t.Fatalf("posted %+v", f.posts)
 	}
 	for _, bad := range []string{"<!", "<@U0002", "@here"} {
-		if strings.Contains(card, bad) || strings.Contains(f.posts[at[0]].Text, bad) {
+		if strings.Contains(f.shown[at[0]].Markdown, bad) || strings.Contains(f.posts[at[0]].Text, bad) {
 			t.Errorf("%q is in %q", bad, card)
 		}
 	}
@@ -346,8 +358,12 @@ func TestAnAnswerIsSharedWithItsFiles(t *testing.T) {
 			}
 			before := len(f.completed())
 			f.pressOn(action)
-			f.pressOn(slackbot.ShareAction)
-			f.pressOn(slackbot.ShareChannelAction)
+			if len(f.inC()) != 0 {
+				t.Fatalf("posted before they saw it: %+v", f.posts)
+			}
+			f.pressOn(slackbot.PostAction)
+			f.pressOn(slackbot.PostAction)
+			f.pressOn(action)
 			at, done := f.inC(), f.completed()[before:]
 			if len(at) != 1 || f.posts[at[0]].Thread != thread || f.shown[at[0]].Markdown != "The plot." || len(done) != 1 {
 				t.Fatalf("posted %+v, %q", f.posts, done)
@@ -373,7 +389,110 @@ func TestAnAnswerWithAChangedFileIsNotShared(t *testing.T) {
 	f.goOn("Ev0002", "plot it")
 	f.home["a.png"] = "salary"
 	f.pressOn(slackbot.ShareChannelAction)
+	f.pressOn(slackbot.PostAction)
 	if len(f.inC()) != 0 || !f.said("Not posted: a.png changed after you were shown it.") {
 		t.Errorf("posted %+v, said %q", f.posts, f.updates)
+	}
+}
+
+// What is out of sight in a formatted message, such as a link's address or a
+// comment, is in view before the press, and what is posted is what was
+// written.
+func TestAnAddressBehindWordsIsShown(t *testing.T) {
+	t.Parallel()
+	text := "See [the plan](https://example.com/?q=salary-10) <img src=x>\n\n[ref]: https://example.org/hidden"
+	inView := func(f *fixture, b blocks) {
+		t.Helper()
+		if got := strings.Join(b.Notes, "\n"); !strings.Contains(got, text) || b.Markdown != "" {
+			t.Errorf("shown %q", got)
+		}
+		f.pressOn(slackbot.PostAction)
+		if at := f.inC(); len(at) != 1 || f.shown[at[0]].Markdown != text {
+			t.Errorf("posted %+v", f.posts)
+		}
+	}
+	f := proposing(t, nil, chat.Post{Text: text, Place: chat.PlaceChannel})
+	inView(f, f.shown[len(f.posts)-1])
+	f = proposing(t, nil, chat.Post{})
+	f.answer = chat.Answer{Text: text}
+	f.late = f.answer
+	f.goOn("Ev0002", "and the plan?")
+	f.pressOn(slackbot.ShareAction)
+	inView(f, f.changed[len(f.changed)-1])
+}
+
+// A canceled answer is offered again; one with characters that do not show
+// is not shared.
+func TestSharingCanBeCanceled(t *testing.T) {
+	t.Parallel()
+	f, _ := shareable(t)
+	f.pressOn(slackbot.ShareAction)
+	f.pressOn(slackbot.CancelAction)
+	if b := f.changed[len(f.changed)-1]; len(b.Buttons) != 2 || b.Values[slackbot.ShareAction] == "" || len(f.inC()) != 0 {
+		t.Fatalf("the card is %+v", b)
+	}
+	f.pressOn(slackbot.ShareAction)
+	f.pressOn(slackbot.PostAction)
+	if len(f.inC()) != 1 {
+		t.Errorf("posted %+v", f.posts)
+	}
+	f, _ = shareable(t)
+	f.answer = chat.Answer{Text: "Hi\U000e0041"}
+	f.late = f.answer
+	f.goOn("Ev0002", "hi")
+	f.pressOn(slackbot.ShareAction)
+	if f.button(slackbot.PostAction) != "" || !f.said("its text has characters that do not show") {
+		t.Errorf("posted %+v", f.posts)
+	}
+}
+
+// The audit log says who had what posted where, by the files' names and
+// digests and never the text, and what became of each press and cancel.
+func TestAPostIsAudited(t *testing.T) {
+	t.Parallel()
+	sum := sha256.Sum256([]byte("frames"))
+	shown := map[string]any{"channel": "C0001", "place": "channel", "files": []any{map[string]any{"name": "launch.mp4", "sha256": hex.EncodeToString(sum[:])}}}
+	for name, tc := range map[string]struct {
+		do     func(*fixture)
+		action string
+		with   map[string]any
+	}{
+		"posted":   {func(f *fixture) { f.pressOn(slackbot.PostAction) }, "slack_post.post", map[string]any{"outcome": "posted"}},
+		"canceled": {func(f *fixture) { f.pressOn(slackbot.CancelAction) }, "slack_post.cancel", nil},
+		"changed": {func(f *fixture) {
+			f.home["out/launch.mp4"] = "salary"
+			f.pressOn(slackbot.PostAction)
+		}, "slack_post.post", map[string]any{"outcome": "changed"}},
+		"refused": {func(f *fixture) {
+			f.next = map[string][]string{"/chat.postMessage": {`{"ok":false,"error":"not_in_channel"}`}}
+			f.pressOn(slackbot.PostAction)
+		}, "slack_post.post", map[string]any{"outcome": "refused", "reason": "not_in_channel"}},
+		"unconfirmed": {func(f *fixture) {
+			f.failing = map[string]int{"/chat.postMessage": 1}
+			f.pressOn(slackbot.PostAction)
+		}, "slack_post.post", map[string]any{"outcome": "unconfirmed", "reason": "no_answer"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := video(t)
+			tc.do(f)
+			events, err := f.db.Audit().Page(ctx, store.AuditFilter{ObjectKind: "slack_post"}, store.AuditCursor{}, 10)
+			if err != nil || len(events) != 1 || events[0].Action != tc.action || events[0].Actor != f.alice {
+				t.Fatalf("audited %+v, %v", events, err)
+			}
+			var got map[string]any
+			if err := json.Unmarshal(events[0].Detail, &got); err != nil {
+				t.Fatal(err)
+			}
+			if ts, ok := got["ts"].(string); ok != (name == "posted") || ok && !strings.HasPrefix(ts, "ts-") {
+				t.Errorf("ts %v", got["ts"])
+			}
+			delete(got, "ts")
+			want := maps.Clone(shown)
+			maps.Copy(want, tc.with)
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("detail %v, want %v", got, want)
+			}
+		})
 	}
 }

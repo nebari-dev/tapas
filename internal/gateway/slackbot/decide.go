@@ -116,13 +116,17 @@ const blank = "\u115f\u1160\u2800\u3164\uffa0"
 
 // hides reports whether s has characters that do not show, or that change
 // how those around them do (such as a right-to-left override). The joiner
-// inside an emoji is not one.
+// inside an emoji is not one, nor is the one selector after a character
+// that says how it looks.
 func hides(s string) bool {
 	prev := ' '
 	for _, r := range s {
 		switch {
 		case r == '\n', r == '\t':
 		case r == '\u200d' && unicode.In(prev, unicode.So, unicode.Sk, unicode.Mn):
+		case (r == '\ufe0e' || r == '\ufe0f') && !unicode.Is(unicode.Variation_Selector, prev):
+		case unicode.Is(unicode.Variation_Selector, r):
+			return true
 		case unicode.IsControl(r), unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp), strings.ContainsRune(blank, r):
 			return true
 		}

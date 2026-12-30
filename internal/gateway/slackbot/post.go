@@ -28,7 +28,7 @@ const (
 )
 
 // maxPost is the most text of a post the agent proposes, in characters: a
-// card shows all of it, also where Slack takes no blocks.
+// card shows all of it, and so does a post where Slack takes no blocks.
 const maxPost = maxPlain
 
 // postHold is how long a gateway has a pressed post for itself: longer than
@@ -47,7 +47,8 @@ type outgoing struct {
 	Channel string `json:"channel"`
 	Thread  string `json:"thread,omitempty"`
 	User    string `json:"user"`
-	// Offer is the id on the buttons of a shared answer (ShareAction).
+	// Offer is the id on the buttons of a shared answer (ShareAction), which
+	// come back when it is canceled.
 	Offer string `json:"offer,omitempty"`
 }
 
@@ -181,28 +182,56 @@ func (h *Handler) addPost(ctx context.Context, id, person string, out outgoing) 
 	return h.c.DB.SlackPosts().Add(ctx, id, person, b, h.c.Now())
 }
 
-// postCard shows out, the post id, as it will be posted, with buttons
-// stamped with key for the direct messages channel.
+// postCard shows out, the post id, with buttons stamped with key for the
+// direct messages channel. Its text is shown as it is written, not as Slack
+// will format it: so nothing in it is out of sight, such as the address
+// behind a link's words.
 func postCard(out outgoing, id, channel string, key []byte) message {
 	where := "<#" + out.Channel + ">"
 	head := "Post this in " + where + ", as a new message?"
 	if out.Thread != "" {
 		head = "Post this in " + where + ", in the thread you asked in?"
 	}
-	text := quiet(out.Text)
-	blocks := []any{
-		map[string]any{"type": "section", "text": mrkdwn("*" + head + "*")},
-		map[string]any{"type": "markdown", "text": text},
+	blocks := []any{map[string]any{"type": "section", "text": mrkdwn("*" + head + "*")}}
+	text, _ := cut(quiet(out.Text), maxAnswer)
+	if text != "" {
+		blocks = append(blocks, lined(text))
+	}
+	if out.Question != nil {
+		blocks = append(blocks, map[string]any{"type": "section", "expand": true, "text": mrkdwn(askedLines(out.Question))})
 	}
 	if len(out.Files) > 0 {
 		blocks = append(blocks, lined("With "+strings.Join(namesOf(out.Files), ", ")))
 	}
 	send := map[string]any{"type": "button", "text": plain("Post"), "style": "primary", "action_id": PostAction, "value": stamp(key, PostAction, channel, id)}
 	cancel := map[string]any{"type": "button", "text": plain("Cancel"), "action_id": CancelAction, "value": stamp(key, CancelAction, channel, id)}
-	return message{text: head + "\n" + escape(text), blocks: append(blocks,
-		footnote(mrkdwn("Everyone in "+where+" can read it. It will say: "+sharedBy(out.User))),
+	return message{text: head, blocks: append(blocks,
+		footnote(mrkdwn("This is the text as written, with every address in full. Slack formats it once it is posted. Everyone in "+where+" can read it. It will say: "+sharedBy(out.User))),
 		map[string]any{"type": "actions", "elements": []any{send, cancel}},
 	)}
+}
+
+// audited is what the audit log says of out and of what became of it: which
+// files it has, by name and digest, and not what it says.
+func (out outgoing) audited(outcome, why string) map[string]any {
+	d := map[string]any{"channel": out.Channel, "place": "channel"}
+	if out.Thread != "" {
+		d["place"], d["thread"] = "thread", out.Thread
+	}
+	if len(out.Files) > 0 {
+		files := make([]map[string]string, len(out.Files))
+		for i, f := range out.Files {
+			files[i] = map[string]string{"name": f.name(), "sha256": f.Sum}
+		}
+		d["files"] = files
+	}
+	if outcome != "" {
+		d["outcome"] = outcome
+	}
+	if why != "" {
+		d["reason"] = why
+	}
+	return d
 }
 
 func namesOf(files []homeFile) []string {
@@ -221,25 +250,48 @@ func (h *Handler) decidePost(ctx context.Context, m Message, user, id, ts string
 		return
 	}
 	m.Person, m.user = person, user
-	posts := h.c.DB.SlackPosts()
 	if !send {
-		_, err := posts.Get(ctx, id, person)
-		if err == nil {
-			ok, err = posts.End(ctx, id, store.SlackPostWaiting)
-		}
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			slog.Error("slack.post_record", "err", err)
-			h.reply(ctx, m, wentWrong)
-			return
-		}
-		if err != nil || ok {
-			h.update(ctx, m, ts, message{text: "Canceled. Nothing was posted."})
-		}
+		h.cancelPost(ctx, m, id, ts)
 		return
 	}
 	if pctx, ok := h.as(ctx, c, m); ok {
 		h.pressed(ctx, pctx, m, id, ts)
 	}
+}
+
+// cancelPost ends the post id of m's person, whose card ts they pressed; an
+// answer is offered again.
+func (h *Handler) cancelPost(ctx context.Context, m Message, id, ts string) {
+	posts := h.c.DB.SlackPosts()
+	said := message{text: "Canceled. Nothing was posted."}
+	row, err := posts.Get(ctx, id, m.Person)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		h.update(ctx, m, ts, said)
+		return
+	case err == nil && row.State != store.SlackPostWaiting:
+		return
+	}
+	var out outgoing
+	ok := false
+	if err == nil {
+		err = json.Unmarshal(row.Post, &out)
+	}
+	if err == nil {
+		ok, err = posts.Cancel(ctx, id, m.Person, out.Offer != "", out.audited("", ""))
+	}
+	if err != nil {
+		slog.Error("slack.post_record", "err", err)
+		h.reply(ctx, m, wentWrong)
+		return
+	}
+	if !ok {
+		return
+	}
+	if keys, err := h.keys.load(); err == nil && out.Offer != "" {
+		said = offerCard(out.Channel, out.Offer, namesOf(out.Files), m.Channel, keys.signing)
+	}
+	h.update(ctx, m, ts, said)
 }
 
 // pressed posts the post id of the person in pctx, whose card ts they
@@ -277,14 +329,14 @@ func (h *Handler) resumePosts(ctx context.Context) {
 		at := strings.Split(row.Card, "/")
 		if json.Unmarshal(row.Post, &out) != nil || len(at) != 3 {
 			slog.Error("slack.post_unread", "post", row.ID)
-			h.endPost(ctx, row.ID, row.State)
+			h.endPost(ctx, row, row.State, map[string]any{"outcome": "refused", "reason": "unreadable"})
 			continue
 		}
 		m := Message{Person: row.Person, user: out.User, Channel: at[0], ThreadTS: at[1]}
 		h.wg.Go(func() {
 			ctx := context.WithoutCancel(ctx)
 			if row.State == store.SlackPostSending {
-				h.endPost(ctx, row.ID, row.State)
+				h.endPost(ctx, row, row.State, out.audited("unconfirmed", "gateway_stopped"))
 				h.update(ctx, m, at[2], unconfirmed(out))
 				return
 			}
@@ -294,7 +346,7 @@ func (h *Handler) resumePosts(ctx context.Context) {
 				pctx, ok = h.as(ctx, c, m)
 			}
 			if !ok {
-				h.reopen(ctx, m, at[2], row.ID, out)
+				h.reopen(ctx, m, at[2], row.ID, out, "not_allowed")
 				return
 			}
 			h.publish(ctx, pctx, m, at[2], row)
@@ -306,27 +358,23 @@ func unconfirmed(out outgoing) message {
 	return message{text: "Slack did not confirm the post, so it may be in <#" + out.Channel + ">. Look there before you ask for it again."}
 }
 
-func (h *Handler) endPost(ctx context.Context, id string, from int64) {
-	if _, err := h.c.DB.SlackPosts().End(ctx, id, from); err != nil {
+func (h *Handler) endPost(ctx context.Context, row store.SlackPost, from int64, detail map[string]any) {
+	if _, err := h.c.DB.SlackPosts().End(ctx, row.ID, row.Person, from, detail); err != nil {
 		slog.Error("slack.post_record", "err", err)
 	}
 }
 
 // reopen has the post id, of which nothing is posted, wait for another
-// press on its card ts.
-func (h *Handler) reopen(ctx context.Context, m Message, ts, id string, out outgoing) {
-	if err := h.c.DB.SlackPosts().Reopen(ctx, id); err != nil {
+// press on its card ts; why says, for the audit log, what stopped it.
+func (h *Handler) reopen(ctx context.Context, m Message, ts, id string, out outgoing, why string) {
+	if err := h.c.DB.SlackPosts().Reopen(ctx, id, m.Person, out.audited("refused", why)); err != nil {
 		slog.Error("slack.post_record", "err", err)
 	}
 	keys, err := h.keys.load()
 	if err != nil {
 		return
 	}
-	card := postCard(out, id, m.Channel, keys.signing)
-	if out.Offer != "" {
-		card = offerCard(out.Channel, out.Offer, namesOf(out.Files), m.Channel, keys.signing)
-	}
-	h.update(ctx, m, ts, card)
+	h.update(ctx, m, ts, postCard(out, id, m.Channel, keys.signing))
 }
 
 // publish posts row, pressed on the card ts by the person in pctx, whom m
@@ -340,18 +388,18 @@ func (h *Handler) publish(ctx, pctx context.Context, m Message, ts string, row s
 	var out outgoing
 	if err := json.Unmarshal(row.Post, &out); err != nil {
 		slog.Error("slack.post_unread", "post", row.ID, "err", err)
-		h.endPost(ctx, row.ID, store.SlackPostPressed)
+		h.endPost(ctx, row, store.SlackPostPressed, map[string]any{"outcome": "refused", "reason": "unreadable"})
 		h.reply(ctx, m, wentWrong)
 		return
 	}
 	where := "<#" + out.Channel + ">"
-	failed := func(why string) {
-		h.reopen(ctx, m, ts, row.ID, out)
+	failed := func(why, code string) {
+		h.reopen(ctx, m, ts, row.ID, out, code)
 		h.reply(ctx, m, "I could not post in "+where+": "+why+". Nothing was posted. Press the button again to try once more.")
 	}
 	keys, err := h.keys.load()
 	if err != nil {
-		failed("the Slack app is not set up")
+		failed("the Slack app is not set up", "no_secret")
 		return
 	}
 	h.update(ctx, m, ts, message{text: "Posting in " + where + "."})
@@ -366,17 +414,17 @@ func (h *Handler) publish(ctx, pctx context.Context, m Message, ts string, row s
 				slog.Error("slack.post_record", "err", err)
 			}
 		case errors.As(err, &changed):
-			h.endPost(ctx, row.ID, store.SlackPostPressed)
+			h.endPost(ctx, row, store.SlackPostPressed, out.audited("changed", ""))
 			h.update(ctx, m, ts, message{text: "Not posted: " + escape(changed.name) + " changed after you were shown it. Ask for it again."})
 		default:
-			failed(whyNot(err))
+			failed(whyNot(err), codeOf(err))
 		}
 		return
 	}
 	// From here on it may be posted, whatever becomes of this gateway.
 	if ok, err := posts.Send(ctx, row.ID); err != nil {
 		slog.Error("slack.post_record", "err", err)
-		failed("something went wrong here")
+		failed("something went wrong here", "server_error")
 		return
 	} else if !ok {
 		return
@@ -394,17 +442,14 @@ func (h *Handler) publish(ctx, pctx context.Context, m Message, ts string, row s
 	if err != nil {
 		slog.Warn("slack.post_failed", "person", m.Person, "channel", out.Channel, "err", err)
 		if refused(err) {
-			failed(whyNot(err))
+			failed(whyNot(err), codeOf(err))
 			return
 		}
-		h.endPost(ctx, row.ID, store.SlackPostSending)
+		h.endPost(ctx, row, store.SlackPostSending, out.audited("unconfirmed", codeOf(err)))
 		h.update(ctx, m, ts, unconfirmed(out))
 		return
 	}
-	said := "Posted in " + where + "."
-	if out.Offer != "" {
-		said = "Shared in " + where + "."
-	}
+	said, became := "Posted in "+where+".", out.audited("posted", "")
 	if len(files) > 0 {
 		err = bounded(func(ctx context.Context) error {
 			return h.api.complete(ctx, keys.token, out.Channel, out.Thread, files)
@@ -414,15 +459,18 @@ func (h *Handler) publish(ctx, pctx context.Context, m Message, ts string, row s
 		slog.Warn("slack.post_files_failed", "person", m.Person, "channel", out.Channel, "err", err)
 		if refused(err) {
 			if bounded(func(ctx context.Context) error { return h.api.delete(ctx, keys.token, out.Channel, posted) }) == nil {
-				failed(whyNot(err))
+				failed(whyNot(err), codeOf(err))
 				return
 			}
 			said += " Its files are not there: " + whyNot(err) + "."
+			became = out.audited("without_files", codeOf(err))
 		} else {
+			became = out.audited("unconfirmed", codeOf(err))
 			said += " Slack did not confirm its files, so look whether they are there."
 		}
 	}
-	h.endPost(ctx, row.ID, store.SlackPostSending)
+	became["ts"] = posted
+	h.endPost(ctx, row, store.SlackPostSending, became)
 	_ = bounded(func(ctx context.Context) error {
 		url, err := h.api.permalink(ctx, keys.token, out.Channel, posted)
 		if err == nil && strings.HasPrefix(url, "https://") {
@@ -472,6 +520,22 @@ func (h *Handler) stageOne(ctx context.Context, token string, f homeFile) (slack
 func refused(err error) bool {
 	var e *slackError
 	return errors.As(err, &e) && (e.code != "" && e.status >= 200 && e.status < 500 || e.status == http.StatusTooManyRequests)
+}
+
+// codeOf is why a post was not taken, for the audit log: Slack's own word
+// for it, or ours.
+func codeOf(err error) string {
+	var unread errUnread
+	var e *slackError
+	switch {
+	case errors.As(err, &unread):
+		return "file_unread"
+	case !errors.As(err, &e) || e.status == 0 || e.status >= 500:
+		return "no_answer"
+	case e.code == "":
+		return "rate_limited"
+	}
+	return e.code
 }
 
 // whyNot is why Slack did not take a post, for its person.

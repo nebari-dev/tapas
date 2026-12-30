@@ -20,10 +20,10 @@ UPDATE slack_posts SET state = 2 WHERE id = $1 AND state = 1;
 UPDATE slack_posts SET held_until = 0 WHERE id = $1 AND state = 1;
 
 -- name: ReopenSlackPost :execrows
-UPDATE slack_posts SET state = 0 WHERE id = $1 AND state IN (1, 2);
+UPDATE slack_posts SET state = 0 WHERE id = $1 AND person = $2 AND state IN (1, 2);
 
 -- name: EndSlackPost :execrows
-UPDATE slack_posts SET state = 3, post = '' WHERE id = $1 AND state = $2;
+UPDATE slack_posts SET state = 3, post = '' WHERE id = $1 AND person = $2 AND state = $3;
 
 -- name: UnheldSlackPosts :many
 SELECT * FROM slack_posts WHERE state IN (1, 2) AND held_until < $1 ORDER BY created_at, id LIMIT $2;
