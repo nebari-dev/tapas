@@ -21,6 +21,8 @@ spec:
   # reused after (internal/pixienv): 2.6 GB there. Set
   # workspaceTemplates.<name>.image to use a mirror of the image.
   environment: jobs-render
+  # Removed again after a run when less than a tenth of the home is free.
+  spareEnvironment: true
   port: 8080
   command: ["true"]
   appLogin: Disabled

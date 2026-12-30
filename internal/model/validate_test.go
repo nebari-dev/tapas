@@ -1015,6 +1015,18 @@ func TestTemplateBuildOutputDefaultsToDist(t *testing.T) {
 
 // A template that serves kernels installs a picked environment beside its
 // own, so it needs an environment of its own.
+func TestASpareEnvironmentIsAJobTemplatesOwn(t *testing.T) {
+	job := func(s *model.TemplateSpec) {
+		s.JobOnly, s.Jobs = true, &model.TemplateJobs{Engines: []string{"command"}}
+	}
+	wantInvalid(t, newTemplate(func(s *model.TemplateSpec) { job(s); s.SpareEnvironment = true }).Validate(), "spec.spareEnvironment", "environment")
+	wantInvalid(t, newTemplate(func(s *model.TemplateSpec) { s.SpareEnvironment, s.Image, s.Environment = true, "", "jobs-render" }).Validate(), "spec.spareEnvironment", "jobOnly")
+	valid(t, newTemplate(func(s *model.TemplateSpec) {
+		job(s)
+		s.SpareEnvironment, s.Image, s.Environment = true, "", "jobs-render"
+	}).Validate())
+}
+
 func TestServesKernelsNeedsAnEnvironment(t *testing.T) {
 	wantInvalid(t, newTemplate(func(s *model.TemplateSpec) { s.ServesKernels = true }).Validate(), "spec.servesKernels", "environment")
 	valid(t, newTemplate(func(s *model.TemplateSpec) { s.ServesKernels, s.Image, s.Environment = true, "", "jupyterlab" }).Validate())
