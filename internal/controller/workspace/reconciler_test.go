@@ -1039,6 +1039,54 @@ func TestReconcilerLocksCodingAgentsWhenAsked(t *testing.T) {
 	}
 }
 
+// The status says an app is confined only once no pod started without the
+// lock is left, one still ending included, and never where the platform
+// locks nothing in.
+func TestStatusSaysConfinedOnceTheOldPodIsGone(t *testing.T) {
+	t.Parallel()
+	db, ns := storetest.New(t), newNamespace(t, "javo-apps", nil)
+	putTemplateIn(t, db, "dash", func(s *model.TemplateSpec) { s.Category, s.PodFiles = "dashboards", true })
+	app := newAppIn(t, db, ns, "ws-confined", "lou", "dash", func(a *model.App) { a.File = "agents/plain/app.py" })
+	rec, unlocked := newRec(db, func(r *Reconciler) { r.LockAgents = true }), newRec(db)
+	is := func(r *Reconciler, want bool, what string) {
+		t.Helper()
+		reconcileNow(t, r, app.ID)
+		if got := mustApp(t, db, app.ID).Status.Confined; got != want {
+			t.Fatalf("%s: confined %v, want %v", what, got, want)
+		}
+	}
+	pod, key := &corev1.Pod{}, types.NamespacedName{Namespace: ns, Name: app.ObjectName()}
+	is(rec, false, "as made")
+	if err := k8s.Get(bg, key, pod); err != nil {
+		t.Fatal(err)
+	}
+	// Its end takes a while.
+	pod.Finalizers = []string{"example.com/slow"}
+	if err := k8s.Update(bg, pod); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Apps().Confine(bg, model.Actor{Person: "lou"}, mustApp(t, db, app.ID)); err != nil {
+		t.Fatal(err)
+	}
+	is(rec, false, "being replaced")
+	is(rec, false, "still ending")
+	if err := k8s.Get(bg, key, pod); err != nil {
+		t.Fatal(err)
+	}
+	pod.Finalizers = nil
+	if err := k8s.Update(bg, pod); err != nil {
+		t.Fatal(err)
+	}
+	is(rec, true, "gone")
+	is(rec, true, "started again")
+	if err := k8s.Get(bg, key, pod); err != nil || !slices.Contains(pod.Spec.Containers[0].Command, ownFolderLock) {
+		t.Fatalf("%v: command %q", err, pod.Spec.Containers[0].Command)
+	}
+	editApp(t, db, app.ID, func(a *model.App) { a.RestartRequestedAt = time.Now() })
+	is(rec, true, "restarted")
+	is(unlocked, false, "without the lock")
+}
+
 func TestInvalidTemplateFailsWithTemplateInvalid(t *testing.T) {
 	t.Parallel()
 	fx := newEnv(t)

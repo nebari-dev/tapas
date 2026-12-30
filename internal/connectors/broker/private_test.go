@@ -72,3 +72,35 @@ func TestAnAppsCallIsPrivateBeforeItIsMade(t *testing.T) {
 		t.Errorf("said %q", said)
 	}
 }
+
+// A write that is made at once, with no card, is private like any other
+// call: the run is marked before the connector is asked for anything, the
+// event it looks up first included, and nothing is asked when that fails.
+func TestAWriteMadeAtOnceIsPrivateBeforeAnythingIsAsked(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ tool, args, event string }{
+		{"create_event", newEvent, ""}, {"update_event", moveEvent, soloEvent}, {"update_event", moveEvent, shared}, {"delete_event", `{"eventId":"e-1"}`, soloEvent},
+	} {
+		for _, failing := range []error{nil, errors.New("no database")} {
+			var f *fixture
+			said, before := 0, 0
+			f = eventsFixture(t, options{private: func(_ context.Context, app token.App, _ string) error {
+				if app.Name != "pi-1" {
+					t.Errorf("told of %+v", app)
+				}
+				if said == 0 {
+					before = len(f.fake.Calls())
+				}
+				said++
+				return failing
+			}}, tc.event, nil)
+			res, _ := f.b.Call(ctx, ownAgent(f), "cal__"+tc.tool, []byte(tc.args))
+			if said == 0 || before != 0 {
+				t.Errorf("%s: said %d times, after %d calls", tc.tool, said, before)
+			}
+			if calls := f.fake.Calls(); failing != nil && (!res.IsError || len(calls) != 0) {
+				t.Errorf("%s: answered %+v after %v though the run could not be marked", tc.tool, res, calls)
+			}
+		}
+	}
+}

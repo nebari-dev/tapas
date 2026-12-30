@@ -163,3 +163,42 @@ func TestJobReview(t *testing.T) {
 		}
 	})
 }
+
+// An app confined to its own folder stays so whatever an agent, a token, an
+// admin or the platform changes. Its owner's change of what it runs, in the
+// browser, gives it back what it opened, and it is never confined again:
+// its folder may then hold what it read elsewhere.
+func TestOnlyTheOwnerEndsWhatConfinesAnApp(t *testing.T) {
+	t.Parallel()
+	owner := model.Actor{Person: "alice"}
+	agent := model.Actor{Person: "alice", Token: "t1", Agent: "pi"}
+	command := func(a *model.App) error { a.Env = append(a.Env, model.EnvVar{Name: "A", Value: "1"}); return nil }
+	for _, tt := range []struct {
+		name string
+		by   model.Actor
+		fn   func(*model.App) error
+		want string
+	}{
+		{"the agent", agent, command, model.Confined},
+		{"a trusted agent", model.Actor{Person: "alice", Token: "t1", App: "pi-1"}, command, model.Confined},
+		{"an admin", model.Actor{Person: "root"}, command, model.Confined},
+		{"the platform", model.Actor{System: model.SystemGateway}, command, model.Confined},
+		{"the owner renames it", owner, func(a *model.App) error { a.DisplayName = "New"; return nil }, model.Confined},
+		{"the owner changes what it runs", owner, command, model.ConfinedNoMore},
+	} {
+		s := storetest.New(t)
+		app, err := s.Apps().Create(ctx, owner, newApp("alice", "report"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if app, err = s.Apps().Confine(ctx, agent, app); err != nil || app.Confined != model.Confined {
+			t.Fatalf("%s: confined %q, %v", tt.name, app.Confined, err)
+		}
+		if app, err = s.Apps().UpdateSpec(ctx, tt.by, app.ID, app.Version, tt.fn); err != nil || app.Confined != tt.want {
+			t.Fatalf("%s: confined %q, %v, want %q", tt.name, app.Confined, err, tt.want)
+		}
+		if again, err := s.Apps().Confine(ctx, agent, app); err != nil || again.Confined != tt.want {
+			t.Errorf("%s: confined again: %q, %v", tt.name, again.Confined, err)
+		}
+	}
+}

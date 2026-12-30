@@ -39,6 +39,7 @@ import (
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/controller/workspace"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/confine"
 	"github.com/nebari-dev/javo/internal/gateway/namespaces"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/storage"
@@ -67,6 +68,8 @@ type API struct {
 	// Roles binds groups to roles, for whether a person may use a chat
 	// template.
 	Roles config.Roles
+	// Confine says which files and apps an answer others read may touch.
+	Confine confine.Apps
 	// Addr is the host:port where an app's server listens (the executor's).
 	// Nil answers every chat request with 503.
 	Addr func(ctx context.Context, ref workload.Ref, port int32) (string, error)
@@ -366,6 +369,7 @@ func (a *API) Register(api huma.API) {
 	}, a.commands)
 	a.registerUploads(api, tags)
 	a.registerPrivate(api, tags)
+	a.registerReach(api, tags)
 }
 
 // chatProblem is a chat problem whose reason is its message code

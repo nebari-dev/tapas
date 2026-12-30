@@ -194,16 +194,18 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	text := answer.Text
 	// After the answer, which says what they are.
 	defer h.share(ctx, pctx, m, answer.Files)
-	// The chat is linked once in a thread, and where an answer is cut.
+	// The chat is linked once in a thread of the person's own, and wherever an
+	// answer is cut: only the person can open it.
 	said := func(at Message) message {
+		shown := text
 		if at.inRoom() {
-			return answerMessage(quiet(text), notes, nil)
+			shown = quiet(text)
 		}
 		var links []string
-		if !m.goesOn || utf8.RuneCountInString(text) > maxAnswer {
+		if utf8.RuneCountInString(shown) > maxAnswer || !at.inRoom() && !m.goesOn {
 			links = []string{chatLink}
 		}
-		return answerMessage(text, notes, links)
+		return answerMessage(shown, notes, links)
 	}
 	if answer.Question != nil {
 		if text != "" || len(notes) > 0 {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/chatbridge"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
+	"github.com/nebari-dev/javo/internal/gateway/confine"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/store"
 )
@@ -47,6 +49,62 @@ func (a *API) registerPrivate(api huma.API, tags []string) {
 	})
 }
 
+// OpenRoute is where a chat app whose answer others read asks which folders
+// of the home its shell may open for the next command or file.
+const OpenRoute = Route + "/open"
+
+type reachInput struct {
+	Body struct {
+		Conversation string `json:"conversation" pattern:"^[A-Za-z0-9-]{1,64}$" maxLength:"64"`
+		File         string `json:"file,omitempty" maxLength:"4096" doc:"The file asked for, relative to the home folder"`
+		Command      string `json:"command,omitempty" doc:"The shell command asked for"`
+	}
+}
+
+type reachOutput struct {
+	Body struct {
+		Private bool     `json:"private" doc:"The answer goes on in private, and nothing is held back from here"`
+		Project string   `json:"project" doc:"The folder of this conversation's own, relative to the home folder"`
+		Folders []string `json:"folders" doc:"What may be read and changed, relative to the home folder"`
+	}
+}
+
+func (a *API) registerReach(api huma.API, tags []string) {
+	huma.Register(api, huma.Operation{
+		OperationID: "chatReaches", Method: http.MethodPost, Path: OpenRoute,
+		Summary: "Ask what the shell of a chat app may open while others read its answer", Tags: tags,
+		Description: "For a chat app's own token. An app of the person's that the file or the command is in is held to its own folder first " +
+			"(it restarts, once); one that cannot be, and any other file, has the answer go on in the person's direct messages.",
+	}, func(ctx context.Context, in *reachInput) (*reachOutput, error) {
+		out := &reachOutput{}
+		out.Body.Private, out.Body.Folders = true, []string{}
+		tok, ok := authn.APIToken(ctx)
+		if !ok || tok.App == nil {
+			return out, nil // no app of theirs asks
+		}
+		app, err := a.DB.Apps().GetByObjectName(ctx, tok.App.Name)
+		if err != nil {
+			return nil, problem.Internal("read the asking app", err)
+		}
+		out.Body.Project = confine.RunFolder(&app, in.Body.Conversation)
+		open, err := a.Confine.Reach(ctx, authn.Actor(ctx), &app, in.Body.Conversation, in.Body.File, in.Body.Command)
+		if err != nil {
+			return nil, problem.Internal("what an open answer may reach", err)
+		}
+		if !open {
+			if err := a.DB.OpenRuns().Private(ctx, store.OpenRunApp(tok.App.Namespace, tok.App.Name), privately["files"], time.Now()); err != nil {
+				return nil, problem.Internal("marking a run private", err)
+			}
+			return out, nil
+		}
+		out.Body.Private = false
+		if out.Body.Folders, err = a.Confine.Folders(ctx, &app, in.Body.Conversation); err != nil {
+			return nil, problem.Internal("what an open answer may reach", err)
+		}
+		return out, nil
+	})
+}
+
 // openRoute starts the path of a message whose answer others read
 // (chatbridge.RouteSendOpen).
 const openRoute = "/v1/open/"
@@ -64,40 +122,15 @@ func (a *API) openRun(ctx context.Context, id string, t target) (bool, error) {
 }
 
 // Within reports whether the file rel of the caller's home is one the agent
-// may give others in the conversation id: in its uploads, or in the folder
-// of one of the caller's apps, the chat's own project among them (as
-// pod/files/agents/chat-open.mjs holds it to).
+// may give others in the conversation id: one its shell may read there
+// (confine.Apps.Folders).
 func (a *API) Within(ctx context.Context, id, rel string) (bool, error) {
-	if strings.HasPrefix(rel, UploadsDir+"/"+id+"/") {
-		return true, nil
-	}
-	apps, err := a.DB.Apps().List(ctx, authn.User(ctx).ID, false)
-	if err != nil {
+	app, _, err := a.findApp(ctx)
+	if err != nil || app == nil {
 		return false, err
 	}
-	for i := range apps {
-		app := &apps[i]
-		if app.Owner != authn.User(ctx).ID || app.Source != nil || app.File == "" {
-			continue
-		}
-		file := path.Clean(app.File)
-		if strings.HasPrefix(rel, file+"/") {
-			return true, nil
-		}
-		if dir := path.Dir(file); dir == "." || !strings.HasPrefix(rel, dir+"/") {
-			continue
-		}
-		// The folder of the app's file, unless that is a folder itself.
-		if rel == file {
-			return true, nil
-		}
-		body, _, err := a.openFile(ctx, file)
-		if err == nil {
-			body.Close()
-			return true, nil
-		}
-	}
-	return false, nil
+	folders, err := a.Confine.Folders(ctx, app, id)
+	return slices.ContainsFunc(folders, func(dir string) bool { return strings.HasPrefix(path.Clean(rel), dir+"/") }), err
 }
 
 // runApp is t's app as its own token names it.

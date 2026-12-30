@@ -54,7 +54,7 @@ func hideSSH(s *workload.Spec, home string) {
 // the lock instead.
 func madeProblem(in Inputs) error {
 	ws, t := in.App, in.Template
-	if ws.MadeBy == "" || !in.Images.LockAgents {
+	if ws.MadeBy == "" || !in.Images.LockAgents || confined(in) {
 		return nil
 	}
 	why := cannotLock(t, in.Maker, ws.Environment != nil)

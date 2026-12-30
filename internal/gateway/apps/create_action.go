@@ -42,6 +42,7 @@ const (
 	createAgent    = "agent"
 	createAgentID  = "agentId"
 	createDigest   = "templateDigest"
+	createConfined = "confined"
 )
 
 func (createAction) Info() actions.Info {
@@ -64,7 +65,7 @@ func (createAction) Info() actions.Info {
 // ("" for none).
 func (createAction) request(p actions.Proposal, name, agent string) appRequest {
 	return appRequest{displayName: name, template: p.Params[createTemplate], file: p.Params[createFile],
-		size: p.Params[createSize], launch: launch{command: p.Params[createCommand]}, madeBy: agent}
+		size: p.Params[createSize], launch: launch{command: p.Params[createCommand]}, madeBy: agent, confined: p.Params[createConfined] != ""}
 }
 
 // mayPropose refuses a proposal for another person, and one with an app's
@@ -128,6 +129,9 @@ func (a createAction) Plan(ctx context.Context, p actions.Proposal) (actions.Pla
 		createTemplate: app.Template, createName: b.displayName, createDigest: digest,
 	}}
 	changes := []actions.Change{{Field: "app", To: b.displayName}, {Field: "template", To: tpl}}
+	if app.Confined != "" {
+		pinned.Params[createConfined] = app.Confined
+	}
 	if fs != nil {
 		fs.pin(pinned.Params, folder)
 		// The content is kept apart from the plan, once it is stored.

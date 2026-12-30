@@ -67,6 +67,7 @@ var actions = map[string]mapping{
 	"ai.settings.update": {},
 
 	"app.admin_open":       {},
+	"app.confine":          {},
 	"app.create":           {},
 	"app.delete":           {},
 	"app.editors.set":      {}, // nothing is exported from its detail until decided safe

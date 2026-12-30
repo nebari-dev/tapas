@@ -28,16 +28,23 @@ func madeBy(actor model.Actor, owner, was string, changed bool) string {
 		return was
 	case actor.Agent != "":
 		return actor.Agent
-	case actor.Person == owner && actor.Token == "" && actor.System == "":
+	case byOwner(actor, owner):
 		return ""
 	}
 	return was
 }
 
+// byOwner is whether actor is owner in the browser, with no token.
+func byOwner(actor model.Actor, owner string) bool {
+	return actor.Agent == "" && actor.Person == owner && actor.Token == "" && actor.System == ""
+}
+
 // appMadeBy sets next.MadeBy. What an app runs is its template, file,
 // sample, command, image, port, plain variables, repository and
 // environment; its name, size, sharing, idle stop and whether it is
-// stopped are not.
+// stopped are not. A change of it by the owner also ends what confined the
+// app (model.App.Confined), for good: what they let it open now, it may
+// have copied to its folder.
 func appMadeBy(actor model.Actor, next, old *model.App) {
 	runs := func(a *model.App) any {
 		return []any{a.Template, a.File, a.Sample, a.Command, a.Image, a.Port, a.Env, a.Source, a.Environment}
@@ -47,6 +54,9 @@ func appMadeBy(actor model.Actor, next, old *model.App) {
 		was, changed = old.MadeBy, !reflect.DeepEqual(runs(next), runs(old))
 	}
 	next.MadeBy = madeBy(actor, next.Owner, was, changed)
+	if old != nil && changed && next.Confined != "" && byOwner(actor, next.Owner) {
+		next.Confined = model.ConfinedNoMore
+	}
 }
 
 // jobMadeBy sets next.MadeBy. What a job's runs execute is everything of

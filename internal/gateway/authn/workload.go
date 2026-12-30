@@ -34,7 +34,7 @@ var WorkloadTokenWrites = []string{
 	// asking a person and its own state, neither a file nor what runs.
 	"askPerson", "tellPerson", "setRunState", "deleteRunState", "setRunResult",
 	// A chat app keeping its own answers from others (store.OpenRuns).
-	"chatUsesPrivate",
+	"chatUsesPrivate", "chatReaches",
 }
 
 // AgentDeployWrites are the operations a coding agent's token

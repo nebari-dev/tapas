@@ -2,15 +2,20 @@ package gateway_test
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
+	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
+	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store"
 )
 
@@ -32,32 +37,285 @@ func openRun(t *testing.T, f agentFixture) func() store.OpenRun {
 	}
 }
 
-// What an agent needs to make, change and start apps leaves its run in the
-// open. Anything else it asks the API for, also what nobody thought of,
-// has turned the run private by the time it is answered.
+// openFixture is an agentFixture whose platform locks agents in, with
+// alice's apps:
+//
+//	plain      a dashboard in agents/plain
+//	page       a page in agents/page
+//	kept       one whose code Tapas keeps
+//	keyed      one that holds a secret of hers
+//	lifted     one she let out in the browser after it was confined
+//	image      an image of its own
+//	top        a file at the top of her home
+//	whole      one whose folder is around the agent's own
+//	nightly    a dashboard whose folder a job of hers runs
+type openFixture struct {
+	agentFixture
+	run func() store.OpenRun
+}
+
+func newOpenFixture(t *testing.T, o apitest.Options) openFixture {
+	t.Helper()
+	o.LockAgents = true
+	f := newAgentFixtureWith(t, true, o)
+	ctx, by := context.Background(), model.Actor{System: model.SystemController}
+	for name, change := range map[string]func(*model.TemplateSpec){
+		"streamlit":   func(s *model.TemplateSpec) { s.Category, s.PodFiles = "dashboards", true },
+		"static-site": func(s *model.TemplateSpec) { s.Category, s.PodFiles, s.FileExtensions = "web", true, []string{".html"} },
+		"container":   func(s *model.TemplateSpec) { s.Category, s.UserImage, s.Image, s.FileExtensions = "web", true, "", nil },
+	} {
+		tpl := gatewaytest.Template(name, "streamlit")
+		tpl.Source, tpl.Spec.FromRepo = "admin", model.FromRepoOptional
+		change(&tpl.Spec)
+		version := int64(0)
+		if had, err := f.Db.Templates().Get(ctx, name); err == nil {
+			version = had.Version
+		}
+		if _, err := f.Db.Templates().Put(ctx, by, *tpl, version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add := func(name, template, file string, change func(*model.App)) {
+		app := gatewaytest.Workspace(name, apitest.LocalAlice(), name)
+		app.Template, app.File = template, file
+		if change != nil {
+			change(app)
+		}
+		if _, err := f.Db.Apps().Create(ctx, by, app); err != nil {
+			t.Fatal(name, err)
+		}
+	}
+	add("page", "static-site", "agents/page/index.html", nil)
+	add("kept", "streamlit", "app.py", func(a *model.App) { a.Source = &model.Source{Managed: true} })
+	add("lifted", "streamlit", "agents/lifted/app.py", func(a *model.App) { a.Confined = model.ConfinedNoMore })
+	add("image", "container", "", func(a *model.App) { a.Image = "registry.example.com/a/b:1" })
+	add("top", "streamlit", "app.py", nil)
+	add("whole", "streamlit", "projects/app.py", nil)
+	add("nightly", "streamlit", "reports/app.py", nil) // plainjob runs reports/sales.ipynb
+	for name, file := range map[string]string{"plain": "agents/plain/app.py", "keyed": "agents/keyed/app.py"} {
+		app := f.GetWorkspace(apitest.LocalAlice(), name)
+		if _, err := f.Db.Apps().UpdateSpec(ctx, by, app.ID, app.Version, func(a *model.App) error { a.File = file; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, app := range f.Apps() {
+		if err := f.Db.Apps().SetStatus(ctx, app.ID, app.Version, model.AppStatus{Phase: "Running"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runs, pi := f.Db.OpenRuns(), f.GetWorkspace(apitest.LocalAlice(), "pi")
+	if err := errors.Join(runs.Open(ctx, "c2", store.OpenRunApp(pi.Namespace, pi.ObjectName()), time.Now()), runs.PrivateRun(ctx, "c2", "your files", time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	return openFixture{f, openRun(t, f)}
+}
+
+// controller replaces the pods of confined apps, as the controller does,
+// until the test ends.
+func (f openFixture) controller(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for ctx.Err() == nil {
+			apps, _ := f.Db.Apps().ListAll(ctx)
+			for _, app := range apps {
+				if app.Confined == model.Confined && !app.Status.Confined {
+					_ = f.Db.Apps().SetStatus(ctx, app.ID, app.Version, model.AppStatus{Phase: "Running", Confined: true})
+				}
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}()
+	t.Cleanup(func() { stop(); <-done })
+}
+
+func plan(action, target string) string {
+	return `{"source":"mcp:agent","proposal":{"action":"` + action + `","target":"` + target + `"}}`
+}
+
+func createPlan(params string) string {
+	return `{"source":"mcp:agent","proposal":{"action":"create-app","target":"New one","params":` + params + `}}`
+}
+
+// What an agent needs to work on apps leaves its run in the open, as long
+// as the platform holds each app to its own folder, which it then does.
+// Anything else it asks the API for, also what nobody thought of, has turned
+// the run private by the time it is answered.
 func TestOnlyWorkOnAppsLeavesARunOpen(t *testing.T) {
 	t.Parallel()
-	for request, open := range map[string]bool{
-		"GET /api/templates": true, "GET /api/sizes": true, "GET /api/environments": true, "GET /api/me": true,
-		"GET /api/workspaces": true, "GET /api/workspaces/plain": true, "GET /api/workspaces/plain/logs?tail=5": true,
-		"POST /api/workspaces/plain/restart": true, "POST /api/workspaces": true, "POST /api/plans": true, "GET /api/jobs": true,
+	const own = "projects/pi/channels/c1/"
+	for _, c := range []struct {
+		request, body string
+		open          bool
+		// confines is the app that is held to its own folder after.
+		confines string
+	}{
+		{request: "GET /api/templates", open: true}, {request: "GET /api/sizes", open: true}, {request: "GET /api/environments", open: true},
+		{request: "GET /api/me", open: true}, {request: "GET /api/workspaces", open: true}, {request: "GET /api/workspaces/plain", open: true},
+		{request: "GET /api/jobs", open: true}, {request: "POST /api/workspaces/plain/stop", open: true},
+		{request: "GET /api/workspaces/nobodys/logs", open: true}, // there is none
 
-		"GET /api/chat/conversations": false, "GET /api/memories": false, "GET /api/files?path=": false, "GET /api/plans": false,
-		"GET /api/secret-names": false, "GET /api/home": false, "GET /api/workspaces/export": false, "GET /api/approval-requests": false,
-		"GET /api/jobs/plainjob/runs/r-1/log": false, "GET /api/never-heard-of-it": false,
+		// The person's apps, changed, started or restarted.
+		{request: "POST /api/workspaces/plain/restart", open: true, confines: "plain"},
+		{request: "POST /api/workspaces/plain/start", open: true, confines: "plain"},
+		{request: "POST /api/workspaces/page/redeploy", open: true, confines: "page"},
+		{request: "PUT /api/workspaces/plain/launch", body: `{}`, open: true, confines: "plain"},
+		{request: "PUT /api/workspaces/plain/env", body: `{"env":[{"name":"A","value":"1"}]}`, open: true, confines: "plain"},
+		{request: "PUT /api/workspaces/plain/env", body: `{"env":[{"name":"A","secret":"API_KEY"}]}`},
+		{request: "PUT /api/workspaces/plain/env", body: `{"env":[{"name":"A","Secret":"API_KEY"}]}`},
+		{request: "POST /api/plans", body: plan("restart", "plain"), open: true, confines: "plain"},
+		{request: "POST /api/plans", body: plan("resize", "plain"), open: true, confines: "plain"},
+		{request: "POST /api/plans", body: plan("publish-draft", "kept"), open: true},
+		{request: "POST /api/workspaces/kept/restart", open: true},
+		{request: "GET /api/workspaces/kept/logs", open: true}, {request: "GET /api/workspaces/kept/thumbnail", open: true},
+		{request: "GET /api/code/" + apitest.LocalAlice() + "/kept.git/info/refs?service=git-upload-pack", open: true},
+
+		// What the platform cannot hold to a folder of its own.
+		{request: "POST /api/workspaces/keyed/restart"}, {request: "POST /api/workspaces/lifted/restart"}, {request: "POST /api/workspaces/image/restart"},
+		{request: "POST /api/workspaces/top/restart"}, {request: "POST /api/workspaces/whole/restart"}, {request: "POST /api/workspaces/nightly/restart"},
+		{request: "POST /api/plans", body: plan("restart", "keyed")},
+		{request: "POST /api/plans", body: plan("attach-secret", "plain")}, {request: "POST /api/plans", body: plan("job-connectors", "plainjob")},
+		{request: "POST /api/plans", body: `{}`}, {request: "POST /api/plans", body: `not json`},
+
+		// What an app that was not held to its folder wrote.
+		{request: "GET /api/workspaces/plain/logs?tail=5"}, {request: "GET /api/workspaces/plain/logs/stream"}, {request: "GET /api/workspaces/plain/diagnosis"},
+		{request: "GET /api/workspaces/plain/events"}, {request: "GET /api/workspaces/plain/steps/Started/log"}, {request: "GET /api/workspaces/keyed/logs"}, {request: "GET /api/workspaces/plain/thumbnail"},
+
+		// New apps, in the run's own folder only, with nothing else to them.
+		{request: "POST /api/workspaces", body: `{"displayName":"New one","template":"streamlit","file":"` + own + `new/app.py"}`, open: true, confines: "new-one"},
+		{request: "POST /api/plans", body: createPlan(`{"template":"streamlit","file":"` + own + `new/app.py"}`), open: true, confines: "new-one"},
+		{request: "POST /api/workspaces", body: `{"displayName":"New one","template":"streamlit","file":"taxes/app.py"}`},
+		{request: "POST /api/workspaces", body: `{"displayName":"New one","template":"streamlit","file":"` + own + `../../../../taxes/app.py"}`},
+		{request: "POST /api/workspaces", body: `{"displayName":"New one","template":"streamlit","file":"agents/plain/app.py"}`},
+		// The folder of a conversation that is private, or never was open.
+		{request: "POST /api/workspaces", body: `{"displayName":"New one","template":"streamlit","file":"projects/pi/channels/c2/new/app.py"}`},
+		{request: "POST /api/plans", body: createPlan(`{"template":"streamlit","file":"projects/pi/channels/c3/new/app.py"}`)},
+		{request: "POST /api/workspaces", body: `{"displayName":"New one","template":"streamlit","file":"` + own + `new/app.py","file ":"x"}`},
+		{request: "POST /api/workspaces", body: `{"displayName":"New one","template":"streamlit","File":"taxes/app.py","file":"` + own + `new/app.py"}`},
+		{request: "POST /api/workspaces", body: `{"displayName":"New one","template":"streamlit","sample":true}`},
+		{request: "POST /api/workspaces", body: `{"displayName":"New one","template":"streamlit","file":"` + own + `new/app.py","env":[{"name":"K","secret":"API_KEY"}]}`},
+		{request: "POST /api/workspaces", body: `{"displayName":"New one","template":"pi","file":"` + own + `new"}`},
+		{request: "POST /api/plans", body: createPlan(`{"template":"streamlit","file":"taxes/app.py"}`)},
+		{request: "POST /api/plans", body: createPlan(`{"template":"streamlit","files":"{}"}`)},
+
+		// Jobs run outside any such folder, and the rest is hers.
+		{request: "GET /api/jobs/plainjob"}, {request: "POST /api/jobs", body: `{}`}, {request: "POST /api/jobs/plainjob/run", body: `{}`},
+		{request: "GET /api/jobs/plainjob/runs/r-1/log"},
+		{request: "GET /api/chat/conversations"}, {request: "GET /api/memories"}, {request: "GET /api/files?path="}, {request: "GET /api/plans"},
+		{request: "GET /api/secret-names"}, {request: "GET /api/home"}, {request: "GET /api/workspaces/export"}, {request: "GET /api/approval-requests"},
+		{request: "GET /api/workspaces/plain/sharing"}, {request: "GET /api/workspaces/kept/drafts?owner=bob-0000"},
+		{request: "POST /api/workspaces/kept/restart?owner=bob-0000"}, {request: "GET /api/workspaces/kept?owner=bob-0000"},
+		{request: "GET /api/code/bob-0000/bobs.git/info/refs?service=git-upload-pack"},
+		// No list names these: a request to one of her apps, and a route of
+		// tomorrow's.
+		{request: "GET /api/open/plain/"}, {request: "GET /api/workspaces/plain/never-heard-of-it"}, {request: "GET /api/never-heard-of-it"},
 	} {
-		t.Run(request, func(t *testing.T) {
+		t.Run(c.request+" "+c.body, func(t *testing.T) {
 			t.Parallel()
-			f := newAgentFixture(t, true)
-			run := openRun(t, f)
-			method, path, _ := strings.Cut(request, " ")
-			body := ""
-			if method == http.MethodPost {
-				body = "{}"
+			f := newOpenFixture(t, apitest.Options{})
+			f.controller(t)
+			method, path, _ := strings.Cut(c.request, " ")
+			w := f.agent(method, path, c.body)
+			if got := f.run(); got.Open(time.Now()) != c.open || !c.open && got.Needs == "" {
+				t.Errorf("open %v (%q), want %v; answered %d %s", got.Open(time.Now()), got.Needs, c.open, w.Code, w.Body)
 			}
-			f.agent(method, path, body)
-			if got := run(); got.Open(time.Now()) != open || !open && got.Needs == "" {
-				t.Errorf("open %v (%q), want %v", got.Open(time.Now()), got.Needs, open)
+			for _, app := range f.Apps() {
+				if confined := app.Confined == model.Confined; confined != (app.Name == c.confines) {
+					t.Errorf("%s: confined %v; answered %d %s", app.Name, confined, w.Code, w.Body)
+				}
+			}
+		})
+	}
+}
+
+// An app is worked on in the open only once nothing of it runs with more
+// than its folder: a pod that does not end in time makes the run private,
+// before the request is answered.
+func TestAnAppThatIsNotConfinedInTimeIsPrivate(t *testing.T) {
+	t.Parallel()
+	f := newOpenFixture(t, apitest.Options{ConfineSettle: time.Millisecond})
+	wantCode(t, "restart", f.agent("POST", "/api/workspaces/plain/restart", ""), http.StatusOK)
+	if got := f.run(); got.Open(time.Now()) || !strings.Contains(got.Needs, "Restart an app") {
+		t.Errorf("open %v, %q", got.Open(time.Now()), got.Needs)
+	}
+}
+
+// What holds an app to its folder is asked each time, not once: after its
+// owner let it out in the browser, or gave it a secret, a later run that
+// reads what it wrote is private.
+func TestAnAppLetOutIsPrivateToLaterRuns(t *testing.T) {
+	t.Parallel()
+	for name, body := range map[string]string{
+		"let out": `{"env":[{"name":"A","value":"2"}]}`, "given a secret": `{"env":[{"name":"K","secret":"API_KEY"}]}`,
+	} {
+		f := newOpenFixture(t, apitest.Options{})
+		f.controller(t)
+		wantCode(t, "restart", f.agent("POST", "/api/workspaces/plain/restart", ""), http.StatusOK)
+		f.agent("GET", "/api/workspaces/plain/logs", "")
+		if !f.run().Open(time.Now()) {
+			t.Fatalf("%s: private before: %q", name, f.run().Needs)
+		}
+		wantCode(t, name, f.Do("PUT", "/api/workspaces/plain/env", body, f.alice), http.StatusOK)
+		f.agent("GET", "/api/workspaces/plain/logs", "")
+		if f.run().Open(time.Now()) {
+			t.Errorf("%s: its log was read in the open", name)
+		}
+	}
+}
+
+// Where the platform locks nothing in, no app of the home is worked on in
+// the open.
+func TestWithoutTheLockAppsArePrivate(t *testing.T) {
+	t.Parallel()
+	f := newAgentFixture(t, true)
+	run := openRun(t, f)
+	f.agent("POST", "/api/workspaces/plain/restart", "")
+	if run().Open(time.Now()) {
+		t.Error("open")
+	}
+}
+
+// The chat asks what its shell may open before each command: the uploads
+// and the folder of the conversation, and the folder of an app of theirs
+// that a command or a file names, once that app is held to it.
+func TestWhatTheShellOfAnOpenAnswerReaches(t *testing.T) {
+	t.Parallel()
+	base := []string{"chat-uploads/c1", "projects/pi/channels/c1"}
+	for _, c := range []struct {
+		name, ask string
+		folders   []string // nil: private
+	}{
+		{"a command", `"command":"ls"`, base},
+		{"its own folder", `"command":"ls ~/projects/pi/channels/c1/x"`, base},
+		{"its own file", `"file":"projects/pi/channels/c1/x"`, base},
+		{"a folder that is no app's", `"command":"cat ~/taxes/2025.txt"`, base}, // which the shell is refused
+		{"the agent's project", `"command":"ls ~/projects/pi"`, base},
+		{"an app's folder", `"command":"cd ~/agents/plain && sed -i s/a/b/ app.py"`, append(base, "agents/plain")},
+		{"by its whole path", `"command":"cat '/home/user/agents/plain/app.py'"`, append(base, "agents/plain")},
+		{"an app's file", `"file":"agents/plain/app.py"`, append(base, "agents/plain")},
+		{"an app that holds a secret", `"command":"cat $HOME/agents/keyed/app.py"`, nil},
+		{"an app that was let out", `"file":"agents/lifted/app.py"`, nil},
+		{"a file of theirs", `"file":"taxes/2025.txt"`, nil},
+		{"another conversation's", `"file":"projects/pi/channels/c2/x"`, nil},
+		{"out of an app's folder", `"file":"agents/plain/../../taxes/2025.txt"`, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := newOpenFixture(t, apitest.Options{})
+			f.controller(t)
+			w := f.agent("POST", "/api/chat/open", `{"conversation":"c1",`+c.ask+`}`)
+			wantCode(t, c.name, w, http.StatusOK)
+			var got struct {
+				Private bool
+				Project string
+				Folders []string
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Private != (c.folders == nil) || !slices.Equal(got.Folders, c.folders) && c.folders != nil || got.Project != base[1] || f.run().Open(time.Now()) == got.Private {
+				t.Errorf("%+v, open %v; want %v", got, f.run().Open(time.Now()), c.folders)
 			}
 		})
 	}

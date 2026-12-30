@@ -3494,6 +3494,33 @@ export type QuestionThread = {
     thread: Array<PersonQuestion>;
 };
 
+export type ReachInputBody = {
+    /**
+     * The shell command asked for
+     */
+    command?: string;
+    conversation: string;
+    /**
+     * The file asked for, relative to the home folder
+     */
+    file?: string;
+};
+
+export type ReachOutputBody = {
+    /**
+     * What may be read and changed, relative to the home folder
+     */
+    folders: Array<string> | null;
+    /**
+     * The answer goes on in private, and nothing is held back from here
+     */
+    private: boolean;
+    /**
+     * The folder of this conversation's own, relative to the home folder
+     */
+    project: string;
+};
+
 export type ReasonCopy = {
     title: string;
     todo: string;
@@ -4751,6 +4778,10 @@ export type Workspace = {
     apiAccess: 'None' | 'Read' | 'ReadWrite';
     canShare: boolean;
     command: string;
+    /**
+     * It opens the folder of its file and nothing else of the home, because a coding agent worked on it from a channel others read. It stays so until its owner, in the browser, changes what it runs
+     */
+    confined?: boolean;
     createdAt?: string;
     displayName: string;
     env: Array<EnvVar> | null;
@@ -5069,6 +5100,10 @@ export type WorkspaceWritable = {
     apiAccess: 'None' | 'Read' | 'ReadWrite';
     canShare: boolean;
     command: string;
+    /**
+     * It opens the folder of its file and nothing else of the home, because a coding agent worked on it from a channel others read. It stays so until its owner, in the browser, changes what it runs
+     */
+    confined?: boolean;
     createdAt?: string;
     displayName: string;
     env: Array<EnvVarWritable> | null;
@@ -8566,6 +8601,31 @@ export type UploadChatFileResponses = {
 };
 
 export type UploadChatFileResponse = UploadChatFileResponses[keyof UploadChatFileResponses];
+
+export type ChatReachesData = {
+    body: ReachInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/chat/open';
+};
+
+export type ChatReachesErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ChatReachesError = ChatReachesErrors[keyof ChatReachesErrors];
+
+export type ChatReachesResponses = {
+    /**
+     * OK
+     */
+    200: ReachOutputBody;
+};
+
+export type ChatReachesResponse = ChatReachesResponses[keyof ChatReachesResponses];
 
 export type ChatUsesPrivateData = {
     body: PrivateInputBody;

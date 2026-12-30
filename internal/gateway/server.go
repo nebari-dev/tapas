@@ -55,6 +55,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/calendar"
 	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/gateway/clusterview"
+	"github.com/nebari-dev/javo/internal/gateway/confine"
 	gwconnectors "github.com/nebari-dev/javo/internal/gateway/connectors"
 	"github.com/nebari-dev/javo/internal/gateway/environments"
 	"github.com/nebari-dev/javo/internal/gateway/frames"
@@ -130,6 +131,8 @@ type Config struct {
 	// to run, as the controller does.
 	PublicHost, PixiImage string
 	LockAgents            bool
+	// ConfineSettle is confine.Apps.Settle, for tests.
+	ConfineSettle time.Duration
 	// StaleAfter is how long since last login before a person shared with
 	// shows as no longer active; zero means never.
 	StaleAfter time.Duration
@@ -540,7 +543,7 @@ func NewServer(cfg Config) *Server {
 	chatAPI := &chat.API{
 		DB: cfg.Store, Off: cfg.ChatOff, StartOnHome: cfg.ChatStartOnHome, Roles: cfg.Roles, Addr: chatAddr, Activity: cfg.Activity, Streams: logStreams, Models: cfg.Agent.Models,
 		Homes: chatHomes, Usage: cfg.Usage, Namespaces: nss, UploadLimit: cfg.ChatUploadBytes, UploadReadTimeout: limits.UploadReadTimeout.Duration,
-		RequestCap: requestCap(cfg.AgentModel), Frames: framesOn(cfg),
+		RequestCap: requestCap(cfg.AgentModel), Frames: framesOn(cfg), Confine: confine.Apps{DB: cfg.Store, Lock: cfg.LockAgents, Settle: cfg.ConfineSettle},
 	}
 	chatAPI.Register(api)
 	gapsAPI.Chats = chatAPI
@@ -631,7 +634,7 @@ func NewServer(cfg Config) *Server {
 	// each app's clone token, not a person's sign-in.
 	mux.Handle(apps.RepoClonePath, noSniff(apps.RepoClone(cfg.Store)))
 	// People reach the code of apps they may edit with Git, as themselves.
-	mux.Handle(apps.CodePath, noSniff(apps.CodeSignIn(cfg.Branding.ShortName(), a.RequireUser(ws.Code()))))
+	mux.Handle(apps.CodePath, noSniff(apps.CodeSignIn(cfg.Branding.ShortName(), a.RequireUser(open.guard(api.OpenAPI(), ws.Code())))))
 	docs := apiDocs(cfg.API.Docs.Enabled, cfg.UIDir)
 	mux.Handle("GET "+apiDocsRoute, docs)
 	mux.Handle("GET /api/docs", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

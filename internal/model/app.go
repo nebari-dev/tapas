@@ -247,6 +247,9 @@ type AppStatus struct {
 	Commit string `json:"commit,omitempty"`
 	// Conditions use the types Scheduled, HomeReady, ImageReady, Started and Ready.
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
+	// Confined says that nothing of the app runs with more of the home than
+	// its own folder (App.Confined): what ran before is gone.
+	Confined bool `json:"confined,omitempty"`
 	// ObservedVersion is the Version of the spec the controller last acted on.
 	// It has its own column, so it is not part of the stored JSON.
 	ObservedVersion int64 `json:"-"`
@@ -255,6 +258,12 @@ type AppStatus struct {
 	// stored on the row.
 	Size string `json:"-"`
 }
+
+// The values of App.Confined besides "", not confined yet.
+const (
+	Confined       = "confined"
+	ConfinedNoMore = "no-more"
+)
 
 // App is one person's running JupyterLab or web app: one row of the apps
 // table. The zero time means "not set".
@@ -312,6 +321,14 @@ type App struct {
 	// sets it (madeBy): it stays until the owner, in the browser, changes
 	// what the app runs. Changing it restarts a running app.
 	MadeBy string
+	// Confined says whether the app is held to a folder of its own
+	// (Confined), because an agent worked on it where others read the answer
+	// (store.OpenRuns): it opens the folder of its file and nothing else of
+	// the home. Only Apps.Confine and a create of such an agent's set it. It
+	// is ConfinedNoMore for good once its owner, in the browser, changes what
+	// the app runs, and such an app is private to every such answer. Changing
+	// it restarts a running app.
+	Confined string
 	// Env are the variables with a plain value the app's container gets
 	// values from secrets are bindings beside the app.
 	// Changing them restarts a running app.

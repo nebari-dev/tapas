@@ -33,6 +33,7 @@ import (
 	"github.com/nebari-dev/javo/internal/files"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/clusterview"
+	"github.com/nebari-dev/javo/internal/gateway/confine"
 	"github.com/nebari-dev/javo/internal/gateway/environments"
 	"github.com/nebari-dev/javo/internal/gateway/envvars"
 	"github.com/nebari-dev/javo/internal/gateway/namespaces"
@@ -143,6 +144,8 @@ type Workspace struct {
 	// Folders is what a coding agent that starts locked in can open; absent
 	// for any other app, and while the platform does not lock agents in.
 	Folders *FoldersView `json:"folders,omitempty"`
+	// Confined is model.App.Confined, while it holds.
+	Confined bool `json:"confined,omitempty" doc:"It opens the folder of its file and nothing else of the home, because a coding agent worked on it from a channel others read. It stays so until its owner, in the browser, changes what it runs"`
 	// AgentMade is model.App.MadeBy as a yes or no.
 	AgentMade bool `json:"agentMade,omitempty" doc:"A coding agent made it or last changed what it runs: it gets no private SSH key and, where agents start locked in, opens only what that agent can. It stays so until its owner, in the browser, changes what it runs"`
 	// ModelAccess is the owner's switch that lets the app call the model
@@ -612,6 +615,8 @@ type appRequest struct {
 	// madeBy is the coding agent whose approved create-app plan makes the
 	// app; the app is marked as its (model.App.MadeBy). "" for none.
 	madeBy string
+	// confined holds the app to its own folder (model.App.Confined).
+	confined bool
 	launch
 }
 
@@ -697,6 +702,9 @@ func (s *Workspaces) prepare(ctx context.Context, u authz.Principal, b appReques
 		return nil, problem.Reason(http.StatusServiceUnavailable, reasons.NamespacePending).WithHeader("Retry-After", "2")
 	}
 	app.Namespace = ns
+	if confine.Asks(ctx) || b.confined {
+		app.Confined = model.Confined
+	}
 	return app, nil
 }
 
@@ -950,6 +958,7 @@ func (s *Workspaces) View(ctx context.Context, app *model.App, tpls map[string]*
 		Run:                  run,
 		AgentPrompt:          app.AgentPrompt,
 		AgentMade:            app.MadeBy != "",
+		Confined:             app.Confined == model.Confined,
 		Trust:                s.trustView(ctx, app, tpls[app.Template]),
 		Folders:              s.foldersView(app, tpls[app.Template]),
 		ModelAccess:          app.ModelAccess,

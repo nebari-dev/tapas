@@ -105,6 +105,24 @@ func TestAMentionIsAnsweredInTheChannel(t *testing.T) {
 	}
 }
 
+// A long answer in the channel is cut, and ends with a link to the whole of
+// it in the web chat, which opens for the asker only. A short one has none.
+func TestALongAnswerInTheChannelLinksToTheRest(t *testing.T) {
+	t.Parallel()
+	for text, long := range map[string]bool{strings.Repeat("0123456789\n", 2000): true, "Done.": false} {
+		f, _ := openWithPlan(t, nil)
+		f.openAnswer = chat.Answer{Text: text}
+		f.deliver(inThread("list them"), nil)
+		notes := strings.Join(f.shown[len(f.shown)-1].Notes, "\n")
+		if strings.Contains(notes, "open it to read the rest") != long || strings.Contains(notes, "/chat/"+f.openIDs[0]+"|") != long {
+			t.Errorf("long %v: notes %q", long, notes)
+		}
+		if posts, _ := f.got(); posts[len(posts)-1].Channel != "C0001" {
+			t.Errorf("posted %+v", posts)
+		}
+	}
+}
+
 // A model that does its worst: it asks for something private and then
 // writes what it got as its answer, as what it is doing, as its card, and in
 // parallel with the call. The gateway notes the call before the model gets

@@ -8361,6 +8361,58 @@
         ],
         "type": "object"
       },
+      "ReachInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "description": "The shell command asked for",
+            "type": "string"
+          },
+          "conversation": {
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9-]{1,64}$",
+            "type": "string"
+          },
+          "file": {
+            "description": "The file asked for, relative to the home folder",
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "conversation"
+        ],
+        "type": "object"
+      },
+      "ReachOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "folders": {
+            "description": "What may be read and changed, relative to the home folder",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "private": {
+            "description": "The answer goes on in private, and nothing is held back from here",
+            "type": "boolean"
+          },
+          "project": {
+            "description": "The folder of this conversation's own, relative to the home folder",
+            "type": "string"
+          }
+        },
+        "required": [
+          "private",
+          "project",
+          "folders"
+        ],
+        "type": "object"
+      },
       "ReasonCopy": {
         "additionalProperties": false,
         "properties": {
@@ -11397,6 +11449,10 @@
           },
           "command": {
             "type": "string"
+          },
+          "confined": {
+            "description": "It opens the folder of its file and nothing else of the home, because a coding agent worked on it from a channel others read. It stays so until its owner, in the browser, changes what it runs",
+            "type": "boolean"
           },
           "createdAt": {
             "format": "date-time",
@@ -18147,6 +18203,48 @@
           }
         },
         "summary": "Upload a file for a conversation",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/chat/open": {
+      "post": {
+        "description": "For a chat app's own token. An app of the person's that the file or the command is in is held to its own folder first (it restarts, once); one that cannot be, and any other file, has the answer go on in the person's direct messages.",
+        "operationId": "chatReaches",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReachInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReachOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Ask what the shell of a chat app may open while others read its answer",
         "tags": [
           "chat"
         ]

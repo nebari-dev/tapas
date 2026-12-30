@@ -15,6 +15,7 @@ import (
 	"github.com/nebari-dev/javo/internal/files"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/chat"
+	"github.com/nebari-dev/javo/internal/gateway/confine"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/gateway/namespaces"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
@@ -141,24 +142,25 @@ func TestOpenFileReadsTheCallersOwnHome(t *testing.T) {
 	}
 }
 
-// Others may be given what is in the conversation's uploads and in the
-// folders of the person's own apps, and no other file.
+// Others may be given what is in the conversation's uploads, in its own
+// folder and in that of an app held to it, and no other file: not one of the
+// agent's other chats, nor of an app that opens more of the home.
 func TestWhichFilesOthersMayBeGiven(t *testing.T) {
 	t.Parallel()
-	h := homes{files: map[string]string{}}
-	a, as := withHomes(t, h)
+	a, as := withHomes(t, homes{files: map[string]string{}})
+	a.Confine = confine.Apps{DB: a.DB, Lock: true}
 	alice, name := as("alice")
-	_, bob := as("bob")
-	h.files[name+" videos/app.py"] = "x"
-	folder, script, top, git, others := gatewaytest.App(name, "chat"), gatewaytest.App(name, "videos"), gatewaytest.App(name, "top"), gatewaytest.App(name, "git"), gatewaytest.App(bob, "bobs")
-	folder.File, script.File, top.File, others.File = "work/project", "videos/app.py", "top.ipynb", "taxes/app"
-	git.File, git.Source = "taxes/app", &model.Source{URL: "https://git.example.com/a/b"}
-	gatewaytest.Seed(t, a.DB, []any{gatewaytest.Template("t", "streamlit"), folder, script, top, git, others})
+	folder, videos, free := gatewaytest.App(name, "chat"), gatewaytest.App(name, "videos"), gatewaytest.App(name, "free")
+	folder.Template, folder.File = "chat", "work/project"
+	videos.File, videos.Confined, free.File = "videos/app.py", model.Confined, "free/app.py"
+	pi, tpl := gatewaytest.Template("chat", chat.Kind), gatewaytest.Template("t", "streamlit")
+	pi.Spec.Category, tpl.Spec.Category, tpl.Spec.PodFiles = model.CategoryAgents, "dashboards", true
+	gatewaytest.Seed(t, a.DB, []any{pi, tpl, folder, videos, free})
 	for p, want := range map[string]bool{
 		"chat-uploads/c1/clip.mp4": true, "chat-uploads/c2/pay.csv": false,
-		"work/project/out/a.svg": true, "work/pay.csv": false,
-		"videos/out.csv": true, "videos-old/pay.csv": false,
-		"pay.csv": false, "taxes/app/pay.csv": false,
+		"work/project/channels/c1/a.svg": true, "work/project/channels/c2/a.svg": false, "work/project/out/a.svg": false,
+		"videos/out.csv": true, "videos-old/pay.csv": false, "videos/../pay.csv": false,
+		"free/out.csv": false, "pay.csv": false,
 	} {
 		if got, err := a.Within(alice, "c1", p); err != nil || got != want {
 			t.Errorf("%s: %v %v", p, got, err)
