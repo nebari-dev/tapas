@@ -20,8 +20,9 @@ const (
 )
 
 // pause is how long a file is not tried after its nth try that took too long:
-// ten minutes, and twice as long each time.
-func pause(n int64) time.Duration { return 10 * time.Minute << (n - 1) }
+// ten minutes, and twice as long each time, but an hour at most: Slack may be
+// well again, and the file is not kept for long.
+func pause(n int64) time.Duration { return min(10*time.Minute<<(n-1), time.Hour) }
 
 // How long a file is tried again: one of the person's own direct messages
 // with the app, and one shared in a channel. The latter is what they asked

@@ -315,6 +315,7 @@ func TestAFileThatHangsHoldsUpNoMessage(t *testing.T) {
 		{12 * time.Minute, earlier + `- "b.txt", sent by me with an earlier message: chat-uploads/` + f.ids[0] + "/b.txt", 1},
 		{5 * time.Minute, "", 1},
 		{5 * time.Minute, line + "40 minutes.", 1},
+		{41 * time.Minute, line + "60 minutes.", 1},
 	} {
 		f.now = f.now.Add(want.after)
 		n := strconv.Itoa(i + 1)
@@ -324,13 +325,13 @@ func TestAFileThatHangsHoldsUpNoMessage(t *testing.T) {
 			t.Errorf("message %s after %s: asked %q, saved %d", n, time.Since(began), q.Text, len(f.uploads))
 		}
 	}
-	if got := f.count("Done."); got != 8 {
+	if got := f.count("Done."); got != 9 {
 		t.Errorf("answered %d", got)
 	}
 	f.slowly(0)
-	f.now = f.now.Add(41 * time.Minute)
-	f.deliver(later("8", "and now?"), nil)
-	if q := f.questionAt(8); len(q.Files) != 1 || len(f.uploads) != 2 {
+	f.now = f.now.Add(61 * time.Minute)
+	f.deliver(later("9", "and now?"), nil)
+	if q := f.questionAt(9); len(q.Files) != 1 || len(f.uploads) != 2 {
 		t.Errorf("then %+v", q)
 	}
 }
