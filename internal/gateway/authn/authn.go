@@ -537,6 +537,16 @@ var sessionOnlyRoutes = []struct {
 	{anyMethod(IsQuestionsRoute), reasons.MsgQuestionsSessionOnly},
 	{anyMethod(IsJobStateRead), reasons.MsgJobStateSessionOnly},
 	{anyMethod(IsNoticesRoute), reasons.MsgNoticesSessionOnly},
+	{anyMethod(IsEventAddressApproval), reasons.MsgEventAddressSessionOnly},
+}
+
+// IsEventAddressApproval is true for /api/jobs/<name>/event-address/approve,
+// where only a copy's owner, in the browser, turns on an event address an
+// API token made. The path is cleaned first, as IsPlanDecision does.
+func IsEventAddressApproval(p string) bool {
+	rest, ok := strings.CutPrefix(path.Clean("/"+p), "/api/jobs/")
+	name, tail, _ := strings.Cut(rest, "/")
+	return ok && name != "" && tail == "event-address/approve"
 }
 
 // NoticesRoute is where a person reads what workflows told them.

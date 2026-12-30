@@ -146,13 +146,16 @@ var actions = map[string]mapping{
 	"home_layout.reset": {}, // nothing is exported from its detail until decided safe
 	"home_layout.set":   {}, // nothing is exported from its detail until decided safe
 
-	"job.cancel":            {},
-	"job.connectors.remove": {},
-	"job.create":            {},
-	"job.delete":            {},
-	"job.event":             {}, // an event started a run of an installed copy: its detail holds the sender's id, nothing exported
-	"job.prune_runs":        {count: "removed"},
-	"job.purge":             {},
+	"job.cancel":                {},
+	"job.connectors.remove":     {},
+	"job.create":                {},
+	"job.delete":                {},
+	"job.event":                 {}, // an event started a run of an installed copy: its detail holds the sender's id, nothing exported
+	"job.event_address.approve": {},
+	"job.event_address.remove":  {},
+	"job.event_address.set":     {},
+	"job.prune_runs":            {count: "removed"},
+	"job.purge":                 {},
 	// A workflow run's question to a person, and how it ended. Their
 	// details name the person asked: nothing is exported from them until
 	// decided safe.

@@ -166,3 +166,77 @@ func TestEventsAreRateLimitedPerCopy(t *testing.T) {
 		t.Errorf("a duplicate at the limit = %+v, %v; want its run", got, err)
 	}
 }
+
+// A copy's address is made with a secret shown once and stored sealed;
+// one an API token made waits for its owner, who turns on the address they
+// saw; a new one replaces the old at once; removing it ends it.
+func TestACopysEventAddress(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	job := eventJob(t, db, true)
+	alice := model.Actor{Person: "alice"}
+	if _, err := db.Events().Hook(ctx, job.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("before any address: %v, want ErrNotFound", err)
+	}
+	waiting, secret, err := db.Events().SetHook(ctx, alice, job.ID, false)
+	if err != nil || waiting.ID == "" || len(secret) < 40 || waiting.Approved {
+		t.Fatalf("SetHook = %+v, %q, %v", waiting, secret, err)
+	}
+	if _, _, err := db.Events().ByHook(ctx, waiting.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("an address waiting for its owner resolves: %v", err)
+	}
+	if err := db.Events().ApproveHook(ctx, alice, job.ID, "another-id"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("approving an address not shown: %v, want ErrNotFound", err)
+	}
+	if err := db.Events().ApproveHook(ctx, alice, job.ID, waiting.ID); err != nil {
+		t.Fatal(err)
+	}
+	jobID, got, err := db.Events().ByHook(ctx, waiting.ID)
+	if err != nil || jobID != job.ID || string(got) != secret {
+		t.Fatalf("ByHook = %q, %v; want the job and the secret", jobID, err)
+	}
+	if h, err := db.Events().Hook(ctx, job.ID); err != nil || !h.Approved || h.ID != waiting.ID || h.CreatedAt.IsZero() {
+		t.Errorf("Hook = %+v, %v", h, err)
+	}
+	next, _, err := db.Events().SetHook(ctx, alice, job.ID, true)
+	if err != nil || !next.Approved || next.ID == waiting.ID {
+		t.Fatalf("a new address = %+v, %v", next, err)
+	}
+	if _, _, err := db.Events().ByHook(ctx, waiting.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the replaced address still resolves: %v", err)
+	}
+	if err := db.Events().RemoveHook(ctx, alice, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := db.Events().ByHook(ctx, next.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a removed address resolves: %v", err)
+	}
+	if err := db.Events().RemoveHook(ctx, alice, job.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("removing it twice: %v, want ErrNotFound", err)
+	}
+}
+
+// Only a live copy whose version takes events gets an address, and a
+// copy deleted afterwards no longer answers at it.
+func TestOnlyACopyThatTakesEventsGetsAnAddress(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	alice := model.Actor{Person: "alice"}
+	if _, _, err := db.Events().SetHook(ctx, alice, eventJob(t, db, false).ID, true); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a copy without the event trigger: %v, want ErrNotFound", err)
+	}
+	db2 := storetest.New(t)
+	job := eventJob(t, db2, true)
+	h, _, err := db2.Events().SetHook(ctx, alice, job.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db2.Jobs().MarkDeleted(ctx, alice, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := db2.Events().ByHook(ctx, h.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a deleted copy's address resolves: %v", err)
+	}
+}

@@ -20,6 +20,7 @@ import (
 type InstalledView struct {
 	Workflow string `json:"workflow" doc:"The workflow's id"`
 	Version  int64  `json:"version"`
+	Events   bool   `json:"events,omitempty" doc:"Its version has the event trigger: it can have an event address"`
 }
 
 // Installing is the job an installed workflow version becomes: a job of

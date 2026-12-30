@@ -688,6 +688,16 @@ const (
 	MsgWorkflowOtherSource       MessageCode = "WorkflowOtherSource"
 	MsgActionImportWorkflow      MessageCode = "ActionImportWorkflow" // arg: the source
 	MsgJobNotInstalled           MessageCode = "JobNotInstalled"
+	// Starting an installed copy when an event is delivered to its signed
+	// web address (workflows.events.enabled, #547).
+	MsgWorkflowEventsOff       MessageCode = "WorkflowEventsOff"
+	MsgWorkflowNoEventTrigger  MessageCode = "WorkflowNoEventTrigger"
+	MsgEventAddressNone        MessageCode = "EventAddressNone"
+	MsgEventAddressSessionOnly MessageCode = "EventAddressSessionOnly"
+	MsgEventAddressWaiting     MessageCode = "EventAddressWaiting"
+	MsgEventsTooOften          MessageCode = "EventsTooOften"
+	MsgEventInvalid            MessageCode = "EventInvalid" // arg: what is wrong
+	MsgEventTooLarge           MessageCode = "EventTooLarge"
 	// MsgJobRunValuesOwnerSession: a run with other parameter values of a
 	// job with a connector grant, by anyone but its owner in the browser
 	// (Q89).
@@ -1308,6 +1318,14 @@ var messages = map[MessageCode]string{
 	MsgWorkflowBusy:                       "Other workflows are being fetched right now. Try again in a few seconds.",
 	MsgWorkflowBundleUnreadable:           "This version could not be read from the workflows registry. Try again in a moment; if it keeps failing, ask an admin to check the registry.",
 	MsgJobNotInstalled:                    "This job was not installed from a shared workflow, so it has no versions to move between.",
+	MsgWorkflowEventsOff:                  "Starting workflows from events is not turned on on this install (workflows.events.enabled in the platform config).",
+	MsgWorkflowNoEventTrigger:             "This version of the workflow does not start on events. Move to a version with the event trigger first.",
+	MsgEventAddressNone:                   "This copy has no event address waiting, or it was replaced. Reload the page.",
+	MsgEventAddressSessionOnly:            "Only the copy's owner, signed in in the browser, can turn on its event address.",
+	MsgEventAddressWaiting:                "Copy the secret now. It is shown once. The address works once the copy's owner turns it on on the workflow's page.",
+	MsgEventsTooOften:                     "This copy has started as many runs from events as it may for now. Try again later.",
+	MsgEventInvalid:                       "The event was not taken: %s",
+	MsgEventTooLarge:                      "The event is larger than 64 KiB.",
 	MsgWorkflowNoTemplate:                 "No template you may use runs workflows (engine workflow) without giving runs an API token. Ask an admin.",
 	MsgWorkflowAPIToken:                   "The template %q gives each run an API token that acts as you, so someone else's code would act as you everywhere you can reach. Pick a template whose runs get none.",
 	MsgWorkflowInstalledAt:                "This version is already in your home folder at %s. Run or change the workflow installed there, or delete that folder to install it again.",

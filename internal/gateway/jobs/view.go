@@ -57,7 +57,7 @@ type ScheduleView struct {
 // RunView is one run of a job.
 type RunView struct {
 	ID            string            `json:"id"`
-	Trigger       string            `json:"trigger" enum:"schedule,manual,answer"`
+	Trigger       string            `json:"trigger" enum:"schedule,manual,answer,event"`
 	ScheduledTime *time.Time        `json:"scheduledTime,omitempty"`
 	StartTime     *time.Time        `json:"startTime,omitempty"`
 	FinishTime    *time.Time        `json:"finishTime,omitempty"`
@@ -69,6 +69,14 @@ type RunView struct {
 	Outputs       []string          `json:"outputs" doc:"Result files relative to the home folder, HTML first"`
 	Parameters    map[string]string `json:"parameters,omitempty" doc:"The inputs this run was started with"`
 	Result        string            `json:"result,omitempty" doc:"The one line the run set for people to see (set_result); shown as its line in place of its agent's last words"`
+	Event         *RunEventView     `json:"event,omitempty" doc:"The event that started the run (trigger event)"`
+}
+
+// RunEventView is the event that started a run.
+type RunEventView struct {
+	Source string    `json:"source" enum:"address" doc:"Where it came from: address, the copy's signed web address"`
+	ID     string    `json:"id" doc:"The sender's id for the event: text from outside, shown as it is"`
+	At     time.Time `json:"at" doc:"When the sender says it happened"`
 }
 
 // JobView is a job as listed.
@@ -255,6 +263,9 @@ func runView(r model.Run) RunView {
 		}
 		slices.SortStableFunc(v.Outputs, func(a, b string) int { return cmp.Compare(notHTML(a), notHTML(b)) })
 	}
+	if e := r.Event; e != nil {
+		v.Event = &RunEventView{Source: e.Source, ID: e.ID, At: e.At.UTC()}
+	}
 	return v
 }
 
@@ -329,7 +340,7 @@ func jobDetail(j *model.Job, runs []model.Run) JobDetail {
 		Runs:   []RunView{}, Env: []envvars.EnvVar{},
 	}
 	if i := j.Installed; i != nil {
-		out.Installed = &InstalledView{Workflow: i.Workflow, Version: i.Version}
+		out.Installed = &InstalledView{Workflow: i.Workflow, Version: i.Version, Events: i.OnEvent}
 	}
 	if t := j.Spec.Run.Timeout; t != nil {
 		out.Run.Timeout = t.Duration.String()

@@ -100,7 +100,7 @@ export function outcomeLabel(outcome: string): string {
   return outcome.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/ [A-Z]/g, (m) => m.toLowerCase())
 }
 
-const TRIGGER_LABELS: Record<RunView['trigger'], string> = { answer: 'After an answer', manual: 'Started by hand', schedule: 'On schedule' }
+const TRIGGER_LABELS: Record<RunView['trigger'], string> = { answer: 'After an answer', event: 'From an event', manual: 'Started by hand', schedule: 'On schedule' }
 
 /** What started a run, in words. */
 export const triggerLabel = (trigger: RunView['trigger']): string => TRIGGER_LABELS[trigger]

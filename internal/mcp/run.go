@@ -103,7 +103,7 @@ var runToolList = []runTool{
 	},
 	{
 		name: ToolRunInfo,
-		description: "What started this run (schedule, manual or answer), the question and answer an answer-started run was started for, " +
+		description: "What started this run (schedule, manual, answer or event), the question and answer an answer-started run was started for, " +
 			"its owner (owner: username, displayName) and when the workflow last ran.",
 		props:    map[string]any{},
 		readOnly: true,

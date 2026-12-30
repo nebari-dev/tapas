@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/model"
@@ -58,12 +59,9 @@ func (e *Events) Deliver(ctx context.Context, jobID string, ev model.WorkflowEve
 	}
 	var out Delivered
 	err = e.s.mutatePerson(ctx, model.Actor{System: model.SystemGateway}, job.Owner, func(tx *sqlcgen.Queries) (effect, error) {
-		job, err := readJob(ctx, tx, jobID)
+		job, err := eventJob(ctx, tx, jobID)
 		if err != nil {
 			return effect{}, err
-		}
-		if !job.DeletedAt.IsZero() || job.Installed == nil || !job.Installed.OnEvent {
-			return effect{}, ErrNotFound
 		}
 		switch had, err := tx.GetRunByEvent(ctx, sqlcgen.GetRunByEventParams{JobID: job.ID, EventSource: ev.Source, EventID: ev.ID}); {
 		case err == nil:
@@ -97,4 +95,137 @@ func (e *Events) Deliver(ctx context.Context, jobID string, ev model.WorkflowEve
 		return Delivered{}, err
 	}
 	return out, nil
+}
+
+// EventHook is an installed copy's signed web address as its owner sees it:
+// its random id, whether it works yet and when it was made. Never the
+// secret.
+type EventHook struct {
+	ID        string
+	Approved  bool
+	CreatedAt time.Time
+}
+
+// SetHook makes job a new address and secret (store.NewHook), replacing any
+// earlier pair, whose id stops resolving at once. approved says whether it
+// works at once or waits for the copy's owner (ApproveHook). The secret is
+// stored sealed (SetHookKey), as a preview's. The job must be an installed
+// copy, not deleted, whose version takes events (else ErrNotFound). It is
+// audited as job.event_address.set with approved, never either value.
+func (e *Events) SetHook(ctx context.Context, actor model.Actor, jobID string, approved bool) (EventHook, string, error) {
+	hookID, secret, err := NewHook()
+	if err != nil {
+		return EventHook{}, "", err
+	}
+	sealed, err := e.s.sealHook(hookID, secret)
+	if err != nil {
+		return EventHook{}, "", err
+	}
+	h := EventHook{ID: hookID, Approved: approved, CreatedAt: now()}
+	err = e.s.mutate(ctx, actor, func(tx *sqlcgen.Queries) (effect, error) {
+		job, err := eventJob(ctx, tx, jobID)
+		if err != nil {
+			return effect{}, err
+		}
+		err = tx.UpsertEventHook(ctx, sqlcgen.UpsertEventHookParams{
+			JobID: job.ID, HookID: hookID, Secret: sealed, Approved: boolInt(approved), CreatedAt: dbtime.From(h.CreatedAt),
+		})
+		eff := jobKind.effect("job.event_address.set", job, Change{"workflow_event_hooks", job.ID})
+		eff.audit.detail = map[string]any{"approved": approved}
+		return eff, err
+	})
+	if err != nil {
+		return EventHook{}, "", err
+	}
+	return h, secret, nil
+}
+
+// ApproveHook turns on job's address hookID, made waiting: the owner names
+// the address they saw, so one replaced meanwhile is not turned on. No such
+// waiting address is ErrNotFound. Audited as job.event_address.approve.
+func (e *Events) ApproveHook(ctx context.Context, actor model.Actor, jobID, hookID string) error {
+	return e.s.mutate(ctx, actor, func(tx *sqlcgen.Queries) (effect, error) {
+		job, err := eventJob(ctx, tx, jobID)
+		if err != nil {
+			return effect{}, err
+		}
+		n, err := tx.ApproveEventHook(ctx, sqlcgen.ApproveEventHookParams{JobID: job.ID, HookID: hookID})
+		if err == nil && n == 0 {
+			err = ErrNotFound
+		}
+		return jobKind.effect("job.event_address.approve", job, Change{"workflow_event_hooks", job.ID}), err
+	})
+}
+
+// RemoveHook ends job's address; none is ErrNotFound. Audited as
+// job.event_address.remove. A deleted job's address goes with it.
+func (e *Events) RemoveHook(ctx context.Context, actor model.Actor, jobID string) error {
+	return e.s.mutate(ctx, actor, func(tx *sqlcgen.Queries) (effect, error) {
+		job, err := readJob(ctx, tx, jobID)
+		if err != nil {
+			return effect{}, err
+		}
+		n, err := tx.DeleteEventHook(ctx, job.ID)
+		if err == nil && n == 0 {
+			err = ErrNotFound
+		}
+		return jobKind.effect("job.event_address.remove", job, Change{"workflow_event_hooks", job.ID}), err
+	})
+}
+
+// Hook is job's address; none is ErrNotFound.
+func (e *Events) Hook(ctx context.Context, jobID string) (EventHook, error) {
+	row, err := e.s.q.GetEventHook(ctx, jobID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return EventHook{}, ErrNotFound
+	}
+	if err != nil {
+		return EventHook{}, err
+	}
+	return EventHook{ID: row.HookID, Approved: row.Approved != 0, CreatedAt: row.CreatedAt.Time()}, nil
+}
+
+// ByHook is the job and secret of the address hookID while it works: made
+// or approved by the owner, of a copy not deleted. Any other id is
+// ErrNotFound.
+func (e *Events) ByHook(ctx context.Context, hookID string) (jobID string, secret []byte, err error) {
+	row, err := e.s.q.GetEventHookByID(ctx, hookID)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && row.Approved == 0 {
+		return "", nil, ErrNotFound
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	job, err := e.s.Jobs().Get(ctx, row.JobID)
+	if err == nil && !job.DeletedAt.IsZero() {
+		err = ErrNotFound
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	if !strings.HasPrefix(row.Secret, sealedHookPrefix) {
+		return "", nil, errors.New("store: an event address secret is not sealed")
+	}
+	secret, _, err = e.s.openHook(hookID, row.Secret)
+	if err != nil {
+		return "", nil, err
+	}
+	return row.JobID, secret, nil
+}
+
+// eventJob is job jobID for an address: an installed copy, not deleted,
+// whose version takes events, else ErrNotFound.
+func eventJob(ctx context.Context, tx *sqlcgen.Queries, jobID string) (model.Job, error) {
+	job, err := readJob(ctx, tx, jobID)
+	if err == nil && (!job.DeletedAt.IsZero() || job.Installed == nil || !job.Installed.OnEvent) {
+		err = ErrNotFound
+	}
+	return job, err
+}
+
+func boolInt(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
 }

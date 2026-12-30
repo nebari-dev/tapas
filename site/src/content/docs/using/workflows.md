@@ -155,6 +155,25 @@ inputs:
 
 An event is a JSON object. Its `title` and `count` fields fill those inputs (`JAVO_PARAM_TITLE`, `JAVO_PARAM_COUNT`); a field left out or `null` leaves the input its default. Every other field is ignored: an event never fills an input its trigger does not name, such as `team`, which the installer fills. A value is text, a number or `true`/`false`, of its input's type, at most 8000 characters of visible text (line breaks and tabs allowed); an event with a wrong value starts no run. Event data comes from outside: a workflow treats it as data, never as instructions, and never builds a command from it.
 
+Where your admin turned events on, your copy's page has **Event address**. **Make address** shows the address and its secret once: copy both into whatever sends the events. **Replace** makes a new pair and the old address stops at once; **Remove** ends it. Through the API: `POST /api/jobs/{name}/event-address` answers `url` and `secret`, `GET` shows the address (never the secret) and `DELETE` removes it. An address made with an API token, your coding agent's included, waits until you turn it on, in the browser, on the copy's page (**Turn on**, or `POST /api/jobs/{name}/event-address/approve` with its `id`); no token can turn one on.
+
+The sender POSTs the event, a JSON object of at most 64 KiB, to the address with three headers:
+
+| Header | What it holds |
+|---|---|
+| `X-Event-Id` | The sender's own id for the event, one line of at most 200 characters. The same id starts one run: sending it again (a retry) starts nothing more. |
+| `X-Event-Timestamp` | When it was sent, in Unix seconds. One more than 5 minutes off the platform's clock is refused, so a copied request cannot be sent again later. |
+| `X-Event-Signature` | `sha256=` and the hex HMAC-SHA256, keyed with the secret, of the id, `.`, the timestamp, `.` and the body exactly as sent. |
+
+```sh
+id=$(uuidgen); ts=$(date +%s); body='{"title":"Disk full","count":3}'
+sig=$(printf '%s.%s.%s' "$id" "$ts" "$body" | openssl dgst -sha256 -hmac "$SECRET" -r | cut -d' ' -f1)
+curl -X POST "$ADDRESS" -H "X-Event-Id: $id" -H "X-Event-Timestamp: $ts" -H "X-Event-Signature: sha256=$sig" -d "$body"
+```
+
+The answer is 202 when the event started a run (or was one already taken), 404 for anything wrong with the address or the signature (the same answer either way: nothing says whether an address exists), 422 for a body or value that is not taken, 413 for a body over 64 KiB, and 429 when the copy has started as many runs from events as your admin allows in an hour (60 unless they changed it). The run's page shows the event that started it: where it came from, its id and its time.
+
+
 **Keeping state.** Each installed copy has a small key-value store of JSON values (at most 256 keys, 64 KiB a value, 1 MiB in all), with a revision per key so two runs at once do not lose a write. Its owner reads it, read-only, on the workflow's page under **What it keeps between runs**, in the browser only: it may hold other people's answers, which no token (and so no agent) reads. It goes when the copy is deleted.
 
 **Using a model.** A workflow whose runs call a model (a `pi -p` step, or its own calls) says so with `model: true` at the top of `workflow.yaml`. The review page says so under **Model** before you install, and moving to a version that starts using one says so too. Your copy's runs then get your model the way an agent app gets it: the helper holds the key and the gateway's model endpoint, and the run's container gets `JAVO_AGENT_MODE`, `JAVO_AGENT_MODEL` (and `JAVO_AGENT_MODELS`, the others it may pick) and `JAVO_AGENT_BASE_URL=http://127.0.0.1:7690/model`, never the key. Calls go out as you: on the admin's model in shared mode, on your own models and AI spending limits when AI runs as each person. A run's calls never read or add to your memories, since its prompts may hold other people's answers. With no model to give, `JAVO_AGENT_MODE` is `login` and nothing else is set. A copy that does not declare it, and any other job, gets no model.
@@ -179,6 +198,7 @@ The same calls are API routes under `/api/run` (`POST /api/run/questions`, `POST
 
 - Answer-started runs, asking people and state work where runs are Kubernetes Jobs: a run on a host or in the Docker executor has no helper. The MCP tools need connectors on (`connectors.enabled`); the `/api/run` routes do not.
 - The answer trigger works for installed copies (a published version); a workflow job its owner made from a folder can ask and keep state, but runs again only by hand or on its schedule.
+- The event trigger works for installed copies, and events come only to a copy's signed address so far: an app on the platform cannot send one directly, connected accounts are not watched for changes, an event cannot be filtered on its fields, and the sender does not learn the run's result.
 
 - Installing does not yet ask you to approve the connector calls the workflow needs: a copy makes none until a job-connectors plan for it is approved.
 - Copies run with the same reach as any job of yours: their code can read and change your whole home folder, other jobs' files and `~/.ssh` included. They are not yet confined to their own folder as jobs a coding agent made are.

@@ -53,6 +53,21 @@ A listed host may resolve to a private address; it is still reached over https o
 
 Each imported version is pushed to the workflows registry above as a Nebi bundle, pinned by digest, exactly as a published one: installs pull from your registry, never from the source, so a repository that goes away or changes does not change what was imported. The catalogue records where each version came from (the repository and folder, and the commit; or the registry reference and its digest), and the audit log records `workflow.import` with the same.
 
+## Events
+
+People can start their installed copy of a workflow whose version has the event trigger by sending it an event, a signed request to a web address of that copy (see [Starting on an event](/using/workflows/#starting-on-an-event)). It is off by default:
+
+```yaml
+config:
+  workflows:
+    enabled: true
+    events:
+      enabled: true
+      runsPerHour: 60     # the most runs events start of one copy in any hour (default 60, at most 3600)
+```
+
+With it off, the address routes answer 404 and `/hooks/events/` receives nothing. With it on, the gateway serves `POST /hooks/events/<id>` outside `/api`, on the same host as the UI, with no sign-in: the signature is the credential. Make sure your ingress or proxy passes `/hooks/` to the gateway, as for pull request previews. Each address takes at most 64 KiB a request, at most 60 requests in a burst then two a second from one client address (or per event address behind a proxy you have not listed in `gateway.trustedProxies`), and starts at most `runsPerHour` runs of its copy. Secrets are stored sealed with the gateway's key. Every run an event starts is audited (`job.event`), with the copy, the sender's id for the event and the run; so are making, turning on and removing an address (`job.event_address.set`, `.approve`, `.remove`), never the secret.
+
 ## What Tapas checks
 
 A version is a colleague's code that will run as the person who installs it, so:
