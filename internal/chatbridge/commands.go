@@ -20,10 +20,16 @@ import (
 // skills and extension commands.
 const RouteCommands = "GET /v1/commands"
 
-// ReservedPrefix starts the names of the commands the bridge sends pi
-// itself (ConnectorsCommand, RecordCommand). They are never listed, and a
-// message that names one is refused.
-const ReservedPrefix = "javo-"
+// ReservedPrefixes start the names of the commands the bridge sends pi
+// itself (ConnectorsCommand, RecordCommand, SkillsCommand). They are never
+// listed, and a message that names one is refused.
+var ReservedPrefixes = []string{"javo-", "tapas-"}
+
+// IsReserved reports whether name, a command's name, is kept for the
+// bridge (ReservedPrefixes).
+func IsReserved(name string) bool {
+	return slices.ContainsFunc(ReservedPrefixes, func(p string) bool { return strings.HasPrefix(name, p) })
+}
 
 // RecordCommand is the pi command that keeps a command typed in the chat
 // in the saved conversation, as a custom entry of type RecordEntry, so the
@@ -119,10 +125,10 @@ func CommandName(text string) string {
 }
 
 // Reserved reports whether a message names one of the bridge's own
-// commands (ReservedPrefix).
+// commands (ReservedPrefixes).
 func Reserved(text string) bool {
 	name, _, ok := slashCommand(text)
-	return ok && strings.HasPrefix(name, ReservedPrefix)
+	return ok && IsReserved(name)
 }
 
 // Title is the title a /name message gives, and whether it gives one: its
@@ -162,7 +168,7 @@ func piCommands(ctx context.Context, p *pi, home string) ([]SlashCommand, error)
 	}
 	out := []SlashCommand{}
 	for _, c := range data.Commands {
-		if c.Name == "" || strings.HasPrefix(c.Name, ReservedPrefix) || c.SourceInfo.Source == "builtin" {
+		if c.Name == "" || IsReserved(c.Name) || c.SourceInfo.Source == "builtin" {
 			continue
 		}
 		if !slices.Contains([]string{"prompt", "skill", "extension"}, c.Source) {

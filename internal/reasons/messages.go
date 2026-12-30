@@ -1235,7 +1235,7 @@ var messages = map[MessageCode]string{
 	MsgAIModelsImages:         "A model that takes images must be one of the models allowed.",
 	MsgAIModelsNoList:         "The provider did not list its models. Type a model id instead.",
 	MsgChatTextAppOutdated:    "The text was not read: restart the chat app so it reads documents. The chat can still open the file.",
-	MsgChatCommandReserved:    "Commands that start with /javo- are the platform's own and cannot be typed.",
+	MsgChatCommandReserved:    "Commands that start with /javo- or /tapas- are the platform's own and cannot be typed.",
 	MsgChatTitleInvalid:       "Give the conversation a title after /name, of at most %d characters.",
 	MsgChatFramesOff:          "Frames are not available in your chat.",
 	MsgChatImageTooLarge:      "This image is larger than 5 MiB, the most the model can see. Send it without showing it to the model, and the chat can still open it as a file.",

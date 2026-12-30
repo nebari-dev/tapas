@@ -689,7 +689,7 @@ func (a *API) commands(ctx context.Context, _ *struct{}) (*commandsOutput, error
 	out.Body.Items = []ChatCommand{}
 	for _, c := range in.Items {
 		switch {
-		case !commandName.MatchString(c.Name), strings.HasPrefix(c.Name, chatbridge.ReservedPrefix),
+		case !commandName.MatchString(c.Name), chatbridge.IsReserved(c.Name),
 			!slices.Contains([]string{"prompt", "skill", "extension"}, c.Source),
 			slices.Contains(framesCommands, c.Name) && !a.frames(t),
 			c.Source == "skill" && c.Path != "" && slices.Contains(off, c.Path):

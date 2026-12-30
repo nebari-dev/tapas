@@ -73,7 +73,7 @@ func TestASkillCommandSaysItsFolder(t *testing.T) {
 }
 
 func TestCommandsListPisOwnOnly(t *testing.T) {
-	f := &fakePi{t: t, sessions: t.TempDir(), commands: true, connectors: true}
+	f := &fakePi{t: t, sessions: t.TempDir(), commands: true, connectors: true, skills: true}
 	_, srv := newBridge(t, f, nil)
 
 	var list SlashCommandList
@@ -84,7 +84,7 @@ func TestCommandsListPisOwnOnly(t *testing.T) {
 	for _, c := range list.Items {
 		names = append(names, c.Source+" "+c.Name)
 	}
-	// Not the bridge's own (javo-), nor pi's built-in /mcp, which needs pi's terminal.
+	// Not the bridge's own (javo-, tapas-), nor pi's built-in /mcp, which needs pi's terminal.
 	want := []string{"prompt fix-tests", "extension hello", "skill skill:review", "skill skill:outside"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("commands %q, want %q", names, want)

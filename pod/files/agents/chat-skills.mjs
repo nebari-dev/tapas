@@ -3,7 +3,7 @@
 // person turned off in Knowledge.
 //
 // The bridge names them before a message's prompt with the command
-// /javo-skills-off <json> (internal/chatbridge, SkillsCommand): a JSON array
+// /tapas-skills-off <json> (internal/chatbridge, SkillsCommand): a JSON array
 // of each skill's folder, as a path in the home, such as
 // ".pi/agent/skills/pdf-tools"; [] turns every skill back on. The list
 // comes from Tapas with every message, so nothing in the home turns a skill
@@ -19,7 +19,7 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, normalize, relative, sep } from 'node:path'
 
 /** The command the bridge sets the list with (chatbridge.SkillsCommand). */
-export const COMMAND = 'javo-skills-off'
+export const COMMAND = 'tapas-skills-off'
 
 /** The most skills one list turns off (chatbridge.MaxSkillsOff). */
 const MAX = 200

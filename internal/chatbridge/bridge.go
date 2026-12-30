@@ -105,7 +105,7 @@ const MaxConnectorsOff = 100
 // SkillsCommand is the pi command that names the skills turned off for a
 // conversation: a JSON array of each skill's folder as a path in the home;
 // [] turns every one on. pod/files/agents/chat-skills.mjs registers it.
-const SkillsCommand = "javo-skills-off"
+const SkillsCommand = "tapas-skills-off"
 
 // MaxSkillsOff is the most skills a message may turn off, and maxSkillPath
 // the longest path of one, in bytes.
@@ -984,7 +984,7 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request, public bool) {
 		return
 	}
 	if Reserved(body.Text) {
-		writeError(w, http.StatusBadRequest, CodeBadRequest, "Commands that start with /"+ReservedPrefix+" are the platform's own.")
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "Commands that start with /javo- or /tapas- are the platform's own.")
 		return
 	}
 	if _, isName, ok := Title(body.Text); isName && !ok {
