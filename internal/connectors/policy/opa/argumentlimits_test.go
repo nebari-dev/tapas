@@ -108,7 +108,7 @@ func TestArgumentLimitsDecideCalls(t *testing.T) {
 func TestArgumentLimitsNameTheDenyingRule(t *testing.T) {
 	u := limitsUse("slack__post", postArguments, `[{"argument":"channel","equals":"C1"}]`)
 	d := checkJob(t, []policy.JobRuleUse{u}, jobCallOf(t, "slack__post", 0, `{"channel":"C2"}`))
-	if d.Effect != policy.Deny || len(d.Rules) != 1 || d.Rules[0] != `slack__post only when channel is "C1"` {
+	if d.Effect != policy.Deny || len(d.Rules) != 1 || d.Rules[0] != "Limits on slack__post" {
 		t.Fatalf("%+v", d)
 	}
 	if !strings.Contains(d.Reason, "outside") {
@@ -203,33 +203,62 @@ func TestArgumentLimitsCheckJobRefusesBadParams(t *testing.T) {
 }
 
 // Describe words each limit plainly, quoting a value so that a hidden or
-// lookalike character shows.
+// lookalike character shows, and naming where the call goes when the
+// connector's catalogue entry says which argument that is.
 func TestArgumentLimitsWords(t *testing.T) {
 	post := typedTool("slack", "slack__post", "write", postArgs)
+	branchProps := map[string]string{}
+	for _, a := range knownArgs(t, policy.TemplateRepoInOrgs, "github", "create_branch") {
+		branchProps[a] = `{"type":"string"}`
+	}
+	branch := typedTool("github", "github__create_branch", "read", branchProps)
+	branch.Destinations = map[string]string{"owner": "account", "repo": "repository"}
 	for _, tc := range []struct {
-		limits, title, desc string
+		tool        policy.UsedTool
+		arguments   string
+		limits      string
+		description string
 	}{
-		{`[{"argument":"channel","equals":"C1"}]`, `slack__post only when channel is "C1"`, `channel must be exactly "C1".`},
-		{`[{"argument":"channel","oneOf":["C1","C2"]}]`, `slack__post only when channel is "C1" or "C2"`, `channel must be exactly one of "C1" or "C2".`},
-		{`[{"argument":"channel","equals":"С1\u200b"}]`, `slack__post only when channel is "\u04211\u200b"`, ``},
-		{`[{"argument":"channel","isOwner":true}]`, `slack__post only when channel is the job owner's email address`, `channel must be the job owner's verified email address, exactly as written.`},
-		{`[{"argument":"to","isOwner":true,"list":true}]`, `slack__post only when to is the job owner's email address`, `to must be a list of at least one item, each the job owner's verified email address, exactly as written.`},
-		{`[{"argument":"priority","oneOf":[1,2,3]}]`, `slack__post only when priority is 1, 2 or 3`, `priority must be exactly one of 1, 2 or 3.`},
-		{`[{"argument":"channel","equals":"C1"},{"argument":"urgent","equals":false}]`, `slack__post only when channel is "C1" and urgent is false`, `urgent must be exactly false.`},
+		{post, postArguments, `[{"argument":"channel","equals":"C1"}]`, `Only when channel is "C1".`},
+		{post, postArguments, `[{"argument":"channel","oneOf":["C1","C2"]}]`, `Only when channel is "C1" or "C2".`},
+		{post, postArguments, `[{"argument":"channel","equals":"С1\u200b"}]`, `Only when channel is "\u04211\u200b".`},
+		{post, postArguments, `[{"argument":"channel","isOwner":true}]`, `Only when channel is the job owner's verified email address.`},
+		{post, postArguments, `[{"argument":"to","isOwner":true,"list":true}]`, `Only when to is the job owner's verified email address. to is a list of at least one item, each of which must be so.`},
+		{post, postArguments, `[{"argument":"priority","oneOf":[1,2,3]}]`, `Only when priority is 1, 2 or 3.`},
+		{post, postArguments, `[{"argument":"channel","equals":"C1"},{"argument":"urgent","equals":false}]`, `Only when channel is "C1". Only when urgent is false.`},
+		{branch, `["branch","from_branch","owner","repo"]`, `[{"argument":"repo","oneOf":["tapas","site"]},{"argument":"owner","equals":"nebari-dev"},{"argument":"branch","equals":"main"}]`,
+			`Only to repository "tapas" or "site" (repo). Only to account "nebari-dev" (owner). Only when branch is "main".`},
 	} {
 		t.Run(tc.limits, func(t *testing.T) {
-			rules, err := jobRules(t).Describe(ctx, []policy.JobRuleUse{limitsUse("slack__post", postArguments, tc.limits)}, []policy.UsedTool{post})
+			rules, err := jobRules(t).Describe(ctx, []policy.JobRuleUse{limitsUse(tc.tool.Tool, tc.arguments, tc.limits)}, []policy.UsedTool{tc.tool})
 			if err != nil {
 				t.Fatal(err)
 			}
 			r := rules[0]
-			if r.Title != tc.title || !strings.Contains(r.Description, tc.desc) {
+			tail := " Values are compared exactly, letter case included. A call that leaves out a limited argument, gives it another type, or passes an argument the tool did not take when this was approved is refused."
+			if r.Title != "Limits on "+tc.tool.Tool || r.Description != tc.description+tail {
 				t.Fatalf("title %q\ndescription %q", r.Title, r.Description)
 			}
-			if !strings.Contains(r.Description, "refused") || r.Package != "tapas.job.argument_limits" || r.Effect != policy.Deny {
+			if r.Package != "tapas.job.argument_limits" || r.Effect != policy.Deny {
 				t.Fatalf("%+v", r)
 			}
 		})
+	}
+	// The owner as a destination.
+	send := map[string]string{}
+	for _, a := range knownArgs(t, policy.TemplateRecipientIsOwner, "google-gmail", "create_draft") {
+		send[a] = `{"type":"string"}`
+	}
+	send["to"] = `{"type":"array","items":{"type":"string"}}`
+	names, _ := json.Marshal(knownArgs(t, policy.TemplateRecipientIsOwner, "google-gmail", "create_draft"))
+	draft := typedTool("google-gmail", "gmail__create_draft", "write", send)
+	draft.Destinations = map[string]string{"to": "recipient", "cc": "recipient", "bcc": "recipient"}
+	rules, err := jobRules(t).Describe(ctx, []policy.JobRuleUse{
+		use(policy.TemplateRecipientIsOwner, `{"tool":"gmail__create_draft"}`),
+		limitsUse("gmail__create_draft", string(names), `[{"argument":"to","isOwner":true,"list":true}]`),
+	}, []policy.UsedTool{draft})
+	if err != nil || !strings.HasPrefix(rules[1].Description, `Only to the job's owner as recipient (to). to is a list`) {
+		t.Fatalf("%+v %v", rules, err)
 	}
 }
 
@@ -238,7 +267,7 @@ func TestArgumentLimitsWords(t *testing.T) {
 func TestArgumentLimitsWordAnUnlistedTool(t *testing.T) {
 	u := limitsUse("slack__post", postArguments, `[{"argument":"channel","equals":"C1"}]`)
 	rules, err := jobRules(t).Describe(ctx, []policy.JobRuleUse{u}, []policy.UsedTool{{Catalog: "slack", Tool: "slack__post", Unlisted: true}})
-	if err != nil || len(rules) != 1 || rules[0].Title != `slack__post only when channel is "C1"` {
+	if err != nil || len(rules) != 1 || rules[0].Title != "Limits on slack__post" || !strings.HasPrefix(rules[0].Description, `Only when channel is "C1".`) {
 		t.Fatalf("%+v %v", rules, err)
 	}
 }

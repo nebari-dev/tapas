@@ -827,6 +827,42 @@ func TestPlanningAJobDecidesCoverageByTheStoredCatalogue(t *testing.T) {
 	}
 }
 
+// A general limit on the argument the stored connector's catalogue entry
+// says names where a call goes reads as where it goes; on a connector of
+// another entry it reads by the argument's name.
+func TestPlanningAJobWordsLimitsByTheCataloguesDestinations(t *testing.T) {
+	t.Parallel()
+	limits := `{"template": "argument-limits", "params": {"tool": "github__create_branch", "arguments": ["branch", "from_branch", "owner", "repo"], ` +
+		`"limits": [{"argument": "repo", "equals": "tapas"}]}}`
+	for _, tc := range []struct{ catalog, words string }{
+		{"github", `Only to repository "tapas" (repo).`},
+		{"custom", `Only when repo is "tapas".`},
+	} {
+		t.Run(tc.catalog, func(t *testing.T) {
+			t.Parallel()
+			conn := ghConn
+			conn.CatalogID = tc.catalog
+			b := broker.New(broker.Config{
+				Connectors: jobConns{"github": conn},
+				Forwarder:  listings{ghConn.URL: {tool("create_branch", "branch", "from_branch", "owner", "repo")}},
+				Tokens:     connections{ghConn.ID: true}, Policy: &orgRules{}, JobPolicy: mustJobRules(t),
+			})
+			rules := "[" + limits + "]"
+			if tc.catalog == "github" {
+				rules = "[" + repoRule + "," + limits + "]"
+			}
+			pl, err := jobAction(b, piAgent(), &jobWriter{planned: scheduled()}, true).Plan(ctx, jobProposalOf(rules, "github__create_branch"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			last := pl.Job.Rules[len(pl.Job.Rules)-1]
+			if last.Template != "argument-limits" || !strings.HasPrefix(last.Description, tc.words) {
+				t.Fatalf("rule %+v, want %q", last, tc.words)
+			}
+		})
+	}
+}
+
 func mustJobRules(t *testing.T) *opa.JobRules {
 	t.Helper()
 	r, err := opa.NewJobRules(opa.JobConfig{})

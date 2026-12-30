@@ -310,35 +310,36 @@ func valueText(v any) string {
 	return fmt.Sprint(v)
 }
 
-// limitWords is an argument-limits use's title and description.
-func limitWords(p useParams) (string, string) {
-	phrases := make([]string, len(p.limits))
+// limitWords is an argument-limits use's title and description: one
+// sentence per limit, naming where the call goes by the noun nouns give the
+// argument (the catalogue's destinations; nil in CheckJob, which needs only
+// the title), else by the argument's name.
+func limitWords(p useParams, nouns map[string]string) (string, string) {
 	var desc strings.Builder
-	for i, l := range p.limits {
+	for _, l := range p.limits {
 		values := make([]string, len(l.values))
 		for j, v := range l.values {
 			values[j] = valueText(v)
 		}
-		allowed := ""
-		switch l.kind {
-		case limitEquals:
-			phrases[i] = l.argument + " is " + values[0]
-			allowed = "exactly " + values[0]
-		case limitOneOf:
-			phrases[i] = l.argument + " is " + orList(values)
-			allowed = "exactly one of " + orList(values)
-		case limitIsOwner:
-			phrases[i] = l.argument + " is the job owner's email address"
-			allowed = "the job owner's verified email address, exactly as written"
+		noun, named := nouns[l.argument]
+		switch {
+		case l.kind == limitIsOwner && named:
+			fmt.Fprintf(&desc, "Only to the job's owner as %s (%s).", noun, l.argument)
+		case l.kind == limitIsOwner:
+			fmt.Fprintf(&desc, "Only when %s is the job owner's verified email address.", l.argument)
+		case named:
+			fmt.Fprintf(&desc, "Only to %s %s (%s).", noun, orList(values), l.argument)
+		default:
+			fmt.Fprintf(&desc, "Only when %s is %s.", l.argument, orList(values))
 		}
 		if l.list {
-			fmt.Fprintf(&desc, "%s must be a list of at least one item, each %s. ", l.argument, allowed)
-		} else {
-			fmt.Fprintf(&desc, "%s must be %s. ", l.argument, allowed)
+			fmt.Fprintf(&desc, " %s is a list of at least one item, each of which must be so.", l.argument)
 		}
+		desc.WriteString(" ")
 	}
-	desc.WriteString("A call that leaves out a limited argument, gives it another type, or passes an argument the tool did not take when this was approved is refused.")
-	return fmt.Sprintf("%s only when %s", p.tool, strings.Join(phrases, " and ")), desc.String()
+	desc.WriteString("Values are compared exactly, letter case included. A call that leaves out a limited argument, " +
+		"gives it another type, or passes an argument the tool did not take when this was approved is refused.")
+	return "Limits on " + p.tool, desc.String()
 }
 
 // allowedValue is a value of the call l allows: its first value, or the

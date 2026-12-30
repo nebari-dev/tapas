@@ -12,6 +12,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/nebari-dev/javo/internal/connectors"
+	"github.com/nebari-dev/javo/internal/connectors/catalog"
 	"github.com/nebari-dev/javo/internal/connectors/policy"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
@@ -425,16 +426,18 @@ func (a *API) accessView(ctx context.Context, acc model.WorkflowAccess) AccessVi
 // words it, or why it cannot be: no job rules here, a connector this
 // install lacks, or a rule the template refuses. The tool's arguments are
 // checked against the template when the plan is proposed, not here.
-func (a *API) wordRule(ctx context.Context, r model.WorkflowRule, tool string, catalog map[string]string) (title, description, problem string) {
+func (a *API) wordRule(ctx context.Context, r model.WorkflowRule, tool string, catalogs map[string]string) (title, description, problem string) {
 	if a.JobPolicy == nil {
 		return "", "", reasons.Msg(reasons.MsgWorkflowRulesOff)
 	}
-	cat, ok := catalog[tool]
+	_, name, _ := strings.Cut(tool, "__")
+	cat, ok := catalogs[tool]
 	if !ok {
 		return "", "", reasons.Msg(reasons.MsgWorkflowRuleConnectorMissing, tool)
 	}
 	rules, err := a.JobPolicy.Describe(ctx, []policy.JobRuleUse{{Template: r.Template, Params: r.Params}},
-		[]policy.UsedTool{{Catalog: cat, Tool: tool, Schema: json.RawMessage(`{"type":"object"}`), Unlisted: true}})
+		[]policy.UsedTool{{Catalog: cat, Tool: tool, Schema: json.RawMessage(`{"type":"object"}`), Unlisted: true,
+			Destinations: catalog.ToolDestinations(cat, name)}})
 	if err != nil || len(rules) != 1 {
 		if err == nil {
 			err = errors.New("the job rules worded no rule")

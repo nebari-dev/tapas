@@ -214,6 +214,9 @@ type UsedTool struct {
 	// template that compares its parameters with Schema then words the use
 	// without comparing. A call list that is approved never sets it.
 	Unlisted bool
+	// Destinations is the noun for each argument of the tool that names
+	// where a call acts, from the connector's catalogue entry; words only.
+	Destinations map[string]string
 }
 
 // Example is a call Tapas made up to show what a rule does: a call of Tool

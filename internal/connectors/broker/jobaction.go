@@ -15,6 +15,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/connectors"
+	"github.com/nebari-dev/javo/internal/connectors/catalog"
 	"github.com/nebari-dev/javo/internal/connectors/policy"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/plans"
@@ -539,7 +540,8 @@ func (b *Broker) checkJobRules(ctx context.Context, caller connectors.Caller, ag
 	for i, l := range listed {
 		// The catalogue id is the stored connector's, never the caller's
 		// word: coverage is decided by it.
-		tools[i] = policy.UsedTool{Catalog: l.conn.CatalogID, Tool: l.name, Mode: string(l.mode), Schema: l.schema}
+		tools[i] = policy.UsedTool{Catalog: l.conn.CatalogID, Tool: l.name, Mode: string(l.mode), Schema: l.schema,
+			Destinations: catalog.ToolDestinations(l.conn.CatalogID, l.tool)}
 		byName[l.name] = l
 	}
 	rulesRefused := func(err error) *Refusal {

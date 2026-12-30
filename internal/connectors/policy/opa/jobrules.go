@@ -301,6 +301,9 @@ func (r *JobRules) Describe(_ context.Context, uses []policy.JobRuleUse, tools [
 		}
 		named[p.tool] = append(named[p.tool], t.def.ID)
 		title, desc := jobWords(t.def.ID, p)
+		if t.def.ID == policy.TemplateArgumentLimits {
+			title, desc = limitWords(p, tools[k].Destinations)
+		}
 		out = append(out, policy.Rule{
 			ID: fmt.Sprintf("job-rule-%d", i+1), Package: t.pkg, Effect: policy.Deny,
 			Title: title, Description: desc, File: strings.TrimPrefix(t.pkg, "tapas.job.") + ".rego",
@@ -395,7 +398,7 @@ func jobWords(id string, p useParams) (string, string) {
 		}
 		return fmt.Sprintf("%s only in %s", p.tool, orgs), desc + knownOnly
 	case policy.TemplateArgumentLimits:
-		return limitWords(p)
+		return limitWords(p, nil)
 	}
 	calls, times := "calls", fmt.Sprintf("%d times", p.n)
 	if p.n == 1 {

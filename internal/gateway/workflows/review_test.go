@@ -175,18 +175,20 @@ func TestInstallChecksWhatThePersonFillsIn(t *testing.T) {
 }
 
 // A published workflow's general argument limits are worded too, before
-// any copy proposes them: the tool's arguments are compared when it does.
+// any copy proposes them (the tool's arguments are compared when it does),
+// naming where the call goes as the connector's catalogue entry says.
 func TestArgumentLimitsOfAWorkflowAreWorded(t *testing.T) {
 	t.Parallel()
 	f, _, homes := published(t, func(o *apitest.Options) { o.Connectors, o.JobRules = true, true })
 	if _, err := f.Connectors.Create(context.Background(), model.Actor{Person: "admin"}, registry.Input{
-		CatalogID: "slack", Slug: "slack", Name: "Slack", URL: "https://api.example.com/mcp", Enabled: true,
-		AllowedGroups: []string{"*"}, ToolModes: map[string]connectors.ToolMode{"post": connectors.ToolWrite},
+		CatalogID: "github", Slug: "github", Name: "GitHub", URL: "https://api.example.com/mcp", Enabled: true,
+		AllowedGroups: []string{"*"}, ToolModes: map[string]connectors.ToolMode{"create_branch": connectors.ToolWrite},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	spec := folder["workflow.yaml"] + "access:\n  calls: [slack__post]\n" +
-		"  rules:\n    - template: argument-limits\n      params: {tool: slack__post, arguments: [channel, text], limits: [{argument: channel, equals: C1}]}\n"
+	spec := folder["workflow.yaml"] + "access:\n  calls: [github__create_branch]\n" +
+		"  rules:\n    - template: repo-in-orgs\n      params: {tool: github__create_branch, orgs: [example-org]}\n" +
+		"    - template: argument-limits\n      params: {tool: github__create_branch, arguments: [branch, from_branch, owner, repo], limits: [{argument: repo, equals: site}]}\n"
 	homes.Save(t.Context(), apitest.AliceID, "flows/sales/workflow.yaml", []byte(spec), "")
 	id := publishV1(t, f)
 	w := f.Do("GET", "/api/workflows/"+id+"/versions/1", "", f.Session(apitest.BobID))
@@ -197,13 +199,15 @@ func TestArgumentLimitsOfAWorkflowAreWorded(t *testing.T) {
 		Workflow struct {
 			Access struct {
 				Rules []struct {
-					Title   string `json:"title"`
-					Problem string `json:"problem"`
+					Title       string `json:"title"`
+					Description string `json:"description"`
+					Problem     string `json:"problem"`
 				} `json:"rules"`
 			} `json:"access"`
 		} `json:"workflow"`
 	}](t, w)
-	if r := v.Workflow.Access.Rules; len(r) != 1 || r[0].Title != `slack__post only when channel is "C1"` || r[0].Problem != "" {
+	if r := v.Workflow.Access.Rules; len(r) != 2 || r[1].Title != "Limits on github__create_branch" ||
+		!strings.HasPrefix(r[1].Description, `Only to repository "site" (repo).`) || r[1].Problem != "" {
 		t.Fatalf("rules %+v", r)
 	}
 }
