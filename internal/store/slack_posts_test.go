@@ -28,14 +28,14 @@ func TestASlackPostIsPressedOnce(t *testing.T) {
 	if _, err := x.Get(ctx, "p1", "bob"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("bob reads it: %v", err)
 	}
-	if ok, err := x.Press(ctx, "p1", "bob", "c", now); err != nil || ok {
+	if ok, err := x.Press(ctx, "p1", "bob", "c", now, now); err != nil || ok {
 		t.Fatalf("bob presses it: %v, %v", ok, err)
 	}
 	var taken atomic.Int32
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			if ok, err := x.Press(ctx, "p1", "alice", "c", now.Add(time.Minute)); err != nil {
+			if ok, err := x.Press(ctx, "p1", "alice", "c", now, now.Add(time.Minute)); err != nil {
 				t.Error(err)
 			} else if ok {
 				taken.Add(1)
@@ -60,7 +60,7 @@ func TestASlackPostIsPressedOnce(t *testing.T) {
 	if err != nil || p.State != store.SlackPostEnded || len(p.Post) != 0 {
 		t.Fatalf("ended: %+v, %v", p, err)
 	}
-	if ok, err := x.Press(ctx, "p1", "alice", "c", now); err != nil || ok {
+	if ok, err := x.Press(ctx, "p1", "alice", "c", now, now); err != nil || ok {
 		t.Fatalf("pressed again: %v, %v", ok, err)
 	}
 }
@@ -76,7 +76,7 @@ func TestAPressedSlackPostIsTakenUpAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := x.Press(ctx, "p1", "alice", "c", now.Add(time.Minute)); err != nil {
+	if _, err := x.Press(ctx, "p1", "alice", "c", now, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	claim := func(at time.Time, want int) {
@@ -97,7 +97,7 @@ func TestAPressedSlackPostIsTakenUpAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	claim(now.Add(time.Hour), 0)
-	if ok, err := x.Press(ctx, "p1", "alice", "c", now); err != nil || !ok {
+	if ok, err := x.Press(ctx, "p1", "alice", "c", now, now); err != nil || !ok {
 		t.Fatalf("pressed after a failure: %v, %v", ok, err)
 	}
 }
@@ -123,7 +123,7 @@ func TestSlackPostsAreAudited(t *testing.T) {
 	if ok, err := x.Cancel(ctx, "p1", "alice", false, nil); err != nil || ok {
 		t.Fatalf("canceled twice: %v, %v", ok, err)
 	}
-	if _, err := x.Press(ctx, "p2", "alice", "c", now); err != nil {
+	if _, err := x.Press(ctx, "p2", "alice", "c", now, now); err != nil {
 		t.Fatal(err)
 	}
 	if err := x.Reopen(ctx, "p2", "alice", map[string]any{"outcome": "refused"}); err != nil {

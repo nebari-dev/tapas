@@ -11,10 +11,11 @@ import (
 	"github.com/nebari-dev/javo/internal/store/sqlcgen"
 )
 
-// SlackPostsKept is how long a post waits for its person to press Post.
+// SlackPostsKept is how long a post waits for its person to press Post: a
+// later press is not taken.
 // One that ended is remembered for good, without what it said, so that no
 // press ever posts it again.
-const SlackPostsKept = 30 * 24 * time.Hour
+const SlackPostsKept = 24 * time.Hour
 
 // The states of a SlackPost.
 const (
@@ -40,10 +41,12 @@ type SlackPost struct {
 	Post       []byte
 	Card       string
 	State      int64
+	// PressedAt is when Press was last taken.
+	PressedAt time.Time
 }
 
 func slackPostOf(r sqlcgen.SlackPost) SlackPost {
-	return SlackPost{ID: r.ID, Person: r.Person, Post: []byte(r.Post), Card: r.Card, State: r.State}
+	return SlackPost{ID: r.ID, Person: r.Person, Post: []byte(r.Post), Card: r.Card, State: r.State, PressedAt: r.PressedAt.Time()}
 }
 
 // Add keeps post for person to press, unless id is there already, and
@@ -95,10 +98,13 @@ func (x *SlackPosts) close(ctx context.Context, action, id, person string, detai
 	return done && err == nil, err
 }
 
-// Press takes person's press on the card of the post id, held by the caller
-// until until; false when it no longer waited.
-func (x *SlackPosts) Press(ctx context.Context, id, person, card string, until time.Time) (bool, error) {
-	n, err := x.s.q.PressSlackPost(ctx, sqlcgen.PressSlackPostParams{Card: card, HeldUntil: dbtime.From(until), ID: id, Person: person})
+// Press takes person's press, at now, on the card of the post id, held by the
+// caller until until; false when it no longer waited, or waited longer than
+// SlackPostsKept.
+func (x *SlackPosts) Press(ctx context.Context, id, person, card string, now, until time.Time) (bool, error) {
+	n, err := x.s.q.PressSlackPost(ctx, sqlcgen.PressSlackPostParams{
+		Card: card, PressedAt: dbtime.From(now), HeldUntil: dbtime.From(until), ID: id, Person: person, CreatedAt: dbtime.From(now.Add(-SlackPostsKept)),
+	})
 	return n == 1, err
 }
 

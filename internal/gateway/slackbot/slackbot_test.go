@@ -105,6 +105,8 @@ type fixture struct {
 	questions   []chat.Question
 	uploads     []string
 	uploadLimit int64
+	// rootBy is who wrote the message a thread starts with (goOn); "" is the app.
+	rootBy string
 	// pages, when set, is how many pages the channel's thread has.
 	pages int
 	// updates are the posts changed, as "<ts> <text>".

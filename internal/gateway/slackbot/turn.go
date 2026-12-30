@@ -167,7 +167,7 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	after := func(whole bool) {
 		sums := h.share(ctx, pctx, m, answer.Files)
 		if len(answer.Posts) > 0 {
-			h.proposePosts(ctx, pctx, m, answer.Posts)
+			h.proposePosts(ctx, pctx, m, answer.Posts, sums)
 		} else if whole && err == nil {
 			h.offer(ctx, m, answer, sums)
 		}

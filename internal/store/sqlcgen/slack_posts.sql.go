@@ -12,7 +12,7 @@ import (
 )
 
 const addSlackPost = `-- name: AddSlackPost :execrows
-INSERT INTO slack_posts (id, person, post, card, state, held_until, created_at) VALUES ($1, $2, $3, '', 0, 0, $4) ON CONFLICT (id) DO NOTHING
+INSERT INTO slack_posts (id, person, post, card, state, held_until, pressed_at, created_at) VALUES ($1, $2, $3, '', 0, 0, 0, $4) ON CONFLICT (id) DO NOTHING
 `
 
 type AddSlackPostParams struct {
@@ -95,7 +95,7 @@ func (q *Queries) ForgetSlackPost(ctx context.Context, arg ForgetSlackPostParams
 }
 
 const getSlackPost = `-- name: GetSlackPost :one
-SELECT id, person, post, card, state, held_until, created_at FROM slack_posts WHERE id = $1 AND person = $2
+SELECT id, person, post, card, state, held_until, pressed_at, created_at FROM slack_posts WHERE id = $1 AND person = $2
 `
 
 type GetSlackPostParams struct {
@@ -113,28 +113,33 @@ func (q *Queries) GetSlackPost(ctx context.Context, arg GetSlackPostParams) (Sla
 		&i.Card,
 		&i.State,
 		&i.HeldUntil,
+		&i.PressedAt,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const pressSlackPost = `-- name: PressSlackPost :execrows
-UPDATE slack_posts SET state = 1, card = $1, held_until = $2 WHERE id = $3 AND person = $4 AND state = 0
+UPDATE slack_posts SET state = 1, card = $1, pressed_at = $2, held_until = $3 WHERE id = $4 AND person = $5 AND state = 0 AND created_at >= $6
 `
 
 type PressSlackPostParams struct {
 	Card      string
+	PressedAt dbtime.Time
 	HeldUntil dbtime.Time
 	ID        string
 	Person    string
+	CreatedAt dbtime.Time
 }
 
 func (q *Queries) PressSlackPost(ctx context.Context, arg PressSlackPostParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, pressSlackPost,
 		arg.Card,
+		arg.PressedAt,
 		arg.HeldUntil,
 		arg.ID,
 		arg.Person,
+		arg.CreatedAt,
 	)
 	if err != nil {
 		return 0, err
@@ -196,7 +201,7 @@ func (q *Queries) SweepSlackPosts(ctx context.Context, createdAt dbtime.Time) (i
 }
 
 const unheldSlackPosts = `-- name: UnheldSlackPosts :many
-SELECT id, person, post, card, state, held_until, created_at FROM slack_posts WHERE state IN (1, 2) AND held_until < $1 ORDER BY created_at, id LIMIT $2
+SELECT id, person, post, card, state, held_until, pressed_at, created_at FROM slack_posts WHERE state IN (1, 2) AND held_until < $1 ORDER BY created_at, id LIMIT $2
 `
 
 type UnheldSlackPostsParams struct {
@@ -220,6 +225,7 @@ func (q *Queries) UnheldSlackPosts(ctx context.Context, arg UnheldSlackPostsPara
 			&i.Card,
 			&i.State,
 			&i.HeldUntil,
+			&i.PressedAt,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err

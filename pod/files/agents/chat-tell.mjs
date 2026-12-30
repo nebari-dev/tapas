@@ -60,7 +60,7 @@ export default function (pi) {
     name: 'post_in_channel',
     label: 'Prepare a post for the channel',
     description:
-      'Prepare a message for the Slack channel the person asked you in, with files from the home folder, for everyone there to see. They get it on a card under your answer in their direct messages, as it will be posted, and it is posted only when they press Post. Use it when they ask to post, share or announce something in the channel. It works only when they asked by mentioning you in a channel (their message then ends with its id), and only for that channel: for another, tell them to mention you there. A file over 50 MiB cannot go with it: put its link in the text.',
+      'Prepare a message for the Slack channel the person asked you in, with files from the home folder, for everyone there to see. They get it on a card under your answer in their direct messages, with the text as you wrote it, and are sent the files to look at; it is posted only when they press Post. Use it when they ask to post, share or announce something in the channel. It works only when they asked by mentioning you in a channel (their message then ends with its id), and only for that channel: for another, tell them to mention you there. A file over 50 MiB cannot go with it: put its link in the text.',
     promptSnippet: 'Prepare a message, with files, for the Slack channel they asked in; they press Post',
     parameters: {
       type: 'object',

@@ -658,6 +658,7 @@ type SlackPost struct {
 	Card      string
 	State     int64
 	HeldUntil dbtime.Time
+	PressedAt dbtime.Time
 	CreatedAt dbtime.Time
 }
 

@@ -240,7 +240,11 @@ func (f *fixture) goOn(event, text string) {
 	if root.Blocks == nil {
 		root.Blocks = json.RawMessage("[]")
 	}
-	f.api["/conversations.replies"] = `{"ok":true,"messages":[{"user":"U0BOT","ts":"1700000000.000200","text":"About","blocks":` + string(root.Blocks) + `}]}`
+	by := f.rootBy
+	if by == "" {
+		by = "U0BOT"
+	}
+	f.api["/conversations.replies"] = `{"ok":true,"messages":[{"user":"` + by + `","ts":"1700000000.000200","text":"About","blocks":` + string(root.Blocks) + `}]}`
 	f.deliver(dm(event, "T0001", "U0001", text, map[string]any{"thread_ts": "1700000000.000200", "ts": "1700000000.000300"}), nil)
 }
 

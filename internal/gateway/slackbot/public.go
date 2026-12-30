@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -61,9 +62,15 @@ func (h *Handler) source(ctx context.Context, keys secrets, m Message) string {
 	if !m.goesOn {
 		return ""
 	}
-	ids, err := h.api.firstBlocks(ctx, keys.token, m.Channel, m.ThreadTS)
+	by, ids, err := h.api.firstBlocks(ctx, keys.token, m.Channel, m.ThreadTS)
 	if err != nil {
 		slog.Warn("slack.thread_start_unread", "channel", m.Channel, "err", err)
+		return ""
+	}
+	// Only the app and the person write in their direct messages. A copy of
+	// the app's block in a message of theirs, which a tool of their agent can
+	// send, says nothing.
+	if by == "" || m.user == "" || by == m.user {
 		return ""
 	}
 	for _, id := range ids {
@@ -75,25 +82,25 @@ func (h *Handler) source(ctx context.Context, keys secrets, m Message) string {
 	return ""
 }
 
-// firstBlocks are the ids of the blocks of the message that starts the
-// thread ts of channel (conversations.replies).
-func (c *client) firstBlocks(ctx context.Context, token, channel, ts string) ([]string, error) {
+// firstBlocks are who wrote the message that starts the thread ts of
+// channel, and the ids of its blocks (conversations.replies).
+func (c *client) firstBlocks(ctx context.Context, token, channel, ts string) (by string, ids []string, err error) {
 	var out struct {
 		Messages []struct {
+			User   string `json:"user"`
 			Blocks []struct {
 				ID string `json:"block_id"`
 			} `json:"blocks"`
 		} `json:"messages"`
 	}
-	err := c.call(ctx, token, "conversations.replies", url.Values{"channel": {channel}, "ts": {ts}, "limit": {"1"}}, &out)
+	err = c.call(ctx, token, "conversations.replies", url.Values{"channel": {channel}, "ts": {ts}, "limit": {"1"}}, &out)
 	if err != nil || len(out.Messages) == 0 {
-		return nil, err
+		return "", nil, err
 	}
-	var ids []string
 	for _, b := range out.Messages[0].Blocks {
 		ids = append(ids, b.ID)
 	}
-	return ids, nil
+	return out.Messages[0].User, ids, nil
 }
 
 // printOf tells a's text and question, and the paths of the files shared
@@ -252,9 +259,9 @@ func quiet(s string) string {
 }
 
 // offer asks, under the private answer to m, whether to share it in the
-// channel, when m's thread began with a mention there. They see
-// what is posted before it is (shareAnswer). sums are the SHA-256 of the files the person was sent with
-// it, by path: those go with it.
+// channel, when m's thread began with a mention there. They see what is
+// posted before it is (shareAnswer). sums are the SHA-256 of the files the
+// person was sent with it, by path: those go with it.
 func (h *Handler) offer(ctx context.Context, m Message, answer chat.Answer, sums map[string]string) {
 	ctx, cancel := context.WithTimeout(ctx, replyTimeout)
 	defer cancel()
@@ -280,7 +287,22 @@ func (h *Handler) offer(ctx context.Context, m Message, answer chat.Answer, sums
 		return
 	}
 	channel, _, _ := strings.Cut(from, "_")
+	if concealed(answer) {
+		h.reply(ctx, m, "This answer has characters that do not show, so I do not offer to share it in <#"+channel+">.")
+		return
+	}
 	h.post(ctx, m, offerCard(channel, id, names, m.Channel, keys.signing))
+}
+
+// concealed reports whether a, or what it asks, has characters that do not
+// show (hides).
+func concealed(a chat.Answer) bool {
+	if a.Question == nil {
+		return hides(a.Text)
+	}
+	return hides(a.Text) || hides(a.Question.Question) || slices.ContainsFunc(a.Question.Fields, func(f chat.AskedField) bool {
+		return slices.ContainsFunc(f.Options, func(o chat.AskedOption) bool { return hides(o.Label) })
+	})
 }
 
 // sharedPaths are the files of a that share posts, which may go with it.
@@ -348,7 +370,7 @@ func (h *Handler) shareAnswer(ctx context.Context, m Message, user, id, ts strin
 			out.Files = append(out.Files, homeFile{paths[i], sum})
 		}
 	}
-	if hides(answer.Text) || answer.Question != nil && hides(askedLines(answer.Question)) {
+	if concealed(answer) {
 		h.reply(ctx, m, "I cannot share that answer: its text has characters that do not show.")
 		return
 	}
@@ -362,7 +384,8 @@ func (h *Handler) shareAnswer(ctx context.Context, m Message, user, id, ts strin
 	case row.State == store.SlackPostEnded:
 		h.reply(ctx, m, "That was posted or canceled already.")
 	case row.State == store.SlackPostWaiting:
-		if err := json.Unmarshal(row.Post, &out); err != nil {
+		out, err := kept(row)
+		if err != nil {
 			slog.Error("slack.post_unread", "post", row.ID, "err", err)
 			h.reply(ctx, m, wentWrong)
 			return
@@ -400,6 +423,7 @@ func askedLines(q *chat.Asked) string {
 	lines := escape(quiet(question))
 	for _, f := range q.Fields[:min(len(q.Fields), maxFields)] {
 		for _, o := range f.Options[:min(len(f.Options), maxOptions)] {
+			o.Label = quiet(o.Label)
 			line := "\n• " + shownOf(o, nil)
 			if utf8.RuneCountInString(lines+line) > maxSection-10 {
 				break

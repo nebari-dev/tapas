@@ -104,33 +104,46 @@ func changesText(pl actions.Planned) (text string, whole bool) {
 
 // lined is text as it is, in a block that keeps its lines: a section's
 // plain text runs them together.
-func lined(text string) map[string]any {
+func lined(text string) map[string]any { return richText("rich_text_section", text) }
+
+func richText(kind, text string) map[string]any {
 	return map[string]any{"type": "rich_text", "elements": []any{map[string]any{
-		"type": "rich_text_section", "elements": []any{map[string]any{"type": "text", "text": text}},
+		"type": kind, "elements": []any{map[string]any{"type": "text", "text": text}},
 	}}}
 }
 
-// blank are letters that show as nothing, though Unicode has them as
-// letters or symbols.
-const blank = "\u115f\u1160\u2800\u3164\uffa0"
+// unseen are the characters that show as nothing, or change how those around
+// them do: Unicode's default ignorable ones, and blank letters and symbols.
+var unseen = []*unicode.RangeTable{
+	unicode.Cf, unicode.Zl, unicode.Zp, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point,
+	{R16: []unicode.Range16{{Lo: 0x2800, Hi: 0x2800, Stride: 1}}},
+}
 
 // hides reports whether s has characters that do not show, or that change
-// how those around them do (such as a right-to-left override). The joiner
-// inside an emoji is not one, nor is the one selector after a character
-// that says how it looks.
+// how those around them do (such as a right-to-left override). What an emoji
+// is made of is not that: one selector (U+FE0E, U+FE0F) after a symbol or in
+// a keycap, and one joiner between two symbols.
 func hides(s string) bool {
-	prev := ' '
-	for _, r := range s {
+	rs := []rune(s)
+	at := func(i int) rune {
+		if i < 0 || i >= len(rs) {
+			return 0
+		}
+		return rs[i]
+	}
+	symbol := func(r rune) bool {
+		return r > unicode.MaxLatin1 && unicode.In(r, unicode.So, unicode.Sm, unicode.Sk) && !unicode.In(r, unseen...) ||
+			strings.ContainsRune("\u00a9\u00ae\u203c\u2049\u3030", r)
+	}
+	for i, r := range rs {
+		prev, next := at(i-1), at(i+1)
 		switch {
 		case r == '\n', r == '\t':
-		case r == '\u200d' && unicode.In(prev, unicode.So, unicode.Sk, unicode.Mn):
-		case (r == '\ufe0e' || r == '\ufe0f') && !unicode.Is(unicode.Variation_Selector, prev):
-		case unicode.Is(unicode.Variation_Selector, r):
-			return true
-		case unicode.IsControl(r), unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp), strings.ContainsRune(blank, r):
+		case (r == '\ufe0e' || r == '\ufe0f') && (symbol(prev) || next == '\u20e3' && strings.ContainsRune("0123456789#*", prev)):
+		case r == '\u200d' && symbol(next) && (symbol(prev) || prev == '\ufe0f' && symbol(at(i-2))):
+		case unicode.IsControl(r), unicode.In(r, unseen...):
 			return true
 		}
-		prev = r
 	}
 	return false
 }

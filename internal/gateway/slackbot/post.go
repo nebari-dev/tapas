@@ -7,12 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/nebari-dev/javo/internal/gateway/chat"
@@ -63,6 +65,11 @@ func (f homeFile) name() string { return nameOf(f.Path) }
 
 func nameOf(p string) string { return strings.Map(oneLine, path.Base(p)) }
 
+const tooOld = "That card is too old. Ask for the post again."
+
+// pressKept is how long after a press a gateway that finds it still posts.
+const pressKept = time.Hour
+
 // errChanged is a file that is not the one the person was shown.
 type errChanged struct{ name string }
 
@@ -76,38 +83,13 @@ type errUnread struct {
 
 func (e errUnread) Error() string { return "slackbot: file unread: " + e.err.Error() }
 
-// sumOf is the SHA-256 of the file p of the home of the person in pctx, or
-// why it cannot be posted, for them.
-func (h *Handler) sumOf(pctx context.Context, p string) (sum, problem string) {
-	name := nameOf(p)
-	if !sendable(p) || hides(path.Base(p)) {
-		return "", name + " is not a file I may send"
-	}
-	body, size, err := h.c.Chat.OpenFile(pctx, p)
-	if err != nil {
-		slog.Warn("slack.file_unread", "err", err)
-		return "", "I could not read " + name
-	}
-	defer body.Close()
-	switch {
-	case size == 0:
-		return "", name + " has nothing in it"
-	case size > maxSharedBytes:
-		return "", name + " is over 50 MiB"
-	}
-	all := sha256.New()
-	if n, err := io.Copy(all, io.LimitReader(body, size)); err != nil || n != size {
-		slog.Warn("slack.file_unread", "err", err)
-		return "", "I could not read " + name
-	}
-	return hex.EncodeToString(all.Sum(nil)), ""
-}
-
-// prepare is p as it would be posted from place for the Slack user user, or
-// why it cannot be, for them.
-func (h *Handler) prepare(pctx context.Context, p chat.Post, place, user string) (out outgoing, problem string) {
+// prepare is p as it would be posted from place for the person in pctx, who
+// sent m, or why it cannot be, for them. Its files are first sent to them
+// under m, so that they can open what would be posted; sent has the SHA-256
+// of those they were, by path.
+func (h *Handler) prepare(ctx, pctx context.Context, m Message, p chat.Post, place string, sent map[string]string) (out outgoing, problem string) {
 	at := placePattern.FindStringSubmatch(place)
-	out = outgoing{Text: p.Text, Channel: at[1], User: user}
+	out = outgoing{Text: p.Text, Channel: at[1], User: m.user}
 	if p.Place != chat.PlaceChannel {
 		out.Thread = at[2] + "." + at[3]
 	}
@@ -121,20 +103,30 @@ func (h *Handler) prepare(pctx context.Context, p chat.Post, place, user string)
 	case len(p.Files) > maxShared:
 		return out, fmt.Sprintf("a post takes at most %d files", maxShared)
 	}
+	var unsent []string
 	for _, f := range p.Files {
-		sum, problem := h.sumOf(pctx, f)
-		if problem != "" {
-			return out, problem
+		if !sendable(f) || hides(path.Base(f)) {
+			return out, nameOf(f) + " is not a file I may send"
 		}
-		out.Files = append(out.Files, homeFile{f, sum})
+		if sent[f] == "" {
+			unsent = append(unsent, f)
+		}
+	}
+	maps.Copy(sent, h.share(ctx, pctx, m, unsent))
+	for _, f := range p.Files {
+		if sent[f] == "" {
+			return out, "I could not send you " + nameOf(f) + " to look at first"
+		}
+		out.Files = append(out.Files, homeFile{f, sent[f]})
 	}
 	return out, ""
 }
 
 // proposePosts shows the person in pctx each of posts, which their agent
 // asks to post in the channel m's thread is about, on a card to press: the
-// system says which channel, never the agent.
-func (h *Handler) proposePosts(ctx, pctx context.Context, m Message, posts []chat.Post) {
+// system says which channel, never the agent. sent has the SHA-256 of the
+// files they were sent already, by path.
+func (h *Handler) proposePosts(ctx, pctx context.Context, m Message, posts []chat.Post, sent map[string]string) {
 	keys, err := h.keys.load()
 	if err != nil {
 		return
@@ -144,18 +136,25 @@ func (h *Handler) proposePosts(ctx, pctx context.Context, m Message, posts []cha
 		h.reply(ctx, m, "I can only post in a channel you asked me in. Mention me there and ask again.")
 		return
 	}
-	pctx, cancel := context.WithTimeout(pctx, shareTimeout)
-	defer cancel()
+	if sent == nil {
+		sent = map[string]string{}
+	}
 	for i, p := range posts {
-		out, problem := h.prepare(pctx, p, place, m.user)
-		if problem != "" {
-			h.reply(ctx, m, "I could not prepare the post for <#"+out.Channel+">: "+escape(problem)+".")
-			continue
+		// The same when the work on m is done again: both cards show, and
+		// post once, what was kept first.
+		id := postID(m.event, strconv.Itoa(i))
+		row, err := h.c.DB.SlackPosts().Get(ctx, id, m.Person)
+		if errors.Is(err, store.ErrNotFound) {
+			out, problem := h.prepare(ctx, pctx, m, p, place, sent)
+			if problem != "" {
+				h.reply(ctx, m, "I could not prepare the post for <#"+out.Channel+">: "+escape(problem)+".")
+				continue
+			}
+			row, err = h.addPost(ctx, id, m.Person, out)
 		}
-		// The same when the work on m is done again: both cards post it once.
-		row, err := h.addPost(ctx, postID(m.event, strconv.Itoa(i)), m.Person, out)
+		var out outgoing
 		if err == nil && row.State == store.SlackPostWaiting {
-			err = json.Unmarshal(row.Post, &out)
+			out, err = kept(row)
 		}
 		if err != nil {
 			slog.Error("slack.post_record", "err", err)
@@ -182,31 +181,40 @@ func (h *Handler) addPost(ctx context.Context, id, person string, out outgoing) 
 	return h.c.DB.SlackPosts().Add(ctx, id, person, b, h.c.Now())
 }
 
+// kept is what row posts.
+func kept(row store.SlackPost) (out outgoing, err error) {
+	err = json.Unmarshal(row.Post, &out)
+	return out, err
+}
+
 // postCard shows out, the post id, with buttons stamped with key for the
-// direct messages channel. Its text is shown as it is written, not as Slack
-// will format it: so nothing in it is out of sight, such as the address
-// behind a link's words.
+// direct messages channel. Its text is shown as it is written, in a code
+// block, not as Slack will format it: so nothing in it is out of sight, such
+// as the address behind a link's words, or a comment.
 func postCard(out outgoing, id, channel string, key []byte) message {
 	where := "<#" + out.Channel + ">"
 	head := "Post this in " + where + ", as a new message?"
 	if out.Thread != "" {
 		head = "Post this in " + where + ", in the thread you asked in?"
 	}
-	blocks := []any{map[string]any{"type": "section", "text": mrkdwn("*" + head + "*")}}
+	blocks := []any{
+		map[string]any{"type": "section", "text": mrkdwn("*" + head + "*")},
+		footnote(mrkdwn("This is all of the text as written, with every address in full. If Slack folds it, press _See more_ and read it to the end before you post.")),
+	}
 	text, _ := cut(quiet(out.Text), maxAnswer)
 	if text != "" {
-		blocks = append(blocks, lined(text))
+		blocks = append(blocks, richText("rich_text_preformatted", text))
 	}
 	if out.Question != nil {
 		blocks = append(blocks, map[string]any{"type": "section", "expand": true, "text": mrkdwn(askedLines(out.Question))})
 	}
 	if len(out.Files) > 0 {
-		blocks = append(blocks, lined("With "+strings.Join(namesOf(out.Files), ", ")))
+		blocks = append(blocks, lined("With the files you were sent here:\n"+strings.Join(namesOf(out.Files), "\n")))
 	}
 	send := map[string]any{"type": "button", "text": plain("Post"), "style": "primary", "action_id": PostAction, "value": stamp(key, PostAction, channel, id)}
 	cancel := map[string]any{"type": "button", "text": plain("Cancel"), "action_id": CancelAction, "value": stamp(key, CancelAction, channel, id)}
 	return message{text: head, blocks: append(blocks,
-		footnote(mrkdwn("This is the text as written, with every address in full. Slack formats it once it is posted. Everyone in "+where+" can read it. It will say: "+sharedBy(out.User))),
+		footnote(mrkdwn("Slack formats the text once it is posted. Everyone in "+where+" can read it. It will say: "+sharedBy(out.User))),
 		map[string]any{"type": "actions", "elements": []any{send, cancel}},
 	)}
 }
@@ -275,7 +283,7 @@ func (h *Handler) cancelPost(ctx context.Context, m Message, id, ts string) {
 	var out outgoing
 	ok := false
 	if err == nil {
-		err = json.Unmarshal(row.Post, &out)
+		out, err = kept(row)
 	}
 	if err == nil {
 		ok, err = posts.Cancel(ctx, id, m.Person, out.Offer != "", out.audited("", ""))
@@ -298,19 +306,21 @@ func (h *Handler) cancelPost(ctx context.Context, m Message, id, ts string) {
 // pressed, unless a press before was taken.
 func (h *Handler) pressed(ctx, pctx context.Context, m Message, id, ts string) {
 	posts := h.c.DB.SlackPosts()
-	first, err := posts.Press(ctx, id, m.Person, m.thread()+"/"+ts, h.c.Now().Add(postHold))
+	first, err := posts.Press(ctx, id, m.Person, m.thread()+"/"+ts, h.c.Now(), h.c.Now().Add(postHold))
 	var row store.SlackPost
 	if err == nil {
 		row, err = posts.Get(ctx, id, m.Person)
 	}
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		h.reply(ctx, m, "That card is too old. Ask for the post again.")
+		h.reply(ctx, m, tooOld)
 	case err != nil:
 		slog.Error("slack.post_record", "err", err)
 		h.reply(ctx, m, wentWrong)
 	case first:
 		h.publish(ctx, pctx, m, ts, row)
+	case row.State == store.SlackPostWaiting:
+		h.reply(ctx, m, tooOld)
 	case row.State == store.SlackPostEnded:
 		h.reply(ctx, m, "That was posted or canceled already.")
 	}
@@ -325,9 +335,9 @@ func (h *Handler) resumePosts(ctx context.Context) {
 		slog.Error("slack.post_record", "err", err)
 	}
 	for _, row := range rows {
-		var out outgoing
+		out, err := kept(row)
 		at := strings.Split(row.Card, "/")
-		if json.Unmarshal(row.Post, &out) != nil || len(at) != 3 {
+		if err != nil || len(at) != 3 {
 			slog.Error("slack.post_unread", "post", row.ID)
 			h.endPost(ctx, row, row.State, map[string]any{"outcome": "refused", "reason": "unreadable"})
 			continue
@@ -338,6 +348,11 @@ func (h *Handler) resumePosts(ctx context.Context) {
 			if row.State == store.SlackPostSending {
 				h.endPost(ctx, row, row.State, out.audited("unconfirmed", "gateway_stopped"))
 				h.update(ctx, m, at[2], unconfirmed(out))
+				return
+			}
+			if h.c.Now().Sub(row.PressedAt) > pressKept {
+				h.reopen(ctx, m, at[2], row.ID, out, "late")
+				h.reply(ctx, m, "I did not post in <#"+out.Channel+">: I was stopped, and your press was over an hour ago. Nothing was posted. Press the button again if you still want it.")
 				return
 			}
 			c, person, ok := h.known(ctx, m, out.User)
@@ -385,8 +400,8 @@ func (h *Handler) reopen(ctx context.Context, m Message, ts, id string, out outg
 // Slack refuses them the text is taken back.
 func (h *Handler) publish(ctx, pctx context.Context, m Message, ts string, row store.SlackPost) {
 	posts := h.c.DB.SlackPosts()
-	var out outgoing
-	if err := json.Unmarshal(row.Post, &out); err != nil {
+	out, err := kept(row)
+	if err != nil {
 		slog.Error("slack.post_unread", "post", row.ID, "err", err)
 		h.endPost(ctx, row, store.SlackPostPressed, map[string]any{"outcome": "refused", "reason": "unreadable"})
 		h.reply(ctx, m, wentWrong)
@@ -515,11 +530,24 @@ func (h *Handler) stageOne(ctx context.Context, token string, f homeFile) (slack
 	return up, err
 }
 
+// refusals are Slack's words for a post, or files, it did not take. Others,
+// such as fatal_error, are not said to mean that.
+var refusals = []string{
+	"access_denied", "account_inactive", "channel_not_found", "channel_type_not_supported", "ekm_access_denied", "enterprise_is_restricted",
+	"file_not_found", "file_upload_size_restricted", "file_uploads_disabled", "invalid_arg_name", "invalid_arguments", "invalid_array_arg", "invalid_auth",
+	"invalid_blocks", "invalid_blocks_format", "invalid_channel", "invalid_charset", "invalid_form_data", "invalid_json", "invalid_post_type",
+	"is_archived", "is_inactive", "json_not_object", "markdown_text_conflict", "message_limit_exceeded", "messages_tab_disabled", "method_deprecated", "missing_post_type",
+	"missing_scope", "msg_blocks_too_long", "msg_too_long", "no_permission", "no_text", "not_allowed_token_type", "not_authed", "not_in_channel",
+	"org_login_required", "posting_to_channel_denied", "rate_limited", "ratelimited", "restricted_action", "restricted_action_non_threadable_channel",
+	"restricted_action_read_only_channel", "restricted_action_thread_locked", "restricted_action_thread_only_channel", "storage_limit_reached",
+	"team_access_not_granted", "team_not_found", "thread_not_found", "token_expired", "token_revoked", "too_many_attachments", "two_factor_setup_required",
+}
+
 // refused reports whether Slack said it did not do what failed with err;
 // else it may have.
 func refused(err error) bool {
 	var e *slackError
-	return errors.As(err, &e) && (e.code != "" && e.status >= 200 && e.status < 500 || e.status == http.StatusTooManyRequests)
+	return errors.As(err, &e) && (e.status == http.StatusTooManyRequests || e.status >= 200 && e.status < 500 && slices.Contains(refusals, e.code))
 }
 
 // codeOf is why a post was not taken, for the audit log: Slack's own word
