@@ -73,6 +73,7 @@ func newFakeBridge(t *testing.T, owner string) *fakeBridge {
 		b.mu.Lock()
 		b.got = append(b.got, r.Method+" "+r.URL.Path)
 		b.body = append(b.body, string(body))
+		textOnly := b.textOnly
 		b.mu.Unlock()
 		if b.status != 0 {
 			w.Header().Set("Content-Type", "application/json")
@@ -80,7 +81,7 @@ func newFakeBridge(t *testing.T, owner string) *fakeBridge {
 			fmt.Fprintf(w, `{"code":%q,"error":"x"}`, b.code)
 			return
 		}
-		if b.textOnly && strings.Contains(string(body), `"images":`) {
+		if textOnly && strings.Contains(string(body), `"images":`) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusConflict)
 			fmt.Fprintf(w, `{"code":%q,"error":"x"}`, chatbridge.CodeNoImages)
