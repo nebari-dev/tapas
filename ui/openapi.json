@@ -902,6 +902,54 @@
         ],
         "type": "object"
       },
+      "AppPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/JobPlanCall"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/JobPlanRule"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "until": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "displayName",
+          "owner",
+          "calls",
+          "rules"
+        ],
+        "type": "object"
+      },
       "AppVersionView": {
         "additionalProperties": false,
         "properties": {
@@ -7176,6 +7224,10 @@
         "properties": {
           "action": {
             "type": "string"
+          },
+          "app": {
+            "$ref": "#/components/schemas/AppPlan",
+            "description": "The app and the connector calls it may make as the people using it, for an app-connectors plan only"
           },
           "changes": {
             "items": {

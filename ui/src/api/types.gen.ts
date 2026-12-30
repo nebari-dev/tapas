@@ -387,6 +387,16 @@ export type AppLogs = {
     restarts: number;
 };
 
+export type AppPlan = {
+    calls: Array<JobPlanCall> | null;
+    displayName: string;
+    id: string;
+    name: string;
+    owner: string;
+    rules: Array<JobPlanRule> | null;
+    until?: string;
+};
+
 export type AppVersionView = {
     at: string;
     /**
@@ -2962,6 +2972,10 @@ export type PlanCreateInputBody = {
 
 export type Planned = {
     action: string;
+    /**
+     * The app and the connector calls it may make as the people using it, for an app-connectors plan only
+     */
+    app?: AppPlan;
     changes: Array<Change> | null;
     destructive: boolean;
     /**

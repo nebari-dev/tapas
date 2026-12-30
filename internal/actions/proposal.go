@@ -32,6 +32,13 @@ const (
 	// generic propose tools: a coding agent proposes it through
 	// POST /api/plans or the MCP tool propose_plan.
 	JobConnectors = "job-connectors"
+	// AppConnectors sets the connector calls an app may make as the person
+	// using it, and the job rule templates that limit them (target the
+	// app's short name, param "app", a JSON object with calls, rules and
+	// until, as a job's). It is hidden from the generic propose tools: a
+	// coding agent proposes it through POST /api/plans or the MCP tool
+	// propose_plan.
+	AppConnectors = "app-connectors"
 	// ImportWorkflow imports a workflow from a Git repository's folder
 	// (params "url", "ref", "path", and "task" for a folder without
 	// workflow.yaml) or an OCI bundle (param "oci", pinned by digest) into

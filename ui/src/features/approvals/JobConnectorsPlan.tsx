@@ -1,5 +1,5 @@
 import { Ban, CircleCheck, TriangleAlert } from 'lucide-react'
-import type { JobPlan } from '../../api'
+import type { AppPlan, JobPlan } from '../../api'
 import { visibleText } from '../../lib/visibleText'
 import { cronText, dateUtc } from '../jobs/format'
 
@@ -94,7 +94,7 @@ function Examples({ title, tone, items }: { title: string; tone: 'ok' | 'err'; i
  * Tapas's words, and the examples Tapas derived from the rules as allowed
  * and denied cases. The approval card and the job page both show it.
  */
-export function ConnectorGrant({ calls, rules, examples }: { calls: GrantCall[]; rules: GrantRule[]; examples: GrantExample[] }) {
+export function ConnectorGrant({ calls, rules, examples, forApp = false }: { calls: GrantCall[]; rules: GrantRule[]; examples: GrantExample[]; forApp?: boolean }) {
   const unchecked = uncheckedWrites(calls, rules)
   const allowed = examples.filter((e) => e.expect === 'allowed')
   const denied = examples.filter((e) => e.expect !== 'allowed')
@@ -112,7 +112,13 @@ export function ConnectorGrant({ calls, rules, examples }: { calls: GrantCall[];
                   <span className="muted">in {visibleText(c.connectorName || t.connector)}</span>
                   <span className={`jc-mode ${modeOf(c)}`}>{MODES[c.mode] ?? visibleText(c.mode)}</span>
                 </span>
-                {unchecked.has(c.tool) && (
+                {unchecked.has(c.tool) && forApp && (
+                  <span className="jc-warn">
+                    <TriangleAlert size={14} aria-hidden="true" />
+                    No rule checks its arguments, so the person using the app approves each call.
+                  </span>
+                )}
+                {unchecked.has(c.tool) && !forApp && (
                   <span className="jc-warn">
                     <TriangleAlert size={14} aria-hidden="true" />
                     Its arguments are not checked. The job may send anything to this tool, up to the call limit.
@@ -126,7 +132,7 @@ export function ConnectorGrant({ calls, rules, examples }: { calls: GrantCall[];
       <section className="jc-part">
         <h3>Rules enforced on these calls</h3>
         {rules.length === 0 ? (
-          <p className="muted">No rules. The job only reads.</p>
+          <p className="muted">{forApp ? 'No rules. Each write is approved by the person using the app.' : 'No rules. The job only reads.'}</p>
         ) : (
           <ul className="jc-rules" aria-label="Rules enforced on these calls">
             {rules.map((r) => (
@@ -195,6 +201,25 @@ export function JobConnectorsPlan({ job }: { job: JobPlan }) {
       <p className="jc-note">
         This approval covers the command, not the contents of the files it runs. If a script changes later, the job keeps these calls.
       </p>
+    </div>
+  )
+}
+
+/**
+ * An app-connectors plan on its approval card: when the approval ends, and
+ * each call and rule. The calls run as each person using the app, who agrees
+ * first; a write no rule checks asks that person every time.
+ */
+export function AppConnectorsPlan({ app }: { app: AppPlan }) {
+  return (
+    <div className="jc">
+      <dl className="values" role="group" aria-label="The app">
+        <div>
+          <dt>Approval ends</dt>
+          <dd>{app.until ? dateUtc(app.until) : 'When the app, its owner or a listed tool changes.'}</dd>
+        </div>
+      </dl>
+      <ConnectorGrant calls={app.calls ?? []} rules={app.rules ?? []} examples={[]} forApp />
     </div>
   )
 }

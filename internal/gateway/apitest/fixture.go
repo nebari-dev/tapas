@@ -209,6 +209,9 @@ type Options struct {
 	// default, the job-connectors action refuses every proposal and
 	// approval.
 	JobPlans bool
+	// AppCalls is connectors.apps.enabled (Config.AppCalls): off, as by
+	// default, unless set.
+	AppCalls bool
 	// Workflows is Config.Workflows.
 	Workflows workflows.Options
 	// Homes, when set, serves every home in place of Files.
@@ -568,7 +571,7 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 		NetworkPolicy: policy, Engines: o.Engines, ContainerImages: o.Images, Ready: o.Ready, PreviewsEnabled: o.Previews, Editing: o.Editing, Thumbnails: o.Thumbnails, PreviewsMaxPerApp: o.PreviewsMax, CodeHosts: o.CodeHosts, Backups: o.Backups,
 		Environments: o.Environments, PublicHost: o.PublicHost, PixiImage: o.PixiImage, LockAgents: o.LockAgents, AppModels: o.AppModels,
 		TrustedAgents: !o.NoTrustedAgents, DeviceLoginOff: o.NoDeviceLogin, Connectors: conns,
-		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, JobPlans: o.JobPlans, Workflows: o.Workflows, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
+		ConnectorTokens: o.ConnectorTokens, ConnectorPolicy: checker, JobPolicy: jobRules, JobPlans: o.JobPlans, AppCalls: o.AppCalls, Workflows: o.Workflows, ConnectorHTTP: o.ConnectorHTTP, ConnectorVault: vlt, ConnectorSignIn: signInOf(signIn),
 		AppAddr: o.AppAddr, ChatOff: o.ChatOff, ChatStartOnHome: !o.NoChatStartOnHome, ChatUploadBytes: o.ChatUploadBytes, Activity: o.Activity,
 		AgentTokens: broker, JobModels: o.JobModels, Frames: o.Frames, InternalHost: o.InternalHost, GapReports: config.GapReportsCfg{Enabled: &o.GapReports, Reviewers: config.RoleBinding{Groups: o.GapReviewers}, GitHub: config.GapGitHubCfg{Repository: o.GapRepository}},
 		PersonModels: personModels, PackAPI: packAPI, Slack: o.Slack, AuditPage: o.AuditPage, AuditRead: o.AuditRead, AuditService: o.AuditService, AuditExport: o.AuditExport, OIDCIssuer: o.OIDCIssuer,

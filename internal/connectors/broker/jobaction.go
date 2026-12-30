@@ -491,13 +491,24 @@ func keysAmong(raw []byte, m *map[string]json.RawMessage, keys ...string) bool {
 // planning (409). The org rules are then asked as at proposal, about the
 // agent that proposed it.
 func (b *Broker) listJobCalls(ctx context.Context, caller connectors.Caller, names []string, ap *jobApproval) ([]listedTool, *Refusal) {
+	return b.listCalls(ctx, caller, names, ap, jobListWords)
+}
+
+// listWords are the catalog's words for a list's refusals: a tool refused
+// (the tool, why) and a Frames tool (the tool).
+type listWords struct{ refused, frames reasons.MessageCode }
+
+var jobListWords = listWords{refused: reasons.MsgJobPlanCallRefused, frames: reasons.MsgJobPlanFramesTool}
+
+// listCalls is listJobCalls with the words of the list it checks.
+func (b *Broker) listCalls(ctx context.Context, caller connectors.Caller, names []string, ap *jobApproval, words listWords) ([]listedTool, *Refusal) {
 	out := make([]listedTool, 0, len(names))
 	for i, name := range names {
 		c := &call{phase: phasePlan, caller: caller, name: name, started: b.c.Now()}
 		var pin model.JobConnectorCall
 		if ap != nil {
 			if len(ap.pins) != len(names) || ap.pins[i].Tool != name {
-				return nil, &Refusal{Kind: RefusedChanged, Message: reasons.Msg(reasons.MsgJobPlanCallRefused, name, reasons.Msg(reasons.MsgConnectorCallChanged))}
+				return nil, &Refusal{Kind: RefusedChanged, Message: reasons.Msg(words.refused, name, reasons.Msg(reasons.MsgConnectorCallChanged))}
 			}
 			pin = ap.pins[i]
 			c.phase, c.proposer = phaseApply, ap.proposer
@@ -508,7 +519,7 @@ func (b *Broker) listJobCalls(ctx context.Context, caller connectors.Caller, nam
 			res = b.authorize(ctx, c)
 		}
 		if res == nil && c.conn.ID == connectors.FramesConnectorID {
-			return nil, &Refusal{Kind: RefusedRejected, Message: reasons.Msg(reasons.MsgJobPlanFramesTool, name)}
+			return nil, &Refusal{Kind: RefusedRejected, Message: reasons.Msg(words.frames, name)}
 		}
 		if res == nil {
 			res = b.token(ctx, c)
@@ -529,7 +540,7 @@ func (b *Broker) listJobCalls(ctx context.Context, caller connectors.Caller, nam
 		}
 		if res != nil {
 			r := refusal(c, res).(*Refusal)
-			r.Message = reasons.Msg(reasons.MsgJobPlanCallRefused, name, r.Message)
+			r.Message = reasons.Msg(words.refused, name, r.Message)
 			return nil, r
 		}
 		out = append(out, listedTool{name: name, tool: c.tool, conn: c.conn, mode: c.mode, schema: schemaOf(c.listed)})

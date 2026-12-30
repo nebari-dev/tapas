@@ -16,6 +16,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/frames"
 	"github.com/nebari-dev/javo/internal/gateway/jobs"
 	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
+	"github.com/nebari-dev/javo/internal/store"
 )
 
 // mountMCP is the agent endpoint of a binary built with the tag local:
@@ -46,6 +47,12 @@ func framesReader(connectorBroker, bool) frames.Reader { return nil }
 // jobActions are none: a job's connector calls need the broker, which a
 // binary built with the tag local leaves out.
 func jobActions(connectorBroker, config.Roles, *jobs.API, bool, bool, *ratelimit.Buckets) []actions.Action {
+	return nil
+}
+
+// appActions are none: an app's connector calls need the broker, which a
+// binary built with the tag local leaves out.
+func appActions(connectorBroker, config.Roles, *store.Store, bool, *ratelimit.Buckets) []actions.Action {
 	return nil
 }
 

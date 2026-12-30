@@ -302,6 +302,9 @@ type Config struct {
 	// owners approve, plans for jobs that call connectors (Q88). False
 	// refuses both; jobs approved already keep running.
 	JobPlans bool
+	// AppCalls is connectors.apps.enabled: apps may call connectors as the
+	// person using them, with their owner's approved list (#551).
+	AppCalls bool
 	// Workflows is workflows.enabled with the catalogue and registry
 	// shared workflows use; off answers 404 on every workflow route.
 	Workflows workflows.Options
@@ -501,6 +504,7 @@ func NewServer(cfg Config) *Server {
 		Streams: logStreams, Decodes: decodes, Agent: cfg.Agent, Limit: limitOf(pack),
 		ExtraActions: slices.Concat(connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
 			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), cfg.JobPlans, ratelimit.NewBuckets()),
+			appActions(cb, cfg.Roles, cfg.Store, cfg.AppCalls, ratelimit.NewBuckets()),
 			[]actions.Action{gapsAPI.Action(), wf.ImportAction()}),
 	})
 	ws.Register(api)

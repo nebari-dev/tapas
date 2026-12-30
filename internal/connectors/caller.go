@@ -52,6 +52,10 @@ type Caller struct {
 	// for a token whose Job is set and whose scope is connectors; nil for
 	// every other caller.
 	Job *JobCaller
+	// App is the app and its grant a call is made for, as the person in
+	// Principal, who uses the app: set only by the app calls route, for a
+	// caller with no token (#551); nil for every other caller.
+	App *AppCaller
 }
 
 // JobCaller is the job a call is made for: the job's row id, and the run's

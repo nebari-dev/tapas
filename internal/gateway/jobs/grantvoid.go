@@ -34,7 +34,7 @@ func GrantVoid(ctx context.Context, db *store.Store, job *model.Job, now time.Ti
 		return connectors.VoidJobChanged, nil
 	}
 	for _, call := range c.Calls {
-		changed, err := toolModeChanged(ctx, db, call)
+		changed, err := ToolModeChanged(ctx, db, call)
 		if err != nil {
 			return "", err
 		}
@@ -56,10 +56,10 @@ func GrantVoid(ctx context.Context, db *store.Store, job *model.Job, now time.Ti
 	return "", nil
 }
 
-// toolModeChanged reports whether the admin's current mode of call's tool
+// ToolModeChanged reports whether the admin's current mode of call's tool
 // is not the approved one: its connector, by the pinned id, is gone or no
 // longer at the pinned address, or the tool's mode on it differs.
-func toolModeChanged(ctx context.Context, db *store.Store, call model.JobConnectorCall) (bool, error) {
+func ToolModeChanged(ctx context.Context, db *store.Store, call model.JobConnectorCall) (bool, error) {
 	_, tool, ok := connectors.SplitTool(call.Tool)
 	if !ok {
 		return true, nil

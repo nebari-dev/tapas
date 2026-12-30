@@ -357,6 +357,11 @@ type App struct {
 	// gateway's model endpoint with its own token, as the owner, while its
 	// template allows it (TemplateSpec.ModelAccess).
 	ModelAccess bool
+	// Connectors is the app's approved list of connector calls, which it
+	// makes as the person using it (AppConnectors); nil for none. Only
+	// Apps.GrantConnectors writes it: every other write keeps the stored
+	// value, and a new app starts with none.
+	Connectors *AppConnectors
 	// ParentID and PullNumber are set on a preview: the app it previews and
 	// the pull request it follows. Empty and 0 on every ordinary app. They are
 	// columns and never change.

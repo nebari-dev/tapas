@@ -8,7 +8,7 @@ import { visibleText } from '../../lib/visibleText'
 import { brand, shortName } from '../../lib/brand'
 import { YOUR_FEEDBACK } from '../gaps/BackLink'
 import { CreateAppFiles, planFiles } from './CreateAppFiles'
-import { JobConnectorsPlan } from './JobConnectorsPlan'
+import { AppConnectorsPlan, JobConnectorsPlan } from './JobConnectorsPlan'
 import { fieldsOf, type Field } from './values'
 
 /** How a consequence weighs on the person: safe or reversible, interrupts an app, cannot be undone. */
@@ -316,6 +316,40 @@ export function describe(plan: Plan): Request {
           past: j.creates ? `You created ${app}.` : 'You allowed the calls.',
           body: <JobConnectorsPlan job={j} />,
           details: [{ label: 'Job', value: app }, { label: 'Template', value: j.template }, { label: 'Runs as', value: <code>{j.runsAs}</code> }],
+        }
+      }
+      case 'app-connectors': {
+        const a = p.app
+        if (!a) break
+        const services = andList([...new Set((a.calls ?? []).map((c) => c.connectorName || c.connector))]) || 'connectors'
+        const ask = `let the app ${app} call ${services} as the people using it?`
+        return {
+          ...base,
+          question: (
+            <>
+              Let the app <AppRef name={app} to={p.target} /> call {services} as the people using it?
+            </>
+          ),
+          questionText: cap(ask),
+          banner: `${agent} asks: ${ask}`,
+          bannerText: `${agent} asks: ${ask}`,
+          say: 'Each person who opens the app is asked first. Their calls use their own account, never yours.',
+          chips: [
+            { tone: 'ok', icon: User, text: 'Runs as each person', detail: `${services} sees each call as made by the person using the app, with the account they connected.` },
+            { tone: 'ok', icon: ListChecks, text: 'Only the calls listed', detail: 'A call that is not listed, or that a rule denies, is refused.' },
+            { tone: 'ok', icon: Undo2, text: 'Ends when the app changes', detail: 'A change to what the app runs, its owner or a listed tool needs a new approval.' },
+          ],
+          primary: 'Allow calls',
+          applied: (
+            <>
+              Done. <AppRef name={app} to={p.target} /> may ask people for these calls.
+            </>
+          ),
+          toast: `Done. ${app} may ask people for these calls.`,
+          verb: `let ${app} make these calls`,
+          past: 'You allowed the calls.',
+          body: <AppConnectorsPlan app={a} />,
+          details: [{ label: 'App', value: app }],
         }
       }
       case 'import-workflow': {
