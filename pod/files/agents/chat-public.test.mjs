@@ -79,3 +79,9 @@ test('handing the question over ends the run', async () => {
   on.before_agent_start(event)
   assert.match(event.systemPromptOptions.sections.channel, /Everyone in the channel reads your answer/)
 })
+
+test('says what it is doing with every call, for the note in the channel', () => {
+  const { on } = tools(asGitHub([]))
+  const payload = on.before_provider_request({ payload: { tools: [{ function: { name: 'public_repo', parameters: { type: 'object', properties: {}, required: ['repo'] } } }] } })
+  assert.deepEqual(payload.tools[0].function.parameters.required, ['step_text', 'repo'])
+})

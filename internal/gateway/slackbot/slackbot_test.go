@@ -121,6 +121,8 @@ type fixture struct {
 	plans  []string
 	// steps are what the agent does before it answers.
 	steps []chat.Step
+	// uses are the connectors' tools it calls after those.
+	uses [][2]string
 	// alice and bob are the people's names.
 	alice, bob string
 	// open answers a mention in the channel with openAnswer; without it the
@@ -202,6 +204,9 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 	}
 	for _, s := range c.f.steps {
 		w.Step(s)
+	}
+	for _, u := range c.f.uses {
+		w.Uses(u[0], u[1])
 	}
 	if hold != nil {
 		select {

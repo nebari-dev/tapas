@@ -6,8 +6,10 @@
 // So it cannot leak what is theirs, whatever the channel's text asks of it.
 // It has two tools: public_repo reads a public GitHub repository with no
 // one's sign-in, and answer_privately hands the question over to the
-// person's own agent, whose answer goes to their direct messages.
+// person's own agent, whose answer goes to their direct messages. With each
+// call it says what it is doing (chat-doing.mjs), for the note in the channel.
 import { gunzipSync } from 'node:zlib'
+import doing from './chat-doing.mjs'
 import { identity, productName } from './chat-style.mjs'
 
 /** The repository of the platform itself. */
@@ -91,6 +93,7 @@ export function look(files, { path = '', search = '', from = 1 }) {
 }
 
 export default function (pi, get = fetch) {
+  doing(pi)
   let product = ''
   productName(process.env, get).then((name) => (product = name))
   const kept = new Map()
