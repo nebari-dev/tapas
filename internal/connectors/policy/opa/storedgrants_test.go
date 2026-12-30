@@ -7,13 +7,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/nebari-dev/javo/internal/connectors/policy"
 )
 
-var updateStoredGrants = flag.Bool("update-stored-grants", false, "rewrite testdata/stored_grants.golden.json from the code as it is")
+var updateStoredGrants = flag.Bool("update-stored-grants", false, "rewrite testdata/stored_grants.golden.jsonl from the code as it is")
 
 // storedGrant is a grant's rule uses as a job or published workflow stored
 // them, with the tools on its call list.
@@ -124,6 +125,7 @@ func storedCalls(tool string) []string {
 func TestStoredGrantsDecideAsBefore(t *testing.T) {
 	r := jobRules(t)
 	var got []storedOutcome
+	var labels [][]string // per grant, each decision's call in words
 	seen := map[string]int{}
 	var golden storedGolden
 	index := func(text string) int {
@@ -153,7 +155,7 @@ func TestStoredGrantsDecideAsBefore(t *testing.T) {
 			o.Examples = append(o.Examples, exs...)
 		}
 		guarded := g.Tools[0].Tool
-		var decisions []string
+		var decisions, called []string
 		// The owner's email matters to mail only, and the count to a cap.
 		emails, counts := []string{owner}, []int{0}
 		if strings.HasPrefix(guarded, "gmail__") {
@@ -166,56 +168,127 @@ func TestStoredGrantsDecideAsBefore(t *testing.T) {
 			for _, email := range emails {
 				for _, calls := range counts {
 					decisions = append(decisions, record(decide(t, g.Uses, guarded, email, calls, false, args)))
+					called = append(called, fmt.Sprintf("%s %s as %q after %d calls", guarded, args, email, calls))
 				}
 			}
 		}
 		for _, tool := range []string{guarded + "x", "other__tool"} {
 			decisions = append(decisions, record(decide(t, g.Uses, tool, owner, 9, false, `{"to":["bob@example.com"],"owner":"someone"}`)))
+			called = append(called, tool+" (not the guarded tool)")
 		}
 		decisions = append(decisions, record(decide(t, g.Uses, guarded, owner, 0, true, `{}`)))
+		called = append(called, guarded+" outside a run")
 		o.Decisions = strings.Join(decisions, ",")
 		got = append(got, o)
+		labels = append(labels, called)
 	}
 	golden.Grants = got
-	raw, err := json.MarshalIndent(golden, "", " ")
+	raw, err := encodeStored(golden)
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join("testdata", "stored_grants.golden.json")
+	path := filepath.Join("testdata", "stored_grants.golden.jsonl")
 	if *updateStoredGrants {
-		if err := os.MkdirAll("testdata", 0o755); err != nil {
-			t.Fatal(err)
-		}
 		if err := os.WriteFile(path, raw, 0o644); err != nil {
 			t.Fatal(err)
 		}
 		return
 	}
-	want, err := os.ReadFile(path)
+	file, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(raw, want) {
-		var wg storedGolden
-		if err := json.Unmarshal(want, &wg); err != nil {
-			t.Fatal(err)
-		}
-		if strings.Join(wg.Reasons, "\n") != strings.Join(golden.Reasons, "\n") {
-			t.Fatalf("the reasons differ:\n got %q\nwant %q", golden.Reasons, wg.Reasons)
-		}
-		w := wg.Grants
-		for i := range got {
-			if i >= len(w) {
-				t.Fatalf("grant %q is new", got[i].Grant)
-			}
-			a, _ := json.Marshal(got[i])
-			b, _ := json.Marshal(w[i])
-			if !bytes.Equal(a, b) {
-				t.Fatalf("grant %q decides otherwise than before:\n got %s\nwant %s", got[i].Grant, a, b)
-			}
-		}
-		t.Fatalf("%d grants, want %d", len(got), len(w))
+	if bytes.Equal(raw, file) {
+		return
 	}
+	want, err := decodeStored(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(want.Grants) != len(got) {
+		t.Fatalf("%d grants, want %d", len(got), len(want.Grants))
+	}
+	diffs := 0
+	differ := func(format string, args ...any) {
+		t.Errorf(format, args...)
+		if diffs++; diffs == 20 {
+			t.Fatal("more differences not shown")
+		}
+	}
+	for i, g := range got {
+		w := want.Grants[i]
+		if g.Grant != w.Grant {
+			t.Fatalf("grant %d is %q, want %q", i+1, g.Grant, w.Grant)
+		}
+		for _, f := range []struct {
+			field     string
+			got, want any
+		}{{"words", g.Words, w.Words}, {"describe error", g.DescErr, w.DescErr}, {"examples", g.Examples, w.Examples}, {"derive error", g.DeriveErr, w.DeriveErr}} {
+			a, _ := json.Marshal(f.got)
+			b, _ := json.Marshal(f.want)
+			if !bytes.Equal(a, b) {
+				differ("grant %q, %s:\n got %s\nwant %s", g.Grant, f.field, a, b)
+			}
+		}
+		gd, wd := strings.Split(g.Decisions, ","), strings.Split(w.Decisions, ",")
+		if len(gd) != len(wd) {
+			differ("grant %q: %d decisions, want %d", g.Grant, len(gd), len(wd))
+			continue
+		}
+		for j := range gd {
+			if a, b := spell(gd[j], golden.Reasons), spell(wd[j], want.Reasons); a != b {
+				differ("grant %q, call %s:\n got %s\nwant %s", g.Grant, labels[i][j], a, b)
+			}
+		}
+	}
+	if !t.Failed() {
+		t.Fatalf("%s says the same as the code but in another form: rewrite it with -update-stored-grants", path)
+	}
+}
+
+// encodeStored is g as the golden file holds it: the reasons on the first
+// line, then one line per grant.
+func encodeStored(g storedGolden) ([]byte, error) {
+	var b bytes.Buffer
+	reasons, err := json.Marshal(storedGolden{Reasons: g.Reasons})
+	if err != nil {
+		return nil, err
+	}
+	b.Write(append(reasons, '\n'))
+	for _, o := range g.Grants {
+		line, err := json.Marshal(o)
+		if err != nil {
+			return nil, err
+		}
+		b.Write(append(line, '\n'))
+	}
+	return b.Bytes(), nil
+}
+
+func decodeStored(file []byte) (storedGolden, error) {
+	var g storedGolden
+	lines := strings.Split(strings.TrimSuffix(string(file), "\n"), "\n")
+	if err := json.Unmarshal([]byte(lines[0]), &g); err != nil {
+		return g, err
+	}
+	for i, l := range lines[1:] {
+		var o storedOutcome
+		if err := json.Unmarshal([]byte(l), &o); err != nil {
+			return g, fmt.Errorf("line %d: %w", i+2, err)
+		}
+		g.Grants = append(g.Grants, o)
+	}
+	return g, nil
+}
+
+// spell is a recorded decision, "<effect> <r> <t>", in words from reasons.
+func spell(decision string, reasons []string) string {
+	var effect string
+	var r, t int
+	if _, err := fmt.Sscanf(decision, "%s %d %d", &effect, &r, &t); err != nil || r >= len(reasons) || t >= len(reasons) {
+		return "unreadable " + strconv.Quote(decision)
+	}
+	return fmt.Sprintf("%s: %q by %q", effect, reasons[r], reasons[t])
 }
 
 func decide(t *testing.T, uses []policy.JobRuleUse, tool, email string, calls int, noRun bool, args string) policy.Decision {
