@@ -374,19 +374,33 @@ func sharedPaths(a chat.Answer) []string {
 	return paths[:min(len(paths), maxShared)]
 }
 
+// mayHide finds what Slack may not show all of: comments and other HTML,
+// links, references and their titles, entities, cells past a table's last
+// column, the words after a code fence, and a list's own numbers. It finds
+// more than that, such as any table: the text is then shown twice.
+var mayHide = regexp.MustCompile("[<\\[&|]|```|~~~|(?m:^[ \\t>*+.)0-9-]*[0-9]{2,}[.)])")
+
 // offerCard offers to share out, an answer shown above it, with buttons
-// stamped with key for the direct messages direct. It says what a press
-// posts that they may not have seen there.
+// stamped with key for the direct messages direct. A text Slack may not have
+// shown all of is on it as it is posted.
 func offerCard(out outgoing, direct string, key []byte) message {
 	where := "<#" + out.Channel + ">"
-	said := "Only you see this answer. One press posts it in " + where + ", where everyone can read it, as written: with link addresses and anything Slack's formatting hides."
-	if _, whole := cut(out.Text, maxAnswer); !whole {
+	said := "Only you see this answer. One press posts it in " + where + ", where everyone can read it."
+	shown, whole := cut(out.Text, maxAnswer)
+	if !whole {
 		said += " Only the part shown above goes."
 	}
 	if out.Question != nil {
 		said += " Its question and choices go with it."
 	}
+	hidden := mayHide.MatchString(shown)
+	if hidden {
+		said += " Slack may hide some of it above, such as a link's address. This is all of the text that goes. If Slack folds it, press _See more_:"
+	}
 	blocks := []any{footnote(mrkdwn(said))}
+	if hidden {
+		blocks = append(blocks, richText("rich_text_preformatted", quiet(shown)))
+	}
 	if len(out.Files) > 0 {
 		blocks = append(blocks, lined("With the files you were sent here:\n"+strings.Join(namesOf(out.Files), "\n")))
 	}

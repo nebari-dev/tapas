@@ -434,7 +434,7 @@ func TestAnAnswerWithAChangedFileIsNotShared(t *testing.T) {
 
 // What is out of sight in a formatted message, such as a link's address or a
 // comment, is in view on the card of a post, and what is posted is what was
-// written. The offer to share an answer says that it goes along.
+// written. The offer to share an answer shows it too.
 func TestAnAddressBehindWordsIsShown(t *testing.T) {
 	t.Parallel()
 	text := "See [the plan](https://example.com/?q=salary-10) <img src=x>\n\n[ref]: https://example.org/hidden"
@@ -454,11 +454,49 @@ func TestAnAddressBehindWordsIsShown(t *testing.T) {
 	f.answer = chat.Answer{Text: text}
 	f.late = f.answer
 	f.goOn("Ev0002", "and the plan?")
-	if card := f.offered(); !strings.Contains(card, "with link addresses and anything Slack's formatting hides") {
+	if card := f.offered(); !strings.Contains(card, text) {
 		t.Errorf("offered %q", card)
 	}
 	f.pressOn(slackbot.ShareAction)
 	posted(f)
+}
+
+// An answer Slack may not show all of is on its offer as it is posted, to the
+// letter; any other is not repeated there.
+func TestWhatSlackMayHideIsOnTheOffer(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		text   string
+		hidden bool
+	}{
+		"plain":           {"**On track**, see _the plan_:\n\n1. `a`\n2. b", false},
+		"a comment":       {"On track.\n\n<!-- salary 10 -->", true},
+		"a reference":     {"On track.\n\n[r]: https://example.org/salary", true},
+		"a title":         {"On [track](https://example.org \"salary\").", true},
+		"a fence's words": {"```go salary\nx\n```", true},
+		"another fence":   {"~~~ salary\nx\n~~~", true},
+		"a table's cell":  {"| a |\n|---|\n| b | salary |", true},
+		"an entity":       {"On track.&#8203;&zwnj;", true},
+		"a list's number": {"1. Alice\n12000. Bob", true},
+		"in a quote":      {"> 1. Alice\n> 12000) Bob", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, _ := shareable(t)
+			f.answer = chat.Answer{Text: tc.text}
+			f.late = f.answer
+			f.goOn("Ev0002", "and?")
+			card := f.offered()
+			f.pressOn(slackbot.ShareChannelAction)
+			at := f.inC()
+			if len(at) != 1 {
+				t.Fatalf("posted %+v", f.posts)
+			}
+			if strings.Contains(card, f.shown[at[0]].Markdown) != tc.hidden || strings.Contains(card, "This is all of the text that goes") != tc.hidden {
+				t.Errorf("offered %q", card)
+			}
+		})
+	}
 }
 
 // offered is what the last offer to share an answer says.
