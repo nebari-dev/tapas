@@ -457,7 +457,7 @@ func (h *Handler) publish(ctx, pctx context.Context, m Message, ts string, row s
 	}
 	var posted string
 	err = bounded(func(ctx context.Context) (err error) {
-		posted, err = h.api.post(ctx, keys.token, out.Channel, out.Thread, sharedMessage(out))
+		posted, _, err = h.api.post(ctx, keys.token, out.Channel, out.Thread, sharedMessage(out))
 		return err
 	})
 	if err != nil {

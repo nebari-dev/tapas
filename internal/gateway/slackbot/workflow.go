@@ -130,7 +130,7 @@ func (h *Handler) sendCard(ctx context.Context, keys secrets, conn store.Connect
 	if !channelPattern.MatchString(channel) {
 		return errors.New("slackbot: no direct message channel")
 	}
-	ts, err := h.api.post(ctx, keys.token, channel, "", h.workflowCard(view, channel, keys.signing))
+	ts, _, err := h.api.post(ctx, keys.token, channel, "", h.workflowCard(view, channel, keys.signing))
 	if err != nil {
 		return err
 	}

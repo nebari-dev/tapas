@@ -409,11 +409,12 @@ func readForm(state map[string]map[string]filled) (answer, shown, missing string
 	return strings.Join(answers, "\n"), strings.Join(shows, "\n"), missing
 }
 
-// ask posts q in m's thread, or, without buttons, its words.
-func (h *Handler) ask(ctx context.Context, m Message, q *chat.Asked) {
+// ask posts q in m's thread, or, without buttons, its words; false when it
+// was not posted with them.
+func (h *Handler) ask(ctx context.Context, m Message, q *chat.Asked) bool {
 	keys, err := h.keys.load()
 	if err != nil {
-		return
+		return false
 	}
 	var you *time.Location
 	if slices.ContainsFunc(q.Fields, func(f chat.AskedField) bool {
@@ -421,7 +422,8 @@ func (h *Handler) ask(ctx context.Context, m Message, q *chat.Asked) {
 	}) {
 		you = h.api.zone(ctx, keys.token, m.user)
 	}
-	h.post(ctx, m, questionCard(q, you, m.Channel, keys.signing))
+	_, whole := h.show(ctx, m, questionCard(q, you, m.Channel, keys.signing))
+	return whole
 }
 
 // answered takes a press of a question's button, on the message ts in m's

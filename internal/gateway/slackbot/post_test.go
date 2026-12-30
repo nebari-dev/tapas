@@ -669,15 +669,48 @@ func TestAShareSlackDidNotConfirmIsNotRepeated(t *testing.T) {
 	}
 }
 
-// An answer whose words could not be posted to the person is not offered,
-// though the question with it was.
+// An answer of which the person was not shown all is not offered: its words
+// or its question could not be posted, or only as plain text.
 func TestAnAnswerThatWasNotShownIsNotOffered(t *testing.T) {
 	t.Parallel()
+	which := &chat.Asked{Question: "Which?", Fields: []chat.AskedField{{Name: "s", Label: "Time", Kind: chat.OneOf, Options: []chat.AskedOption{{Label: "a"}, {Label: "b"}}}}}
+	refuse := func(text string) func(*fixture) { return func(f *fixture) { f.refusePosts = text } }
+	// The note is posted first.
+	plain := func(posted int) func(*fixture) {
+		return func(f *fixture) { f.refuseBlocks = len(f.posts) + 1 + posted }
+	}
+	for name, tc := range map[string]struct {
+		answer chat.Answer
+		fail   func(*fixture)
+		posted string
+	}{
+		"the words":          {chat.Answer{Text: "Unseen.", Question: which}, refuse("Unseen"), "Which?\n• a\n• b"},
+		"the question":       {chat.Answer{Text: "Pick one.", Question: which}, refuse("Which?"), "Pick one."},
+		"only a question":    {chat.Answer{Question: which}, refuse("Which?"), ""},
+		"plain words":        {chat.Answer{Text: "Plain."}, plain(0), "Plain."},
+		"plain words, asked": {chat.Answer{Text: "Plain.", Question: which}, plain(0), "Plain."},
+		"a plain question":   {chat.Answer{Text: "Pick one.", Question: which}, plain(1), "Which?\n• a\n• b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, _ := shareable(t)
+			f.answer, f.late = tc.answer, tc.answer
+			tc.fail(f)
+			f.goOn("Ev0002", "and?")
+			if len(f.shares()) != 1 || tc.posted != "" && f.count(tc.posted) != 1 {
+				t.Errorf("offered %q in %+v", f.shares(), f.posts)
+			}
+		})
+	}
+}
+
+// An answer is offered also when the note before it could not be posted.
+func TestAnAnswerWithoutANoteIsOffered(t *testing.T) {
+	t.Parallel()
 	f, _ := shareable(t)
-	f.answer = chat.Answer{Text: "Unseen words.", Question: &chat.Asked{Question: "Which?", Fields: []chat.AskedField{{Name: "s", Label: "Time", Kind: chat.OneOf, Options: []chat.AskedOption{{Label: "a"}, {Label: "b"}}}}}}
-	f.late, f.refusePosts = f.answer, "Unseen"
+	f.next = map[string][]string{"/chat.postMessage": {`{"ok":false,"error":"fatal_error"}`}}
 	f.goOn("Ev0002", "and?")
-	if f.count("Which?\n• a\n• b") != 1 || len(f.shares()) != 1 {
+	if len(f.shares()) != 2 {
 		t.Errorf("offered %q in %+v", f.shares(), f.posts)
 	}
 }

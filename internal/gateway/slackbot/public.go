@@ -316,14 +316,10 @@ func quiet(s string) string {
 	return strings.NewReplacer("<!", "< !", "<@", "< @", "@channel", "@\u2060channel", "@here", "@\u2060here", "@everyone", "@\u2060everyone").Replace(s)
 }
 
-// offer asks, under the private answer to m, whether to share it in the
-// channel, when m's thread began with a mention there. sums are the SHA-256
+// offer asks, under the private answer to m, which they were shown all of,
+// whether to share it in the channel, when m's thread began with a mention there. sums are the SHA-256
 // of the files the person was sent with it, by path: those go with it.
 func (h *Handler) offer(ctx context.Context, m Message, answer chat.Answer, sums map[string]string) {
-	// They were not shown the answer (turn).
-	if m.at.Note == "" {
-		return
-	}
 	ctx, cancel := context.WithTimeout(ctx, replyTimeout)
 	defer cancel()
 	keys, err := h.keys.load()
