@@ -74,6 +74,9 @@ type Watch struct {
 	Plan func(id string)
 	// Step hears of what the agent does, as it starts it.
 	Step func(Step)
+	// Uses hears of each call of a connector's tool, by the connector's slug
+	// and the tool's name as the agent gave them: not to be shown as they are.
+	Uses func(connector, tool string)
 }
 
 // Step is what is known of the agent's work now: what it said it is doing
@@ -157,6 +160,9 @@ const (
 // planID is a plan id a reply may name: the chat app is not trusted to
 // send one that is safe in a link.
 var planID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// connectorTool is a connector's tool as pi names it (chat-connectors.mjs).
+var connectorTool = regexp.MustCompile(`^mcp__` + chatbridge.TapasServer + `__([a-z][a-z0-9]{1,30})__(.+)$`)
 
 // collect reads a reply's stream from r to its end.
 func collect(r io.Reader, w Watch) (Answer, error) {
@@ -247,6 +253,9 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 					before, texts = texts, nil
 				}
 				running[c.ToolCallID] = true
+			}
+			if p := connectorTool.FindStringSubmatch(c.ToolName); p != nil && c.Type == "tool-input-available" && w.Uses != nil {
+				w.Uses(p[1], p[2])
 			}
 			step(Step{Doing: c.Title})
 		case "tool-output-available", "tool-output-error":

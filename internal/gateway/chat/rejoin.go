@@ -26,9 +26,10 @@ var ErrNotAsked = errors.New("chat: the conversation does not have the question"
 var ErrAway = errors.New("chat: the chat app is away")
 
 // rejoinFor is how long Rejoin waits for a chat app that does not answer,
-// asking it every rejoinEvery.
+// asking it every rejoinEvery. A new version with new tools installs them
+// before the app is back, which took 3 minutes in the runs measured.
 const (
-	rejoinFor   = 2 * time.Minute
+	rejoinFor   = 10 * time.Minute
 	rejoinEvery = time.Second
 )
 

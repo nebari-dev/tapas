@@ -24,6 +24,9 @@ type progress struct {
 	Public bool `json:"public,omitempty"`
 	// Why says why a mention is answered in private (reasons in public.go).
 	Why string `json:"why,omitempty"`
+	// Notice is the post that says so in its channel, until that names the
+	// connector used (uses).
+	Notice string `json:"notice,omitempty"`
 	// Started is when the work on the answer began.
 	Started time.Time `json:"started,omitzero"`
 	// Note is the note posted for the message.

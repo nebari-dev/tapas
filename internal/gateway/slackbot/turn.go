@@ -107,6 +107,7 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 			doing.set(s)
 			give.waiting.Store(s.Waiting)
 		},
+		Uses: func(connector, tool string) { h.uses(ctx, m, connector, tool) },
 	})
 	gave := give.end()
 	stop()
