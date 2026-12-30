@@ -175,10 +175,12 @@ jobs:
           tags: ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
 
       # Signed while the chart is packaged and pushed; waited for below.
+      # cosign reads the image from Quay just after the push, which can
+      # answer "not found" for some seconds: tried again with short waits.
       - name: Start signing the image
         env:
           DIGEST: ${{ steps.image.outputs.digest }}
-        run: scripts/build/background.sh start sign-image cosign sign --yes "$IMAGE@$DIGEST"
+        run: scripts/build/background.sh start sign-image scripts/build/retry.sh "sign the image" cosign sign --yes "$IMAGE@$DIGEST"
 
       - name: Set the chart's version and image
         env:
@@ -197,7 +199,7 @@ jobs:
           helm package deploy/helm/javo --destination "$RUNNER_TEMP/chart"
           printf '%s' "$QUAY_TOKEN" | helm registry login quay.io --username "$QUAY_USERNAME" --password-stdin
           digest=$(scripts/release/push-chart.sh "$RUNNER_TEMP/chart/javo-$VERSION.tgz" "$CHARTS")
-          cosign sign --yes "${CHARTS#oci://}/javo@$digest"
+          scripts/build/retry.sh "sign the chart" cosign sign --yes "${CHARTS#oci://}/javo@$digest"
 
       - name: Wait for the image's signature
         run: scripts/build/background.sh wait sign-image

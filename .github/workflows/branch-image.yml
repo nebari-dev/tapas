@@ -322,6 +322,7 @@ jobs:
       contents: read
       packages: read
     steps:
+      - *source
       - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
           registry: ghcr.io
@@ -337,8 +338,11 @@ jobs:
           DIGEST: ${{ needs.image.outputs.digest }}
           COMMIT_TAG: ${{ needs.image.outputs.commit }}
           BRANCH_TAG: ${{ needs.image.outputs.branch }}
+        # Read from ghcr.io right after the push, which can answer "not
+        # found" for a layer for some seconds: tried again with short waits.
         run: |
-          docker buildx imagetools create \
+          scripts/build/retry.sh "copy the image to Quay" \
+            docker buildx imagetools create \
             --tag "$QUAY_IMAGE:$COMMIT_TAG" --tag "$QUAY_IMAGE:$BRANCH_TAG" \
             "$IMAGE@$DIGEST"
           {
