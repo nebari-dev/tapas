@@ -14,6 +14,9 @@ spec:
   category: web
   kind: go
   maxSharing: Public
+  # Its owner may let an app call the model as them (ai.agent.apps on, the
+  # app not public, Read and write API access); new apps get no API access.
+  modelAccess: true
   fromRepo: Optional
   # Runs the platform's pixi image (environments.pixiImage) in the pixi
   # environment pod/files/envs/backend-go (conda-forge, every package pinned by

@@ -246,3 +246,40 @@ func TestSyncRunsSafelyInParallel(t *testing.T) {
 		}
 	}
 }
+
+// A shipped template lets its apps call the model (once the platform and the
+// app's owner turn that on) exactly when it is a web app that runs a program
+// of its own: a site the platform builds and serves as files has no server
+// code to make the call. Allowing it never raises the API access a new app
+// gets, and the template must let an app have the Read and write access that
+// turning it on needs.
+func TestTheChartsWebAppTemplatesAllowModelAccess(t *testing.T) {
+	s := storetest.New(t)
+	if err := templates.Sync(ctx, s, os.DirFS("../../deploy/helm/javo/files/templates")); err != nil {
+		t.Fatal(err)
+	}
+	l, err := s.Templates().List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowing := 0
+	for _, tpl := range l {
+		want := tpl.Spec.Category == "web" && tpl.Spec.Build == nil && !tpl.Spec.JobOnly
+		if tpl.Spec.ModelAccess != want {
+			t.Errorf("%s: modelAccess %v, want %v", tpl.Name, tpl.Spec.ModelAccess, want)
+		}
+		if !tpl.Spec.ModelAccess {
+			continue
+		}
+		allowing++
+		if got := model.DefaultAPIAccess(&tpl); got != model.APIAccessNone {
+			t.Errorf("%s: a new app gets %s API access by default, want None", tpl.Name, got)
+		}
+		if got := model.MaxAPIAccess(&tpl); got != model.APIAccessReadWrite {
+			t.Errorf("%s: apps may have at most %s API access, model access needs ReadWrite", tpl.Name, got)
+		}
+	}
+	if allowing == 0 {
+		t.Fatal("no shipped template allows model access")
+	}
+}
