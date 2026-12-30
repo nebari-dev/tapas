@@ -376,20 +376,23 @@ func (j *Job) ApplyDefaults() {
 func ptr[T any](v T) *T { return &v }
 
 // Validate checks the rules every saved job satisfies.
-func (j *Job) Validate() error {
+func (j *Job) Validate() error { return j.validate(nil) }
+
+func (j *Job) validate(had *JobSchedule) error {
 	var v validator
 	v.name(j.Name)
 	v.owner("spec.owner", j.Owner)
 	v.size(j.Size, j.Resources)
-	return v.merge(j.Spec.Validate())
+	return v.merge(j.Spec.validate(had))
 }
 
 // ValidateUpdate is Validate plus the rules for changing old into j: the
-// owner never changes.
+// owner never changes, and a schedule that new jobs are refused is kept as
+// long as it stays as it is.
 func (j *Job) ValidateUpdate(old *Job) error {
 	var v validator
 	v.immutable("spec.owner", "owner is immutable", j.Owner, old.Owner)
-	return v.merge(j.Validate())
+	return v.merge(j.validate(old.Spec.Schedule))
 }
 
 // RunsCommand says whether the job runs typed text (engine command or bash)
@@ -398,7 +401,9 @@ func (s *JobSpec) RunsCommand() bool { return s.Engine == "command" || s.Engine 
 
 // Validate checks the job's spec. The schedule is read with the parser
 // Kubernetes uses for CronJobs.
-func (s *JobSpec) Validate() error {
+func (s *JobSpec) Validate() error { return s.validate(nil) }
+
+func (s *JobSpec) validate(had *JobSchedule) error {
 	var v validator
 	if s.Template == "" {
 		v.add("spec.template", "template is required")
@@ -434,7 +439,7 @@ func (s *JobSpec) Validate() error {
 		v.add("spec.run.retries", "retries must be between 0 and 5")
 	}
 	if sc := s.Schedule; sc != nil {
-		sc.validate(&v, "spec.schedule")
+		sc.validate(&v, "spec.schedule", had)
 	}
 	// Callers run ApplyDefaults before Validate, as CRD defaulting did, so an
 	// unset keepRuns is 20 here and 0 means a write skipped the defaults.
@@ -451,7 +456,8 @@ func (s *JobSpec) Validate() error {
 	return v.err()
 }
 
-func (sc *JobSchedule) validate(v *validator, field string) {
+// validate checks sc; had is the schedule it replaces, nil for none.
+func (sc *JobSchedule) validate(v *validator, field string, had *JobSchedule) {
 	v.oneOf(field+".concurrency", sc.Concurrency, true, "Allow", "Forbid", "Replace")
 	if sc.Cron == "" {
 		v.add(field+".cron", "cron is required")
@@ -462,7 +468,9 @@ func (sc *JobSchedule) validate(v *validator, field string) {
 	if sc.Cron == "" || sc.TimeZone == "" {
 		return
 	}
+	kept := had != nil && had.Cron == sc.Cron && had.TimeZone == sc.TimeZone
 	switch err := schedule.Validate(sc.Cron, sc.TimeZone); {
+	case kept && errors.Is(err, schedule.ErrCronRefused):
 	case errors.Is(err, schedule.ErrCronInvalid):
 		v.add(field+".cron", err.Error())
 	case errors.Is(err, schedule.ErrTimeZoneInvalid):

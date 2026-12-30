@@ -546,6 +546,8 @@ func TestSchedulePreviewMatchesTheCronJobControllerAndWarnsAboutDST(t *testing.T
 	for _, tc := range []struct{ body, loc string }{
 		{`{"cron":"0 25 * * *","timeZone":"UTC"}`, "body.cron"},
 		{`{"cron":"0 6 * * *","timeZone":"Mars/Base"}`, "body.timeZone"},
+		{`{"cron":"0 9 * * ,","timeZone":"Europe/London"}`, "body.cron"},
+		{`{"cron":"0 9 31 2 *","timeZone":"Europe/London"}`, "body.cron"},
 	} {
 		w := f.Do("POST", "/api/schedule/preview", tc.body, f.Session(apitest.AliceID))
 		if _, ok := apitest.Decode[apitest.Problem](t, w).FieldMessage(tc.loc); w.Code != http.StatusUnprocessableEntity || !ok {

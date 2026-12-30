@@ -252,7 +252,8 @@ func piAgent() connectors.Caller {
 func jobProposalOf(rules string, calls ...string) actions.Proposal {
 	list, _ := json.Marshal(calls)
 	return actions.Proposal{Action: actions.JobConnectors, Target: "nightly", Params: map[string]string{
-		"job": fmt.Sprintf(`{"job": {"displayName": "Nightly", "command": "python sync.py"}, "calls": %s, "rules": %s}`, list, rules),
+		"job":   fmt.Sprintf(`{"job": {"displayName": "Nightly", "command": "python sync.py"}, "calls": %s, "rules": %s}`, list, rules),
+		"words": "Syncs the branches every night.",
 	}}
 }
 
@@ -401,6 +402,16 @@ func TestPlanningAJobRefusesWhatWouldFailWhenItRuns(t *testing.T) {
 			kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanBodyInvalid)},
 		{name: "no param", p: actions.Proposal{Action: actions.JobConnectors, Target: "nightly"},
 			kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanBodyInvalid)},
+		{name: "no words for the person who approves it", p: func() actions.Proposal {
+			p := jobProposalOf(`[]`, "github__get_file_contents")
+			p.Params["words"] = " \n"
+			return p
+		}(), kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanWords, 500)},
+		{name: "too many words", p: func() actions.Proposal {
+			p := jobProposalOf(`[]`, "github__get_file_contents")
+			p.Params["words"] = strings.Repeat("a", 501)
+			return p
+		}(), kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanWords, 500)},
 		{name: "a job form that is not an object", p: actions.Proposal{Action: actions.JobConnectors, Target: "nightly", Params: map[string]string{
 			"job": `{"job": "python sync.py", "calls": ["github__get_file_contents"], "rules": []}`}},
 			kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanBodyInvalid)},
@@ -756,6 +767,7 @@ func TestPlanningAJobShowsTheJobItsCallsRulesAndExamples(t *testing.T) {
 					`{"tool":"github__get_file_contents","connectorId":"conn-gh","connectorUrl":"https://gh.example/mcp","mode":"read"}]`,
 				"agent":        `{"name":"pi","app":"pi-agent-1","token":"t-pi"}`,
 				"agentTrusted": "false",
+				"words":        "Syncs the branches every night.",
 			}
 			if !reflect.DeepEqual(pl.Params, wantParams) {
 				t.Errorf("params %v\nwant   %v", pl.Params, wantParams)
@@ -769,8 +781,8 @@ func TestPlanningAJobShowsTheJobItsCallsRulesAndExamples(t *testing.T) {
 				t.Errorf("job %+v", job)
 			}
 			wantCalls := []actions.JobPlanCall{
-				{Connector: "github", ConnectorName: "GitHub", Tool: "github__create_branch", Mode: "write"},
-				{Connector: "github", ConnectorName: "GitHub", Tool: "github__get_file_contents", Mode: "read"},
+				{Connector: "github", ConnectorName: "GitHub", Address: ghConn.URL, Tool: "github__create_branch", Mode: "write"},
+				{Connector: "github", ConnectorName: "GitHub", Address: ghConn.URL, Tool: "github__get_file_contents", Mode: "read"},
 			}
 			if !reflect.DeepEqual(job.Calls, wantCalls) {
 				t.Errorf("calls %+v", job.Calls)
@@ -908,7 +920,7 @@ func TestTheJobActionIsHiddenAndAuditedAsTheJob(t *testing.T) {
 	t.Parallel()
 	a := jobAction(planBroker(t, &orgRules{}, nil), piAgent(), &jobWriter{}, true)
 	info := a.Info()
-	if info.ID != "job-connectors" || !info.Hidden || len(info.Params) != 1 || info.Params[0].Name != "job" {
+	if info.ID != "job-connectors" || !info.Hidden || len(info.Params) != 2 || info.Params[0].Name != "job" || info.Params[1].Name != "words" {
 		t.Errorf("info %+v", info)
 	}
 	if got := actions.NewCatalog(a).Describe(); len(got) != 0 {

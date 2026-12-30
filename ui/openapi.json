@@ -5777,6 +5777,9 @@
           "creates": {
             "type": "boolean"
           },
+          "displayName": {
+            "type": "string"
+          },
           "examples": {
             "items": {
               "$ref": "#/components/schemas/JobPlanExample"
@@ -5785,6 +5788,10 @@
               "array",
               "null"
             ]
+          },
+          "had": {
+            "$ref": "#/components/schemas/JobPlanHad",
+            "description": "What the job may call before this change; absent when it may call nothing"
           },
           "rules": {
             "items": {
@@ -5810,8 +5817,28 @@
               "null"
             ]
           },
+          "settings": {
+            "description": "All the job is set to, a line each; from is empty where the plan changes nothing",
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "template": {
             "type": "string"
+          },
+          "unshown": {
+            "description": "What the job has that settings does not show",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -5828,6 +5855,10 @@
       "JobPlanCall": {
         "additionalProperties": false,
         "properties": {
+          "address": {
+            "description": "Where the connector is",
+            "type": "string"
+          },
           "connector": {
             "type": "string"
           },
@@ -5839,6 +5870,10 @@
           },
           "tool": {
             "type": "string"
+          },
+          "unchecked": {
+            "description": "No rule checks what the job sends",
+            "type": "boolean"
           }
         },
         "required": [
@@ -5873,6 +5908,34 @@
           "arguments",
           "calls",
           "expect"
+        ],
+        "type": "object"
+      },
+      "JobPlanHad": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/JobPlanCall"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/JobPlanRule"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "calls",
+          "rules"
         ],
         "type": "object"
       },

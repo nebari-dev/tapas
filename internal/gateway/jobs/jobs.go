@@ -719,8 +719,8 @@ func (s *API) PlanJob(ctx context.Context, target string, body json.RawMessage) 
 // the person approving, then a new job made with c (CreateWith), or the
 // change written with c (Jobs.Grant), only while the job is still the one
 // pin names: the same job (none, for a new one) at the same version, with
-// the same digest and secrets and its runs getting an API token or not as
-// planned. Otherwise 409 MsgJobChanged and nothing is written (Q50).
+// the same digest, secrets and size and its runs getting an API token or not
+// as planned. Otherwise 409 MsgJobChanged and nothing is written (Q50).
 func (s *API) ApplyJob(ctx context.Context, target string, body json.RawMessage, pin connectors.JobPin, c model.JobConnectors) error {
 	return s.applyJob(ctx, target, body, pin, c, nil)
 }
@@ -802,7 +802,7 @@ func (s *API) draftJob(ctx context.Context, target string, body json.RawMessage)
 			return nil, s.saveError(err, &d.form)
 		}
 	}
-	secrets, err := s.boundSecrets(ctx, d)
+	bound, err := s.boundSecrets(ctx, d)
 	if err != nil {
 		return nil, err
 	}
@@ -812,11 +812,15 @@ func (s *API) draftJob(ctx context.Context, target string, body json.RawMessage)
 	}
 	d.planned = connectors.JobPlanned{
 		Creates: d.create != nil, Name: next.Name, Template: tpl.Name, Schedule: scheduleText(next.Spec.Schedule),
-		Command: commandText(&next.Spec, &d.form), Secrets: secrets, RunsDigest: next.RunsDigest(),
-		APIToken: model.DefaultAPIAccess(tpl) != model.APIAccessNone, OwnerEmail: email,
+		Command: commandText(&next.Spec, &d.form), Secrets: secretNames(bound), RunsDigest: next.RunsDigest(), Size: sizeText(&next),
+		Namespace: next.Namespace,
+		APIToken:  model.DefaultAPIAccess(tpl) != model.APIAccessNone, OwnerEmail: email,
 	}
 	if d.current != nil {
 		d.planned.Version, d.planned.ID = d.current.Version, d.current.ID
+	}
+	if err := s.show(ctx, d, &next, tpl, bound); err != nil {
+		return nil, err
 	}
 	return d, nil
 }
@@ -834,25 +838,28 @@ func (s *API) ownerEmail(ctx context.Context, owner string) (string, error) {
 	return p.Email, nil
 }
 
-// boundSecrets is the names of the secrets d's job binds: the new job's
-// bindings, or the ones the job has (a change keeps them).
-func (s *API) boundSecrets(ctx context.Context, d *jobDraft) ([]string, error) {
-	bound := []model.SecretBinding(nil)
+// boundSecrets is the secrets d's job binds: the new job's bindings, or the
+// ones the job has (a change keeps them).
+func (s *API) boundSecrets(ctx context.Context, d *jobDraft) ([]model.SecretBinding, error) {
 	if d.create != nil {
-		bound = d.create.bindings
-	} else {
-		var err error
-		if bound, err = s.DB.Secrets().JobBindings(ctx, d.current.ID); err != nil {
-			return nil, problem.Internal("list job secrets", err)
-		}
+		return d.create.bindings, nil
 	}
+	bound, err := s.DB.Secrets().JobBindings(ctx, d.current.ID)
+	if err != nil {
+		return nil, problem.Internal("list job secrets", err)
+	}
+	return bound, nil
+}
+
+// secretNames is the names of the secrets bound, each once.
+func secretNames(bound []model.SecretBinding) []string {
 	var names []string
 	for _, b := range bound {
 		if !slices.Contains(names, b.Secret) {
 			names = append(names, b.Secret)
 		}
 	}
-	return names, nil
+	return names
 }
 
 // scheduleText is a schedule as the approval page shows it: its cron
@@ -1294,6 +1301,9 @@ func (s *API) preview(_ context.Context, in *previewInput) (*previewOutput, erro
 		return nil, problem.FieldError("timeZone", reasons.MsgTimeZoneRequired)
 	}
 	p, err := schedule.Next(b.Cron, b.TimeZone, time.Now(), previewRuns)
+	if err == nil {
+		err = schedule.Validate(b.Cron, b.TimeZone)
+	}
 	switch {
 	case errors.Is(err, schedule.ErrTimeZoneInvalid):
 		return nil, problem.FieldError("timeZone", reasons.MsgTimeZoneInvalid, b.TimeZone)

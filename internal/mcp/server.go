@@ -23,10 +23,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -99,6 +101,24 @@ const (
 // gateway's memory.
 const maxResult = 1 << 20
 
+// recovering answers a request whose handler panics with an error, as
+// net/http does for a route: a handler runs in a goroutine of the MCP
+// server's own, where a panic would end the whole gateway.
+func recovering(next sdk.MethodHandler) sdk.MethodHandler {
+	return func(ctx context.Context, method string, req sdk.Request) (res sdk.Result, err error) {
+		defer func() {
+			if p := recover(); p != nil {
+				slog.Error("panic in an MCP request", "method", method, "panic", p, "stack", string(debug.Stack()))
+				res, err = nil, errors.New(reasons.Msg(reasons.MsgServerError))
+				if method == "tools/call" {
+					res, err = errorResult(reasons.Msg(reasons.MsgServerError)), nil
+				}
+			}
+		}()
+		return next(ctx, method, req)
+	}
+}
+
 // NewHandler returns the /mcp handler, behind bearer-token auth and
 // cross-origin protection. A cookie alone is never enough.
 func NewHandler(cfg Config) http.Handler {
@@ -122,7 +142,7 @@ func NewHandler(cfg Config) http.Handler {
 	}
 	// It keeps the run tools to a run's token, and with a broker adds the
 	// connectors' tools.
-	server.AddReceivingMiddleware(brokerMiddleware(cfg))
+	server.AddReceivingMiddleware(recovering, brokerMiddleware(cfg))
 	opts := &sdk.StreamableHTTPOptions{SessionTimeout: SessionIdle}
 	big := cfg.MaxProposalBytes > sdk.DefaultMaxRequestBodyBytes
 	if big {
@@ -448,7 +468,7 @@ func proposeTool(cfg Config, a actions.Info) tool {
 const ProposePlanTool = "propose_plan"
 
 // proposePlanTool is ProposePlanTool. It offers the actions of cfg.Actions,
-// actions.JobConnectors (its one parameter is a JSON object the agents'
+// actions.JobConnectors (its parameters are what the agents'
 // guide teaches), actions.ImportWorkflow, actions.CreateApp and actions.PublishDraft, which have
 // no propose tool of their own. A connector's call is left to the
 // connector's own tool. A nil tool when there is no action.
@@ -465,6 +485,8 @@ func proposePlanTool(cfg Config) tool {
 		Name: ProposePlanTool,
 		Description: "Propose a change to the person's apps or jobs, as POST /api/plans takes it: action, target and params. " +
 			proposes + " " +
+			"job-connectors makes or changes a job that calls connectors: params job (as the platform's guide for agents says) and words, " +
+			"what the job does in one to three sentences for someone who does not code. " +
 			"create-app makes a new app: target is its name, params template (a name from GET /api/templates) and, as POST /api/workspaces takes them, " +
 			"file, size and command. For an app whose files are not in the person's home yet, such as a page you wrote, send the files in the plan: " +
 			"params files is a JSON object, as a string, of each path in the app's folder to its text (filesBase64 the same for binary files, in base64), " +

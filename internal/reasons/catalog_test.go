@@ -211,6 +211,7 @@ func TestJobPlanMessagesTakeTheirArguments(t *testing.T) {
 		{MsgJobPlanTokenRefused, nil},
 		{MsgJobPlanOwnerOnly, nil},
 		{MsgJobPlanBodyInvalid, nil},
+		{MsgJobPlanWords, []any{500}},
 		{MsgJobPlanNoCalls, nil},
 		{MsgJobPlanTooManyCalls, []any{16}},
 		{MsgJobPlanTooManyRules, []any{16}},

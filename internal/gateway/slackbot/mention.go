@@ -153,11 +153,11 @@ func (h *Handler) tellUsed(ctx context.Context, m Message) {
 		list = strings.Join(used[:last], ", ") + " and " + list
 	}
 	// The answer does not wait for it, nor does it end with the answer.
-	h.wg.Go(func() {
+	h.wg.Go("say what an answer uses", func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyTimeout)
 		defer cancel()
 		h.update(ctx, m.open(), m.at.Notice, message{text: h.inDirect(ctx, m, "needs "+escape(quiet(list))+" access")})
-	})
+	}, nil)
 }
 
 // withThread is m's text with the channel thread it was asked in, when

@@ -46,11 +46,11 @@ type Plans interface {
 }
 
 // cardActions are the changes a card can show whole, by what they change
-// field by field. The others (a new app's files, a job's rules) are
-// approved where all of it is shown.
+// field by field; a job, by its settings and calls (job.go). The others (a
+// new app's files) are approved where all of it is shown.
 var cardActions = []string{
 	actions.Start, actions.Stop, actions.Restart, actions.Resize, actions.Delete,
-	actions.AttachSecret, actions.DetachSecret, actions.ConnectorCall,
+	actions.AttachSecret, actions.DetachSecret, actions.ConnectorCall, actions.JobConnectors,
 }
 
 // maxSection is the most text Slack takes in a section block, in characters.
@@ -69,6 +69,9 @@ func said(pl actions.Planned) string {
 func titleOf(pl actions.Planned) string {
 	title := said(pl)
 	if title == "" {
+		title = jobTitle(pl)
+	}
+	if title == "" {
 		title = pl.Summary
 	}
 	title, _ = cut(title, maxSection/2)
@@ -76,21 +79,20 @@ func titleOf(pl actions.Planned) string {
 }
 
 // changesText is what a card shows of pl: a connector's call in its agent's
-// words, any other change field by field, a line each, a value's own lines
-// indented so that none can pass for another field. whole is false when a
+// words, any other change field by field (changeText). whole is false when a
 // card cannot show all of the change, which then is not approved in Slack:
 // so too a call its agent did not put in words.
 func changesText(pl actions.Planned) (text string, whole bool) {
+	if pl.Job != nil || pl.Action == actions.JobConnectors {
+		text, why := jobText(pl)
+		return text, why == ""
+	}
 	var lines []string
 	for _, c := range pl.Changes {
-		line := c.Field + ": " + c.To
-		if c.From != "" {
-			line = c.Field + ": " + c.From + " → " + c.To
-		}
-		lines = append(lines, strings.ReplaceAll(line, "\n", "\n    "))
+		lines = append(lines, changeText(c))
 	}
 	text = strings.Join(lines, "\n")
-	whole = slices.Contains(cardActions, pl.Action) && pl.Job == nil && !hides(text) && !hides(pl.Summary) && !hides(pl.TargetName)
+	whole = slices.Contains(cardActions, pl.Action) && !hides(text) && !hides(pl.Summary) && !hides(pl.TargetName)
 	if pl.Action == actions.ConnectorCall {
 		text = said(pl)
 		whole = whole && text != "" && !hides(text)
@@ -100,6 +102,17 @@ func changesText(pl actions.Planned) (text string, whole bool) {
 		whole = false
 	}
 	return text, whole
+}
+
+// changeText is c on a line, or what it was and what it becomes on a line
+// each under its field. A value's own further lines begin with a bar, so none
+// can pass for another field or for a line the card writes.
+func changeText(c actions.Change) string {
+	own := func(s string) string { return strings.ReplaceAll(s, "\n", "\n    | ") }
+	if c.From == "" {
+		return own(c.Field) + ": " + own(c.To)
+	}
+	return own(c.Field) + ":\n    Before: " + own(c.From) + "\n    After: " + own(c.To)
 }
 
 // lined is text as it is, in a block that keeps its lines: a section's
@@ -241,6 +254,8 @@ func effects(pl actions.Planned) string {
 		s = "The app is offline for a moment."
 	case actions.Delete:
 		s = "The app and its link are removed. Its home folder is kept."
+	case actions.JobConnectors:
+		s = jobEffects
 	}
 	if pl.Destructive {
 		s = strings.TrimSpace(s + " This cannot be undone.")
@@ -278,7 +293,7 @@ func footnote(element map[string]any) map[string]any {
 func (h *Handler) planCard(p plans.Plan, channel string, key []byte) message {
 	text, whole := changesText(p.Planned)
 	title := titleOf(p.Planned)
-	if n := p.Planned.TargetName; n != "" && !strings.Contains(title, n) {
+	if n := p.Planned.TargetName; n != "" && jobTitle(p.Planned) == "" && !strings.Contains(title, n) {
 		title += " (" + n + ")"
 	}
 	blocks := []any{map[string]any{"type": "section", "text": mrkdwn("*Approve this change?*")}}
@@ -287,6 +302,9 @@ func (h *Handler) planCard(p plans.Plan, channel string, key []byte) message {
 		blocks = append(blocks, section(title))
 	} else {
 		by = p.Planned.TargetName + " · " + by
+	}
+	if w := jobWords(p.Planned); w != "" {
+		blocks = append(blocks, richText("rich_text_quote", w))
 	}
 	if text != "" {
 		blocks = append(blocks, lined(text))
@@ -311,7 +329,9 @@ func (h *Handler) planCard(p plans.Plan, channel string, key []byte) message {
 	blocks = append(blocks, map[string]any{"type": "actions", "elements": buttons})
 	switch {
 	case !whole:
-		blocks = append(blocks, footnote(mrkdwn(link(h.approvalURL(p.ID), "Review it in "+h.c.Product+" to approve it"))))
+		blocks = append(blocks, footnote(mrkdwn(jobWhy(p.Planned)+link(h.approvalURL(p.ID), "Review it in "+h.c.Product+" to approve it"))))
+	case p.Planned.Job != nil:
+		blocks = append(blocks, footnote(mrkdwn(link(h.approvalURL(p.ID), "See each call and rule in full"))))
 	case said(p.Planned) != "":
 		// The words are the agent's own: what is sent is a press away.
 		blocks = append(blocks, footnote(mrkdwn(link(h.approvalURL(p.ID), "See exactly what is sent"))))
@@ -508,7 +528,8 @@ func (h *Handler) Interactions(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	h.wg.Go(func() {
+	activity := link(strings.TrimRight(h.c.PublicURL, "/")+"/activity", "See what waits on you")
+	h.wg.Go("act on a press", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), h.c.WorkTimeout)
 		defer cancel()
 		if question {
@@ -518,7 +539,7 @@ func (h *Handler) Interactions(w http.ResponseWriter, r *http.Request) {
 		// A card from before the signing secret changed has another stamp.
 		if !hmac.Equal([]byte(a.Value), []byte(stamp(keys.signing, a.ActionID, m.Channel, id))) {
 			slog.Warn("slack.button_refused", "channel", m.Channel, "reason", "stamp")
-			h.reply(ctx, m, "That button does not work any more. "+link(strings.TrimRight(h.c.PublicURL, "/")+"/activity", "See what waits on you"))
+			h.reply(ctx, m, "That button does not work any more. "+activity)
 			return
 		}
 		if toChannel {
@@ -534,6 +555,10 @@ func (h *Handler) Interactions(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.decide(ctx, m, in.User.ID, id, in.Message.TS, a.ActionID == ApproveAction)
+	}, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), replyTimeout)
+		defer cancel()
+		h.reply(ctx, m, "Something went wrong on our side, but it may have been done all the same. Check before you ask for it again. "+activity)
 	})
 }
 
