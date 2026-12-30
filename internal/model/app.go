@@ -310,6 +310,10 @@ type App struct {
 	// StoppedIdleAfter is the timeout the idle check stopped the app at; 0
 	// when it runs or a person stopped it. Starting the app clears it.
 	StoppedIdleAfter int32
+	// StartedOnOpenAt is when someone opening the app started it after the
+	// idle check stopped it (store.Apps.StartOnOpen); zero otherwise. Any
+	// other change to the app, and stopping it, clears it.
+	StartedOnOpenAt time.Time
 	// RestoreHold names the restore that brought the app back; while Held,
 	// the controller starts nothing for it (not even its home claim, which
 	// the volume restore may still bring back). Empty: never restored.
@@ -384,6 +388,8 @@ func (a *App) ApplyDefaults() {
 	// Only a stopped app can have been stopped for being idle.
 	if !a.Paused {
 		a.StoppedIdleAfter, a.StoppedByAdmin = 0, false
+	} else {
+		a.StartedOnOpenAt = time.Time{}
 	}
 	// Nobody is left to publish.
 	if len(a.Editors) == 0 {
