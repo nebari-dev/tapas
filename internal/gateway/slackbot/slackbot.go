@@ -51,7 +51,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -67,6 +66,10 @@ const Route = "/slack/events"
 // MaxAge is how old a request's timestamp may be, either way (Slack's
 // advice), so a captured request cannot be sent again later.
 const MaxAge = 5 * time.Minute
+
+// recordFor is how long the database may take to record an event: Slack
+// waits three seconds for its answer, and then counts the delivery as failed.
+const recordFor = 2500 * time.Millisecond
 
 // maxBody is the largest request read. Slack's events are a few KiB.
 const maxBody = 1 << 20
@@ -89,6 +92,9 @@ type Message struct {
 	// goesOn is set for a reply in a thread of the direct messages, which
 	// already links to its chat.
 	goesOn bool
+	// unnamed is set for a reply in a channel's thread that does not mention
+	// the app: it is taken when its sender did there before (reply.go).
+	unnamed bool
 	// from is where in a channel it was sent; Channel and ThreadTS are then
 	// the person's direct messages with the app (mention.go).
 	from mention
@@ -146,6 +152,9 @@ type Config struct {
 	// StatusEvery is how often the note of a running answer says what is
 	// happening; zero is 8 seconds.
 	StatusEvery time.Duration
+	// NoteAfter is how long the agent may think about a reply that did not
+	// mention the app before the note says it works; zero is 3 seconds.
+	NoteAfter time.Duration
 	// TranscriptWait is how long Slack's transcript of a file is waited
 	// for while Slack makes it; zero is a minute.
 	TranscriptWait time.Duration
@@ -156,11 +165,14 @@ type Config struct {
 
 // Handler serves Route.
 type Handler struct {
-	c    Config
-	api  *client
-	keys *secretFiles
-	wg   sync.WaitGroup
-	line line
+	c       Config
+	api     *client
+	keys    *secretFiles
+	wg      work
+	line    line
+	replies replies
+	// limited is when it was last logged that Slack holds events back.
+	limited seldom
 	// notes is how many notes are kept up to date now (follow).
 	notes atomic.Int64
 	// working ends, by stop, when the gateway stops: the work under way is
@@ -186,6 +198,9 @@ func New(c Config) *Handler {
 	if c.StatusEvery == 0 {
 		c.StatusEvery = statusEvery
 	}
+	if c.NoteAfter == 0 {
+		c.NoteAfter = noteAfter
+	}
 	if c.TranscriptWait == 0 {
 		c.TranscriptWait = transcriptWait
 	}
@@ -195,7 +210,8 @@ func New(c Config) *Handler {
 	working, stop := context.WithCancel(context.Background())
 	return &Handler{
 		working: working, stop: stop,
-		c: c, api: &client{base: c.SlackAPI, http: c.HTTP, wait: c.RetryWait},
+		replies: replies{slots: make(chan struct{}, maxLookups)},
+		c:       c, api: &client{base: c.SlackAPI, http: c.HTTP, wait: c.RetryWait},
 		keys: &secretFiles{signingFile: c.SigningSecretFile, tokenFile: c.BotTokenFile, now: c.Now},
 	}
 }
@@ -227,6 +243,8 @@ type event struct {
 	TS          string      `json:"ts"`
 	ThreadTS    string      `json:"thread_ts"`
 	Files       []slackFile `json:"files"`
+	// BotProfile is there when an app posted it, for a person too.
+	BotProfile json.RawMessage `json:"bot_profile,omitempty"`
 }
 
 // written are the subtypes of the messages a person writes: a plain one,
@@ -258,32 +276,65 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, env.Challenge)
 		return
 	}
+	if env.Type == "app_rate_limited" && h.limited.due(h.c.Now()) {
+		// Slack says so every minute while it holds events back.
+		slog.Warn("slack.rate_limited")
+	}
 	m, ok := h.message(env)
 	if !ok {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	// The event is kept until it is answered, so a gateway that stops
-	// before then leaves it to the next pass (Resume). Only what is read of
-	// it is kept: not Slack's verification token or its authorizations.
+	// Not waited for longer than Slack waits: SQLite's driver, for one, does
+	// not stop at the context's end. What is taken after that is still worked
+	// on here; Slack sends the event again, which is then not the first.
+	ctx, cancel := context.WithTimeout(r.Context(), recordFor)
+	defer cancel()
+	answer := make(chan int, 1)
+	h.wg.Go(func() {
+		holder, first, err := h.take(ctx, m, env)
+		switch {
+		case err != nil:
+			// Slack retries a 5xx: the event is taken then. One recorded all
+			// the same is not taken again, and Resume finds it.
+			answer <- http.StatusServiceUnavailable
+		case !first:
+			answer <- http.StatusOK
+		default:
+			m.event, m.holder = env.EventID, holder
+			h.start(m, env.Event.User, func() { answer <- http.StatusOK })
+		}
+	})
+	status := http.StatusServiceUnavailable
+	select {
+	case status = <-answer:
+	case <-ctx.Done():
+	}
+	if status != http.StatusOK {
+		problem.Write(w, status, reasons.Msg(reasons.MsgServerError))
+		return
+	}
+	w.WriteHeader(status)
+}
+
+// take records env, which carries m, for this gateway to work on, and
+// reports whether it is the first to: not when m is not for the app
+// (addressed). The event is kept until it is answered, so a gateway that
+// stops before then leaves it to the next pass (Resume). Only what is read of
+// it is kept: not Slack's verification token or its authorizations.
+func (h *Handler) take(ctx context.Context, m Message, env envelope) (holder string, first bool, err error) {
+	if ok, err := h.addressed(ctx, m, env.Event.User); err != nil || !ok {
+		return "", false, err
+	}
 	kept, err := json.Marshal(env)
 	if err != nil {
-		w.WriteHeader(http.StatusOK)
-		return
+		return "", false, err
 	}
-	holder, first, err := h.c.DB.SlackEvents().Take(r.Context(), env.EventID, kept, m.turnOf(env.Event.User), h.c.Now(), holdFor)
+	holder, first, err = h.c.DB.SlackEvents().Take(ctx, env.EventID, kept, m.turnOf(env.Event.User), h.c.Now(), holdFor)
 	if err != nil {
 		slog.Error("slack.event_record", "err", err)
-		// Slack retries a 5xx: the event is taken then.
-		problem.Write(w, http.StatusInternalServerError, reasons.Msg(reasons.MsgServerError))
-		return
 	}
-	if !first {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	m.event, m.holder = env.EventID, holder
-	h.start(m, env.Event.User, func() { w.WriteHeader(http.StatusOK) })
+	return holder, first, err
 }
 
 // How the events taken are kept: each is held for holdFor at a time while
@@ -558,11 +609,13 @@ func signed(key []byte, ts string, sig, body []byte) bool {
 
 // message is the message env carries, when it is one to take: a new one a
 // person (not a bot) of the app's workspace sent to the app in a direct
-// message, or one in a channel that mentions it.
+// message, one in a channel that mentions it, or one in a channel's thread
+// that mentions no one (unnamed).
 func (h *Handler) message(env envelope) (Message, bool) {
 	e := env.Event
 	direct := e.Type == "message" && e.ChannelType == "im" && channelPattern.MatchString(e.Channel)
-	inChannel := e.Type == "app_mention" && roomPattern.MatchString(e.Channel)
+	unnamed := e.Type == "message" && (e.ChannelType == "channel" || e.ChannelType == "group") && repliesUnnamed(e)
+	inChannel := (e.Type == "app_mention" || unnamed) && roomPattern.MatchString(e.Channel)
 	switch {
 	case env.Type != "event_callback", env.TeamID != h.c.TeamID, !eventIDPattern.MatchString(env.EventID):
 		return Message{}, false
@@ -580,7 +633,7 @@ func (h *Handler) message(env envelope) (Message, bool) {
 		if text == "" && e.ThreadTS != "" && len(e.Files) == 0 {
 			text = emptyMention
 		}
-		return Message{Text: text, from: mention{e.Channel, e.TS, e.ThreadTS}, files: e.Files}, true
+		return Message{Text: text, from: mention{e.Channel, e.TS, e.ThreadTS}, files: e.Files, unnamed: unnamed}, true
 	}
 	thread := e.TS
 	if e.ThreadTS != "" {
@@ -610,9 +663,14 @@ func (m Message) conversation() string {
 // thread is the thread m is answered in.
 func (m Message) thread() string { return m.Channel + "/" + m.ThreadTS }
 
-// turnOf is what m's turn goes by when the Slack user user sent it.
+// turnOf is what m's turn goes by when the Slack user user sent it. Slack
+// may deliver a message in a channel as two events, a mention and a message.
 func (m Message) turnOf(user string) store.SlackTurn {
-	return store.SlackTurn{Conversation: m.conversation(), Sender: user}
+	turn := store.SlackTurn{Conversation: m.conversation(), Sender: user}
+	if m.from.channel != "" {
+		turn.Message = m.conversation()
+	}
+	return turn
 }
 
 // handle finds who sent m, as the Slack user user, and runs what they
@@ -622,12 +680,18 @@ func (m Message) turnOf(user string) store.SlackTurn {
 // WorkTimeout bounds the work, not the wait. False when ctx ended before m
 // was dealt with: its event is then to be handed on.
 func (h *Handler) handle(ctx context.Context, m Message, user string, place *place, mayWait bool) bool {
-	if m.from.channel != "" && m.at.Thread == "" && (mayWait || h.begin(ctx, m, place)) {
-		if !h.await(ctx, m, place) {
+	if m.from.channel != "" && m.at.Thread == "" {
+		turn := mayWait || h.begin(ctx, m, place)
+		if turn && !h.await(ctx, m, place) {
 			return false
 		}
-		if done, ok := h.openly(ctx, m, user); done || !ok {
-			return ok
+		if h.toldBefore(ctx, m, user) {
+			return true
+		}
+		if turn {
+			if done, ok := h.openly(ctx, m, user); done || !ok {
+				return ok
+			}
 		}
 	}
 	// Only what was asked in the open went to the chat so far.

@@ -171,8 +171,8 @@ func written(msgs []chatbridge.Message, w Watch) (Answer, error) {
 					typ := "tool-" + p["state"].(string)
 					say(map[string]any{"type": typ, "toolCallId": p["toolCallId"], "toolMetadata": p["toolMetadata"]})
 				}
-				// A question ends the reply.
-				whole = ended && p["toolName"] == AskTool
+				// A question ends the reply, and so does leaving the message.
+				whole = ended && (p["toolName"] == AskTool || p["toolName"] == NotForMeTool)
 			case chatbridge.NotePart, chatbridge.NoAnswerPart:
 				whole = true
 			}

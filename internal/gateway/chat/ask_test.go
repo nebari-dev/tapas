@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/nebari-dev/javo/internal/chatbridge"
 )
 
 func sse(events ...string) string {
@@ -159,6 +161,29 @@ func TestCollectTellsAQuestionHandedOver(t *testing.T) {
 		`{"type":"tool-output-available","toolCallId":"c1","output":{}}`, `{"type":"finish"}`, "[DONE]")), Watch{})
 	if err != nil || !got.Private || got.Needs != "calendar" {
 		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
+// An agent that says a message is not for it says so by its tool alone, which
+// is no step to show; so when it is read later from the conversation.
+func TestCollectTellsAMessageNotForTheAgent(t *testing.T) {
+	var steps []Step
+	got, err := collect(strings.NewReader(sse(
+		`{"type":"reasoning-start","id":"r1"}`,
+		`{"type":"tool-input-start","toolCallId":"c1","toolName":"not_for_me"}`,
+		`{"type":"tool-input-available","toolCallId":"c1","toolName":"not_for_me","title":"Leaving it to Bob","input":{}}`,
+		`{"type":"tool-output-available","toolCallId":"c1","output":{}}`, `{"type":"finish"}`, "[DONE]")), Watch{Step: func(s Step) { steps = append(steps, s) }})
+	if err != nil || !got.NotForMe || !slices.Equal(steps, []Step{{}}) {
+		t.Errorf("got %+v, %v, steps %+v", got, err, steps)
+	}
+	got, err = written([]chatbridge.Message{{Role: "assistant", Parts: []chatbridge.Part{
+		{"type": "dynamic-tool", "toolCallId": "c1", "toolName": "not_for_me", "state": "output-available", "input": map[string]any{}},
+	}}}, Watch{})
+	if err != nil || !got.NotForMe {
+		t.Errorf("read later: %+v, %v", got, err)
+	}
+	if got, _ = collect(strings.NewReader(sse(`{"type":"text-delta","delta":"not_for_me"}`, `{"type":"finish"}`, "[DONE]")), Watch{}); got.NotForMe {
+		t.Error("its words count")
 	}
 }
 
