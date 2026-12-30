@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/nebari-dev/javo/internal/chatbridge"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/reasons"
+	"github.com/nebari-dev/javo/internal/storage/podstorage"
 )
 
 // Answer is a reply read to its end.
@@ -45,9 +47,6 @@ type Answer struct {
 	// Private is set when the agent of a public question (Question.Public)
 	// handed it over: it takes the person's own access to answer.
 	Private bool
-	// Needs is what of the person's it takes, one of the tool's words
-	// (chat-public.mjs, NEEDS), as the agent gave it: not to be shown as it is.
-	Needs string
 	// Here is set when the agent of a public question said it takes work,
 	// which the channel's own agent can do (Channel).
 	Here bool
@@ -109,9 +108,8 @@ type Watch struct {
 	Plan func(id string)
 	// Step hears of what the agent does, as it starts it.
 	Step func(Step)
-	// Uses hears of each call of a connector's tool, by the connector's slug
-	// and the tool's name as the agent gave them: not to be shown as they are.
-	Uses func(connector, tool string)
+	// Uses hears of each private thing that gave a call of the agent's something.
+	Uses func(Use)
 	// Stage hears of what the reply waits on now, as that changes; the same
 	// may come more than once.
 	Stage func(Stage)
@@ -153,6 +151,17 @@ const (
 	// StageResult is the model given what its tools found, with nothing back
 	// yet.
 	StageResult
+)
+
+// Use is something private of the person's: the connector with the slug
+// Connector, as the agent gave it and so not to be shown as it is, or, when
+// that is "", Own.
+type Use struct{ Connector, Own string }
+
+// What Use.Own is: files of the person's home, or their apps and jobs.
+const (
+	UsesFiles = "file"
+	UsesApps  = "app"
 )
 
 // Step is what is known of the agent's work now: what it said it is doing
@@ -241,7 +250,40 @@ const (
 var planID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // connectorTool is a connector's tool as pi names it (chat-connectors.mjs).
-var connectorTool = regexp.MustCompile(`^mcp__` + chatbridge.TapasServer + `__([a-z][a-z0-9]{1,30})__(.+)$`)
+var connectorTool = regexp.MustCompile(`^mcp__` + chatbridge.TapasServer + `__([a-z][a-z0-9]{1,30})__.+$`)
+
+// AppTools are the platform's tools that read the person's apps and jobs
+// (pi-setup.mjs, APP_TOOLS).
+var AppTools = []string{
+	"list_workspaces", "get_workspace", "get_diagnosis", "list_workspace_events", "get_workspace_logs", "list_shared", "list_jobs", "get_job",
+}
+
+// fileTools are pi's own tools that open what is there. What a command (bash)
+// opens is not known.
+var fileTools = []string{"read", "edit", "grep", "find", "ls"}
+
+// useOf is what private thing a call of tool with input goes to; false when
+// it is none, or not known.
+func useOf(tool string, input json.RawMessage) (Use, bool) {
+	if p := connectorTool.FindStringSubmatch(tool); p != nil {
+		return Use{Connector: p[1]}, true
+	}
+	if own, ok := strings.CutPrefix(tool, "mcp__"+chatbridge.TapasServer+"__"); ok {
+		return Use{Own: UsesApps}, slices.Contains(AppTools, own)
+	}
+	var in struct{ Path string }
+	return Use{Own: UsesFiles}, slices.Contains(fileTools, tool) && json.Unmarshal(input, &in) == nil && theirs(in.Path)
+}
+
+// theirs reports whether p, a path pi was given, is the person's own in their
+// home: not of a program's folder, nor a file that came with a question.
+func theirs(p string) bool {
+	if p = strings.TrimPrefix(p, "~/"); !path.IsAbs(p) {
+		p = path.Join(podstorage.HomeDir, p)
+	}
+	p, ok := strings.CutPrefix(path.Clean(p)+"/", podstorage.HomeDir+"/")
+	return ok && !strings.HasPrefix(p, ".") && !strings.Contains(p, "/.") && !strings.HasPrefix(p, chatbridge.UploadsDir+"/")
+}
 
 // collect reads a reply's stream from r to its end.
 func collect(r io.Reader, w Watch) (Answer, error) {
@@ -273,6 +315,7 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 	// used is set once a tool gave the model something.
 	used := false
 	running := map[string]bool{}
+	uses := map[string]Use{}
 	questions := map[string]*Asked{}
 	files := map[string][]string{}
 	posts := map[string]Post{}
@@ -339,10 +382,6 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 			}
 			if c.ToolName == PrivatelyTool {
 				out.Private = true
-				var in struct{ Needs string }
-				if json.Unmarshal(c.Input, &in) == nil && in.Needs != "" {
-					out.Needs = in.Needs
-				}
 			}
 			switch c.ToolName {
 			case AskTool:
@@ -361,8 +400,8 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 				}
 				running[c.ToolCallID] = true
 			}
-			if p := connectorTool.FindStringSubmatch(c.ToolName); p != nil && c.Type == "tool-input-available" && w.Uses != nil {
-				w.Uses(p[1], p[2])
+			if u, ok := useOf(c.ToolName, c.Input); ok {
+				uses[c.ToolCallID] = u
 			}
 			step(Step{Doing: c.Title})
 		case "tool-output-available", "tool-output-error":
@@ -388,6 +427,9 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 				break
 			}
 			used = true
+			if u, ok := uses[c.ToolCallID]; ok && c.Type == "tool-output-available" && w.Uses != nil {
+				w.Uses(u)
+			}
 			if running[c.ToolCallID] {
 				delete(running, c.ToolCallID)
 				step(Step{})

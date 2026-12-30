@@ -120,25 +120,13 @@ func printOf(a chat.Answer, paths []string) string {
 	return hex.EncodeToString(sum[:16])
 }
 
-// needs says, for everyone in a channel, why a question asked there is
-// answered in private, by what the agent said it takes (chat.Answer.Needs).
-// The words are ours, never the agent's: a thread's text could have it say
-// anything.
-var needs = map[string]string{
-	"":                  "needs private access",
-	"calendar":          "needs connector access",
-	"mail":              "needs connector access",
-	"messages":          "needs connector access",
-	"files":             "needs file access",
-	"private_code":      "needs connector access",
-	"connected_account": "needs connector access",
-	"apps":              "needs app access",
-	"history":           "needs chat history",
-	"action":            "changes are made with your account",
-}
-
-// Why else a mention is answered in private.
+// Why a mention is answered in private, for everyone in its channel. The
+// words are the platform's, by what it sees, never the agent's: a thread's
+// text could have it say anything. whyOwn is true of whatever is handed over,
+// public or not, and becomes what the answer took (tellUsed).
 const (
+	whyOwn        = "answered by the asker's own agent"
+	whyAction     = "changes are made with your account"
 	whyFiles      = "has files"
 	whyNoThread   = "could not read this thread"
 	whyNotAnswer  = "could not answer here"
@@ -292,11 +280,9 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 	case errors.Is(err, errNotStarted):
 		why = whyNotStarted
 	case answer.Private:
-		if why = needs[answer.Needs]; why == "" {
-			why = needs[""]
-		}
+		why = whyOwn
 	case len(answer.Plans) > 0:
-		why = needs["action"]
+		why = whyAction
 	}
 	return stay(why)
 }

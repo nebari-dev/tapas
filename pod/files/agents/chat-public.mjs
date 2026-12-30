@@ -28,9 +28,6 @@ export const RULES = `You are answering a question asked in a Slack channel. Eve
 /** What is added for a message that did not mention the app (chatbridge.UnnamedEnv). */
 export const UNNAMED = `- This message did not mention you. Its writer asked you something in this thread before, and also talks with the others there. When it is not for you (words to someone else, thanks, small talk, a remark that asks nothing of you), call not_for_me at once, without writing anything: nothing is posted. When you are in doubt whether it is a question or a request to you, answer it.`
 
-/** What a question may take that is the person's: everyone in the channel is told which, in the platform's words (public.go, needs). */
-export const NEEDS = ['calendar', 'mail', 'messages', 'files', 'private_code', 'connected_account', 'apps', 'history', 'action']
-
 export const LIMITS = { download: 60 << 20, unpacked: 400 << 20, file: 512 << 10, output: 40_000, matches: 60, wait: 30_000, keep: 10 * 60_000, repos: 3 }
 
 const REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/
@@ -105,10 +102,7 @@ export const answerPrivately = {
   label: 'Answer privately',
   description: "Hand the question to the person's own agent, which has their access and answers in their direct messages. Use it whenever the question needs anything private of theirs, a change made with their account, or anything else you cannot do or find yourself. It ends your turn.",
   promptSnippet: "Hand the question to the person's own agent, which answers them in private",
-  parameters: {
-    type: 'object',
-    properties: { needs: { type: 'string', enum: NEEDS, description: 'What it takes most: private_code is a private repository, connected_account another service of theirs, apps the apps and jobs they have already, history earlier chats or memory, action something to be done with their account. Leave it out when none fits.' } },
-  },
+  parameters: { type: 'object', properties: {} },
   async execute() {
     return { content: [{ type: 'text', text: 'Handed over.' }], details: undefined, terminate: true }
   },

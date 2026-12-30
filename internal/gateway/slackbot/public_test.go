@@ -77,9 +77,8 @@ func TestWhatCannotBeAnsweredInTheOpenIsAnsweredInPrivate(t *testing.T) {
 		set func(*fixture)
 		why string
 	}{
-		"their calendar": {func(f *fixture) { f.openAnswer = chat.Answer{Private: true, Needs: "calendar", Text: "Your salary"} }, "needs connector access"},
-		"its own words":  {func(f *fixture) { f.openAnswer = chat.Answer{Private: true, Needs: "Dana earns 10"} }, "needs private access"},
-		"an old chat":    {func(f *fixture) { f.openErr = errors.New("no such address") }, "could not answer here"},
+		"handed over": {func(f *fixture) { f.openAnswer = chat.Answer{Private: true, Text: "Dana earns 10"} }, "answered by the asker's own agent"},
+		"an old chat": {func(f *fixture) { f.openErr = errors.New("no such address") }, "could not answer here"},
 		"half": {func(f *fixture) {
 			f.openAnswer, f.openErr, f.lateErr = chat.Answer{Text: "Half"}, chat.ErrReplyBroken, chat.ErrReplyBroken
 		}, "could not answer here"},
@@ -113,60 +112,102 @@ func TestWhatCannotBeAnsweredInTheOpenIsAnsweredInPrivate(t *testing.T) {
 	}
 }
 
-// Once their own agent calls a connector's tool, the channel's thread names
-// the first, as Tapas lists it: it said only "connector access" before. What
-// is no listed tool of an enabled connector is not named, and a reason that
-// is another one stays.
-func TestTheChannelIsToldWhichConnectorItTook(t *testing.T) {
+// used has f's own agent use these, with the connectors there are: the wiki,
+// one that is off and one the person may not use.
+func (f *fixture) used(uses ...chat.Use) {
+	f.t.Helper()
+	for slug, c := range map[string]store.Connector{
+		"wiki": {Name: "Team <!here> Wiki", Enabled: true, AllowedGroups: []string{"*"}}, "gcalendar": {Name: "Google Calendar", Enabled: true, AllowedGroups: []string{"*"}},
+		"gmail": {Name: "Gmail", AllowedGroups: []string{"*"}}, "payroll": {Name: "Payroll", Enabled: true, AllowedGroups: []string{"finance"}},
+	} {
+		c.Slug, c.URL, c.OAuthRegistration, c.OAuthClientID = slug, "https://"+slug+".example/mcp", "static", "client-1"
+		if _, err := f.db.Connectors().Create(ctx, model.Actor{Person: "admin"}, c, func(string) ([]byte, error) { return []byte("sealed"), nil }); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	f.uses = uses
+}
+
+// reasons are what the post in the channel that says why an answer is private
+// said, in order.
+func (f *fixture) reasons() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var got []string
+	at := "?"
+	for i, p := range f.posts {
+		if p.Channel == "C0001" && strings.Contains(p.Text, "Replying in DM>: ") {
+			at, got = "ts-"+strconv.Itoa(i+1)+" ", append(got, p.Text)
+		}
+	}
+	for _, u := range f.updates {
+		if text, ok := strings.CutPrefix(u, at); ok {
+			got = append(got, text)
+		}
+	}
+	return got
+}
+
+// When the answer is there, the channel reads which private things it took,
+// at most three, once and as the platform names them. One that is off, that
+// the person may not use or that is unknown is not named.
+func TestTheChannelIsToldWhatTheAnswerTook(t *testing.T) {
 	t.Parallel()
+	wiki, calendar, files, apps := chat.Use{Connector: "wiki"}, chat.Use{Connector: "gcalendar"}, chat.Use{Own: chat.UsesFiles}, chat.Use{Own: chat.UsesApps}
+	const named = "Team &lt; !here&gt; Wiki"
 	for name, tc := range map[string]struct {
-		uses  [][2]string
-		needs string
-		want  []string
+		uses []chat.Use
+		want string
 	}{
-		"a tool":          {[][2]string{{"gcalendar", "list_events"}, {"gcalendar", "get_event"}}, "calendar", []string{inDM("ts-2") + "needs Google Calendar (list events)."}},
-		"no reason given": {[][2]string{{"gcalendar", "list_events"}}, "", []string{inDM("ts-2") + "needs Google Calendar (list events)."}},
-		"no such tool":    {[][2]string{{"gcalendar", "her_salary_is_10"}}, "calendar", []string{inDM("ts-2") + "needs Google Calendar."}},
-		"no connector":    {[][2]string{{"salary", "x"}, {"gcalendar", "list_events"}}, "calendar", []string{inDM("ts-2") + "needs Google Calendar (list events)."}},
-		"off":             {[][2]string{{"gmail", "send"}}, "calendar", nil},
-		"their files":     {[][2]string{{"gcalendar", "list_events"}}, "files", nil},
-		"none":            {nil, "calendar", nil},
+		"a connector":      {[]chat.Use{wiki, wiki}, "needs " + named + " access"},
+		"two":              {[]chat.Use{calendar, wiki, calendar}, "needs Google Calendar and " + named + " access"},
+		"files":            {[]chat.Use{files}, "needs file access"},
+		"apps":             {[]chat.Use{apps}, "needs app access"},
+		"more than three":  {[]chat.Use{calendar, files, apps, wiki}, "needs Google Calendar, file and app access"},
+		"some not to name": {[]chat.Use{{Connector: "her_salary_is_10"}, {Connector: "gmail"}, {Connector: "payroll"}, files}, "needs file access"},
+		"nothing to name":  {[]chat.Use{{Connector: "payroll"}}, ""},
+		"nothing private":  {nil, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := inChannel(t)
-			for slug, on := range map[string]bool{"gcalendar": true, "gmail": false} {
-				c, err := f.db.Connectors().Create(ctx, model.Actor{Person: "admin"}, store.Connector{
-					Slug: slug, Name: "Google Calendar", URL: "https://" + slug + ".example/mcp", Enabled: on, OAuthRegistration: "static",
-					OAuthClientID: "client-1", AllowedGroups: []string{"*"},
-				}, func(string) ([]byte, error) { return []byte("sealed"), nil })
-				if err == nil {
-					_, err = f.db.Connectors().SetTools(ctx, model.Actor{Person: "admin"}, c.ID, []store.ConnectorTool{{Name: "list_events"}, {Name: "get_event"}})
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			f.open, f.openAnswer, f.uses = true, chat.Answer{Private: true, Needs: tc.needs}, tc.uses
+			f.open, f.openAnswer = true, chat.Answer{Private: true}
+			f.used(tc.uses...)
 			// The answer is there before Slack says where it is.
 			f.slow = map[string]time.Duration{"/chat.getPermalink": 100 * time.Millisecond}
-			f.deliver(mentioned("U0001", "<@U0BOT> when am I free?", nil), nil)
-			notice := ""
-			for i, p := range f.posts {
-				if p.Channel == "C0001" && strings.Contains(p.Text, "Replying in DM>: ") {
-					notice = "ts-" + strconv.Itoa(i+1) + " "
-				}
+			f.deliver(mentioned("U0001", "<@U0BOT> what is our policy?", nil), nil)
+			want := []string{inDM("ts-2") + "answered by the asker's own agent."}
+			if tc.want != "" {
+				want = append(want, inDM("ts-2")+tc.want+".")
 			}
-			var got []string
-			for _, u := range f.updates {
-				if text, ok := strings.CutPrefix(u, notice); ok {
-					got = append(got, text)
-				}
-			}
-			if notice == "" || !slices.Equal(got, tc.want) {
-				t.Errorf("notice %q became %q, want %q", notice, got, tc.want)
+			if got := f.reasons(); !slices.Equal(got, want) {
+				t.Errorf("the channel read %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+// It is said too of an answer that failed, and not where another reason
+// brought the question to the person's agent.
+func TestWhatAFailedAnswerTookIsSaid(t *testing.T) {
+	t.Parallel()
+	f := inChannel(t)
+	f.open, f.openAnswer, f.err = true, chat.Answer{Private: true}, errors.New("closed")
+	f.used(chat.Use{Own: chat.UsesFiles})
+	f.deliver(mentioned("U0001", "<@U0BOT> what is our policy?", nil), nil)
+	if got := f.reasons(); len(got) != 2 || got[1] != inDM("ts-2")+"needs file access." {
+		t.Errorf("the channel read %q", got)
+	}
+	f = inChannel(t)
+	f.open, f.openErr = true, errors.New("closed")
+	f.used(chat.Use{Own: chat.UsesFiles})
+	f.deliver(mentioned("U0001", "<@U0BOT> what is our policy?", nil), nil)
+	if got := f.reasons(); !slices.Equal(got, []string{inDM("ts-2") + "could not answer here."}) {
+		t.Errorf("the channel read %q", got)
+	}
+	// Its agent is not told that none failed, for one did.
+	if _, ran := f.got(); len(ran) != 1 || strings.Contains(ran[0].Text, noneFailed) {
+		t.Errorf("asked %+v", ran)
 	}
 }
 

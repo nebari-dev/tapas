@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { gzipSync } from 'node:zlib'
-import extension, { NEEDS, look, untar } from './chat-public.mjs'
+import extension, { look, untar } from './chat-public.mjs'
 
 function entry(name, body, type = '0') {
   const h = Buffer.alloc(512)
@@ -73,9 +72,8 @@ test('handing the question over ends the run', async () => {
   assert.deepEqual(Object.keys(t).sort(), ['answer_privately', 'public_repo', 'work_here'])
   assert.equal((await t.answer_privately.execute()).terminate, true)
   assert.equal((await t.work_here.execute()).terminate, true)
-  // Every word has the gateway's own words for the channel.
-  const go = readFileSync(new URL('../../../internal/gateway/slackbot/public.go', import.meta.url), 'utf8')
-  for (const need of NEEDS) assert.ok(go.includes(`"${need}":`), need)
+  // Why is for the platform to say, from what it sees (public.go).
+  assert.deepEqual(t.answer_privately.parameters.properties, {})
   const event = { systemPromptOptions: { sections: {} } }
   on.before_agent_start(event)
   assert.match(event.systemPromptOptions.sections.channel, /Everyone in the channel reads your answer/)
