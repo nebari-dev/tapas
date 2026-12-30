@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/nebari-dev/javo/internal/gateway/chat"
 )
 
 // What of an answer's files is posted in Slack: at most maxShared, each of
@@ -82,6 +84,14 @@ func (h *Handler) share(ctx, pctx context.Context, m Message, paths []string) {
 			}
 		}
 		body, size, err := open(pctx, p)
+		if at.inRoom() && errors.Is(err, chat.ErrAway) {
+			// Only the chat app can give it to others.
+			h.leave(ctx, m, whyNotAnswer)
+			if _, ok = h.here(ctx, m); !ok {
+				return
+			}
+			body, size, err = h.c.Chat.OpenFile(pctx, p)
+		}
 		if err != nil {
 			slog.Warn("slack.file_unread", "person", m.Person, "err", err)
 			continue

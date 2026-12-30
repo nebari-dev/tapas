@@ -416,3 +416,33 @@ func TestAPrivateRunStaysPrivateAfterARestart(t *testing.T) {
 		t.Errorf("the channel got %q, posted %+v", f.leaked(), f.posts)
 	}
 }
+
+// A chat app that is replaced, when it is asked or when it is to give a file
+// of its answer, takes nothing away: the question is asked there again, and
+// the file goes to the person, which the thread says.
+func TestAChatAppAwayLosesNothingInTheChannel(t *testing.T) {
+	t.Parallel()
+	f, _ := openWithPlan(t, nil)
+	f.home = map[string]string{"shared/list.csv": "a,b"}
+	f.api["/files.getUploadURLExternal"] = `{"ok":true,"upload_url":"` + f.slackURL + `/upload/1","file_id":"F0009"}`
+	f.api["/files.completeUploadExternal"], f.api["/upload/1"] = `{"ok":true}`, "OK"
+	f.openErr, f.lateErr, f.shownErr = chat.ErrAway, chat.ErrNotAsked, chat.ErrAway
+	asked := 0
+	f.working = func(string, chat.Watch) {
+		if asked++; asked == 2 {
+			f.mu.Lock()
+			f.openErr, f.openAnswer = nil, chat.Answer{Text: "Here.", Files: []string{"shared/list.csv"}}
+			f.mu.Unlock()
+		}
+	}
+	f.deliver(mentioned("U0001", "<@U0BOT> send the list", nil), nil)
+	if asked != 2 || !strings.Contains(strings.Join(f.room, "\n"), "Here.") {
+		t.Fatalf("asked %d times, the channel got %q", asked, f.room)
+	}
+	if got := f.notices(); !slices.Equal(got, []string{"could not answer here."}) {
+		t.Errorf("the thread says %q", got)
+	}
+	if strings.Contains(strings.Join(f.room, "\n"), "F0009") || !strings.Contains(strings.Join(f.asked, "\n"), "/upload/1 a,b") {
+		t.Errorf("the file is not in their direct messages alone: %q", f.asked)
+	}
+}

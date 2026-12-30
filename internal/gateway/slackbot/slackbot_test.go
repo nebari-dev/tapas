@@ -140,6 +140,7 @@ type fixture struct {
 	working    func(id string, w chat.Watch)
 	openAnswer chat.Answer
 	openErr    error
+	shownErr   error
 	openly     []chat.Question
 	openIDs    []string
 	// hold, when set, keeps every answer back until it is closed or the
@@ -296,6 +297,9 @@ func (c fakeChat) OpenFile(_ context.Context, p string) (io.ReadCloser, int64, e
 func (c fakeChat) OpenShown(ctx context.Context, id, p string) (io.ReadCloser, int64, error) {
 	if in, _ := c.Within(ctx, id, p); !in {
 		c.f.t.Errorf("%s was opened for others", p)
+	}
+	if c.f.shownErr != nil {
+		return nil, 0, c.f.shownErr
 	}
 	text := "copy of " + c.f.home[p]
 	return io.NopCloser(strings.NewReader(text)), int64(len(text)), nil
