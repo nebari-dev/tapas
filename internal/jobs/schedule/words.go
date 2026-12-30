@@ -18,12 +18,12 @@ const (
 
 // Words is when a schedule runs, with its time zone, for a person to approve:
 // "Every Monday at 09:00 (Europe/London)". It is "" for a schedule that has
-// no short words, and for one that is not valid: words never leave a part of
+// no short words, and for one that is not valid or never runs: words never leave a part of
 // it out.
 func Words(spec, zone string) string {
 	parsed, _, err := parse(spec, zone)
 	s, ok := parsed.(*cron.SpecSchedule)
-	if err != nil || !ok {
+	if err != nil || !ok || anyEmpty(s) {
 		return ""
 	}
 	days, times := dayWords(s), timeWords(bits(s.Minute, 0, 59), bits(s.Hour, 0, 23))

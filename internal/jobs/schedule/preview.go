@@ -20,7 +20,8 @@ var (
 	// ErrCronInvalid wraps a cron expression the parser rejects.
 	ErrCronInvalid = errors.New("invalid cron expression")
 	// ErrCronRefused wraps a cron expression no job is given, though one
-	// already stored is read: it never runs. The error wraps ErrCronInvalid too.
+	// already stored is read: it never runs, or a field of it names no time.
+	// The error wraps ErrCronInvalid too.
 	ErrCronRefused = errors.New("schedule refused")
 	// ErrTimeZoneInvalid wraps a time zone name Go cannot load.
 	ErrTimeZoneInvalid = errors.New("invalid time zone")
@@ -66,7 +67,18 @@ func Next(spec, zone string, from time.Time, n int) (Preview, error) {
 // parse checks the cron and zone the way Kubernetes does. It rejects the zone
 // "Local" and any schedule naming a zone itself (TZ= or CRON_TZ=) when
 // timeZone is set.
+//
+// A stored schedule that no job may be given any more (Validate) is read; one
+// that never runs is never.
 func parse(spec, zone string) (cron.Schedule, *time.Location, error) {
+	sched, loc, err := read(spec, zone)
+	if s, ok := sched.(*cron.SpecSchedule); ok && !runs(s) {
+		return never{}, loc, nil
+	}
+	return sched, loc, err
+}
+
+func read(spec, zone string) (cron.Schedule, *time.Location, error) {
 	loc, err := time.LoadLocation(zone)
 	if err != nil || zone == "" || strings.EqualFold(zone, "Local") {
 		return nil, nil, fmt.Errorf("%w: %q", ErrTimeZoneInvalid, zone)
@@ -82,9 +94,6 @@ func parse(spec, zone string) (cron.Schedule, *time.Location, error) {
 	if every, ok := sched.(cron.ConstantDelaySchedule); ok && every.Delay < MinInterval {
 		return nil, nil, fmt.Errorf("%w: it runs more often than once a minute", ErrCronInvalid)
 	}
-	if s, ok := sched.(*cron.SpecSchedule); ok && !runs(s) {
-		return never{}, loc, nil
-	}
 	return sched, loc, nil
 }
 
@@ -99,6 +108,12 @@ const starBit = 1 << 63
 
 // field is a field's own values, from lo to hi.
 func field(bits uint64, lo, hi uint) uint64 { return bits & (1<<(hi+1) - 1<<lo) }
+
+// anyEmpty reports whether a field of s names no time: the parser takes a
+// list of nothing (",").
+func anyEmpty(s *cron.SpecSchedule) bool {
+	return field(s.Minute, 0, 59) == 0 || field(s.Hour, 0, 23) == 0 || field(s.Dom, 1, 31) == 0 || field(s.Month, 1, 12) == 0 || field(s.Dow, 0, 6) == 0
+}
 
 // runs reports whether some date has a run of s. A run is on a day both day
 // fields allow when one of them is "*", else on a day either allows.
@@ -225,11 +240,16 @@ func everyHour(sched cron.Schedule) bool {
 // computing runs, and that it runs at all. The error wraps ErrCronInvalid or
 // ErrTimeZoneInvalid, and ErrCronRefused for one that Next reads.
 func Validate(spec, zone string) error {
-	sched, _, err := parse(spec, zone)
+	sched, _, err := read(spec, zone)
 	if err != nil {
 		return err
 	}
-	if sched == (never{}) {
+	switch s, ok := sched.(*cron.SpecSchedule); {
+	case !ok:
+		return nil
+	case anyEmpty(s):
+		return refused{"a field of it names no time"}
+	case !runs(s):
 		return refused{"it never runs"}
 	}
 	return nil

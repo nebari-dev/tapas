@@ -422,6 +422,16 @@ func TestAnAgentProposesAJobPlanThroughProposePlan(t *testing.T) {
 			t.Fatalf("approving did not write the job: %+v", j)
 		}
 	})
+	t.Run("a schedule with an empty field", func(t *testing.T) {
+		t.Parallel()
+		f := newJobPlans(t)
+		a := args(t)
+		p := a["params"].(map[string]any)
+		p["job"] = strings.Replace(p["job"].(string), "0 6 * * *", "0 9 * * ,", 1)
+		if res, text := callTool(t, f.connect(t, f.pi), "propose_plan", a); !res.IsError || !strings.Contains(text, "names no time") {
+			t.Fatalf("propose_plan: %s", text)
+		}
+	})
 	t.Run("off", func(t *testing.T) {
 		t.Parallel()
 		f := newJobPlansWith(t, false)

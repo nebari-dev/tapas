@@ -1,6 +1,7 @@
 package schedule
 
 import (
+	"errors"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -101,4 +102,36 @@ func TestTheSameWordsRunAtTheSameTimes(t *testing.T) {
 	if worded < 1000 {
 		t.Fatalf("only %d of 4000 schedules have words", worded)
 	}
+}
+
+// A schedule with a field that names no time is refused for a job. One stored
+// before it was is read as it always was, and has no words.
+func TestAScheduleWithAnEmptyField(t *testing.T) {
+	for spec, runs := range map[string]bool{
+		", 9 * * *": false, "0 , * * *": false, "0 9 , * *": false, "0 9 * , *": false, "0 9 * * ,": false,
+		"0 9 , * 1": true, "0 9 1 * ,": true,
+	} {
+		if err := Validate(spec, "Europe/London"); !errors.Is(err, ErrCronInvalid) || !errors.Is(err, ErrCronRefused) {
+			t.Errorf("Validate(%q) = %v, want a refusal", spec, err)
+		}
+		if got := Words(spec, "Europe/London"); got != "" {
+			t.Errorf("Words(%q) = %q", spec, got)
+		}
+		if p, err := Next(spec, "Europe/London", at(t, "2027-01-01T00:00:00Z"), 1); err != nil || (len(p.Next) == 1) != runs {
+			t.Errorf("Next(%q) = %v, %v", spec, p.Next, err)
+		}
+	}
+}
+
+// No text a schedule may be makes Words panic, nor speak for one that never
+// runs or that no job may have.
+func FuzzWords(f *testing.F) {
+	for _, s := range []string{"0 9 * * 1", "0 9 * * ,", "0 , * * *", "0 9 , * 1", "*/5 0-23/2 1,15 * 1-5", "0 9 31 2 *", "@daily", "@every 90m", "? ? ? ? ?", "0 9 ,,1 JAN MON-FRI"} {
+		f.Add(s, "Europe/London")
+	}
+	f.Fuzz(func(t *testing.T, spec, zone string) {
+		if words := Words(spec, zone); words != "" && Validate(spec, zone) != nil {
+			t.Errorf("Words(%q) = %q, but no job may have it", spec, words)
+		}
+	})
 }

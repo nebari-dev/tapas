@@ -23,10 +23,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -99,6 +101,24 @@ const (
 // gateway's memory.
 const maxResult = 1 << 20
 
+// recovering answers a request whose handler panics with an error, as
+// net/http does for a route: a handler runs in a goroutine of the MCP
+// server's own, where a panic would end the whole gateway.
+func recovering(next sdk.MethodHandler) sdk.MethodHandler {
+	return func(ctx context.Context, method string, req sdk.Request) (res sdk.Result, err error) {
+		defer func() {
+			if p := recover(); p != nil {
+				slog.Error("panic in an MCP request", "method", method, "panic", p, "stack", string(debug.Stack()))
+				res, err = nil, errors.New(reasons.Msg(reasons.MsgServerError))
+				if method == "tools/call" {
+					res, err = errorResult(reasons.Msg(reasons.MsgServerError)), nil
+				}
+			}
+		}()
+		return next(ctx, method, req)
+	}
+}
+
 // NewHandler returns the /mcp handler, behind bearer-token auth and
 // cross-origin protection. A cookie alone is never enough.
 func NewHandler(cfg Config) http.Handler {
@@ -122,7 +142,7 @@ func NewHandler(cfg Config) http.Handler {
 	}
 	// It keeps the run tools to a run's token, and with a broker adds the
 	// connectors' tools.
-	server.AddReceivingMiddleware(brokerMiddleware(cfg))
+	server.AddReceivingMiddleware(recovering, brokerMiddleware(cfg))
 	opts := &sdk.StreamableHTTPOptions{SessionTimeout: SessionIdle}
 	big := cfg.MaxProposalBytes > sdk.DefaultMaxRequestBodyBytes
 	if big {
