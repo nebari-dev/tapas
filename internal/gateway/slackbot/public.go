@@ -125,7 +125,7 @@ func printOf(a chat.Answer, paths []string) string {
 // text could have it say anything. whyOwn is true of whatever is handed over,
 // public or not, and becomes what the answer took (tellUsed).
 const (
-	whyOwn        = "answered by the asker's own agent"
+	whyOwn        = "uses your own access"
 	whyAction     = "changes are made with your account"
 	whyFiles      = "has files"
 	whyNoThread   = "could not read this thread"

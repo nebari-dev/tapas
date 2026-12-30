@@ -77,7 +77,7 @@ func TestWhatCannotBeAnsweredInTheOpenIsAnsweredInPrivate(t *testing.T) {
 		set func(*fixture)
 		why string
 	}{
-		"handed over": {func(f *fixture) { f.openAnswer = chat.Answer{Private: true, Text: "Dana earns 10"} }, "answered by the asker's own agent"},
+		"handed over": {func(f *fixture) { f.openAnswer = chat.Answer{Private: true, Text: "Dana earns 10"} }, "uses your own access"},
 		"an old chat": {func(f *fixture) { f.openErr = errors.New("no such address") }, "could not answer here"},
 		"half": {func(f *fixture) {
 			f.openAnswer, f.openErr, f.lateErr = chat.Answer{Text: "Half"}, chat.ErrReplyBroken, chat.ErrReplyBroken
@@ -176,7 +176,7 @@ func TestTheChannelIsToldWhatTheAnswerTook(t *testing.T) {
 			// The answer is there before Slack says where it is.
 			f.slow = map[string]time.Duration{"/chat.getPermalink": 100 * time.Millisecond}
 			f.deliver(mentioned("U0001", "<@U0BOT> what is our policy?", nil), nil)
-			want := []string{inDM("ts-2") + "answered by the asker's own agent."}
+			want := []string{inDM("ts-2") + "uses your own access."}
 			if tc.want != "" {
 				want = append(want, inDM("ts-2")+tc.want+".")
 			}
