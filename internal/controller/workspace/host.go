@@ -108,8 +108,9 @@ func (p places) value(v string) string {
 // linuxOnly are the bundled environments (pod/files/envs) that are locked
 // for Linux only, each with why: what they need has no build for macOS.
 var linuxOnly = map[string]string{
-	"jobs-julia": "conda-forge has no julia for macOS",
-	"pluto":      "conda-forge has no julia for macOS",
+	"jobs-julia":  "conda-forge has no julia for macOS",
+	"jobs-render": "its browser is pinned for Linux",
+	"pluto":       "conda-forge has no julia for macOS",
 }
 
 // RunsAsProcesses says whether apps of t can run as plain processes of a

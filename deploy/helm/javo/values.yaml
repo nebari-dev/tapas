@@ -424,6 +424,7 @@ workspaceTemplates:
   jobs-python: {enabled: true, image: ""}
   jobs-r: {enabled: true, image: ""}
   jobs-julia: {enabled: true, image: ""}
+  jobs-render: {enabled: true, image: ""}
 
 # The Container image template: people run an image of their choice
 # (reference, port and optional command), served with the URL prefix
@@ -861,6 +862,20 @@ config:
       # them to javo-api in the shell. Changes take effect when an agent app
       # restarts.
       appTools: deferred
+      # Skills for everyone's coding agents (the chat, pi, Claude Code),
+      # beside the ones the platform ships (demo-video): the text of a
+      # SKILL.md by skill name, 48 KiB together. It must start with front
+      # matter that has the same name and a description. A shipped skill's
+      # name replaces its instructions, and "" turns it off. A person's own
+      # skill of the same name wins. For example:
+      #   skills:
+      #     house-style: |
+      #       ---
+      #       name: house-style
+      #       description: How we write. Use for any text other people read.
+      #       ---
+      #       Write short sentences.
+      skills: {}
       # The template "Build with pi" in the search bar starts.
       template: pi
       # Let regular apps call the same endpoint with their own token, as

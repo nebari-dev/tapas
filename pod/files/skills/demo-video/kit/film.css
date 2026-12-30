@@ -1,0 +1,59 @@
+/* The look of a film: plain and without a brand. The picture is 1600x900,
+   drawn at 1920x1080. film({theme: 'dark'}) and film({accent: '#0a7'}) change
+   the colours; the author's own <style> can change the rest. */
+@font-face { font-family: 'Fira Sans'; font-weight: 400; src: url(/kit/fonts/FiraSans-Regular.woff2) format('woff2'); }
+@font-face { font-family: 'Fira Sans'; font-weight: 500; src: url(/kit/fonts/FiraSans-Medium.woff2) format('woff2'); }
+@font-face { font-family: 'Fira Sans'; font-weight: 600; src: url(/kit/fonts/FiraSans-SemiBold.woff2) format('woff2'); }
+:root {
+  --page: #e9ebf0; --bg: #f8f9fb; --surface: #fff; --line: #dfe2e8; --text: #1f2329; --soft: #59606b;
+  --accent: #2f55d4; --on-accent: #fff; --tint: #e8edfc; --good: #17703a; --good-tint: #e4f4ea; --bad: #a92b2b; --bad-tint: #fbeaea;
+}
+:root[data-theme='dark'] {
+  --page: #07090d; --bg: #10141b; --surface: #181d26; --line: #2b323e; --text: #eef1f6; --soft: #a5adba;
+  --accent: #6d8dff; --on-accent: #0b1020; --tint: #1d2745; --good: #63d18d; --good-tint: #12301f; --bad: #ff9b9b; --bad-tint: #3a1b1b;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1600px; height: 900px; overflow: hidden; background: var(--page); color: var(--text); font: 400 30px/1.4 'Fira Sans', sans-serif; }
+h1, h2, h3, p { margin: 0; font-weight: 400; }
+h1 { font-size: 50px; font-weight: 600; line-height: 1.2; }
+h2 { font-size: 36px; font-weight: 600; line-height: 1.25; }
+h3 { font-size: 30px; font-weight: 600; }
+code, pre { font-family: 'DejaVu Sans Mono', monospace; font-size: 25px; }
+.window { position: absolute; inset: 24px; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); overflow: hidden; }
+.bar { position: relative; height: 64px; display: flex; align-items: center; padding: 0 28px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.brand { display: flex; align-items: center; gap: 12px; font-weight: 600; }
+.brand:empty { display: none; }
+.logo { height: 34px; }
+.place { position: absolute; left: 50%; transform: translateX(-50%); color: var(--soft); font-size: 26px; }
+.view { position: absolute; inset: 64px 0 0; padding: 36px 90px; display: flex; flex-direction: column; justify-content: center; gap: 24px; }
+
+/* What a view is made of. */
+.row { display: flex; align-items: center; gap: 20px; }
+.row > .end { margin-left: auto; }
+.col { display: flex; flex-direction: column; gap: 20px; }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; align-items: start; }
+.card { padding: 28px 32px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.said { align-self: flex-start; max-width: 78%; padding: 16px 24px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line); }
+.said.me { align-self: flex-end; background: var(--tint); border-color: transparent; }
+.input { min-height: 72px; padding: 17px 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--soft); }
+.input.typed { color: var(--text); }
+.typing::after { content: ''; display: inline-block; width: 3px; height: 1.05em; margin-left: 3px; vertical-align: -0.18em; background: var(--accent); }
+.btn { display: inline-block; padding: 12px 26px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-weight: 500; white-space: nowrap; }
+.btn.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.chip { display: inline-block; padding: 4px 16px; border-radius: 99px; background: var(--tint); font-size: 26px; font-weight: 500; white-space: nowrap; }
+.chip.good { background: var(--good-tint); color: var(--good); }
+.chip.bad { background: var(--bad-tint); color: var(--bad); }
+.soft { color: var(--soft); }
+.bottom { margin-top: auto; }
+hr { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--line); }
+
+/* What the kit draws itself. */
+.title { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 22px; text-align: center; background: var(--page); pointer-events: none; }
+.title .brand { font-size: 34px; margin-bottom: 14px; }
+.title .logo { height: 64px; }
+.title h1 { font-size: 78px; max-width: 1300px; }
+.title p { font-size: 38px; max-width: 1200px; color: var(--soft); }
+.cursor, .ring { position: absolute; left: 0; top: 0; pointer-events: none; }
+.cursor svg { display: block; width: 40px; height: 40px; margin: -4px 0 0 -7px; }
+.ring { width: 70px; height: 70px; margin: -35px 0 0 -35px; border: 4px solid var(--accent); border-radius: 50%; }
+.markbox { position: absolute; border: 4px solid var(--accent); border-radius: 18px; pointer-events: none; }

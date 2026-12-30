@@ -476,6 +476,13 @@ Every step of a run gets the run folder as `JAVO_RUN_DIR`. A step that runs
 pi keeps its session there with `pi --session-dir "$JAVO_RUN_DIR/agent"`, and
 the run's page then shows what pi did as the chat shows a reply.
 
+A job on the template `jobs-render` (engine `command`) has headless Chromium
+(`chromium`), node with playwright-core (in `lib/node_modules` beside its
+`bin`), ffmpeg and an English voice (Pocket TTS), to draw web pages as
+pictures, PDFs or video. An app with a coding agent has none of these. For a
+video that shows how something works, follow the `demo-video` skill, which runs
+such a job for you.
+
 ## Workflows that ask people and remember
 
 A workflow job (engine `workflow`: a folder with `workflow.yaml`, `SKILL.md`,
