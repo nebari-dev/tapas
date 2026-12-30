@@ -103,7 +103,7 @@ func (a *CallAction) Plan(ctx context.Context, p actions.Proposal) (actions.Plan
 	return actions.Planned{
 		Proposal: actions.Proposal{
 			Action: actions.ConnectorCall, Target: p.Target, Owner: c.caller.Principal.ID,
-			Params: map[string]string{argumentsParam: args.String(), connectorParam: c.conn.ID, urlParam: c.conn.URL, agentParam: string(agent)},
+			Params: map[string]string{argumentsParam: args.String(), connectorParam: c.conn.ID, urlParam: c.conn.URL, agentParam: string(agent), actions.WordsParam: p.Params[actions.WordsParam]},
 		},
 		TargetName: c.conn.Name, Summary: c.conn.Name + ": " + c.tool, Changes: changes,
 		Destructive: destructive(c.listed),

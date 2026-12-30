@@ -49,10 +49,30 @@ var cardActions = []string{
 // maxSection is the most text Slack takes in a section block, in characters.
 const maxSection = 3000
 
-// changesText is pl's changes, a line each, for a plain text block: Slack
-// reads no markup there, and a value's own lines are indented, so no value
-// can pass for another field. whole is false when a card cannot show all of
-// the change, which then is not approved in Slack.
+// said is what a connector's call does, in the words of the agent that made
+// it (actions.WordsParam); "" when it gave none.
+func said(pl actions.Planned) string {
+	if pl.Action != actions.ConnectorCall {
+		return ""
+	}
+	return strings.TrimSpace(pl.Params[actions.WordsParam])
+}
+
+// titleOf is pl in a line or so.
+func titleOf(pl actions.Planned) string {
+	title := said(pl)
+	if title == "" {
+		title = pl.Summary
+	}
+	title, _ = cut(title, maxSection/2)
+	return title
+}
+
+// changesText is what a card shows of pl: a connector's call in its agent's
+// words, any other change field by field, a line each, a value's own lines
+// indented so that none can pass for another field. whole is false when a
+// card cannot show all of the change, which then is not approved in Slack:
+// so too a call its agent did not put in words.
 func changesText(pl actions.Planned) (text string, whole bool) {
 	var lines []string
 	for _, c := range pl.Changes {
@@ -64,11 +84,23 @@ func changesText(pl actions.Planned) (text string, whole bool) {
 	}
 	text = strings.Join(lines, "\n")
 	whole = slices.Contains(cardActions, pl.Action) && pl.Job == nil && !hides(text) && !hides(pl.Summary) && !hides(pl.TargetName)
+	if pl.Action == actions.ConnectorCall {
+		text = said(pl)
+		whole = whole && text != "" && !hides(text)
+	}
 	if utf8.RuneCountInString(text) > maxSection || utf8.RuneCountInString(pl.Summary) > maxSection/2 {
 		text, _ = cut(text, maxSection-10)
 		whole = false
 	}
 	return text, whole
+}
+
+// lined is text as it is, in a block that keeps its lines: a section's
+// plain text runs them together.
+func lined(text string) map[string]any {
+	return map[string]any{"type": "rich_text", "elements": []any{map[string]any{
+		"type": "rich_text_section", "elements": []any{map[string]any{"type": "text", "text": text}},
+	}}}
 }
 
 // blank are letters that show as nothing, though Unicode has them as
@@ -162,20 +194,24 @@ func footnote(element map[string]any) map[string]any {
 // with buttons stamped with key.
 func (h *Handler) planCard(p plans.Plan, channel string, key []byte) message {
 	text, whole := changesText(p.Planned)
-	title, _ := cut(p.Planned.Summary, maxSection/2)
+	title := titleOf(p.Planned)
 	if n := p.Planned.TargetName; n != "" && !strings.Contains(title, n) {
 		title += " (" + n + ")"
 	}
-	blocks := []any{map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": "*Approve this change?*"}},
-		section(title)}
+	blocks := []any{map[string]any{"type": "section", "text": mrkdwn("*Approve this change?*")}}
+	by := askedBy(p.RequestedBy)
+	if said(p.Planned) == "" {
+		blocks = append(blocks, section(title))
+	} else {
+		by = p.Planned.TargetName + " · " + by
+	}
 	if text != "" {
-		blocks = append(blocks, section(text))
+		blocks = append(blocks, lined(text))
 	}
 	if s := effects(p.Planned); s != "" {
 		blocks = append(blocks, footnote(plain(s)))
 	}
-	blocks = append(blocks, footnote(plain(askedBy(p.RequestedBy))))
-	review := link(h.approvalURL(p.ID), "See it in "+h.c.Product)
+	blocks = append(blocks, footnote(plain(by)))
 	var buttons []any
 	if whole {
 		approve := map[string]any{"type": "button", "text": plain("Approve"), "style": "primary", "action_id": ApproveAction,
@@ -186,13 +222,17 @@ func (h *Handler) planCard(p plans.Plan, channel string, key []byte) message {
 				"confirm": plain("Approve"), "deny": plain("Cancel"), "style": "danger"}
 		}
 		buttons = append(buttons, approve)
-	} else {
-		review = link(h.approvalURL(p.ID), "Review it in "+h.c.Product+" to approve it")
 	}
 	buttons = append(buttons, map[string]any{"type": "button", "text": plain("Deny"), "action_id": DenyAction,
 		"value": stamp(key, DenyAction, channel, p.ID)})
-	blocks = append(blocks, map[string]any{"type": "actions", "elements": buttons},
-		footnote(map[string]any{"type": "mrkdwn", "text": review}))
+	blocks = append(blocks, map[string]any{"type": "actions", "elements": buttons})
+	switch {
+	case !whole:
+		blocks = append(blocks, footnote(mrkdwn(link(h.approvalURL(p.ID), "Review it in "+h.c.Product+" to approve it"))))
+	case said(p.Planned) != "":
+		// The words are the agent's own: what is sent is a press away.
+		blocks = append(blocks, footnote(mrkdwn(link(h.approvalURL(p.ID), "See exactly what is sent"))))
+	}
 	return message{text: escape(title) + ": " + link(h.approvalURL(p.ID), "review the change"), blocks: blocks}
 }
 
@@ -202,7 +242,7 @@ func (h *Handler) approvalURL(plan string) string {
 
 // outcome is what a decided p's card says; "" while it is not settled.
 func outcome(p plans.Plan) string {
-	title, _ := cut(p.Planned.Summary, maxSection/2)
+	title := titleOf(p.Planned)
 	switch p.State {
 	case plans.Applied:
 		return "Approved: " + escape(title)
@@ -387,8 +427,7 @@ func (h *Handler) decide(ctx context.Context, m Message, user, id, ts string, ap
 		return
 	}
 	if p.State == plans.Pending && approve {
-		title, _ := cut(p.Planned.Summary, maxSection/2)
-		h.update(ctx, m, ts, message{text: "Approved, working on it: " + escape(title)})
+		h.update(ctx, m, ts, message{text: "Approved, working on it: " + escape(titleOf(p.Planned))})
 	}
 	_, err = h.c.Plans.DecidePlan(pctx, id, approve, "slack")
 	if now, rerr := h.c.Plans.Plan(context.WithoutCancel(pctx), id); rerr == nil {

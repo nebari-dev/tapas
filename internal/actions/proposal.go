@@ -51,3 +51,9 @@ type Proposal struct {
 	Owner  string            `json:"owner,omitempty" maxLength:"253" doc:"Identity name of the app's owner; default the person proposing"`
 	Params map[string]string `json:"params,omitempty"`
 }
+
+// WordsParam is the parameter of a ConnectorCall that says what the call
+// does in the words of the agent that proposed it, for the person who
+// approves it. It is shown and nothing else: what is sent is the call's
+// arguments.
+const WordsParam = "words"

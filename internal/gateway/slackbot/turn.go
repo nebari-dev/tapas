@@ -68,7 +68,10 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	}
 	id := conversationID(m.Person, m)
 	chatLink := link(strings.TrimRight(h.c.PublicURL, "/")+"/chat/"+id, "Open in "+h.c.Product)
-	doing := &status{chat: chatLink}
+	doing := &status{}
+	if !m.goesOn {
+		doing.chat = chatLink
+	}
 	if first := doing.note(0, 0); m.at.Note == "" {
 		m.at.Note = h.post(ctx, m, first)
 		h.keep(ctx, m)
@@ -142,20 +145,32 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	text, files := h.withLinks(answer.Text)
 	// After the answer, which says what they are.
 	defer h.share(ctx, pctx, m, files)
+	// The chat is linked once in a thread, and where an answer is cut.
+	var links []string
+	if !m.goesOn || utf8.RuneCountInString(text) > maxAnswer {
+		links = []string{chatLink}
+	}
 	if answer.Question != nil {
 		if text != "" || len(notes) > 0 {
-			say(answerMessage(text, notes, []string{chatLink}), "I have an answer but could not post it here. "+chatLink)
+			say(answerMessage(text, notes, links), "I have an answer but could not post it here. "+chatLink)
+		}
+		if text == "" && len(notes) == 0 && !m.goesOn {
+			// Nothing else in the thread links to the chat.
+			h.reply(rctx, m, chatLink)
 		}
 		h.ask(rctx, m, answer.Question)
+		if err == nil {
+			h.offer(rctx, m, answer)
+		}
 		return true
 	}
 	if text == "" {
 		text = "(No text in the answer.)"
 	}
-	said := say(answerMessage(text, notes, []string{chatLink}),
+	said := say(answerMessage(text, notes, links),
 		strings.Join(append([]string{"I have an answer but could not post it here. " + chatLink}, notes...), "\n\n"))
-	if said && err == nil && m.from.channel != "" && answer.Text != "" {
-		h.offer(rctx, m)
+	if said && err == nil && answer.Text != "" {
+		h.offer(rctx, m, answer)
 	}
 	return true
 }

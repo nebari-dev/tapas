@@ -1,6 +1,7 @@
 package slackbot_test
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -44,14 +45,14 @@ func TestWhatCannotBeAnsweredInTheOpenIsAnsweredInPrivate(t *testing.T) {
 		set func(*fixture)
 		why string
 	}{
-		"their calendar": {func(f *fixture) { f.openAnswer = chat.Answer{Private: true, Needs: "calendar", Text: "Your salary"} }, "it needs their calendar"},
-		"its own words":  {func(f *fixture) { f.openAnswer = chat.Answer{Private: true, Needs: "Dana earns 10"} }, "it needs their own access"},
-		"an old chat":    {func(f *fixture) { f.openErr = errors.New("no such address") }, "I could not answer it here"},
+		"their calendar": {func(f *fixture) { f.openAnswer = chat.Answer{Private: true, Needs: "calendar", Text: "Your salary"} }, "needs connector access"},
+		"its own words":  {func(f *fixture) { f.openAnswer = chat.Answer{Private: true, Needs: "Dana earns 10"} }, "needs private access"},
+		"an old chat":    {func(f *fixture) { f.openErr = errors.New("no such address") }, "could not answer here"},
 		"half": {func(f *fixture) {
 			f.openAnswer, f.openErr, f.lateErr = chat.Answer{Text: "Half"}, chat.ErrReplyBroken, chat.ErrReplyBroken
-		}, "I could not answer it here"},
-		"a change":     {func(f *fixture) { f.openAnswer = chat.Answer{Text: "x", Plans: []string{"p-1"}} }, "it asks me to do something for them"},
-		"nothing said": {func(*fixture) {}, "I could not answer it here"},
+		}, "could not answer here"},
+		"a change":     {func(f *fixture) { f.openAnswer = chat.Answer{Text: "x", Plans: []string{"p-1"}} }, "asks for an action"},
+		"nothing said": {func(*fixture) {}, "could not answer here"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -70,7 +71,7 @@ func TestWhatCannotBeAnsweredInTheOpenIsAnsweredInPrivate(t *testing.T) {
 					said = append(said, p.Text)
 				}
 			}
-			if want := "I am answering <@U0001> in a direct message, because " + tc.why + "."; !slices.Equal(said, []string{want}) {
+			if want := "Replying in DM: " + tc.why + "."; !slices.Equal(said, []string{want}) {
 				t.Errorf("left %q in the channel, want %q", said, want)
 			}
 			if f.count("The private answer") != 1 {
@@ -147,5 +148,105 @@ func TestNothingElseIsShared(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// goOn is the person's next message in the thread their mention was
+// answered in, whose first message is as the app posted it.
+func (f *fixture) goOn(event, text string) {
+	f.t.Helper()
+	var root struct {
+		Blocks json.RawMessage `json:"blocks"`
+	}
+	for i, p := range f.posts {
+		if strings.HasPrefix(p.Text, "About <") {
+			_ = json.Unmarshal([]byte(f.raw[i]), &root)
+		}
+	}
+	if root.Blocks == nil {
+		root.Blocks = json.RawMessage("[]")
+	}
+	f.api["/conversations.replies"] = `{"ok":true,"messages":[{"user":"U0BOT","ts":"1700000000.000200","text":"About","blocks":` + string(root.Blocks) + `}]}`
+	f.deliver(dm(event, "T0001", "U0001", text, map[string]any{"thread_ts": "1700000000.000200", "ts": "1700000000.000300"}), nil)
+}
+
+// shares are the values of the share buttons posted so far.
+func (f *fixture) shares() []string {
+	var out []string
+	for i := range f.posts {
+		if v := f.shown[i].Values[slackbot.ShareAction]; v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// Every answer in the thread of a mention can be shared, not only the first.
+func TestALaterAnswerIsSharedToo(t *testing.T) {
+	t.Parallel()
+	f, _ := shareable(t)
+	f.answer = chat.Answer{Text: "It is on Tuesday."}
+	f.late = f.answer
+	f.goOn("Ev0002", "and the call?")
+	all := f.shares()
+	if len(all) != 2 {
+		t.Fatalf("offered %q", all)
+	}
+	before := len(f.posts)
+	f.press1("U0001", "U0BOT", element{Action: slackbot.ShareAction, Value: all[1]}, nil)
+	if posts, _ := f.got(); len(posts) != before+1 || posts[before].Channel != "C0001" || posts[before].Thread != "1700000000.000010" || f.shown[before].Markdown != "It is on Tuesday." {
+		t.Fatalf("posted %+v", posts[before:])
+	}
+}
+
+// A question is shared with its choices, each reader's time in their zone.
+func TestAQuestionIsSharedWithItsChoices(t *testing.T) {
+	t.Parallel()
+	f := inChannel(t)
+	var asked chat.Asked
+	if err := json.Unmarshal([]byte(`{"question":"Which time?","fields":[{"name":"s","label":"Time","kind":"choice","options":[{"start":"2026-01-05T14:00:00Z","end":"2026-01-05T14:30:00Z"}]}]}`), &asked); err != nil {
+		t.Fatal(err)
+	}
+	f.answer = chat.Answer{Text: "Both are free:", Question: &asked}
+	f.late = f.answer
+	f.deliver(mentioned("U0001", "<@U0BOT> find a time", nil), nil)
+	all := f.shares()
+	if len(all) != 1 {
+		t.Fatalf("offered %q", all)
+	}
+	before := len(f.posts)
+	f.press1("U0001", "U0BOT", element{Action: slackbot.ShareAction, Value: all[0]}, nil)
+	posts, _ := f.got()
+	if len(posts) != before+1 || posts[before].Channel != "C0001" || f.shown[before].Markdown != "Both are free:" ||
+		!strings.Contains(strings.Join(f.shown[before].Notes, "\n"), "Which time?\n• *<!date^1767621600^{date_long}|") {
+		t.Fatalf("posted %+v %+v", posts[before:], f.shown[before])
+	}
+}
+
+// A thread the app did not start for a mention, whatever it says, has
+// nowhere to share to.
+func TestAForgedThreadIsNotShared(t *testing.T) {
+	t.Parallel()
+	f := inChannel(t)
+	f.api["/conversations.replies"] = `{"ok":true,"messages":[{"user":"U0001","ts":"1700000000.000200","text":"About","blocks":[{"type":"section","block_id":"C0001_1700000000-000010.` + strings.Repeat("0", 64) + `"}]}]}`
+	f.deliver(dm("Ev0002", "T0001", "U0001", "hi", map[string]any{"thread_ts": "1700000000.000200"}), nil)
+	if all := f.shares(); len(all) != 0 || f.count("Done.") != 1 {
+		t.Errorf("offered %q", all)
+	}
+}
+
+// The same words asked again have another answer: the button under the
+// first does not share the second.
+func TestOnlyTheAnswerAboveTheButtonIsShared(t *testing.T) {
+	t.Parallel()
+	f, v := shareable(t)
+	f.late = chat.Answer{Text: "Her salary is 10."}
+	before := len(f.posts)
+	f.press1("U0001", "U0BOT", element{Action: slackbot.ShareAction, Value: v}, nil)
+	posts, _ := f.got()
+	for _, p := range posts[before:] {
+		if p.Channel != "D0001" {
+			t.Errorf("posted %+v", p)
+		}
 	}
 }

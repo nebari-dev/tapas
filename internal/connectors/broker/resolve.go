@@ -47,6 +47,9 @@ func (b *Broker) resolve(ctx context.Context, c *call) *sdk.CallToolResult {
 		return errorResult(c, outcomeToolError, reasons.Msg(reasons.MsgConnectorArgumentsInvalid))
 	}
 	c.args = args
+	if c.phase == phaseCall && c.caller.Job == nil && c.mode == connectors.ToolWrite {
+		c.args, c.words = takeWords(c.listed, args)
+	}
 	return nil
 }
 

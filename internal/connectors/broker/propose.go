@@ -43,7 +43,7 @@ func (b *Broker) propose(ctx context.Context, c *call) *sdk.CallToolResult {
 	// The action reports how its own checks ended, for this call's row.
 	planned := &planReport{}
 	p, err := c.caller.Propose(context.WithValue(ctx, planReportKey{}, planned), actions.Proposal{
-		Action: actions.ConnectorCall, Target: c.name, Params: map[string]string{argumentsParam: string(c.args)},
+		Action: actions.ConnectorCall, Target: c.name, Params: map[string]string{argumentsParam: string(c.args), actions.WordsParam: c.words},
 	})
 	// The read phase's decision stays when it is what made the call a
 	// plan, unless planning denied it.

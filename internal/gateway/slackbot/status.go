@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"path"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -159,16 +158,6 @@ func (h *Handler) follow(m Message, ts string, s *status) (stop func()) {
 	}
 }
 
-// The commands whose purpose their first words tell.
-var purposes = []struct {
-	command *regexp.Regexp
-	words   string
-}{
-	{regexp.MustCompile(`\b(pip3?|uv|npm|pnpm|yarn|pixi|conda|mamba|apt|apt-get)\b[^|;&]*\b(install|add|sync|i)\b`), "Installing what it needs"},
-	{regexp.MustCompile(`\b(pytest|vitest|go test|npm test|cargo test)\b`), "Checking that it works"},
-	{regexp.MustCompile(`(?i)\b(playwright|screenshot|chromium)\b`), "Looking at the result"},
-}
-
 // words says what step does, for someone who does not code; never the
 // command itself.
 func (h *Handler) words(ctx context.Context, step chat.Step) string {
@@ -203,11 +192,6 @@ func (h *Handler) words(ctx context.Context, step chat.Step) string {
 	case step.Tool == "grep", step.Tool == "find", step.Tool == "ls":
 		return "Looking through files"
 	case step.Tool == "bash":
-		for _, p := range purposes {
-			if p.command.MatchString(step.Command) {
-				return p.words
-			}
-		}
 		return "Running a command"
 	}
 	rest, mcp := strings.CutPrefix(step.Tool, "mcp__")

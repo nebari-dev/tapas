@@ -19,15 +19,14 @@ func TestTheNoteSaysWhatIsHappening(t *testing.T) {
 		steps []chat.Step
 		want  []string
 	}{
-		"writing":    {[]chat.Step{{Said: "I will draw **three** layers."}, {Tool: "write", File: "/home/a/diagram.html"}}, []string{"I will draw three layers.", "Now: Writing diagram.html"}},
-		"installing": {[]chat.Step{{Tool: "bash", Command: "cd /x && uv pip install graphviz"}}, []string{"Now: Installing what it needs"}},
-		"a command":  {[]chat.Step{{Tool: "bash", Command: "sed -i s/secret/x/ a.py"}}, []string{"Now: Running a command"}},
-		"connector":  {[]chat.Step{{Tool: "mcp__tapas__slack__slack_search"}}, []string{"Now: Using Slack"}},
-		"platform":   {[]chat.Step{{Tool: "mcp__tapas__list_jobs"}}, []string{"Now: Using PowerShift"}},
-		"waiting":    {[]chat.Step{{Tool: "bash"}, {Waiting: true}}, []string{"Now: Waiting for you to approve or deny the change"}},
-		"thinking":   {[]chat.Step{{Tool: "bash"}, {}}, []string{"• Running a command", "Now: Thinking"}},
-		"a topic":    {[]chat.Step{{}, {Topic: "Planning the **drawing**"}}, []string{"Now: Planning the drawing"}},
-		"answering":  {[]chat.Step{{Tool: "ls"}, {Answering: true}}, []string{"• Looking through files", "Now: Writing the answer"}},
+		"writing":   {[]chat.Step{{Said: "I will draw **three** layers."}, {Tool: "write", File: "/home/a/diagram.html"}}, []string{"I will draw three layers.", "Now: Writing diagram.html"}},
+		"a command": {[]chat.Step{{Tool: "bash", Command: "sed -i s/secret/x/ a.py"}}, []string{"Now: Running a command"}},
+		"connector": {[]chat.Step{{Tool: "mcp__tapas__slack__slack_search"}}, []string{"Now: Using Slack"}},
+		"platform":  {[]chat.Step{{Tool: "mcp__tapas__list_jobs"}}, []string{"Now: Using PowerShift"}},
+		"waiting":   {[]chat.Step{{Tool: "bash"}, {Waiting: true}}, []string{"Now: Waiting for you to approve or deny the change"}},
+		"thinking":  {[]chat.Step{{Tool: "bash"}, {}}, []string{"• Running a command", "Now: Thinking"}},
+		"a topic":   {[]chat.Step{{}, {Topic: "Planning the **drawing**"}}, []string{"Now: Planning the drawing"}},
+		"answering": {[]chat.Step{{Tool: "ls"}, {Answering: true}}, []string{"• Looking through files", "Now: Writing the answer"}},
 		// A quick step stays in view once it is over: the last three, a
 		// repeated one once.
 		"what it did": {[]chat.Step{{Tool: "ls"}, {}, {Tool: "bash"}, {}, {Tool: "mcp__tapas__slack__a"}, {Tool: "mcp__tapas__slack__a"}, {}, {Tool: "mcp__tapas__slack__b"}, {}, {Tool: "write"}, {Tool: "write", File: "a.html"}, {}},
