@@ -26,7 +26,7 @@ database:
 | Engine | Who takes the copy | File |
 |---|---|---|
 | SQLite | The Tapas server, on the schedule (`VACUUM INTO`: a consistent copy while it keeps running) | `javo-<UTC time>.db` |
-| Postgres | CronJob `javo-db-backup`, `pg_dump --format=custom` in the pinned postgres image, connection string from the Secret named by `database.postgres.dsnSecret` | `javo-<UTC time>.dump` |
+| Postgres | CronJob `javo-db-backup`, `pg_dump --format=custom` in the pinned postgres image, connection string from the Secret named by `database.postgres.dsnSecret`. For a [database made by the chart](/admin/configuration/#postgres-made-by-the-chart), its own image and Secret | `javo-<UTC time>.dump` |
 
 Copies go to the claim `javo-backups` in the release namespace, which is kept on uninstall. A copy on the same cluster does not survive losing the cluster, so also use a bucket (or copy the files off). On a managed Postgres you can set `schedule: ""` and use its own backups.
 

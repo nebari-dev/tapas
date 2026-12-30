@@ -18,7 +18,8 @@ Values fall in two groups:
 |---|---|
 | `image.repository`, `image.digest` (or `image.tag`) | The `javo` image. A released chart already names its image by digest; the source chart does not render until you set one. |
 | `database.engine` | `sqlite` (default; one pod) or `postgres` (separate gateway and controller, more than one replica each). |
-| `database.postgres.dsnSecret` | With Postgres: a Secret whose key `dsn` holds the connection string. |
+| `database.postgres.dsnSecret` | With Postgres: a Secret whose key `dsn` holds the connection string of a database you run. |
+| `database.postgres.cnpg.*` | With Postgres, instead of `dsnSecret`: the chart makes the database with the CloudNativePG operator. See [Postgres made by the chart](#postgres-made-by-the-chart). |
 | `publicHost` | The host (and port) browsers use. Panel and Bokeh check websocket origins against it. Defaults to `config.urls.uiHost`. |
 | `ingress.*` | An Ingress for the web UI (and the apps host, when set). `config.urls.uiHost` defaults to `ingress.host`. |
 | `gateway.secureCookies` | Marks the session cookie Secure even when `config.urls.scheme` is `http`. With `https` (the default) it is always Secure. |
@@ -39,6 +40,31 @@ Values fall in two groups:
 | `config.workflows.enabled` | [Shared workflows](/using/workflows/): people publish a workflow folder to the workflows registry and colleagues install their own copy, which runs as them. Off by default; every workflow route then answers 404. Publishing and installing also need the [workflows registry](/admin/workflows/) (`config.workflows.registry.url`, and `workflowsRegistry.existingSecret` for its account): without it they answer 503. |
 | `config.audit` | [Audit](/admin/audit/): the Audit page (`page.enabled`) and sending Tapas's audit events to an audit collector (`export.enabled`, `export.url`). The page is on by default and export is off. `read.url` and `read.service` say where [every application's events](/admin/audit/#read-every-applications-events) are read; with `read.url` empty the page shows Tapas's own. |
 | `config.namespaces.mode` | Where apps run: one shared namespace (`shared`, default), one per person (`per-user`) or one per team (`per-team`). |
+
+## Postgres made by the chart
+
+With SQLite, the default, Tapas is one pod that stops before its new version starts, so every upgrade is a short outage. With Postgres the gateway and the controller are replaced one pod at a time. If the cluster runs the [CloudNativePG](https://cloudnative-pg.io) operator (1.30 or later), the chart can make the database:
+
+```yaml
+database:
+  engine: postgres
+  postgres:
+    cnpg:
+      enabled: true
+      instances: 2
+      storage: {size: 5Gi, storageClass: ""}
+gateway:
+  replicas: 2
+```
+
+- The chart makes the CloudNativePG `Cluster` `javo-db` in the release namespace. The operator makes the database, its owner and the Secret `javo-db-app`, whose key `uri` Tapas connects with. There is no connection string to write.
+- Tapas's pods wait until that Secret exists, so the first start takes as long as the database's.
+- With two or more instances, one takes over when the other's node goes away. With one, the database is down while its pod moves, and its disruption budget is off so its node can be drained.
+- The nightly backup runs `pg_dump` from `database.postgres.cnpg.image`, the server's own image. `database.backup.image` is not used.
+- `helm uninstall` and Argo CD keep the Cluster and its data. To delete them: `kubectl -n javo-system delete cluster.postgresql.cnpg.io javo-db`.
+- A NetworkPolicy of your own in the release namespace must let the operator reach the database pods on ports 8000 and 5432, and those pods reach each other.
+
+Turning this on for an install that uses SQLite starts with an empty database: nothing is copied.
 
 ## Security defaults to keep
 
