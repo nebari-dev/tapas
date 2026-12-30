@@ -20,7 +20,7 @@
 # (database.engine: postgres, database.postgres.cnpg.enabled: true). Other
 # settings, by environment: NAMESPACE (javo-system), RELEASE (javo), CONTEXT
 # (kubectl's current one), CHART (this checkout's; use the version that runs),
-# IMAGE (the one that runs; it must have `javo db copy`).
+# JAVO_IMAGE (the one that runs; it must have `javo db copy`).
 #
 # move installs CHART with VALUES by helm. An install that Argo CD syncs from
 # git sets ARGO_APP (and ARGO_NAMESPACE, argocd): turn its automatic sync off,
@@ -48,7 +48,7 @@ die() { say "stopped: $*" >&2; exit 1; }
 job() {
   local where=$1 image pull user args state end
   shift
-  image=${IMAGE:-$(of_javo '{.spec.template.spec.containers[0].image}')}
+  image=${JAVO_IMAGE:-$(of_javo '{.spec.template.spec.containers[0].image}')}
   pull=$(of_javo '{.spec.template.spec.imagePullSecrets}' | grep . || echo '[]')
   user=$(of_javo '{.spec.template.spec.containers[0].securityContext}' | grep . || echo '{}')
   args=$(printf ', "%s"' "$@")
