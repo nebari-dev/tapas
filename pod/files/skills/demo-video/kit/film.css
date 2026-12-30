@@ -19,13 +19,20 @@ h1 { font-size: 50px; font-weight: 600; line-height: 1.2; }
 h2 { font-size: 36px; font-weight: 600; line-height: 1.25; }
 h3 { font-size: 30px; font-weight: 600; }
 code, pre { font-family: 'DejaVu Sans Mono', monospace; font-size: 25px; }
-.window { position: absolute; inset: 24px; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); overflow: hidden; }
-.bar { position: relative; height: 64px; display: flex; align-items: center; padding: 0 28px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.window { position: absolute; inset: 124px 24px 24px; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); overflow: hidden; }
+.strip { position: absolute; inset: 0 24px auto; height: 124px; display: flex; align-items: center; justify-content: center; }
+.strip .brand { position: absolute; left: 12px; }
 .brand { display: flex; align-items: center; gap: 12px; font-weight: 600; }
 .brand:empty { display: none; }
 .logo { height: 34px; }
-.place { position: absolute; left: 50%; transform: translateX(-50%); color: var(--soft); font-size: 26px; }
-.view { position: absolute; inset: 64px 0 0; padding: 36px 90px; display: flex; flex-direction: column; justify-content: center; gap: 24px; }
+.people { position: relative; display: flex; gap: 20px; }
+.person { position: relative; width: 340px; height: 92px; padding: 0 18px; display: flex; align-items: center; gap: 16px; }
+.here { position: absolute; top: 0; height: 92px; border: 3px solid var(--accent); border-radius: 18px; background: var(--surface); }
+.face { flex: none; width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); font-size: 30px; font-weight: 600; }
+.names { display: flex; flex-direction: column; line-height: 1.2; white-space: nowrap; }
+.names b { font-weight: 600; font-size: 32px; }
+.where { color: var(--soft); font-size: 25px; }
+.view { position: absolute; inset: 0; padding: 36px 90px; display: flex; flex-direction: column; justify-content: center; gap: 24px; }
 
 /* What a view is made of. */
 .row { display: flex; align-items: center; gap: 20px; }

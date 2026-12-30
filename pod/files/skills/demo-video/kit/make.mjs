@@ -55,8 +55,9 @@ async function run(cmd, args, input) {
 async function openFilm(browser, missing) {
   const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1.2 })
   page.on('pageerror', (e) => missing.add(`the page's script failed: ${e.message}`))
-  // The film's own files and the kit's, and nothing from the network.
-  await page.route('**/*', (route) => {
+  // The film's own files and the kit's, and nothing from the network
+  // (of the context: a window the page opens is held to it too).
+  await page.context().route('**/*', (route) => {
     const url = new URL(route.request().url())
     const path = normalize(decodeURIComponent(url.pathname))
     const file = path.startsWith('/kit/') ? join(KIT, path.slice(5)) : join(folder, path)
@@ -125,16 +126,17 @@ const times = plan(film.film, { words: film.words, voice: voice.map((v) => v.len
 await page.evaluate((p) => window.stage.setTimes(p), times)
 
 // The checks: at each step's end, when all of it is on the screen.
-const bad = []
-const looks = times.steps.map((s) => s.end - (s.title ? 0.1 : 0.4))
+const bad = [...times.wrong]
+const looks = times.steps.map((s) => s.end - 0.3)
 note(`\nThe film is ${times.total.toFixed(0)} seconds.`)
 for (const [i, s] of times.steps.entries()) {
-  note(`${clock(s.start)} to ${clock(s.end)}  ${s.title ? 'title' : `step ${i} (${s.view})`}${s.waits > 1.5 ? `: for ${s.waits.toFixed(1)} s nothing moves or is said while its text is read; show less text, or say more` : ''}`)
+  note(`${clock(s.start)} to ${clock(s.end)}  ${s.title ? 'title' : `step ${i} (${s.view})`}`)
   if (s.title) continue
   await page.evaluate((t) => window.stage.at(t), looks[i])
   for (const l of await page.evaluate(() => window.stage.look())) bad.push(`step ${i}: ${l}.`)
 }
-const longest = film.film.longest ?? LONGEST
+bad.push(...missing) // what the page asked for since it opened
+const longest = Math.min(Number(film.film.longest) || LONGEST, 180)
 if (times.total > longest) bad.push(`the film is ${times.total.toFixed(0)} s and may be ${longest} s: take out words or steps.`)
 
 for (const f of readdirSync(out)) if (/^(draft|final)-\d+\.jpg$/.test(f)) rmSync(join(out, f))

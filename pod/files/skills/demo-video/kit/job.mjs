@@ -45,7 +45,6 @@ export async function make(folder, mode, { api = callApi, say = console.log, wai
   onJob(job)
   try {
     const id = JSON.parse(await api('POST', `/api/jobs/${job}/run`, {})).id
-    say('It is made in a job of its own. The first one installs its tools, which takes some minutes.')
     let run
     let missed = 0
     do {

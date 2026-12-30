@@ -42,9 +42,9 @@ Tapas decides this from what the change is and whom it affects, never from what 
 
 ## A video of how something works
 
-Ask in plain words, here or in Slack: "show me how approvals work in a video". It works for a feature, an app of yours, a workflow or an idea. Pi finds out how the thing works, writes a short film of drawn screens with a spoken line for each step, looks at the pictures, and gives you an MP4 (1920x1080, 30 to 60 seconds). In Slack it is posted under the answer.
+Ask in plain words, here or in Slack: "show me how approvals work in a video". It works for a feature, an app of yours, a workflow or an idea. Pi finds out how the thing works, writes a short film of drawn screens with a spoken line for each step, looks at the pictures, and gives you an MP4 (1920x1080, about 30 seconds, 60 at most). In Slack it is posted under the answer; ask to show it to the channel, and you get the post on a card and press Post.
 
-- The film is made in a job of yours, not in the chat, and the job is deleted when it is done. The first video takes longer, because it installs its tools (see [Jobs](/using/jobs/#job-templates)).
+- The film is made in a job of yours, not in the chat, and the job is deleted when it is done. The first video takes longer.
 - It looks plain. Attach a logo, or name a colour or a dark look, and pi uses it.
 - The voice speaks English. In another language, pi makes the film without a voice.
 - The film's page stays in your home folder, in `videos/<name>` of the folder pi works in, so you can ask for changes.

@@ -10,7 +10,7 @@ window.stage = (() => {
   const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2)
   const over = (t, start, end) => clamp((t - start) / Math.max(0.001, end - start))
   const words = (el) => (el.innerText ?? '').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length
-  let views, times, clicks, cursor, ring, box, title
+  let views, people, here, times, clicks, cursor, ring, box, title
 
   /** Builds what every film has around its views: the window, the opening title, the cursor. */
   async function open() {
@@ -30,12 +30,25 @@ window.stage = (() => {
       if (brand.logo) add(el, 'img', 'logo').src = brand.logo
       if (brand.name) add(el, 'span', '', brand.name)
     }
-    const win = add(document.body, 'div', 'window')
-    const bar = add(win, 'div', 'bar')
-    mark(bar)
+    // Everyone in the film stays in sight at the top, in the order they come,
+    // and a frame goes to the one whose screen is shown.
+    const strip = add(document.body, 'div', 'strip')
+    mark(strip)
+    const row = add(strip, 'div', 'people')
+    here = add(row, 'div', 'here')
+    people = new Map()
+    for (const s of window.FILM.steps ?? []) {
+      const v = $(s.view)
+      if (!v?.dataset.who || people.has(v.dataset.who)) continue
+      const el = add(row, 'div', 'person')
+      add(el, 'span', 'face', v.dataset.who[0])
+      const text = add(el, 'span', 'names')
+      add(text, 'b', '', v.dataset.who)
+      people.set(v.dataset.who, { el, where: add(text, 'span', 'where', v.dataset.place) })
+    }
     for (const v of views) {
-      win.append(v)
-      v.placeLabel = add(bar, 'div', 'place', v.dataset.place)
+      v.frame = add(document.body, 'div', 'window')
+      v.frame.append(v)
     }
     title = add(document.body, 'div', 'title')
     mark(title)
@@ -47,18 +60,56 @@ window.stage = (() => {
     cursor.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 2l15 10-7 1.5L9 21z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>'
     await document.fonts.ready
     await Promise.all([...document.images].map((i) => i.decode().catch(() => {})))
-    // The words of each element, without those of elements that show later.
+    // The words that are new in each element when it is first shown, without
+    // those of elements that show later: a text is new once in a film,
+    // whoever's screen it is on.
     const later = new Set((window.FILM.steps ?? []).flatMap((s) => (s.do ?? []).flatMap(([k, a, b]) => (k === 'show' ? [a] : k === 'swap' ? [b] : []))))
     const hold = {}
-    const own = (el) => {
-      const cut = []
-      for (const kid of el.querySelectorAll('.quiet, [id]')) {
-        if ((kid.matches('.quiet') || later.has(kid.id)) && !cut.some((c) => c.contains(kid))) cut.push(kid)
-      }
-      return Math.max(0, words(el) - cut.reduce((n, c) => n + words(c), 0))
+    const seen = new Set()
+    const fresh = (text) => {
+      const plain = text.trim().replace(/\s+/g, ' ')
+      if (seen.has(plain)) return 0
+      seen.add(plain)
+      return plain.split(' ').filter((w) => /[\p{L}\p{N}]/u.test(w)).length
     }
-    for (const v of views) for (const el of [v, ...v.querySelectorAll('[id]')]) if (el.id) hold[el.id] = { [v.id]: el.closest('.quiet') ? 0 : own(el) }
-    return { film: JSON.parse(JSON.stringify(window.FILM)), ids: [...document.querySelectorAll('[id]')].map((e) => e.id), views: views.map((v) => v.id), words: hold }
+    const read = (el, view) => {
+      if (!el || hold[el.id]) return
+      let n = 0
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      while (walk.nextNode()) {
+        let p = walk.currentNode.parentElement
+        if (p.closest('.quiet')) continue
+        while (p !== el && !later.has(p.id)) p = p.parentElement
+        if (p === el) n += fresh(walk.currentNode.data)
+      }
+      hold[el.id] = { [view.id]: n }
+    }
+    let view
+    for (const s of window.FILM.steps ?? []) {
+      const v = s.view ? views.find((x) => x.id === s.view) : view
+      if (!v) continue
+      if (v !== view) {
+        view = v
+        read(v, v)
+        // Whose screen it is and where is read too, the first time.
+        hold[v.id][v.id] += fresh(v.dataset.who ?? '') + fresh(v.dataset.place ?? '')
+      }
+      for (const [kind, id, to] of s.do ?? []) {
+        if (kind === 'show') read($(id), v)
+        if (kind === 'swap') read($(to), v)
+        if (kind === 'type' || kind === 'text') seen.add(String(to))
+      }
+    }
+    const opens = (v) => {
+      const gone = [...v.querySelectorAll('[id]')].filter((el) => later.has(el.id) && !el.parentElement.closest([...later].map((id) => `#${id}`).join(',')))
+      return words(v) - gone.reduce((n, el) => n + words(el), 0)
+    }
+    return {
+      film: JSON.parse(JSON.stringify(window.FILM)),
+      ids: [...document.querySelectorAll('[id]')].map((e) => e.id),
+      views: views.map((v) => ({ id: v.id, who: v.dataset.who, place: v.dataset.place, words: opens(v) })),
+      words: hold,
+    }
   }
 
   /** Takes the times of plan.mjs and finds where the cursor goes. */
@@ -68,14 +119,12 @@ window.stage = (() => {
     clicks = []
     for (const s of p.steps) for (const a of s.actions) if (a.kind === 'click') clicks.push(Object.assign(a, { view: s.view, x: 0, y: 0 }))
     for (const c of clicks) {
-      at(c.start)
+      at(c.press)
       const r = $(c.id).getBoundingClientRect()
       c.x = r.left + Math.min(r.width / 2, 260)
       c.y = r.top + r.height / 2
     }
   }
-
-  const DOWN = 0.7 // of a click's time the cursor is there and presses
 
   /** Shows the moment t and returns what is on the screen as a text: the same text, the same picture. */
   function at(t) {
@@ -86,12 +135,24 @@ window.stage = (() => {
     }
     const step = times.steps.findLast((s) => t >= s.start) ?? times.steps[0]
     const shown = step.title ? times.steps[1].view : step.view
-    const opened = times.steps.findLast((s, i) => t >= s.start && !s.title && s.view === shown && times.steps[i - 1].view !== shown)
+    // One person's screen is pushed away by the next one's.
+    const before = times.steps[times.steps.indexOf(step) - 1]
+    const last = step.moves > 0 && !before.title ? before.view : shown
+    const slid = last === shown ? 1 : ease(over(t, step.start, step.start + step.moves))
     for (const v of views) {
-      const on = v.id === shown
-      put(v, 'display', on ? '' : 'none')
-      put(v.placeLabel, 'display', on ? '' : 'none')
-      if (on) put(v, 'opacity', over(t, (opened?.start ?? 0) + 0.05, (opened?.start ?? 0) + 0.35).toFixed(3))
+      const x = v.id === shown ? 1600 * (1 - slid) : v.id === last && slid < 1 ? -1600 * slid : undefined
+      put(v.frame, 'display', x === undefined ? 'none' : '')
+      if (x !== undefined) put(v.frame, 'transform', `translateX(${x.toFixed(1)}px)`)
+    }
+    const [from, to] = [last, shown].map((id) => people.get($(id).dataset.who).el)
+    put(here, 'left', `${(from.offsetLeft + (to.offsetLeft - from.offsetLeft) * slid).toFixed(1)}px`)
+    put(here, 'width', `${to.offsetWidth}px`)
+    for (const [who, p] of people) {
+      const now = $(slid < 0.5 ? last : shown).dataset
+      put(p.el, 'opacity', who === now.who ? '1' : '0.5')
+      put(p.where, 'display', who === now.who ? '' : 'none')
+      if (who === now.who && p.where.textContent !== now.place) p.where.textContent = now.place
+      state.push(p.where.textContent)
     }
     // Every element as it is before anything is done to it, then each action up to t.
     const els = new Map()
@@ -129,21 +190,24 @@ window.stage = (() => {
         state.push(text, s.caret)
       }
     }
-    put(title, 'opacity', step.title ? '1' : (1 - over(t, times.steps[0].end, times.steps[0].end + 0.35)).toFixed(3))
+    // The title is pushed away as a screen is, and uncovers the first one.
+    const gone = step.title ? 0 : ease(over(t, times.steps[1].start, times.steps[1].start + times.steps[1].moves))
+    put(title, 'transform', `translateX(${(-1600 * gone).toFixed(1)}px)`)
+    put(title, 'display', gone < 1 ? '' : 'none')
 
-    // The cursor is there in a view where something is clicked. It rests
-    // where it clicked last, and leaves in time for the next click.
-    const next = clicks.findIndex((c) => t < c.end)
-    const here = next < 0 ? clicks.at(-1) : clicks[next]
-    const from = next < 0 ? here : (clicks[next - 1] ?? { x: 1100, y: 760 })
+    // The pointer is there on a screen where something is pressed. It rests
+    // where it pressed last, and is on its way before the next press.
+    const next = clicks.findIndex((c) => t < c.press)
+    const goal = next < 0 ? clicks.at(-1) : clicks[next]
+    const rest = next < 0 ? goal : (clicks[next - 1] ?? { x: 1100, y: 780 })
     put(cursor, 'opacity', !step.title && clicks.some((c) => c.view === shown) ? '1' : '0')
-    if (here) {
-      const arrive = here.start + (here.end - here.start) * DOWN
-      const k = next < 0 ? 1 : ease(over(t, here.start, arrive))
-      put(cursor, 'transform', `translate(${(from.x + (here.x - from.x) * k).toFixed(1)}px,${(from.y + (here.y - from.y) * k).toFixed(1)}px)`)
-      const press = next < 0 ? 1 : over(t, arrive, here.end)
-      put(ring, 'opacity', press > 0 && press < 1 ? (1 - press).toFixed(3) : '0')
-      put(ring, 'transform', `translate(${here.x.toFixed(1)}px,${here.y.toFixed(1)}px) scale(${(0.5 + press).toFixed(3)})`)
+    if (goal) {
+      const k = next < 0 ? 1 : ease(over(t, goal.start, goal.press))
+      put(cursor, 'transform', `translate(${(rest.x + (goal.x - rest.x) * k).toFixed(1)}px,${(rest.y + (goal.y - rest.y) * k).toFixed(1)}px)`)
+      const press = clicks.findLast((c) => t >= c.press)
+      const p = press ? over(t, press.press, press.press + 0.4) : 1
+      put(ring, 'opacity', p < 1 ? (1 - p).toFixed(3) : '0')
+      if (press) put(ring, 'transform', `translate(${press.x.toFixed(1)}px,${press.y.toFixed(1)}px) scale(${(0.5 + p).toFixed(3)})`)
     }
     const markedStep = marked && times.steps.find((s) => s.actions.includes(marked))
     const m = marked && t < markedStep.end ? $(marked.id).getBoundingClientRect() : undefined
@@ -156,7 +220,7 @@ window.stage = (() => {
   function look() {
     const out = new Set()
     const name = (el) => `"${el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40)}"`
-    const view = views.find((v) => v.style.display !== 'none')
+    const view = views.find((v) => v.frame.style.display !== 'none')
     const frame = view.getBoundingClientRect()
     const walk = document.createTreeWalker(view, NodeFilter.SHOW_TEXT)
     while (walk.nextNode()) {

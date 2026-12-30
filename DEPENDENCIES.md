@@ -176,7 +176,7 @@ Checked 2026-12-30. `pod/files/envs/jobs-render`, locked for linux-64 (249 packa
 | ffmpeg | 9.0.2, the `lgpl` build | As in the agents environment. Writes H.264 with OpenH264 (BSD-2, built by conda-forge) and AAC with ffmpeg's own encoder. |
 | Fira Sans | three woff2 files in `pod/files/skills/demo-video/kit/fonts` | SIL OFL 1.1, `OFL.txt` beside them. |
 
-The demo-video skill is adapted from the stage-show-demo skill (MIT, by a maintainer of this project).
+The demo-video skill is adapted from the stage-show-demo skill (MIT, by a maintainer of this project); its licence and copyright line are in `pod/files/skills/demo-video/kit/LICENSE`.
 
 ### Bundled environments on macOS (osx-arm64)
 
