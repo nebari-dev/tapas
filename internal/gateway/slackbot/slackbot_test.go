@@ -78,6 +78,8 @@ type fixture struct {
 	// refuses posts that start with it.
 	limited     int
 	refusePosts string
+	// slow is how long a call takes to answer.
+	slow map[string]time.Duration
 	// noBlocks has Slack refuse every post with blocks.
 	noBlocks bool
 	// deleted are the posts taken back, as "ts-<n>" for the nth post.
@@ -390,6 +392,7 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 		if answer, ok := f.api[r.URL.Path]; ok {
 			f.asked = append(f.asked, r.URL.Path+" "+string(raw))
 			f.mu.Unlock()
+			time.Sleep(f.slow[r.URL.Path])
 			io.WriteString(w, answer)
 			return
 		}

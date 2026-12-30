@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/gateway/slackbot"
@@ -147,6 +148,8 @@ func TestTheChannelIsToldWhichConnectorItTook(t *testing.T) {
 				}
 			}
 			f.open, f.openAnswer, f.uses = true, chat.Answer{Private: true, Needs: tc.needs}, tc.uses
+			// The answer is there before Slack says where it is.
+			f.slow = map[string]time.Duration{"/chat.getPermalink": 100 * time.Millisecond}
 			f.deliver(mentioned("U0001", "<@U0BOT> when am I free?", nil), nil)
 			notice := ""
 			for i, p := range f.posts {
