@@ -70,16 +70,13 @@ func TestTheNotesKeepToSlacksLimit(t *testing.T) {
 	}
 }
 
-// The note says how long the answer has taken, in seconds at first, so it
-// changes each time it is brought up to date.
-func TestTheNoteCountsTheSeconds(t *testing.T) {
+// The note never shows a clock: only its emoji turns and what the agent says
+// it is doing changes.
+func TestTheNoteShowsNoTime(t *testing.T) {
 	t.Parallel()
-	for took, want := range map[time.Duration]string{
-		0: "*Working on it*", 5 * time.Second: "*Working on it* · 5 s", 59 * time.Second: "*Working on it* · 59 s",
-		60 * time.Second: "*Working on it* · 1 min", 125 * time.Second: "*Working on it* · 2 min 5 s",
-	} {
-		if got := slackbot.NoteHead(took); !strings.HasSuffix(got, ": "+want) {
-			t.Errorf("after %v: %q, want %q", took, got, want)
+	for n, want := range []string{":hourglass_flowing_sand: *Working on it*", ":hourglass: *Working on it*"} {
+		if got := slackbot.NoteHead(n); got != want {
+			t.Errorf("at change %d: %q, want %q", n, got, want)
 		}
 	}
 }

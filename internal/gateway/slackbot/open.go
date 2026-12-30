@@ -179,7 +179,7 @@ func (h *Handler) move(ctx context.Context, s *stage, why string) {
 	}
 	h.follows(ctx, to)
 	if note != "" {
-		ts := h.post(ctx, to, (&status{}).note(0, 0, true))
+		ts := h.post(ctx, to, (&status{}).note(0, true))
 		h.keep(ctx, m, func(p *progress) { p.Note = ts })
 	}
 }
