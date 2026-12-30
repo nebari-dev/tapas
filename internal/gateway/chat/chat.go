@@ -448,8 +448,10 @@ func (a *API) chatApp(ctx context.Context) (target, error) {
 	switch {
 	case found == nil:
 		return target{}, chatProblem(http.StatusNotFound, reasons.MsgChatNoApp)
-	case found.Status.Phase != "Running":
+	case found.Status.Phase != "Running" && found.Paused:
 		return target{}, chatProblem(http.StatusConflict, reasons.MsgChatNotRunning)
+	case found.Status.Phase != "Running":
+		return target{}, errors.Join(chatProblem(http.StatusConflict, reasons.MsgChatNotRunning), ErrAway)
 	}
 	addr, err := a.Addr(ctx, workspace.RefOf(found), workspace.AppPortOf(found, tpl))
 	if err != nil {
@@ -519,7 +521,7 @@ func (a *API) call(ctx context.Context, t target, method, path string, body any)
 		if ctx.Err() == nil {
 			a.Log.Warn("chat app did not answer", "app", t.app.ID, "error", err)
 		}
-		return nil, chatProblem(http.StatusBadGateway, reasons.MsgChatUnavailable)
+		return nil, errors.Join(chatProblem(http.StatusBadGateway, reasons.MsgChatUnavailable), ErrAway)
 	}
 	if resp.StatusCode < 300 {
 		return resp, nil

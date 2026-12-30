@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/gateway/chat"
@@ -31,6 +32,9 @@ type progress struct {
 	// the agent was seen to work on it.
 	Question string `json:"question,omitempty"`
 	Begun    bool   `json:"begun,omitempty"`
+	// GoneOn is how often the agent, cut off, was told to go on; Question is
+	// then what told it.
+	GoneOn int `json:"goneOn,omitempty"`
 	// Cards are the cards of the changes the answer waits on.
 	Cards []card `json:"cards,omitempty"`
 }
@@ -69,34 +73,69 @@ func (h *Handler) keep(ctx context.Context, m Message) {
 	}
 }
 
+// maxGoneOn is how often the agent is told to go on with one answer.
+const maxGoneOn = 3
+
+// goOn is what the agent is told when its chat app went away under its
+// answer, by a restart or a crash.
+const goOn = "You were restarted in the middle of answering my last message. Go on from where you stopped and give me the whole answer, without a word about the restart. Before you change anything, check that you had not done it already."
+
 // answer is the chat's answer to m, in the conversation id of the person
-// whose context is pctx, to the question ask gives. It is sent once: when it went out
-// before, or the connection breaks while the agent answers, the answer is
-// read from the chat, where the agent goes on by itself.
+// whose context is pctx, to the question ask gives. However the chat app or
+// this gateway goes away meanwhile, the question is sent once: whether it
+// arrived, and its answer, are read from the chat, where the agent goes on
+// by itself. An agent that was cut off is told to go on (goOn), but for one
+// in the open, whose conversation takes one message.
 func (h *Handler) answer(ctx, pctx context.Context, m Message, id string, ask func() chat.Question, w chat.Watch) (chat.Answer, error) {
-	if m.asked {
-		answer, err := h.c.Chat.Rejoin(pctx, id, m.at.Question, w)
-		// A question that never arrived is asked now.
-		if !errors.Is(err, chat.ErrNotAsked) || m.at.Begun || m.at.Question == "" {
-			return answer, err
+	ask = sync.OnceValue(ask)
+	// before is what the agent gave until it was last told to go on.
+	var before chat.Answer
+	with := func(a chat.Answer) chat.Answer {
+		if a.Text == "" {
+			a.Text = before.Text
 		}
+		a.Files = append(slices.Clone(before.Files), a.Files...)
+		a.ImagesByPath = a.ImagesByPath || before.ImagesByPath
+		return a
 	}
-	q := ask()
-	if err := ctx.Err(); err != nil {
-		return chat.Answer{}, err
+	sent := 0
+	for {
+		var answer chat.Answer
+		var err error
+		if m.asked {
+			answer, err = h.c.Chat.Rejoin(pctx, id, m.at.Question, w)
+			// A question that never arrived is asked now.
+			m.asked = !errors.Is(err, chat.ErrNotAsked) || m.at.Begun || m.at.Question == "" || sent > maxGoneOn
+		}
+		if !m.asked {
+			q := chat.Question{Text: goOn}
+			if m.at.GoneOn == 0 {
+				q = ask()
+			}
+			if err := ctx.Err(); err != nil {
+				return chat.Answer{}, err
+			}
+			m.at.Question = q.Digest()
+			h.keep(ctx, m)
+			h.asked(ctx, m)
+			sent++
+			answer, err = h.c.Chat.Ask(pctx, id, q, w)
+			if ctx.Err() == nil && (errors.Is(err, chat.ErrReplyBroken) || errors.Is(err, chat.ErrAway)) {
+				slog.Warn("slack.answer_rejoined", "person", m.Person, "err", err)
+				if answer.Text != "" {
+					before.Text = answer.Text
+				}
+				before.ImagesByPath = before.ImagesByPath || answer.ImagesByPath
+				m.asked = true
+				continue
+			}
+		}
+		if !errors.Is(err, chat.ErrReplyBroken) || ctx.Err() != nil || m.at.GoneOn == maxGoneOn || m.at.Public && m.at.Thread == "" {
+			return with(answer), err
+		}
+		slog.Warn("slack.answer_gone_on", "person", m.Person)
+		before = with(answer)
+		m.at.GoneOn++
+		m.at.Begun, m.asked = false, false
 	}
-	m.at.Question = q.Digest()
-	h.keep(ctx, m)
-	h.asked(ctx, m)
-	answer, err := h.c.Chat.Ask(pctx, id, q, w)
-	if !errors.Is(err, chat.ErrReplyBroken) || ctx.Err() != nil {
-		return answer, err
-	}
-	slog.Warn("slack.answer_rejoined", "person", m.Person)
-	again, err := h.c.Chat.Rejoin(pctx, id, m.at.Question, w)
-	if again.Text == "" {
-		again.Text = answer.Text
-	}
-	again.ImagesByPath = answer.ImagesByPath
-	return again, err
 }

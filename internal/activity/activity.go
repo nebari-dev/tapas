@@ -35,6 +35,10 @@ type Tracker struct {
 	// watched are apps with open connections that are not use by
 	// themselves: the count and the latest probe.
 	watched map[string]*watch
+	// wrote is when each app's use was last written; wake asks Run to write
+	// now.
+	wrote map[string]time.Time
+	wake  chan struct{}
 }
 
 // Probe asks an app when it was last used, by its own account.
@@ -53,14 +57,28 @@ func NewTracker(now func() time.Time) *Tracker {
 	if now == nil {
 		now = time.Now
 	}
-	return &Tracker{now: now, seen: map[string]time.Time{}, open: map[string]int{}, watched: map[string]*watch{}}
+	return &Tracker{now: now, seen: map[string]time.Time{}, open: map[string]int{}, watched: map[string]*watch{}, wrote: map[string]time.Time{}, wake: make(chan struct{}, 1)}
 }
 
 // Touch records a request to the app now.
 func (t *Tracker) Touch(app string) {
 	t.mu.Lock()
-	t.seen[app] = t.now()
+	t.use(app)
 	t.mu.Unlock()
+}
+
+// use notes that app is used now, with t.mu held. The first use after a
+// while is written at once: whoever goes by the last use, such as the
+// controller that replaces an unused chat, would act on an old one.
+func (t *Tracker) use(app string) {
+	now := t.now()
+	t.seen[app] = now
+	if now.Sub(t.wrote[app]) > 2*FlushEvery {
+		select {
+		case t.wake <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // Open records a connection to the app that stays open (an upgraded
@@ -70,7 +88,7 @@ func (t *Tracker) Touch(app string) {
 func (t *Tracker) Open(app string) (closed func()) {
 	t.mu.Lock()
 	t.open[app]++
-	t.seen[app] = t.now()
+	t.use(app)
 	t.mu.Unlock()
 	var once sync.Once
 	return func() {
@@ -164,6 +182,11 @@ func (t *Tracker) Flush(ctx context.Context, w Writer) error {
 	if len(batch) == 0 {
 		return nil
 	}
+	t.mu.Lock()
+	for app := range batch {
+		t.wrote[app] = now
+	}
+	t.mu.Unlock()
 	err := w.NoteActivity(ctx, batch)
 	if err != nil {
 		t.mu.Lock()
@@ -177,7 +200,8 @@ func (t *Tracker) Flush(ctx context.Context, w Writer) error {
 	return err
 }
 
-// Run flushes to w every interval until ctx ends, then once more.
+// Run flushes to w every interval, and at once when an app is used after a
+// while (use), until ctx ends, then once more.
 func (t *Tracker) Run(ctx context.Context, w Writer, every time.Duration) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
@@ -192,9 +216,10 @@ func (t *Tracker) Run(ctx context.Context, w Writer, every time.Duration) {
 			cancel()
 			return
 		case <-tick.C:
-			if err := t.Flush(ctx, w); err != nil {
-				slog.Warn("flush app activity", "err", err)
-			}
+		case <-t.wake:
+		}
+		if err := t.Flush(ctx, w); err != nil {
+			slog.Warn("flush app activity", "err", err)
 		}
 	}
 }

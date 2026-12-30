@@ -68,6 +68,7 @@ func Messages(pi []json.RawMessage) []Message {
 			n++
 			noAnswer = noAnswerNote(m.StopReason, m.Content)
 			reply.Metadata.Usage.add(m.Usage)
+			reply.Metadata.Stopped = m.StopReason == "aborted"
 			if m.Model != "" {
 				reply.Metadata.Model = m.Model
 			}

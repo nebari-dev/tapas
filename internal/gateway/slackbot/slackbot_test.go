@@ -138,6 +138,9 @@ type fixture struct {
 	rejoined []string
 	late     chat.Answer
 	lateErr  error
+	// asks and lates, when set, are what each Ask and Rejoin in turn gives,
+	// before the above.
+	asks, lates []result
 	// config is the handler's, for another one over the same store.
 	config slackbot.Config
 	// secretFile and tokenFile hold the signing secret and the bot token.
@@ -151,6 +154,21 @@ func (f *fixture) write(path, text string) {
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		f.t.Fatal(err)
 	}
+}
+
+type result struct {
+	answer chat.Answer
+	err    error
+}
+
+// next takes the first of from; the given one when there is none.
+func next(from *[]result, answer chat.Answer, err error) (chat.Answer, error) {
+	if len(*from) == 0 {
+		return answer, err
+	}
+	r := (*from)[0]
+	*from = (*from)[1:]
+	return r.answer, r.err
 }
 
 // fakeChat stands for the person's own chat: it records who asked what.
@@ -173,7 +191,8 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 	c.f.ran = append(c.f.ran, slackbot.Message{Person: p.ID, Text: q.Text})
 	c.f.questions = append(c.f.questions, q)
 	c.f.ids = append(c.f.ids, id)
-	answer, err, plans, hold := c.f.answer, c.f.err, c.f.plans, c.f.hold
+	plans, hold := c.f.plans, c.f.hold
+	answer, err := next(&c.f.asks, c.f.answer, c.f.err)
 	c.f.mu.Unlock()
 	for _, plan := range plans {
 		w.Plan(plan)
@@ -195,7 +214,8 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 func (c fakeChat) Rejoin(_ context.Context, _, question string, w chat.Watch) (chat.Answer, error) {
 	c.f.mu.Lock()
 	c.f.rejoined = append(c.f.rejoined, question)
-	answer, err, plans := c.f.late, c.f.lateErr, c.f.plans
+	plans := c.f.plans
+	answer, err := next(&c.f.lates, c.f.late, c.f.lateErr)
 	c.f.mu.Unlock()
 	for _, plan := range plans {
 		w.Plan(plan)

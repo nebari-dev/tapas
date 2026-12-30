@@ -20,6 +20,11 @@ import (
 // reached the chat app.
 var ErrNotAsked = errors.New("chat: the conversation does not have the question")
 
+// ErrAway comes with the problem of a chat app that is not there now and
+// comes back by itself: it starts, is replaced, or did not answer. A
+// message sent then may have reached it; Rejoin tells.
+var ErrAway = errors.New("chat: the chat app is away")
+
 // rejoinFor is how long Rejoin waits for a chat app that does not answer,
 // asking it every rejoinEvery.
 const (
@@ -73,7 +78,7 @@ func (a *API) rejoin(ctx context.Context, id, question string, w Watch) (answer 
 		if reasons.MessageCode(d.Reason) == reasons.MsgChatNotFound {
 			return Answer{}, false, ErrNotAsked
 		}
-		return Answer{}, d.Status >= 500 || reasons.MessageCode(d.Reason) == reasons.MsgChatNotRunning, err
+		return Answer{}, d.Status >= 500 || errors.Is(err, ErrAway), err
 	}
 	at := -1
 	for i, m := range h.Messages {
@@ -145,11 +150,13 @@ func written(msgs []chatbridge.Message, w Watch) (Answer, error) {
 	}
 	// whole is whether the reply came to its end: a tool call with no
 	// result, or with nothing said after it, was cut off.
-	whole := false
+	whole, stopped := false, false
 	for _, m := range msgs {
 		if m.Role == "user" {
 			break
 		}
+		// One the person stopped is as whole as it gets.
+		stopped = m.Metadata != nil && m.Metadata.Stopped
 		for _, p := range m.Parts {
 			switch p["type"] {
 			case "text":
@@ -170,7 +177,7 @@ func written(msgs []chatbridge.Message, w Watch) (Answer, error) {
 			}
 		}
 	}
-	if whole {
+	if whole || stopped {
 		say(map[string]any{"type": "finish"})
 	}
 	return collect(strings.NewReader(stream.String()), Watch{Plan: w.Plan})

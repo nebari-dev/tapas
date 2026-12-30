@@ -261,3 +261,70 @@ func TestALongMessageFitsTheChat(t *testing.T) {
 		t.Fatalf("%d characters: ...%q", n, text[max(0, len(text)-200):])
 	}
 }
+
+// However the chat app goes away under a message, the person gets the
+// answer and hears nothing of it: a reply it cut off is gone on with, and a
+// question it did not get is asked once it is back.
+func TestARestartOfTheChatAppIsNotSeen(t *testing.T) {
+	t.Parallel()
+	broken, away := result{err: chat.ErrReplyBroken}, result{err: chat.ErrAway}
+	never, whole := result{err: chat.ErrNotAsked}, result{answer: chat.Answer{Text: "Sales is stopped."}}
+	for name, tc := range map[string]struct {
+		asks, lates []result
+		// asked is how often the person's words were sent, goneOn how often
+		// the agent was told to go on.
+		asked, goneOn int
+	}{
+		"cut off":              {[]result{broken, whole}, []result{broken}, 1, 1},
+		"cut off twice":        {[]result{broken, broken, whole}, []result{broken, broken}, 1, 2},
+		"away as it was asked": {[]result{away, whole}, []result{never}, 2, 0},
+		"away, but it got it":  {[]result{away}, []result{whole}, 1, 0},
+		"away as it goes on":   {[]result{broken, away, whole}, []result{broken, never}, 1, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, nil)
+			f.asks, f.lates = tc.asks, tc.lates
+			f.deliver(dm("Ev0001", "T0001", "U0001", "stop sales", nil), nil)
+			asked := 0
+			for _, q := range f.questions {
+				if q.Text == "stop sales" {
+					asked++
+				}
+			}
+			if asked != tc.asked || len(f.questions)-asked != tc.goneOn {
+				t.Errorf("sent %+v", f.questions)
+			}
+			if f.count("Sales is stopped.") != 1 || f.count("did not finish") != 0 {
+				t.Errorf("posts %+v", f.posts)
+			}
+		})
+	}
+}
+
+// One cut off every time ends all the same, and the person is told, with
+// what the answer said.
+func TestAReplyCutOffEveryTimeEnds(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.err, f.lateErr = chat.ErrReplyBroken, chat.ErrReplyBroken
+	f.late = chat.Answer{Text: "Half."}
+	f.deliver(dm("Ev0001", "T0001", "U0001", "stop sales", nil), nil)
+	if n := len(f.questions); n < 2 || n > 5 || f.count("Half.") != 1 || !strings.Contains(f.posts[len(f.posts)-1].Text, "The answer did not finish.") {
+		t.Fatalf("asked %d times, posts %+v", n, f.posts)
+	}
+}
+
+// An agent told to go on is not told so again by the gateway that takes
+// the message up, nor is the person's question asked again.
+func TestGoingOnSurvivesARestart(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	left(f, true, `{"note":"ts-old","question":"q2","goneOn":1}`)
+	f.lates = []result{{err: chat.ErrNotAsked}}
+	f.h.Resume(ctx)
+	f.h.Wait()
+	if len(f.questions) != 1 || f.questions[0].Text == "stop sales" || f.count("Done.") != 1 {
+		t.Fatalf("asked %+v, posts %+v", f.questions, f.posts)
+	}
+}
