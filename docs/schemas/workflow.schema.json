@@ -40,8 +40,8 @@
       "required": ["kind"],
       "properties": {
         "kind": {
-          "description": "schedule: the installer may run it on a schedule of their own, or only when they ask.",
-          "enum": ["schedule"]
+          "description": "schedule: the installer may run it on a schedule of their own, or only when they ask. event: a run starts each time an event is delivered to the installer's copy.",
+          "enum": ["schedule", "event"]
         },
         "cron": {
           "description": "A suggested schedule, five-field cron. Only a suggestion: the installer picks their own. Given together with timeZone.",
@@ -50,6 +50,13 @@
         "timeZone": {
           "description": "The IANA time zone of the suggested cron, such as Europe/London. Given together with cron.",
           "type": "string"
+        },
+        "inputs": {
+          "description": "event only: the declared inputs an event fills, each from the event's field of the same name, each once. The installer does not fill them. Any other field of an event is ignored.",
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$" }
         }
       },
       "dependentRequired": { "cron": ["timeZone"], "timeZone": ["cron"] }

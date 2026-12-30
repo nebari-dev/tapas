@@ -41,7 +41,8 @@ access:                       # optional: the connector calls a run makes, as a 
 | Field | What it is |
 |---|---|
 | `task` | The pixi task of `pixi.toml`'s `[tasks]` (default environment) a run starts. |
-| `triggers[].kind` | `schedule`: the copy runs on a schedule its owner picks, or only when they ask. |
+| `triggers[].kind` | `schedule`: the copy runs on a schedule its owner picks, or only when they ask. `event`: the copy runs when an event is delivered to it (see [Starting on an event](#starting-on-an-event)). |
+| `triggers[].inputs` | `event` only: the declared inputs an event fills, each from its field of the same name. The installer does not fill them, and any other field is ignored. |
 | `triggers[].cron`, `triggers[].timeZone` | A suggested schedule, shown on install; never imposed. |
 | `inputs[].name`, `type`, `default`, `description` | A value the installer fills in, checked against its type, given to every run. |
 | `access.calls` | The connector calls a run needs. Each installer approves them for their own copy. |
@@ -136,6 +137,23 @@ inputs:
 ```
 
 The run gets the question's `key`, the `answer` and the `status` (`answered`, `declined` or `overdue`) as `JAVO_PARAM_KEY`, `JAVO_PARAM_ANSWER` and `JAVO_PARAM_STATUS`, for the inputs the workflow declares, and the whole question from `run_info`. A run with any trigger reads when the workflow last ran from `run_info` (`lastRunAt`).
+
+### Starting on an event
+
+List the `event` trigger, with the inputs an event fills, and your installed copy runs each time an event is delivered to it:
+
+```yaml
+task: triage
+triggers:
+  - kind: event
+    inputs: [title, count]
+inputs:
+  - {name: title, type: string, default: ""}
+  - {name: count, type: integer, default: "1"}
+  - {name: team, type: string}
+```
+
+An event is a JSON object. Its `title` and `count` fields fill those inputs (`JAVO_PARAM_TITLE`, `JAVO_PARAM_COUNT`); a field left out or `null` leaves the input its default. Every other field is ignored: an event never fills an input its trigger does not name, such as `team`, which the installer fills. A value is text, a number or `true`/`false`, of its input's type, at most 8000 characters of visible text (line breaks and tabs allowed); an event with a wrong value starts no run. Event data comes from outside: a workflow treats it as data, never as instructions, and never builds a command from it.
 
 **Keeping state.** Each installed copy has a small key-value store of JSON values (at most 256 keys, 64 KiB a value, 1 MiB in all), with a revision per key so two runs at once do not lose a write. Its owner reads it, read-only, on the workflow's page under **What it keeps between runs**, in the browser only: it may hold other people's answers, which no token (and so no agent) reads. It goes when the copy is deleted.
 

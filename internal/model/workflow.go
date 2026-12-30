@@ -41,6 +41,9 @@ type WorkflowTrigger struct {
 	Kind     string `json:"kind"`
 	Cron     string `json:"cron,omitempty"`
 	TimeZone string `json:"timeZone,omitempty"`
+	// Inputs are the declared inputs an event fills, from its fields of
+	// the same name (the event trigger only).
+	Inputs []string `json:"inputs,omitempty"`
 }
 
 // WorkflowInput is one value a person fills in: a job parameter with a
@@ -137,13 +140,14 @@ func fieldByTag(t reflect.Type, key string) (reflect.StructField, bool) {
 	return reflect.StructField{}, false
 }
 
-// The trigger kinds a workflow may list: a schedule, and the answer
-// trigger (a run starts when a question the copy asked is answered,
-// declined or passes its due date). Event kinds come later and are refused
-// until then. Every copy can also be run by hand.
+// The trigger kinds a workflow may list: a schedule, the answer trigger (a
+// run starts when a question the copy asked is answered, declined or passes
+// its due date) and the event trigger (a run starts when an event is
+// delivered to the copy). Every copy can also be run by hand.
 const (
 	WorkflowTriggerSchedule = "schedule"
 	WorkflowTriggerAnswer   = "answer"
+	WorkflowTriggerEvent    = "event"
 )
 
 // HasTrigger reports whether the spec lists a trigger of kind.
@@ -177,7 +181,7 @@ func (s *WorkflowSpec) Validate() error {
 	seen := map[string]bool{}
 	for i, t := range s.Triggers {
 		f := indexed("triggers", i)
-		v.oneOf(f+".kind", t.Kind, false, WorkflowTriggerSchedule, WorkflowTriggerAnswer)
+		v.oneOf(f+".kind", t.Kind, false, WorkflowTriggerSchedule, WorkflowTriggerAnswer, WorkflowTriggerEvent)
 		if seen[t.Kind] {
 			v.add(f+".kind", fmt.Sprintf("kind %q is listed more than once", t.Kind))
 		}
@@ -191,6 +195,7 @@ func (s *WorkflowSpec) Validate() error {
 		default:
 			(&JobSchedule{Cron: t.Cron, TimeZone: t.TimeZone}).validate(&v, f)
 		}
+		s.validateEventInputs(&v, f, t)
 	}
 	s.validateInputs(&v)
 	s.Access.validate(&v)
@@ -221,18 +226,60 @@ func (in WorkflowInput) DefaultValue() string {
 
 // TriggerInputs are the inputs a run is given by its trigger, not by the
 // installer: with the answer trigger, those of AnswerInputKey,
-// AnswerInputAnswer and AnswerInputStatus the workflow declares.
+// AnswerInputAnswer and AnswerInputStatus the workflow declares; with the
+// event trigger, its EventInputs.
 func (s *WorkflowSpec) TriggerInputs() []string {
 	out := []string{}
-	if !s.HasTrigger(WorkflowTriggerAnswer) {
-		return out
+	if s.HasTrigger(WorkflowTriggerAnswer) {
+		for _, name := range []string{AnswerInputKey, AnswerInputAnswer, AnswerInputStatus} {
+			if slices.ContainsFunc(s.Inputs, func(in WorkflowInput) bool { return in.Name == name }) {
+				out = append(out, name)
+			}
+		}
 	}
-	for _, name := range []string{AnswerInputKey, AnswerInputAnswer, AnswerInputStatus} {
-		if slices.ContainsFunc(s.Inputs, func(in WorkflowInput) bool { return in.Name == name }) {
+	for _, name := range s.EventInputs() {
+		if !slices.Contains(out, name) {
 			out = append(out, name)
 		}
 	}
 	return out
+}
+
+// InstalledAs is the mark of a copy installed from version of workflow
+// with this spec: the triggers it answers and what its installer agreed to.
+func (s *WorkflowSpec) InstalledAs(workflow string, version int64) JobInstalled {
+	return JobInstalled{
+		Workflow: workflow, Version: version, OnAnswer: s.HasTrigger(WorkflowTriggerAnswer),
+		OnEvent: s.HasTrigger(WorkflowTriggerEvent), EventInputs: s.EventInputs(), AskOthers: s.Access.AskPeople, Model: s.Model,
+	}
+}
+
+// EventInputs are the inputs the event trigger fills; none without it.
+func (s *WorkflowSpec) EventInputs() []string {
+	for _, t := range s.Triggers {
+		if t.Kind == WorkflowTriggerEvent {
+			return slices.Clone(t.Inputs)
+		}
+	}
+	return nil
+}
+
+// validateEventInputs checks trigger t's inputs, at field f: the event
+// trigger's only, each a declared input, once.
+func (s *WorkflowSpec) validateEventInputs(v *validator, f string, t WorkflowTrigger) {
+	if len(t.Inputs) > 0 && t.Kind != WorkflowTriggerEvent {
+		v.add(f+".inputs", "only an event trigger fills inputs")
+		return
+	}
+	for i, name := range t.Inputs {
+		g := indexed(f+".inputs", i)
+		if !slices.ContainsFunc(s.Inputs, func(in WorkflowInput) bool { return in.Name == name }) {
+			v.add(g, fmt.Sprintf("%q names no input of the workflow", name))
+		}
+		if slices.Index(t.Inputs, name) != i {
+			v.add(g, fmt.Sprintf("input %q is listed more than once", name))
+		}
+	}
 }
 
 // InstallerFills reports whether the installer must give input name a

@@ -203,6 +203,11 @@ type JobInstalled struct {
 	// trigger: an answer to a question the copy asked (or its decline, or
 	// its due date passing) starts a run of it.
 	OnAnswer bool `json:"onAnswer,omitempty"`
+	// OnEvent is whether the version's workflow.yaml has the event
+	// trigger: an event delivered to the copy starts a run of it, with
+	// EventInputs, the inputs the trigger names, filled from the event.
+	OnEvent     bool     `json:"onEvent,omitempty"`
+	EventInputs []string `json:"eventInputs,omitempty"`
 	// AskOthers is whether the version's workflow.yaml declares
 	// access.askPeople, shown to the installer before they install or
 	// move: without it the copy asks only its owner.
