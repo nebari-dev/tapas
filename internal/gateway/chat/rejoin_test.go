@@ -15,6 +15,8 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
+	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/store/storetest"
 	"github.com/nebari-dev/javo/internal/workload"
@@ -25,7 +27,7 @@ const conv = "0197b5a0-0000-8000-8000-000000000001"
 // rejoinFixture is a chat whose app answers a conversation's messages with
 // each of histories in turn, the last for good, and its stream with each of
 // streams, "" being that nothing is written now.
-func rejoinFixture(t *testing.T, histories, streams []string) (*chat.API, context.Context) {
+func rejoinFixture(t *testing.T, histories, streams []string, change ...func(*model.App)) (*chat.API, context.Context) {
 	t.Helper()
 	next := func(from *[]string) string {
 		if len(*from) == 0 {
@@ -73,6 +75,9 @@ func rejoinFixture(t *testing.T, histories, streams []string) (*chat.API, contex
 	tpl.Spec.Port = 7681
 	chatApp := gatewaytest.App(p.Name, "chat")
 	chatApp.Template, chatApp.Status.Phase = "chat", "Running"
+	for _, c := range change {
+		c(chatApp)
+	}
 	gatewaytest.Seed(t, db, []any{tpl, chatApp})
 	return &chat.API{
 		DB: db, Log: slog.Default(), Client: app.Client(),
@@ -127,6 +132,7 @@ func TestRejoinReadsAReplyLeftBehind(t *testing.T) {
 		"no conversation":      {[]string{"none"}, nil, q.Digest(), "", chat.ErrNotAsked},
 		"cut off in a step":    {[]string{history(false, asked, reply(said(strings.Repeat("Found. ", 40)), used("input-available")))}, nil, q.Digest(), strings.TrimSpace(strings.Repeat("Found. ", 40)), chat.ErrReplyBroken},
 		"cut off after a step": {[]string{history(false, asked, reply(used("output-available")))}, nil, q.Digest(), "", chat.ErrReplyBroken},
+		"stopped by them":      {[]string{history(false, asked, `{"id":"m","role":"assistant","metadata":{"stopped":true},"parts":[`+used("output-available")+`]}`)}, nil, q.Digest(), "", nil},
 		"no reply":             {[]string{history(false, asked)}, nil, q.Digest(), "", chat.ErrReplyBroken},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -147,5 +153,35 @@ func TestRejoinAnnouncesPlans(t *testing.T) {
 	var plans []string
 	if _, err := a.Rejoin(alice, conv, "", chat.Watch{Plan: func(id string) { plans = append(plans, id) }}); err != nil || len(plans) != 1 || plans[0] != "p1" {
 		t.Fatalf("announced %v, %v", plans, err)
+	}
+}
+
+// A message to a chat app that comes back by itself, or that did not
+// answer, may be sent again (ErrAway); one to an app its owner stopped is
+// refused as before.
+func TestAskTellsAnAppThatIsAway(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		phase  string
+		paused bool
+		away   bool
+	}{
+		"starting":    {phase: "Starting", away: true},
+		"replaced":    {phase: "Stopped", away: true},
+		"unreachable": {phase: "Running", away: true},
+		"stopped":     {phase: "Stopped", paused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a, alice := rejoinFixture(t, nil, nil, func(app *model.App) { app.Status.Phase, app.Paused = tc.phase, tc.paused })
+			if name == "unreachable" {
+				a.Addr = func(context.Context, workload.Ref, int32) (string, error) { return "127.0.0.1:1", nil }
+			}
+			_, err := a.Ask(alice, conv, chat.Question{Text: "stop sales"}, chat.Watch{})
+			var d *problem.Details
+			if errors.Is(err, chat.ErrAway) != tc.away || !errors.As(err, &d) {
+				t.Errorf("%v", err)
+			}
+		})
 	}
 }

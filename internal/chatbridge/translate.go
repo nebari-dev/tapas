@@ -39,6 +39,9 @@ func (u *Usage) add(p *piUsage) {
 type Metadata struct {
 	Usage Usage  `json:"usage"`
 	Model string `json:"model,omitempty"`
+	// Stopped is set on a saved reply the person stopped, which tells it
+	// from one that was cut off.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 type piUsage struct {

@@ -156,3 +156,39 @@ func TestWatchedConnectionsWriteTheAppsOwnLastUse(t *testing.T) {
 		t.Fatalf("a closed watched connection was flushed: %v", rec.last())
 	}
 }
+
+// The first use of an app after a while is written at once: what goes by
+// the last use, such as a restart of an unused chat, must not miss a use
+// that just began. What follows waits for the next flush.
+func TestUseAfterAWhileIsWrittenAtOnce(t *testing.T) {
+	tr, c := newTracker()
+	got := make(chan map[string]time.Time, 10)
+	ctx, stop := context.WithCancel(context.Background())
+	ended := make(chan struct{})
+	go func() { defer close(ended); tr.Run(ctx, writer(got), time.Hour) }()
+	defer func() { stop(); <-ended }()
+	at := c.t
+	done := tr.Open("chat")
+	select {
+	case seen := <-got:
+		if !seen["chat"].Equal(at) {
+			t.Fatalf("wrote %v", seen)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first use was not written")
+	}
+	done()
+	tr.Touch("chat")
+	select {
+	case seen := <-got:
+		t.Fatalf("wrote %v again at once", seen)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+type writer chan map[string]time.Time
+
+func (w writer) NoteActivity(_ context.Context, seen map[string]time.Time) error {
+	w <- seen
+	return nil
+}
