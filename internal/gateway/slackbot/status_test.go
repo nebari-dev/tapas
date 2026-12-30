@@ -10,8 +10,8 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/slackbot"
 )
 
-// While the agent works, the note says what it is doing, in plain words and
-// never the command, with a link to the chat it does it in, and is gone once
+// While the agent works, the note says what it is doing, in the agent's own
+// words, with a link to the chat it does it in, and is gone once
 // the answer is posted.
 func TestTheNoteSaysWhatIsHappening(t *testing.T) {
 	t.Parallel()
@@ -19,18 +19,12 @@ func TestTheNoteSaysWhatIsHappening(t *testing.T) {
 		steps []chat.Step
 		want  []string
 	}{
-		"writing":   {[]chat.Step{{Said: "I will draw **three** layers."}, {Tool: "write", File: "/home/a/diagram.html"}}, []string{"I will draw three layers.", "Now: Writing diagram.html"}},
-		"a command": {[]chat.Step{{Tool: "bash", Command: "sed -i s/secret/x/ a.py"}}, []string{"Now: Running a command"}},
-		"connector": {[]chat.Step{{Tool: "mcp__tapas__slack__slack_search"}}, []string{"Now: Using Slack"}},
-		"platform":  {[]chat.Step{{Tool: "mcp__tapas__list_jobs"}}, []string{"Now: Using PowerShift"}},
-		"waiting":   {[]chat.Step{{Tool: "bash"}, {Waiting: true}}, []string{"Now: Waiting for you to approve or deny the change"}},
-		"thinking":  {[]chat.Step{{Tool: "bash"}, {}}, []string{"• Running a command", "Now: Thinking"}},
-		"a topic":   {[]chat.Step{{}, {Topic: "Planning the **drawing**"}}, []string{"Now: Planning the drawing"}},
-		"answering": {[]chat.Step{{Tool: "ls"}, {Answering: true}}, []string{"• Looking through files", "Now: Writing the answer"}},
-		// A quick step stays in view once it is over: the last three, a
-		// repeated one once.
-		"what it did": {[]chat.Step{{Tool: "ls"}, {}, {Tool: "bash"}, {}, {Tool: "mcp__tapas__slack__a"}, {Tool: "mcp__tapas__slack__a"}, {}, {Tool: "mcp__tapas__slack__b"}, {}, {Tool: "write"}, {Tool: "write", File: "a.html"}, {}},
-			[]string{"• Running a command", "• Using Slack (2 times)", "• Writing a.html", "Now: Thinking"}},
+		"doing":       {[]chat.Step{{Doing: "Finding Bob's calendar"}, {}}, []string{"Now: Finding Bob's calendar"}},
+		"no words":    {[]chat.Step{{}}, nil},
+		"said twice":  {[]chat.Step{{Doing: "One"}, {Doing: "One"}}, []string{"Now: One"}},
+		"what it did": {[]chat.Step{{Doing: "One"}, {Doing: "Two"}, {Doing: "Three"}, {Doing: "Four"}, {Doing: "Five"}}, []string{"• Two", "• Three", "• Four", "Now: Five"}},
+		"waiting":     {[]chat.Step{{Doing: "One"}, {Waiting: true}}, []string{"Now: Waiting for you to approve or deny the change"}},
+		"decided":     {[]chat.Step{{Doing: "One"}, {Waiting: true}, {}}, []string{"Now: One"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

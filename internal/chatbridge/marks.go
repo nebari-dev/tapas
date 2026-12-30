@@ -2,7 +2,6 @@ package chatbridge
 
 import (
 	"encoding/json"
-	"regexp"
 	"strings"
 )
 
@@ -33,12 +32,8 @@ const (
 // adapter puts the server's whole result there); once saved, only in the
 // details, where chat-results.mjs copies it. details is read first. The
 // result of a held call has no mark of its own: chat-results.mjs writes
-// {planId, state: "held"} in its details. A shell command's mark is in what
-// it printed (shellMark).
-func toolMetadata(toolName string, isError bool, details, structured, content json.RawMessage) map[string]any {
-	if toolName == shellTool && !isError {
-		return shellMark(content)
-	}
+// {planId, state: "held"} in its details.
+func toolMetadata(toolName string, isError bool, details, structured json.RawMessage) map[string]any {
 	var d struct {
 		StructuredContent json.RawMessage `json:"structuredContent"`
 	}
@@ -77,27 +72,6 @@ func toolMetadata(toolName string, isError bool, details, structured, content js
 	// broker.DeniedOutcome, not imported: the bridge runs in the chat app.
 	case isError && m.Outcome == "denied_policy" && m.Message != "":
 		return map[string]any{"tapas": map[string]any{"kind": MarkDenied, "message": m.Message}}
-	}
-	return nil
-}
-
-// shellTool is pi's tool that runs a shell command.
-const shellTool = "bash"
-
-// proposed finds, in what a command printed, the page Tapas gives with a
-// change it was just asked for (approveUrl over MCP, approveURL from the
-// API), as JSON at any depth of quoting or as node prints an object.
-var proposed = regexp.MustCompile(`approveU(?:rl|RL)[\\\\"']*\s*:\s*[\\\\"']*[^\s"'\\\\]*/approvals/([A-Za-z0-9_-]{1,64})`)
-
-// shellMark is the mark of a change the agent proposed with a command
-// instead of a tool, so the person is shown it all the same. Only the
-// plan's id is taken from the text, which could be anything: who shows the
-// plan reads it as the person, and gets only their own.
-func shellMark(content json.RawMessage) map[string]any {
-	for _, b := range blocks(content) {
-		if m := proposed.FindStringSubmatch(b.Text); m != nil {
-			return map[string]any{"tapas": map[string]any{"kind": MarkApproval, "planId": m[1]}}
-		}
 	}
 	return nil
 }

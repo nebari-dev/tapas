@@ -939,6 +939,15 @@ func (p *fakePlans) Plan(ctx context.Context, id string) (plans.Plan, error) {
 	return p.plan, nil
 }
 
+func (p *fakePlans) PendingPlans(ctx context.Context) ([]plans.Plan, error) {
+	p.f.mu.Lock()
+	defer p.f.mu.Unlock()
+	if p.plan.State != plans.Pending || authn.User(ctx).ID != p.plan.Owner {
+		return nil, nil
+	}
+	return []plans.Plan{p.plan}, nil
+}
+
 func (p *fakePlans) DecidePlan(ctx context.Context, id string, approve bool, from string) (plans.Plan, error) {
 	if got, err := p.Plan(ctx, id); err != nil {
 		return got, err
@@ -1505,6 +1514,41 @@ func TestACallIsShownInItsAgentsWords(t *testing.T) {
 			f.press(click("T0001", "U0001", slackbot.DenyAction, v[slackbot.DenyAction]), nil)
 			if got := f.updates[len(f.updates)-1]; got != "ts-2 Denied: "+words {
 				t.Errorf("card became %q", got)
+			}
+		})
+	}
+}
+
+// A change the chat asked for without its tool, so that its reply does not
+// say so, gets its card when the answer ends, once; another app's or an
+// earlier one does not.
+func TestAChangeTheReplyDoesNotNameGetsItsCard(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		kind  string
+		age   time.Duration
+		cards int
+	}{
+		"the chat's":     {kind: chat.Kind, age: -time.Minute, cards: 1},
+		"another app's":  {kind: "streamlit", age: -time.Minute},
+		"an earlier one": {kind: chat.Kind, age: time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, fp := withPlan(t, restart())
+			fp.plan.RequestedBy, fp.plan.CreatedAt = plans.Requester{App: "pi", AppKind: tc.kind}, f.now.Add(-tc.age)
+			f.plans, f.answer = nil, chat.Answer{Text: "Waiting for you."}
+			f.api = map[string]string{"/conversations.replies": `{"ok":true,"messages":[]}`}
+			f.deliver(dm("Ev0001", "T0001", "U0001", "restart it", nil), nil)
+			f.deliver(dm("Ev0002", "T0001", "U0001", "and?", map[string]any{"thread_ts": "1700000000.000100", "ts": "1700000000.000200"}), nil)
+			cards := 0
+			for i := range f.posts {
+				if f.shown[i].Values[slackbot.ApproveAction] != "" {
+					cards++
+				}
+			}
+			if cards != tc.cards || f.count("Waiting for you.") != 2 {
+				t.Errorf("%d cards, want %d: %+v", cards, tc.cards, f.posts)
 			}
 		})
 	}

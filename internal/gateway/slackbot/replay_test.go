@@ -85,7 +85,7 @@ func TestAQuestionThatNeverArrivedIsAsked(t *testing.T) {
 func TestARestartInTheMiddleOfAnAnswerIsNotSeen(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
-	f.hold, f.plans, f.steps = make(chan struct{}), []string{"p1"}, []chat.Step{{Tool: "bash"}}
+	f.hold, f.plans, f.steps = make(chan struct{}), []string{"p1"}, []chat.Step{{Doing: "Looking"}}
 	stopping, stop := context.WithCancel(ctx)
 	ended := make(chan struct{})
 	go func() { defer close(ended); f.h.Run(stopping) }()

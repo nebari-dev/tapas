@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"time"
 
 	"github.com/nebari-dev/javo/internal/gateway/chat"
 )
@@ -22,6 +23,8 @@ type progress struct {
 	Public bool `json:"public,omitempty"`
 	// Why says why a mention is answered in private (reasons in public.go).
 	Why string `json:"why,omitempty"`
+	// Started is when the work on the answer began.
+	Started time.Time `json:"started,omitzero"`
 	// Note is the note posted for the message.
 	Note string `json:"note,omitempty"`
 	// Question is the digest of what the chat was asked; Begun is set once
