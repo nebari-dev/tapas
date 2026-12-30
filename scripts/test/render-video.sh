@@ -18,8 +18,6 @@ work=$(mktemp -d)
 mkdir -p "$work/film"
 sed -n '/^```html$/,/^```$/p' pod/files/skills/demo-video/SKILL.md | sed '1d;$d' >"$work/film/film.html"
 
-[ -z "$cache" ] || mv "$cache" "$work/pixi-cache"
-
 cat >"$work/signin.mjs" <<'SIGNIN'
 // Signs in with the one-time link and prints a token, as the Tokens page makes one.
 const base = 'http://127.0.0.1:7070'
@@ -81,6 +79,7 @@ INSIDE
 # new privileges, the runtime's seccomp profile and a 64 MiB /dev/shm; the
 # 4 GiB a job on jobs-render may use, and 1 GiB for the platform beside it.
 chmod -R a+rwX "$work" "$out"
+[ -z "$cache" ] || mv "$cache" "$work/pixi-cache" # already the container user's
 docker run --rm --init --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges \
   --cpus 4 --memory 5g --memory-swap 5g --shm-size 64m \
   -v "$work:/work" -v "$out:/out" -v "$javo:/usr/local/bin/javo:ro" \
