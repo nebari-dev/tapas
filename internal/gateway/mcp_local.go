@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/appidentity"
 	"github.com/nebari-dev/javo/internal/buildinfo"
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/executor"
@@ -40,7 +41,7 @@ type appTools = *struct{}
 
 func newAppTools(Config) appTools { return nil }
 
-func mountAppIdentity(huma.API, appTools) {}
+func appIdentityOf(appTools) *appidentity.Identity { return nil }
 
 func appToolLister(appTools) apps.ToolLister { return nil }
 

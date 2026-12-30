@@ -19,6 +19,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/nebari-dev/javo/internal/appidentity"
 	"github.com/nebari-dev/javo/internal/appmcp"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
@@ -189,7 +190,7 @@ func (f appToolsFixture) listed(t *testing.T, tok string) map[string]*sdk.Tool {
 // platform publishes, and answers what it says.
 func identityOf(t *testing.T, f appToolsFixture, tok string) map[string]any {
 	t.Helper()
-	w := f.Do("GET", appmcp.KeysRoute, "", nil)
+	w := f.Do("GET", appidentity.KeysRoute, "", nil)
 	wantCode(t, "the public keys", w, http.StatusOK)
 	var set struct {
 		Keys []struct{ Kty, Crv, X, Kid, Alg string } `json:"keys"`
@@ -252,7 +253,7 @@ func TestAppToolsReachThePeopleTheAppIsSharedWith(t *testing.T) {
 	}
 	claims := identityOf(t, f, seen[len(seen)-1].Bearer)
 	if claims["sub"] != apitest.PersonID("bob") || !strings.HasSuffix(claims["aud"].(string), "/notes/") ||
-		claims["exp"].(float64)-claims["iat"].(float64) != appmcp.IdentityTTL.Seconds() {
+		claims["exp"].(float64)-claims["iat"].(float64) != appidentity.TTL.Seconds() {
 		t.Fatalf("identity %v", claims)
 	}
 	if w := f.Bearer("GET", "/api/me", "", seen[len(seen)-1].Bearer, nil); w.Code != http.StatusUnauthorized {
@@ -366,7 +367,7 @@ func TestAppToolsNeedThePlatformSwitch(t *testing.T) {
 	if len(f.listed(t, f.bob)) != 0 {
 		t.Fatal("tools offered with the switch off")
 	}
-	if w := f.Do("GET", appmcp.KeysRoute, "", nil); w.Code == http.StatusOK {
+	if w := f.Do("GET", appidentity.KeysRoute, "", nil); w.Code == http.StatusOK {
 		t.Fatal("the keys route answers with the switch off")
 	}
 }

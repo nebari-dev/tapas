@@ -1,4 +1,4 @@
-package appmcp
+package appidentity
 
 import (
 	"context"
@@ -77,27 +77,27 @@ func TestIdentityIsForOneAppAndLastsAMinute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	who, err := id.verify(ctx, tok, notes)
+	who, err := id.Verify(ctx, tok, notes)
 	if err != nil || who.Subject != bob.ID || who.Email != bob.Email || who.Name != bob.DisplayName || len(who.Groups) != 1 {
 		t.Fatalf("verify: %+v %v", who, err)
 	}
-	if _, err := id.verify(ctx, tok, other); err == nil {
+	if _, err := id.Verify(ctx, tok, other); err == nil {
 		t.Fatal("another app took it")
 	}
 	stranger := &Identity{Now: id.Now}
 	if forged, _ := stranger.Mint(ctx, notes, bob); forged != "" {
-		if _, err := id.verify(ctx, forged, notes); err == nil {
+		if _, err := id.Verify(ctx, forged, notes); err == nil {
 			t.Fatal("a token signed by another key was taken")
 		}
 	}
 	parts := strings.Split(tok, ".")
 	body, _ := base64.RawURLEncoding.DecodeString(parts[1])
 	widened := strings.Replace(string(body), bob.ID, "alice-1", 1)
-	if _, err := id.verify(ctx, parts[0]+"."+base64.RawURLEncoding.EncodeToString([]byte(widened))+"."+parts[2], notes); err == nil {
+	if _, err := id.Verify(ctx, parts[0]+"."+base64.RawURLEncoding.EncodeToString([]byte(widened))+"."+parts[2], notes); err == nil {
 		t.Fatal("a changed token was taken")
 	}
-	now = now.Add(IdentityTTL)
-	if _, err := id.verify(ctx, tok, notes); err == nil {
+	now = now.Add(TTL)
+	if _, err := id.Verify(ctx, tok, notes); err == nil {
 		t.Fatal("an expired token was taken")
 	}
 	if _, err := id.Mint(ctx, notes, authz.Principal{Anonymous: true}); err == nil {
@@ -115,7 +115,7 @@ func TestEveryReplicaSignsWithTheSameKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.verify(ctx, tok, "https://platform.example.com/u/alice/notes/"); err != nil {
+	if _, err := b.Verify(ctx, tok, "https://platform.example.com/u/alice/notes/"); err != nil {
 		t.Fatalf("the other replica refused it: %v", err)
 	}
 	stored, _ := keys.Meta(ctx, keyName)

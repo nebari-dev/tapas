@@ -487,7 +487,7 @@ func NewServer(cfg Config) *Server {
 	decodes := ratelimit.NewConcurrent(limits.ThumbnailDecodes)
 	run := workspace.Platform{Exposure: cfg.Exposure, PublicHost: cfg.PublicHost, PixiImage: cfg.PixiImage, LockAgents: cfg.LockAgents}
 	appConns := newAppTools(cfg)
-	mountAppIdentity(api, appConns)
+	mountAppIdentity(api, appIdentityOf(appConns))
 	cb := newConnectorBroker(cfg, appConns)
 	jobsAPI := &jobs.API{DB: cfg.Store, Namespaces: nss, Rules: sz, Runs: cfg.Runs, Homes: cfg.Homes, Engines: cfg.Engines, Environments: envs, Streams: logStreams}
 	// Report a gap: its report-gap action joins the plan catalog, so an

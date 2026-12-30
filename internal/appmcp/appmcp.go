@@ -14,7 +14,7 @@
 // that no connector or platform tool can have (Slug), and its answers are
 // bounded too. Who may use the tools is the app's sharing as it is at each
 // call (mayOpen); the app learns who calls from a short-lived token signed
-// for that app alone (identity.go).
+// for that app alone (internal/appidentity).
 package appmcp
 
 import (
@@ -31,6 +31,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/nebari-dev/javo/internal/appidentity"
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/connectors/broker"
@@ -74,7 +75,7 @@ type Config struct {
 	// the identity an app is sent.
 	AppURL func(app *model.App) string
 	// Identity signs the token that tells an app who calls.
-	Identity *Identity
+	Identity *appidentity.Identity
 	// Limit bounds the calls and listings of one person on one app, and
 	// AppLimit those of everyone on one app; zero is the default.
 	Limit, AppLimit ratelimit.Spec
@@ -121,7 +122,7 @@ func New(c Config) *Source {
 }
 
 // Identity is what signs the identities apps are sent.
-func (s *Source) Identity() *Identity { return s.c.Identity }
+func (s *Source) Identity() *appidentity.Identity { return s.c.Identity }
 
 // Wrap is conns, tokens and fwd with every app that offers tools added as
 // a connector of its own.
@@ -295,21 +296,11 @@ func (w withApps) BySlug(ctx context.Context, slug string) (connectors.Connector
 	return connectors.Connector{}, store.ErrNotFound
 }
 
-// AppTool is one of an app's tools as a person gets it on the MCP endpoint:
-// its name there (the app's slug, connectors.ToolSeparator, its own name),
-// its description as cleaned, and whether the app says it only
-// reads (a tool that does not asks for approval).
-type AppTool struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	ReadOnly    bool   `json:"readOnly"`
-}
-
 // Tools are app's tools as caller gets them on the MCP endpoint, asked of
 // the app as caller, with the same checks and limits as a listing there:
 // connectors.ErrNotForCaller when caller may not use them (or app offers
 // none), connectors.ErrNotConnected when app is not running.
-func (s *Source) Tools(ctx context.Context, app *model.App, caller connectors.Caller) ([]AppTool, error) {
+func (s *Source) Tools(ctx context.Context, app *model.App, caller connectors.Caller) ([]model.AppTool, error) {
 	if !offers(app) {
 		return nil, connectors.ErrNotForCaller
 	}
@@ -322,9 +313,9 @@ func (s *Source) Tools(ctx context.Context, app *model.App, caller connectors.Ca
 	if err != nil {
 		return nil, err
 	}
-	out := make([]AppTool, len(tools))
+	out := make([]model.AppTool, len(tools))
 	for i, t := range tools {
-		out[i] = AppTool{Name: conn.Slug + connectors.ToolSeparator + t.Name, Description: t.Description, ReadOnly: t.Annotations.ReadOnlyHint}
+		out[i] = model.AppTool{Name: conn.Slug + connectors.ToolSeparator + t.Name, Description: t.Description, ReadOnly: t.Annotations.ReadOnlyHint}
 	}
 	return out, nil
 }

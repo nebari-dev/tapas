@@ -113,7 +113,7 @@ func (t *toApp) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	who, err := t.s.c.Identity.verify(ctx, bearerOf(r), t.s.c.AppURL(app))
+	who, err := t.s.c.Identity.Verify(ctx, bearerOf(r), t.s.c.AppURL(app))
 	if err != nil {
 		return nil, err
 	}

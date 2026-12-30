@@ -9,7 +9,6 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/nebari-dev/javo/internal/actions"
-	"github.com/nebari-dev/javo/internal/appmcp"
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
@@ -29,12 +28,12 @@ type toolsInput struct {
 // ToolLister lists an app's tools as a person gets them on the MCP
 // endpoint: appmcp.Source.
 type ToolLister interface {
-	Tools(ctx context.Context, app *model.App, caller connectors.Caller) ([]appmcp.AppTool, error)
+	Tools(ctx context.Context, app *model.App, caller connectors.Caller) ([]model.AppTool, error)
 }
 
 type toolsListOutput struct {
 	Body struct {
-		Tools []appmcp.AppTool `json:"tools" doc:"The app's tools as the caller gets them on the MCP endpoint, in the app's order"`
+		Tools []model.AppTool `json:"tools" doc:"The app's tools as the caller gets them on the MCP endpoint, in the app's order"`
 	}
 }
 

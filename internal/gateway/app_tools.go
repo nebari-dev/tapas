@@ -6,19 +6,14 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"net/http"
 	"net/url"
 	"strings"
 
-	"github.com/danielgtaylor/huma/v2"
-
+	"github.com/nebari-dev/javo/internal/appidentity"
 	"github.com/nebari-dev/javo/internal/appmcp"
 	"github.com/nebari-dev/javo/internal/gateway/apps"
-	"github.com/nebari-dev/javo/internal/gateway/authn"
-	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/proxy"
 	"github.com/nebari-dev/javo/internal/model"
-	"github.com/nebari-dev/javo/internal/reasons"
 )
 
 // appTools is the app connectors (connectors.apps.enabled); nil while off.
@@ -46,7 +41,7 @@ func newAppTools(cfg Config) appTools {
 			return appmcp.Backend{URL: be.URL, Prefix: be.Prefix, StripPrefix: be.StripPrefix, Headers: be.Headers}, err
 		},
 		AppURL:   appAddress(cfg),
-		Identity: &appmcp.Identity{Issuer: issuerOf(cfg), Keys: cfg.Store, Seal: cfg.IdentityKey, Now: cfg.Now},
+		Identity: &appidentity.Identity{Issuer: issuerOf(cfg), Keys: cfg.Store, Seal: cfg.IdentityKey, Now: cfg.Now},
 	})
 }
 
@@ -87,33 +82,11 @@ func appToolLister(a appTools) apps.ToolLister {
 	return a
 }
 
-type appKeysOutput struct {
-	Body struct {
-		Keys []appmcp.JWK `json:"keys"`
+// appIdentityOf is what signs a's identities, for the keys route; nil
+// while app tools are off.
+func appIdentityOf(a appTools) *appidentity.Identity {
+	if a == nil {
+		return nil
 	}
-}
-
-// mountAppIdentity serves the key apps check their callers' identities
-// with; 404 while app tools are off.
-func mountAppIdentity(api huma.API, a appTools) {
-	huma.Register(api, huma.Operation{
-		OperationID: "getAppIdentityKeys", Method: http.MethodGet, Path: appmcp.KeysRoute,
-		Summary: "The public key apps check their tools' callers with",
-		Description: "A JSON Web Key Set (RFC 7517). Each call of an app's tool carries Authorization: Bearer <JWT>, signed " +
-			"with this key (EdDSA), whose aud is the app's own address, sub the caller's id (as X-Tapas-Id), and which lasts " +
-			"60 seconds. Public: it proves nothing to anyone else.",
-		Tags: []string{"apps"}, Security: authn.NoSession,
-		Errors: []int{http.StatusNotFound, http.StatusInternalServerError},
-	}, func(ctx context.Context, _ *struct{}) (*appKeysOutput, error) {
-		if a == nil {
-			return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgAppToolsOff))
-		}
-		keys, err := a.Identity().PublicKeys(ctx)
-		if err != nil {
-			return nil, problem.Internal("read the app identity key", err)
-		}
-		out := &appKeysOutput{}
-		out.Body.Keys = keys
-		return out, nil
-	})
+	return a.Identity()
 }

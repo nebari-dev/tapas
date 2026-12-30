@@ -12,6 +12,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/nebari-dev/javo/internal/appidentity"
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/connectors/client"
@@ -67,7 +68,7 @@ func newSourceFixture(t *testing.T, backend http.Handler, limit ratelimit.Spec) 
 			return Backend{URL: u, Prefix: "/u/alice/notes"}, nil
 		},
 		AppURL:   func(a *model.App) string { return "https://platform.example.com/u/alice/" + a.Name + "/" },
-		Identity: &Identity{},
+		Identity: &appidentity.Identity{},
 		Limit:    limit,
 	})
 	conns, tokens, fwd := s.Wrap(noConnectors{}, nil, nil)
@@ -135,7 +136,7 @@ func TestOnlyTheAppsOwnToolsPathIsReached(t *testing.T) {
 		t.Fatalf("the app's own path: %v", err)
 	}
 	reached := got.Load()
-	otherAud, _ := (&Identity{}).Mint(ctx, "https://platform.example.com/u/alice/other/", alice)
+	otherAud, _ := (&appidentity.Identity{}).Mint(ctx, "https://platform.example.com/u/alice/other/", alice)
 	for _, tc := range []struct{ target, bearer string }{
 		{"app://a-1/admin", bearer},
 		{"app://a-2/mcp", bearer},

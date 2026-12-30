@@ -1,4 +1,8 @@
-package appmcp
+// Package appidentity signs the short-lived identity an app is sent with
+// each call of one of its tools (internal/appmcp), and publishes the key
+// apps check it with. It holds no MCP code, so a binary built with the tag
+// local carries it to answer the keys route.
+package appidentity
 
 import (
 	"context"
@@ -21,8 +25,8 @@ import (
 	"github.com/nebari-dev/javo/internal/store"
 )
 
-// IdentityTTL is how long the identity an app is sent works: one call.
-const IdentityTTL = 60 * time.Second
+// TTL is how long the identity an app is sent works: one call.
+const TTL = 60 * time.Second
 
 // KeysRoute is where an app reads the public key its callers' identities
 // are signed with, as a JSON Web Key Set (RFC 7517). It is public: the key
@@ -39,7 +43,7 @@ type KeyStore interface {
 
 // Identity signs the token that tells an app who calls one of its tools: a
 // JSON Web Token (RFC 7519) signed with Ed25519 (alg EdDSA), whose audience
-// is the app's own address, issued by Issuer, lasting IdentityTTL. Its
+// is the app's own address, issued by Issuer, lasting TTL. Its
 // subject is the caller's stable name (the X-Tapas-Id an app sees on a
 // page), with their username, email, name and groups.
 //
@@ -118,7 +122,7 @@ func (i *Identity) signingKey(ctx context.Context) (ed25519.PrivateKey, error) {
 			return nil, err
 		}
 	}
-	return nil, errors.New("appmcp: the identity key could not be read")
+	return nil, errors.New("appidentity: the identity key could not be read")
 }
 
 // sealNew is a new key, sealed.
@@ -144,7 +148,7 @@ func (i *Identity) open(stored string) (ed25519.PrivateKey, error) {
 		return nil, err
 	}
 	if len(seed) != ed25519.SeedSize {
-		return nil, errors.New("appmcp: the stored key has the wrong size")
+		return nil, errors.New("appidentity: the stored key has the wrong size")
 	}
 	return ed25519.NewKeyFromSeed(seed), nil
 }
@@ -155,8 +159,8 @@ func kid(pub ed25519.PublicKey) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:12])
 }
 
-// identity is what a token says of its caller.
-type identity struct {
+// Claims is what a token says of its caller.
+type Claims struct {
 	Issuer   string   `json:"iss"`
 	Audience string   `json:"aud"`
 	Subject  string   `json:"sub"`
@@ -178,7 +182,7 @@ type jwtHeader struct {
 // Mint signs who's identity for the app at aud.
 func (i *Identity) Mint(ctx context.Context, aud string, who authz.Principal) (string, error) {
 	if who.ID == "" || who.Anonymous || aud == "" {
-		return "", errors.New("appmcp: an identity needs a person and an app")
+		return "", errors.New("appidentity: an identity needs a person and an app")
 	}
 	k, err := i.signingKey(ctx)
 	if err != nil {
@@ -193,8 +197,8 @@ func (i *Identity) Mint(ctx context.Context, aud string, who authz.Principal) (s
 	if groups == nil {
 		groups = []string{}
 	}
-	claims := identity{
-		Issuer: i.Issuer, Audience: aud, Subject: who.ID, Issued: now.Unix(), Expires: now.Add(IdentityTTL).Unix(),
+	claims := Claims{
+		Issuer: i.Issuer, Audience: aud, Subject: who.ID, Issued: now.Unix(), Expires: now.Add(TTL).Unix(),
 		ID: base64.RawURLEncoding.EncodeToString(jti), Username: who.Username, Email: who.Email, Name: who.DisplayName, Groups: groups,
 	}
 	head, _ := json.Marshal(jwtHeader{Alg: "EdDSA", Typ: "JWT", Kid: kid(k.Public().(ed25519.PublicKey))})
@@ -208,12 +212,14 @@ func (i *Identity) Mint(ctx context.Context, aud string, who authz.Principal) (s
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
-// verify is what tok, signed by this key for aud and not expired, says.
-func (i *Identity) verify(ctx context.Context, tok, aud string) (identity, error) {
-	bad := func(why string) (identity, error) { return identity{}, fmt.Errorf("appmcp: identity refused: %s", why) }
+// Verify is what tok, signed by this key for aud and not expired, says.
+func (i *Identity) Verify(ctx context.Context, tok, aud string) (Claims, error) {
+	bad := func(why string) (Claims, error) {
+		return Claims{}, fmt.Errorf("appidentity: identity refused: %s", why)
+	}
 	k, err := i.signingKey(ctx)
 	if err != nil {
-		return identity{}, err
+		return Claims{}, err
 	}
 	parts := strings.Split(tok, ".")
 	if len(parts) != 3 {
@@ -227,7 +233,7 @@ func (i *Identity) verify(ctx context.Context, tok, aud string) (identity, error
 	if err != nil {
 		return bad("body")
 	}
-	var c identity
+	var c Claims
 	if err := json.Unmarshal(body, &c); err != nil {
 		return bad("body")
 	}
