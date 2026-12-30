@@ -13,8 +13,9 @@ CREATE TABLE skill_off (
 -- (keep), written by an approved change (add, change), removed (remove,
 -- with the files it removed) or put back (restore). digest is the sha256
 -- of the folder's files as Tapas reads them; files is a JSON object of each
--- file's path in the folder to its content in base64. A skill keeps its
--- newest versions only.
+-- file's path in the folder to its content in base64, and runnable a JSON
+-- array of the paths of those its owner could run. A skill keeps its newest
+-- versions only.
 CREATE TABLE skill_versions (
     owner      TEXT NOT NULL,
     path       TEXT NOT NULL,
@@ -22,6 +23,7 @@ CREATE TABLE skill_versions (
     kind       TEXT NOT NULL,
     digest     TEXT NOT NULL,
     files      TEXT NOT NULL,
+    runnable   TEXT NOT NULL,
     created_at BIGINT NOT NULL,
     PRIMARY KEY (owner, path, version)
 );

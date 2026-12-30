@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	pathpkg "path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,11 +31,16 @@ type MemHomes struct {
 	// outside Mu): a test changes something while a folder is written.
 	BeforeUnpack func() error
 	AfterUnpack  func()
+	// BeforeWrite, when set, runs before each WriteFile, which fails with
+	// its error (outside Mu).
+	BeforeWrite func(person, p string) error
+	// Runnable is the files written to be run, keyed as Files.
+	Runnable map[string]bool
 }
 
 // NewMemHomes is homes holding files, keyed "<person>/<path>".
 func NewMemHomes(files map[string]string) *MemHomes {
-	m := &MemHomes{Files: map[string]string{}}
+	m := &MemHomes{Files: map[string]string{}, Runnable: map[string]bool{}}
 	for k, v := range files {
 		m.Files[k] = v
 	}
@@ -218,9 +224,52 @@ func (m *MemHomes) RemoveFolder(_ context.Context, userID, p string) error {
 	for k := range m.Files {
 		if strings.HasPrefix(k, userID+"/"+p+"/") {
 			delete(m.Files, k)
+			delete(m.Runnable, k)
 		}
 	}
 	return nil
+}
+
+// WriteFile writes person's file p; a folder there is ErrExists. With
+// exec the file is one that may run.
+func (m *MemHomes) WriteFile(_ context.Context, userID, p string, data []byte, exec bool) error {
+	if m.BeforeWrite != nil {
+		if err := m.BeforeWrite(userID, p); err != nil {
+			return err
+		}
+	}
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	for k := range m.Files {
+		if strings.HasPrefix(k, userID+"/"+p+"/") {
+			return files.ErrExists
+		}
+	}
+	m.Files[userID+"/"+p] = string(data)
+	if exec {
+		m.Runnable[userID+"/"+p] = true
+	}
+	return nil
+}
+
+// DeleteFile deletes person's file p; a missing one is not an error.
+func (m *MemHomes) DeleteFile(_ context.Context, userID, p string) error {
+	m.RemoveFile(userID, p)
+	return nil
+}
+
+// Executables names the files of person's folder dir that may run.
+func (m *MemHomes) Executables(_ context.Context, userID, dir string) ([]string, error) {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	var names []string
+	for k := range m.Runnable {
+		if _, ok := m.Files[k]; ok && pathpkg.Dir(k) == userID+"/"+dir {
+			names = append(names, pathpkg.Base(k))
+		}
+	}
+	slices.Sort(names)
+	return names, nil
 }
 
 // RemoveFile deletes person's file p.
@@ -228,6 +277,7 @@ func (m *MemHomes) RemoveFile(person, p string) {
 	m.Mu.Lock()
 	defer m.Mu.Unlock()
 	delete(m.Files, person+"/"+p)
+	delete(m.Runnable, person+"/"+p)
 }
 
 func (m *MemHomes) Release(context.Context, string) error { return nil }

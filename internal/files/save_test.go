@@ -5,6 +5,7 @@ package files_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -82,6 +83,13 @@ func (s stubRemote) UploadStream(ctx context.Context, addr, dir, name string, r 
 }
 
 // The tree holds no folder moves; memRemote (homes_test.go) does.
+func (s stubRemote) UploadExec(ctx context.Context, addr, dir, name string, data []byte) error {
+	return s.Upload(ctx, addr, dir, name, data)
+}
+
+// The tree holds no modes.
+func (stubRemote) Executables(context.Context, string, string) ([]string, error) { return nil, nil }
+
 func (stubRemote) MoveDir(context.Context, string, string, string) error {
 	return errors.New("stubRemote: no MoveDir")
 }
@@ -399,4 +407,55 @@ func TestSaveWaitingForTheSameFileStopsWhenTheRequestEnds(t *testing.T) {
 			t.Fatal("the waiting save ignored its ended request")
 		}
 	})
+}
+
+// UploadExec is Upload that asks rclone to set the file's mode so its
+// owner may run it, through the metadata rclone sets on what it writes.
+func TestRcloneUploadExecAsksForARunnableFile(t *testing.T) {
+	var cfg, name string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cfg = r.URL.Query().Get("_config")
+		_, h, err := r.FormFile("file")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		name = h.Filename
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	err := files.Rclone{HTTP: srv.Client()}.UploadExec(context.Background(), strings.TrimPrefix(srv.URL, "http://"), "s", "run.sh", []byte("echo\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name != "run.sh" || cfg != `{"Metadata":true,"MetadataSet":{"mode":"100755"}}` {
+		t.Fatalf("name %q, _config %q", name, cfg)
+	}
+}
+
+// Executables lists the folder's files with their metadata and names those
+// whose mode lets their owner run them.
+func TestRcloneExecutablesReadsEachFilesMode(t *testing.T) {
+	var args map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&args)
+		_, _ = w.Write([]byte(`{"list":[
+			{"Name":"run.sh","IsDir":false,"Metadata":{"mode":"100755"}},
+			{"Name":"a.md","IsDir":false,"Metadata":{"mode":"100644"}},
+			{"Name":"group.sh","IsDir":false,"Metadata":{"mode":"100010"}},
+			{"Name":"old","IsDir":false}
+		]}`))
+	}))
+	defer srv.Close()
+	got, err := files.Rclone{HTTP: srv.Client()}.Executables(context.Background(), strings.TrimPrefix(srv.URL, "http://"), "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, []string{"run.sh"}) {
+		t.Errorf("Executables = %v", got)
+	}
+	opt, _ := args["opt"].(map[string]any)
+	if args["fs"] != "/home/user" || args["remote"] != "s" || opt["metadata"] != true || opt["filesOnly"] != true {
+		t.Errorf("request %v", args)
+	}
 }

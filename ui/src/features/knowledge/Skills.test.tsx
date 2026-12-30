@@ -97,6 +97,7 @@ describe('Knowledge, Skills', () => {
     renderApp('/knowledge/skills')
     const list = await screen.findByRole('list', { name: 'Removed skills' })
     expect(within(list).getByText('pdf-tools')).toBeTruthy()
+    expect(screen.getByText(/Links in it do not come back/)).toBeTruthy()
     await userEvent.click(within(list).getByRole('button', { name: 'Put back pdf-tools' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/skills/restore')).toBe(true))
     expect(calls.find((c) => c.path === '/api/skills/restore')?.body).toEqual({ path: pdf.path, version: 3 })
@@ -127,6 +128,8 @@ describe('Knowledge, Skills', () => {
     })
     renderApp('/knowledge/skills/.pi/agent/skills/pdf-tools')
     await userEvent.click(await screen.findByRole('button', { name: 'Remove' }))
+    // What putting it back brings and what it does not is said before.
+    expect(screen.getByRole('alertdialog').textContent).toMatch(/links in it do not come back/)
     await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/skills/remove')).toBe(true))
     expect(calls.find((c) => c.path === '/api/skills/remove')?.body).toEqual({ path: pdf.path })

@@ -61,6 +61,8 @@ type memRemote struct {
 	mods   map[string]time.Time
 	writes int
 	links  []string
+	// runnable is the files written to be run.
+	runnable map[string]bool
 	// followed is set when a call went through a link: rclone would have
 	// followed it out of the home.
 	followed bool
@@ -70,7 +72,7 @@ func newMemRemote(files map[string][]byte) *memRemote {
 	if files == nil {
 		files = map[string][]byte{}
 	}
-	return &memRemote{files: files, mods: map[string]time.Time{}}
+	return &memRemote{files: files, mods: map[string]time.Time{}, runnable: map[string]bool{}}
 }
 
 func (m *memRemote) addr() string { return "10.0.0.5:5572" }
@@ -199,6 +201,34 @@ func (m *memRemote) UploadStream(_ context.Context, _, dir, name string, r io.Re
 	m.writes++
 	m.files[p], m.mods[p] = data, time.Time{}.Add(time.Duration(m.writes))
 	return err
+}
+
+func (m *memRemote) UploadExec(ctx context.Context, addr, dir, name string, data []byte) error {
+	if err := m.Upload(ctx, addr, dir, name, data); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if p := path.Join(dir, name); !m.through(p) {
+		m.runnable[p] = true
+	}
+	return nil
+}
+
+func (m *memRemote) Executables(_ context.Context, _, dir string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.through(dir) {
+		return nil, nil
+	}
+	var names []string
+	for p := range m.runnable {
+		if _, ok := m.files[p]; ok && path.Dir(p) == dir {
+			names = append(names, path.Base(p))
+		}
+	}
+	slices.Sort(names)
+	return names, nil
 }
 
 func (m *memRemote) DeleteFile(_ context.Context, _, rel string) error {

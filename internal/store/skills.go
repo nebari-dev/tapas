@@ -30,12 +30,14 @@ const MaxSkillVersions = 20
 
 // SkillVersion is one row of skill_versions: a skill's folder (Path, in
 // Owner's home) as the person confirmed it. Files maps each file's path in
-// the folder to its content; nil in History and Latest.
+// the folder to its content, and Runnable is the paths of those its owner
+// could run, sorted; both nil in History and Latest.
 type SkillVersion struct {
 	Owner, Path  string
 	Version      int64
 	Kind, Digest string
 	Files        map[string][]byte
+	Runnable     []string
 	CreatedAt    time.Time
 }
 
@@ -93,6 +95,10 @@ func (k *Skills) AddVersion(ctx context.Context, actor model.Actor, v SkillVersi
 	if err != nil {
 		return SkillVersion{}, err
 	}
+	runnable, err := json.Marshal(append([]string{}, v.Runnable...))
+	if err != nil {
+		return SkillVersion{}, err
+	}
 	err = k.s.mutatePerson(ctx, actor, v.Owner, func(q *sqlcgen.Queries) (effect, error) {
 		last, err := q.MaxSkillVersion(ctx, sqlcgen.MaxSkillVersionParams{Owner: v.Owner, Path: v.Path})
 		if err != nil {
@@ -100,7 +106,7 @@ func (k *Skills) AddVersion(ctx context.Context, actor model.Actor, v SkillVersi
 		}
 		v.Version, v.CreatedAt = last+1, now()
 		err = q.InsertSkillVersion(ctx, sqlcgen.InsertSkillVersionParams{
-			Owner: v.Owner, Path: v.Path, Version: v.Version, Kind: v.Kind, Digest: v.Digest, Files: string(raw), CreatedAt: dbtime.From(v.CreatedAt),
+			Owner: v.Owner, Path: v.Path, Version: v.Version, Kind: v.Kind, Digest: v.Digest, Files: string(raw), Runnable: string(runnable), CreatedAt: dbtime.From(v.CreatedAt),
 		})
 		if err != nil {
 			return effect{}, err
@@ -128,6 +134,9 @@ func (k *Skills) Version(ctx context.Context, owner, path string, version int64)
 	}
 	v := SkillVersion{Owner: r.Owner, Path: r.Path, Version: r.Version, Kind: r.Kind, Digest: r.Digest, CreatedAt: r.CreatedAt.Time()}
 	if err := json.Unmarshal([]byte(r.Files), &v.Files); err != nil {
+		return SkillVersion{}, err
+	}
+	if err := json.Unmarshal([]byte(r.Runnable), &v.Runnable); err != nil {
 		return SkillVersion{}, err
 	}
 	return v, nil

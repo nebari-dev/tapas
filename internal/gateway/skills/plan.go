@@ -79,10 +79,12 @@ func (c changeAction) Info() actions.Info {
 // step is a proposal read against the skill as it is now: its files before
 // and after, by path, and its name.
 type step struct {
-	op      string
-	exists  bool
-	before  folder
-	after   map[string][]byte
+	op     string
+	exists bool
+	before folder
+	after  map[string][]byte
+	// run is, for restore, the files of after that may run.
+	run     []string
 	version int64
 	name    string
 	off     bool
@@ -108,16 +110,11 @@ func (a *API) step(ctx context.Context, owner string, p actions.Proposal) (step,
 	if st.op == opOff || st.op == opOn {
 		return st, nil
 	}
-	f, err := readFolder(ctx, a.Homes, owner, p.Target)
-	switch {
-	case errors.Is(err, errTooLarge):
-		return step{}, problem.FieldError("proposal.target", reasons.MsgSkillTooLarge, tooLarge)
-	case errors.Is(err, fs.ErrNotExist):
-	case err != nil:
-		return step{}, unreadable(owner, err)
-	default:
-		st.exists, st.before = true, f
-		st.name, _, _ = front(p.Target, f.Files["SKILL.md"])
+	if st.before, st.exists, err = a.current(ctx, owner, p.Target, "proposal.target"); err != nil {
+		return step{}, err
+	}
+	if st.exists {
+		st.name, _, _ = front(p.Target, st.before.Files["SKILL.md"])
 	}
 	if !st.exists && st.op != opAdd && st.op != opRestore {
 		return step{}, notFound()
@@ -162,7 +159,7 @@ func (a *API) step(ctx context.Context, owner string, p actions.Proposal) (step,
 		if err != nil {
 			return step{}, err
 		}
-		st.after = v.Files
+		st.after, st.run = v.Files, v.Runnable
 	case opKeep:
 		st.after = st.before.Files
 	}
@@ -353,15 +350,15 @@ func (c changeAction) Apply(ctx context.Context, p actions.Proposal) error {
 	}
 	switch st.op {
 	case opAdd:
-		_, err = a.write(ctx, actor, owner, p.Target, store.SkillAdd, st.after, false)
+		_, err = a.write(ctx, actor, owner, p.Target, store.SkillAdd, nil, st.after, nil)
 	case opChange:
-		_, err = a.write(ctx, actor, owner, p.Target, store.SkillChange, st.after, true)
+		_, err = a.write(ctx, actor, owner, p.Target, store.SkillChange, st.before.Files, st.after, nil)
 	case opRestore:
-		_, err = a.write(ctx, actor, owner, p.Target, store.SkillRestore, st.after, true)
+		_, err = a.write(ctx, actor, owner, p.Target, store.SkillRestore, st.before.Files, st.after, st.run)
 	case opRemove:
 		_, err = a.remove(ctx, actor, owner, p.Target)
 	case opKeep:
-		_, err = a.DB.Skills().AddVersion(ctx, actor, store.SkillVersion{Owner: owner, Path: p.Target, Kind: store.SkillKeep, Digest: st.before.Digest, Files: st.before.Files})
+		_, err = a.record(ctx, actor, owner, p.Target, store.SkillKeep, st.before.Files)
 	default:
 		err = a.DB.Skills().SetOff(ctx, actor, owner, p.Target, st.op == opOff)
 	}

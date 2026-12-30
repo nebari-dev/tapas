@@ -15,7 +15,6 @@ package skills
 import (
 	"context"
 	"errors"
-	"io"
 	"io/fs"
 	"log/slog"
 	"maps"
@@ -48,7 +47,9 @@ const (
 // Homes reads and writes a person's home: files.Lister in production.
 type Homes interface {
 	files.FolderReader
-	Unpack(ctx context.Context, userID, path string, archive io.Reader, limits files.UploadLimits, replace bool) (files.Unpacked, error)
+	WriteFile(ctx context.Context, userID, path string, data []byte, exec bool) error
+	DeleteFile(ctx context.Context, userID, path string) error
+	Executables(ctx context.Context, userID, dir string) ([]string, error)
 	RemoveFolder(ctx context.Context, userID, path string) error
 }
 
@@ -202,7 +203,7 @@ func (a *API) Register(api huma.API) {
 	change("removeSkill", removeRoute, "Remove one of your skills",
 		"Records what it holds as a version, then deletes its folder; restoring that version undoes it. 422 when it is too large to read whole.", a.removeRoute)
 	change("restoreSkill", restoreRoute, "Put back a version of one of your skills",
-		"Writes that version's files in place of what the folder holds, and records it as a new version. 404 when there is no such version; 409 when something other than a folder is at the path.", a.restoreRoute)
+		"Writes that version's files that differ from the folder and deletes the files it lacks, leaving other files and links as they are; files that could run in that version can again. Records it as a new version. 404 when there is no such version; 409 when something other than a folder is at the path; 503 when the write stopped part way, with no version recorded.", a.restoreRoute)
 }
 
 // changing is who changes owner's skill at p in a browser session, or why not.
@@ -254,7 +255,11 @@ func (a *API) restoreRoute(ctx context.Context, in *skillChangeInput) (*struct{ 
 	if err != nil {
 		return nil, err
 	}
-	return changed(a.write(ctx, actor, owner, in.Body.Path, store.SkillRestore, v.Files, true))
+	now, _, err := a.current(ctx, owner, in.Body.Path, "body.path")
+	if err != nil {
+		return nil, err
+	}
+	return changed(a.write(ctx, actor, owner, in.Body.Path, store.SkillRestore, now.Files, v.Files, v.Runnable))
 }
 
 func (a *API) version(ctx context.Context, in *versionInput) (*struct{ Body SkillVersionText }, error) {

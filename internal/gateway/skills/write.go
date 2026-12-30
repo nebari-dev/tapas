@@ -1,14 +1,14 @@
 package skills
 
 import (
-	"archive/tar"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"net/http"
+	"path"
 	"slices"
 
 	"github.com/nebari-dev/javo/internal/files"
@@ -18,19 +18,32 @@ import (
 	"github.com/nebari-dev/javo/internal/store"
 )
 
-// keep records the skill at p of owner's home, read whole, as a version
-// of kind (keep, or remove before its folder is deleted).
-func (a *API) keep(ctx context.Context, actor model.Actor, owner, p, kind string) (store.SkillVersion, error) {
+// current is the skill at p of owner's home, read whole, and whether there
+// is one; field names the request field a skill too large is blamed on.
+func (a *API) current(ctx context.Context, owner, p, field string) (folder, bool, error) {
 	f, err := readFolder(ctx, a.Homes, owner, p)
 	switch {
 	case errors.Is(err, errTooLarge):
-		return store.SkillVersion{}, problem.FieldError("body.path", reasons.MsgSkillTooLarge, tooLarge)
+		return folder{}, false, problem.FieldError(field, reasons.MsgSkillTooLarge, tooLarge)
 	case errors.Is(err, fs.ErrNotExist):
-		return store.SkillVersion{}, notFound()
+		return folder{}, false, nil
 	case err != nil:
-		return store.SkillVersion{}, unreadable(owner, err)
+		return folder{}, false, unreadable(owner, err)
 	}
-	return a.DB.Skills().AddVersion(ctx, actor, store.SkillVersion{Owner: owner, Path: p, Kind: kind, Digest: f.Digest, Files: f.Files})
+	return f, true, nil
+}
+
+// keep records the skill at p of owner's home, read whole, as a version
+// of kind (keep, or remove before its folder is deleted).
+func (a *API) keep(ctx context.Context, actor model.Actor, owner, p, kind string) (store.SkillVersion, error) {
+	f, ok, err := a.current(ctx, owner, p, "body.path")
+	if err != nil {
+		return store.SkillVersion{}, err
+	}
+	if !ok {
+		return store.SkillVersion{}, notFound()
+	}
+	return a.record(ctx, actor, owner, p, kind, f.Files)
 }
 
 // remove keeps what the skill at p holds as a version of kind remove,
@@ -46,45 +59,96 @@ func (a *API) remove(ctx context.Context, actor model.Actor, owner, p string) (s
 	return v, nil
 }
 
-// write puts fileset in the folder p of owner's home, in place of what it
-// holds with replace and only where nothing is without, then records it as
-// a version of kind.
-func (a *API) write(ctx context.Context, actor model.Actor, owner, p, kind string, fileset map[string][]byte, replace bool) (store.SkillVersion, error) {
-	archive, total, err := tarball(fileset)
+// record adds fileset, what the folder p of owner's home holds now, as a
+// version of kind, with which of its files the owner may run.
+func (a *API) record(ctx context.Context, actor model.Actor, owner, p, kind string, fileset map[string][]byte) (store.SkillVersion, error) {
+	run, err := a.runnable(ctx, owner, p, fileset)
 	if err != nil {
-		return store.SkillVersion{}, err
-	}
-	_, err = a.Homes.Unpack(ctx, owner, p, archive, files.UploadLimits{Bytes: total, Entries: len(fileset)}, replace)
-	switch {
-	case errors.Is(err, files.ErrExists) && !replace:
-		return store.SkillVersion{}, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgSkillExists))
-	case errors.Is(err, files.ErrExists):
-		// Something other than a folder is at p, such as a link.
-		return store.SkillVersion{}, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgSkillNotAFolder))
-	case err != nil:
 		return store.SkillVersion{}, unreadable(owner, err)
 	}
-	return a.DB.Skills().AddVersion(ctx, actor, store.SkillVersion{Owner: owner, Path: p, Kind: kind, Digest: digest(fileset), Files: fileset})
+	return a.DB.Skills().AddVersion(ctx, actor, store.SkillVersion{Owner: owner, Path: p, Kind: kind, Digest: digest(fileset), Files: fileset, Runnable: run})
 }
 
-// tarball is fileset as a gzipped tar of plain files, and its bytes.
-func tarball(fileset map[string][]byte) (*bytes.Buffer, int64, error) {
-	var buf bytes.Buffer
-	zw := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(zw)
-	var total int64
-	for _, name := range slices.Sorted(maps.Keys(fileset)) {
-		b := fileset[name]
-		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(b)), Typeflag: tar.TypeReg}); err != nil {
-			return nil, 0, err
-		}
-		if _, err := tw.Write(b); err != nil {
-			return nil, 0, err
-		}
-		total += int64(len(b))
+// runnable is the paths of fileset, in the folder p, that the owner may
+// run, sorted: one look at each folder that holds them.
+func (a *API) runnable(ctx context.Context, owner, p string, fileset map[string][]byte) ([]string, error) {
+	dirs := map[string]bool{}
+	for f := range fileset {
+		dirs[path.Dir(f)] = true
 	}
-	if err := tw.Close(); err != nil {
-		return nil, 0, err
+	run := []string{}
+	for _, d := range slices.Sorted(maps.Keys(dirs)) {
+		names, err := a.Homes.Executables(ctx, owner, path.Join(p, d))
+		if err != nil {
+			return nil, err
+		}
+		for _, n := range names {
+			if f := path.Join(d, n); hasFile(fileset, f) {
+				run = append(run, f)
+			}
+		}
 	}
-	return &buf, total, zw.Close()
+	slices.Sort(run)
+	return run, nil
+}
+
+func hasFile(fileset map[string][]byte, f string) bool {
+	_, ok := fileset[f]
+	return ok
+}
+
+// write makes the folder p of owner's home hold fileset in place of
+// before (nil for a folder that is not there): it writes each file that is
+// new or changed, deletes each file of before that fileset lacks, and
+// leaves every other file, and every link, as it is. A file it writes may
+// run when run lists it, and otherwise keeps the mode it had. SKILL.md is
+// written last, so the agent reads the new instructions only once the rest
+// is in place. Then fileset is recorded as a version of kind.
+//
+// A write that fails part way stops there and says so: no version is
+// recorded, so the skill shows as changed.
+func (a *API) write(ctx context.Context, actor model.Actor, owner, p, kind string, before, fileset map[string][]byte, run []string) (store.SkillVersion, error) {
+	var steps []string
+	for _, f := range slices.Sorted(maps.Keys(fileset)) {
+		if b, ok := before[f]; (!ok || !bytes.Equal(b, fileset[f])) && f != "SKILL.md" {
+			steps = append(steps, f)
+		}
+	}
+	for _, f := range slices.Sorted(maps.Keys(before)) {
+		if _, ok := fileset[f]; !ok {
+			steps = append(steps, f)
+		}
+	}
+	if b, ok := before["SKILL.md"]; !ok || !bytes.Equal(b, fileset["SKILL.md"]) {
+		steps = append(steps, "SKILL.md")
+	}
+	for done, f := range steps {
+		var err error
+		if b, ok := fileset[f]; ok {
+			err = a.Homes.WriteFile(ctx, owner, path.Join(p, f), b, slices.Contains(run, f))
+		} else {
+			err = a.Homes.DeleteFile(ctx, owner, path.Join(p, f))
+		}
+		if err != nil {
+			return store.SkillVersion{}, stopped(owner, p, f, done, err)
+		}
+	}
+	return a.record(ctx, actor, owner, p, kind, fileset)
+}
+
+// stopped is the error of a write of the skill at p that failed at its
+// file f, after done files were written or deleted.
+func stopped(owner, p, f string, done int, err error) error {
+	if done > 0 {
+		slog.Warn("skills.write_stopped", "person", owner, "skill", p, "done", done, "error", err)
+		return problem.New(http.StatusServiceUnavailable, reasons.Msg(reasons.MsgSkillWriteStopped))
+	}
+	switch {
+	case errors.Is(err, files.ErrNotFound):
+		// A folder on the way is something else, such as a link.
+		return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgSkillNotAFolder))
+	case errors.Is(err, files.ErrExists):
+		return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgSkillFiles, "something other than a file is at "+f))
+	}
+	return unreadable(owner, err)
 }

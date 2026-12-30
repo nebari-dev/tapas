@@ -2623,7 +2623,7 @@ export const removeSkill = <ThrowOnError extends boolean = false>(options: Optio
 /**
  * Put back a version of one of your skills (browser session only)
  *
- * Writes that version's files in place of what the folder holds, and records it as a new version. 404 when there is no such version; 409 when something other than a folder is at the path. Only you, signed in in the browser, can: an agent proposes it as a skill-change plan.
+ * Writes that version's files that differ from the folder and deletes the files it lacks, leaving other files and links as they are; files that could run in that version can again. Records it as a new version. 404 when there is no such version; 409 when something other than a folder is at the path; 503 when the write stopped part way, with no version recorded. Only you, signed in in the browser, can: an agent proposes it as a skill-change plan.
  */
 export const restoreSkill = <ThrowOnError extends boolean = false>(options: Options<RestoreSkillData, ThrowOnError>): RequestResult<RestoreSkillResponses, RestoreSkillErrors, ThrowOnError> => (options.client ?? client).post<RestoreSkillResponses, RestoreSkillErrors, ThrowOnError>({
     security: [{

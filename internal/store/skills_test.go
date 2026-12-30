@@ -49,21 +49,21 @@ func TestSkillVersions(t *testing.T) {
 	skills := storetest.New(t).Skills()
 	alice := model.Actor{Person: "alice"}
 	const pdf = ".pi/agent/skills/pdf"
-	add := func(kind, digest string, files map[string][]byte) store.SkillVersion {
+	add := func(kind, digest string, files map[string][]byte, runnable ...string) store.SkillVersion {
 		t.Helper()
-		v, err := skills.AddVersion(ctx, alice, store.SkillVersion{Owner: "alice", Path: pdf, Kind: kind, Digest: digest, Files: files})
+		v, err := skills.AddVersion(ctx, alice, store.SkillVersion{Owner: "alice", Path: pdf, Kind: kind, Digest: digest, Files: files, Runnable: runnable})
 		if err != nil {
 			t.Fatalf("AddVersion %s: %v", kind, err)
 		}
 		return v
 	}
 	one := add(store.SkillKeep, "d1", map[string][]byte{"SKILL.md": []byte("one")})
-	two := add(store.SkillChange, "d2", map[string][]byte{"SKILL.md": []byte("two"), "scripts/run.sh": {0, 1}})
+	two := add(store.SkillChange, "d2", map[string][]byte{"SKILL.md": []byte("two"), "scripts/run.sh": {0, 1}}, "scripts/run.sh")
 	if one.Version != 1 || two.Version != 2 || two.CreatedAt.IsZero() {
 		t.Fatalf("versions %d and %d, want 1 and 2", one.Version, two.Version)
 	}
 	got, err := skills.Version(ctx, "alice", pdf, 2)
-	if err != nil || string(got.Files["SKILL.md"]) != "two" || !slices.Equal(got.Files["scripts/run.sh"], []byte{0, 1}) {
+	if err != nil || string(got.Files["SKILL.md"]) != "two" || !slices.Equal(got.Files["scripts/run.sh"], []byte{0, 1}) || !slices.Equal(got.Runnable, []string{"scripts/run.sh"}) {
 		t.Fatalf("Version 2 = %+v, %v", got, err)
 	}
 	if _, err := skills.Version(ctx, "bob", pdf, 2); !errors.Is(err, store.ErrNotFound) {

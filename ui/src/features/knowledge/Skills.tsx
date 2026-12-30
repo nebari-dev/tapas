@@ -103,7 +103,7 @@ export function Skills() {
             </Card>
           )}
           {removed.length > 0 && (
-            <SettingsSection part="restore" title="Removed" sub="Put one back as it was when you last confirmed it.">
+            <SettingsSection part="restore" title="Removed" sub="Put one back as it was when you last confirmed it. Links in it do not come back.">
               <Card>
                 <ul className="tok-list" aria-label="Removed skills">
                   {removed.map((s) => (

@@ -29,7 +29,7 @@ func (q *Queries) DeleteSkillOff(ctx context.Context, arg DeleteSkillOffParams) 
 }
 
 const getSkillVersion = `-- name: GetSkillVersion :one
-SELECT owner, path, version, kind, digest, files, created_at FROM skill_versions WHERE owner = $1 AND path = $2 AND version = $3
+SELECT owner, path, version, kind, digest, files, runnable, created_at FROM skill_versions WHERE owner = $1 AND path = $2 AND version = $3
 `
 
 type GetSkillVersionParams struct {
@@ -48,6 +48,7 @@ func (q *Queries) GetSkillVersion(ctx context.Context, arg GetSkillVersionParams
 		&i.Kind,
 		&i.Digest,
 		&i.Files,
+		&i.Runnable,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -70,8 +71,8 @@ func (q *Queries) InsertSkillOff(ctx context.Context, arg InsertSkillOffParams) 
 }
 
 const insertSkillVersion = `-- name: InsertSkillVersion :exec
-INSERT INTO skill_versions (owner, path, version, kind, digest, files, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO skill_versions (owner, path, version, kind, digest, files, runnable, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type InsertSkillVersionParams struct {
@@ -81,6 +82,7 @@ type InsertSkillVersionParams struct {
 	Kind      string
 	Digest    string
 	Files     string
+	Runnable  string
 	CreatedAt dbtime.Time
 }
 
@@ -92,6 +94,7 @@ func (q *Queries) InsertSkillVersion(ctx context.Context, arg InsertSkillVersion
 		arg.Kind,
 		arg.Digest,
 		arg.Files,
+		arg.Runnable,
 		arg.CreatedAt,
 	)
 	return err

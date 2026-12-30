@@ -2,6 +2,7 @@ package gateway_test
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -181,5 +182,32 @@ func TestASkillProposalStaysInsideItsFolder(t *testing.T) {
 	w := f.agent("POST", "/api/plans", skillPlan(".pi/agent/skills/pdf-tools", files(map[string]string{"SKILL.md": csvSkill})))
 	if w.Code != http.StatusConflict {
 		t.Errorf("add over a skill: %d %s", w.Code, w.Body)
+	}
+}
+
+// A write that stops part way says so, records no version, and leaves the
+// skill shown as changed.
+func TestAWriteThatStopsPartWaySaysSo(t *testing.T) {
+	f, homes := skillAgent(t)
+	const path = ".pi/agent/skills/pdf-tools"
+	wantCode(t, "keep", f.Do("POST", "/api/skills/keep", `{"path":"`+path+`"}`, f.alice), http.StatusOK)
+	next := strings.Replace(pdfSkill, "# PDF tools", "# PDF tools, second edition", 1)
+	p := proposeSkill(t, f, path, `{"op":"change","files":`+jsonString(t, map[string]string{"SKILL.md": next, "scripts/read.sh": "pdftotext -layout \"$1\" -\n"})+`}`, http.StatusCreated)
+	homes.BeforeWrite = func(_, p string) error {
+		if strings.HasSuffix(p, "/SKILL.md") {
+			return errors.New("disk full")
+		}
+		return nil
+	}
+	w := f.Do("POST", "/api/plans/"+p.ID+"/approve", "", f.alice)
+	wantCode(t, "approve", w, http.StatusServiceUnavailable)
+	if !strings.Contains(w.Body.String(), "stopped part way") {
+		t.Errorf("approve said %s", w.Body)
+	}
+	if got, _ := homes.Get(apitest.LocalAlice(), path+"/scripts/read.sh"); !strings.Contains(got, "-layout") {
+		t.Errorf("read.sh = %q, want the part written before the stop", got)
+	}
+	if s := skillState(t, f.Fixture, f.alice, path); s.State != "changed" || s.Version != 1 {
+		t.Errorf("after the stop: %+v, want changed against version 1", s)
 	}
 }

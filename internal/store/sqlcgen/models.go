@@ -643,6 +643,7 @@ type SkillVersion struct {
 	Kind      string
 	Digest    string
 	Files     string
+	Runnable  string
 	CreatedAt dbtime.Time
 }
 

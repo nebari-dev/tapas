@@ -97,6 +97,19 @@ func (f *StubFilesLister) RemoveFolder(_ context.Context, userID, path string) e
 	return err
 }
 
+// The stub writes and deletes no single files, and holds no modes.
+func (f *StubFilesLister) WriteFile(context.Context, string, string, []byte, bool) error {
+	return errors.ErrUnsupported
+}
+
+func (f *StubFilesLister) DeleteFile(context.Context, string, string) error {
+	return errors.ErrUnsupported
+}
+
+func (f *StubFilesLister) Executables(context.Context, string, string) ([]string, error) {
+	return nil, nil
+}
+
 func (f *StubFilesLister) Unpack(_ context.Context, userID, path string, archive io.Reader, limits files.UploadLimits, replace bool) (files.Unpacked, error) {
 	data, err := io.ReadAll(archive)
 	f.Mu.Lock()

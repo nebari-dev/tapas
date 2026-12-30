@@ -272,3 +272,18 @@ func (h *Listings) RemoveFolder(ctx context.Context, user, rel string) error {
 	h.forget(user)
 	return err
 }
+
+// WriteFile writes the file, then forgets user's listings: the folder's
+// would not show it, or show its old size and time.
+func (h *Listings) WriteFile(ctx context.Context, user, rel string, data []byte, exec bool) error {
+	err := h.Homes.WriteFile(ctx, user, rel, data, exec)
+	h.forget(user)
+	return err
+}
+
+// DeleteFile deletes the file, then forgets user's listings.
+func (h *Listings) DeleteFile(ctx context.Context, user, rel string) error {
+	err := h.Homes.DeleteFile(ctx, user, rel)
+	h.forget(user)
+	return err
+}

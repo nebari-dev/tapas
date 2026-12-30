@@ -69,7 +69,7 @@ function VersionRow({ path, v }: { path: string; v: SkillVersionView }) {
       {asking && (
         <InlineConfirm
           title={`Go back to version ${v.version}?`}
-          body="Its files replace what the folder holds now. The version you leave stays in the list."
+          body="Only the files that differ are written or deleted; the rest of the folder, links included, stays as it is. The version you leave stays in the list."
           confirm="Go back"
           icon={RotateCcw}
           busy={restore.isPending}
@@ -109,7 +109,7 @@ function SkillActions({ s, name }: { s: SkillDetail; name: string }) {
       {asking && (
         <InlineConfirm
           title={`Remove ${name}?`}
-          body="Its folder is deleted. Put it back from the list of skills."
+          body="Its folder is deleted. Put it back from the list of skills: its files come back, scripts that could run still can, but links in it do not come back."
           confirm="Remove"
           icon={Trash2}
           danger

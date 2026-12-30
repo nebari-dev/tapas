@@ -816,7 +816,9 @@ javo-api POST /api/plans '{"source":"mcp:agent","proposal":{"action":"skill-chan
   paths; the other files stay), `remove`, `restore` (with `version`, from the
   skill's versions), `keep` (confirm it as it is), `off` or `on`.
 - `files`: a JSON object, as a string, of each path in the skill's folder to
-  its text. At most 64 files and 1 MiB, `SKILL.md` up to 256 KiB.
+  its text. At most 64 files and 1 MiB, `SKILL.md` up to 256 KiB. A file
+  written over keeps its permissions, but a new file cannot be run directly:
+  in `SKILL.md`, run a new script through its interpreter (`sh scripts/run.sh`).
 
 With `propose_plan`, send `action` `skill-change`, the `target` and the same
 `params`. A skill the person turned off is not offered to the chat: say so if

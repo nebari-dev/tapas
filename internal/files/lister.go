@@ -169,6 +169,11 @@ type Remote interface {
 	Upload(ctx context.Context, addr, dir, name string, data []byte) error
 	// UploadStream is Upload of what r holds, read as it is sent.
 	UploadStream(ctx context.Context, addr, dir, name string, r io.Reader) error
+	// UploadExec is Upload that leaves a file its owner may run.
+	UploadExec(ctx context.Context, addr, dir, name string, data []byte) error
+	// Executables names the plain files of folder dir of the home that
+	// their owner may run.
+	Executables(ctx context.Context, addr, dir string) ([]string, error)
 	// MoveDir moves folder src of the home to dst, which should not exist.
 	MoveDir(ctx context.Context, addr, src, dst string) error
 	// Purge deletes folder dir of the home and everything in it.
@@ -260,12 +265,29 @@ func do(hc *http.Client, req *http.Request, op string) (*http.Response, error) {
 func (r Rclone) Upload(ctx context.Context, addr, dir, name string, data []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	return r.UploadStream(ctx, addr, dir, name, bytes.NewReader(data))
+	return r.upload(ctx, addr, dir, name, bytes.NewReader(data), nil)
+}
+
+// execConfig makes rclone set the mode of the file it writes (rwxr-xr-x):
+// with Metadata on, its local backend applies MetadataSet to the file.
+var execConfig = url.Values{"_config": {`{"Metadata":true,"MetadataSet":{"mode":"100755"}}`}}
+
+// UploadExec is Upload that sets the file's mode to rwxr-xr-x.
+func (r Rclone) UploadExec(ctx context.Context, addr, dir, name string, data []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return r.upload(ctx, addr, dir, name, bytes.NewReader(data), execConfig)
 }
 
 // UploadStream is Upload of what body holds: it is copied into the request
 // as rclone reads it, so a large file is never held in memory.
 func (r Rclone) UploadStream(ctx context.Context, addr, dir, name string, body io.Reader) error {
+	return r.upload(ctx, addr, dir, name, body, nil)
+}
+
+// upload sends body as the file name in folder dir, with extra query
+// fields (nil for none).
+func (r Rclone) upload(ctx context.Context, addr, dir, name string, body io.Reader, extra url.Values) error {
 	hc := r.HTTP
 	if hc == nil {
 		// No overall timeout: a large file takes as long as it takes. The
@@ -294,6 +316,9 @@ func (r Rclone) UploadStream(ctx context.Context, addr, dir, name string, body i
 		<-copied
 	}()
 	q := url.Values{"fs": {dataDir}, "remote": {dir}}
+	for k, v := range extra {
+		q[k] = v
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+"/operations/uploadfile?"+q.Encode(), pr)
 	if err != nil {
 		return err
@@ -355,6 +380,43 @@ func (r Rclone) list(ctx context.Context, addr, fs, remote string, extra map[str
 		return Listing{}, fmt.Errorf("rclone operations/list: %w", err)
 	}
 	return out, nil
+}
+
+// Executables lists the files of folder dir with their metadata and names
+// those whose mode lets their owner run them. Only the first MaxEntries of
+// a larger folder are looked at.
+func (r Rclone) Executables(ctx context.Context, addr, dir string) ([]string, error) {
+	resp, err := r.post(ctx, addr, "operations/list", map[string]any{
+		"fs": dataDir, "remote": dir, "opt": map[string]any{"filesOnly": true, "metadata": true},
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	var out struct {
+		List []struct {
+			Name     string
+			IsDir    bool
+			Metadata struct {
+				Mode string `json:"mode"`
+			}
+		} `json:"list"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxListing)).Decode(&out); err != nil {
+		return nil, fmt.Errorf("rclone operations/list: %w", err)
+	}
+	var names []string
+	for i, e := range out.List {
+		if i == MaxEntries {
+			break
+		}
+		mode, err := strconv.ParseUint(e.Metadata.Mode, 8, 32)
+		if err == nil && !e.IsDir && mode&0o170000 == 0o100000 && mode&0o100 != 0 {
+			names = append(names, e.Name)
+		}
+	}
+	slices.Sort(names)
+	return names, nil
 }
 
 // List calls operations/list for remote (relative to the mount fs). It
