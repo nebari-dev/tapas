@@ -128,6 +128,8 @@ type SendBody struct {
 	ConnectorsOff []string `json:"connectorsOff,omitempty"`
 	Images        []string `json:"images,omitempty"`
 	RequestCap    int64    `json:"requestCap,omitempty"`
+	// Unnamed is for RouteSendPublic: the message did not mention the agent.
+	Unnamed bool `json:"unnamed,omitempty"`
 }
 
 // ConversationList is the answer of RouteList.
@@ -158,6 +160,9 @@ type Config struct {
 	// StartPublic starts pi for a public conversation (Command.Public); nil
 	// refuses them.
 	StartPublic Starter
+	// StartUnnamed is StartPublic for a message that did not mention the
+	// agent (Command.Unnamed); nil has StartPublic start it.
+	StartUnnamed Starter
 	// Sessions is the folder pi keeps the bridge's conversations in.
 	Sessions string
 	// Home is the home folder a message's images are read from. Empty
@@ -945,6 +950,9 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request, public bool) {
 	start := b.cfg.Start
 	if public {
 		start = b.cfg.StartPublic
+		if body.Unnamed && b.cfg.StartUnnamed != nil {
+			start = b.cfg.StartUnnamed
+		}
 	}
 	id, c, ok := b.acquireOrFail(w, r, start, public)
 	if !ok {

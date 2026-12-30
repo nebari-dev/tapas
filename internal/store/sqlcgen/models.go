@@ -654,6 +654,7 @@ type SlackEvent struct {
 	Conversation string
 	Sender       string
 	Turn         int64
+	Message      string
 }
 
 type SlackPlanCard struct {
@@ -680,6 +681,15 @@ type SlackQuestion struct {
 	HeldUntil  dbtime.Time
 	Tries      int64
 	Ended      int64
+}
+
+type SlackThread struct {
+	Team    string
+	Channel string
+	Thread  string
+	Sender  string
+	Told    string
+	UsedAt  dbtime.Time
 }
 
 type StorageSetting struct {
