@@ -39,6 +39,10 @@ type Egress struct {
 	AllowCluster []netip.Prefix
 	// AllowNamespaces are namespaces whose pods pods may reach.
 	AllowNamespaces []string
+	// Packages is the namespace of the package mirror pods install their
+	// environments from, "" without one in the cluster. The pods of a
+	// channel reach it, and none of AllowNamespaces besides.
+	Packages string
 	// NameServers are the DNS servers pods are told to use (the node's
 	// --cluster-dns), reachable on port 53 besides the kube-dns pods.
 	NameServers []netip.Addr
@@ -112,13 +116,22 @@ func (r *Reconciler) limitEgress(ns string, nodes []netip.Prefix) *networkingv1.
 }
 
 // channelEgress is what the pods of a channel's apps reach: DNS, the gateway
-// and, for packages, the outside (the public internet, or the allow list). Not
-// the person's other apps in the namespace, nor what the install opened
-// inside the cluster: what they answer is read by a whole Slack channel.
+// and, for packages, the mirror and the outside (the public internet, or the
+// allow list). Not the person's other apps in the namespace, nor what else
+// the install opened inside the cluster: what they answer is read by a whole
+// Slack channel. It says who reaches them as well, as allow-gateway-only does,
+// so that a pod which sees itself held by it (netprobe held) is held whole.
 func (r *Reconciler) channelEgress(ns string, nodes []netip.Prefix) *networkingv1.NetworkPolicy {
-	return egressPolicyOf(ns, policyChannelEgress, metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
+	to := r.outside(nodes)
+	if r.Egress.Packages != "" {
+		to = append(to, networkingv1.NetworkPolicyPeer{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": r.Egress.Packages}}})
+	}
+	p := egressPolicyOf(ns, policyChannelEgress, metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
 		{Key: model.LabelChannel, Operator: metav1.LabelSelectorOpExists},
-	}}, append(r.dnsAndGateway(), networkingv1.NetworkPolicyEgressRule{To: r.outside(nodes)}))
+	}}, append(r.dnsAndGateway(), networkingv1.NetworkPolicyEgressRule{To: to}))
+	p.Spec.PolicyTypes = append(p.Spec.PolicyTypes, networkingv1.PolicyTypeIngress)
+	p.Spec.Ingress = r.allowGatewayOnly(ns).Spec.Ingress
+	return p
 }
 
 func egressPolicyOf(ns, name string, pods metav1.LabelSelector, rules []networkingv1.NetworkPolicyEgressRule) *networkingv1.NetworkPolicy {

@@ -125,7 +125,7 @@ func TestAChannelsPodsReachNothingInTheCluster(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Egress = e
-	r.Egress.AllowNamespaces = []string{"monitoring"}
+	r.Egress.AllowNamespaces, r.Egress.Packages = []string{"monitoring", "mirror"}, "mirror"
 	reconcilePerson(t, r, kim)
 
 	pod := labels.Set{model.LabelApp: "x", model.LabelChannel: "c"}
@@ -146,12 +146,25 @@ func TestAChannelsPodsReachNothingInTheCluster(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("%d egress policies select it, want its own alone", len(got))
 	}
+	mirror := false
 	for _, rule := range got[0].Spec.Egress {
 		for _, to := range rule.To {
-			if len(rule.Ports) == 0 && to.IPBlock == nil {
+			if ns := to.NamespaceSelector; ns != nil && ns.MatchLabels["kubernetes.io/metadata.name"] == "mirror" {
+				mirror = true
+			} else if len(rule.Ports) == 0 && to.IPBlock == nil {
 				t.Errorf("it reaches pods: %v", to)
 			}
 		}
+	}
+	if !mirror {
+		t.Error("it does not reach the package mirror")
+	}
+	// The one policy says both ways, so that a pod seen held one way is held
+	// the other.
+	in := got[0].Spec.Ingress
+	if !slices.Contains(got[0].Spec.PolicyTypes, networkingv1.PolicyTypeIngress) || len(in) != 1 || len(in[0].From) != 1 ||
+		in[0].From[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != r.Gateway.Namespace {
+		t.Errorf("it is reached from %+v", in)
 	}
 	blocks := ipBlocks(&got[0])
 	if len(blocks) != 2 || !slices.Contains(blocks[0].Except, "10.0.0.0/8") || !slices.Contains(blocks[0].Except, "169.254.0.0/16") {

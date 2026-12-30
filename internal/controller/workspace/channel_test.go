@@ -32,6 +32,7 @@ func TestAChannelsAppHasNothingOfThePersons(t *testing.T) {
 	t.Parallel()
 	fx := newEnv(t, func(r *Reconciler) {
 		r.Storage.Groups, r.MCP, r.RunnerImage = inResearch{}, true, podspec.Image{Ref: "example.com/runner:1"}
+		r.APIInternalURL = "http://gateway.example"
 	})
 	gina := fx.signedIn(t, "gina")
 	f, err := fx.db.SharedFolders().Create(bg, actor, model.SharedFolder{Namespace: fx.ns, Name: "research", Spec: model.SharedFolderSpec{Group: "research"}})
@@ -100,6 +101,11 @@ func TestAChannelsAppHasNothingOfThePersons(t *testing.T) {
 			if envNamed(&pod.Spec.Containers[i], envMCPURL) != nil {
 				t.Errorf("%s is told of the MCP server", app.Name)
 			}
+		}
+		// Nothing the channel's agent wrote runs before the network policy holds.
+		if first := pod.Spec.InitContainers[0]; first.Name != heldContainer || first.Image != "example.com/runner:1" ||
+			!slices.Equal(first.Command, []string{"/javo", "netprobe", "held", "--control=http://gateway.example/healthz"}) || len(first.VolumeMounts) != 0 {
+			t.Errorf("%s: first runs %+v", app.Name, first)
 		}
 		if pod.Labels[model.LabelChannel] != c.ID {
 			t.Errorf("%s: labels %v", app.Name, pod.Labels)

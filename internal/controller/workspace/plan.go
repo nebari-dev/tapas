@@ -1,8 +1,10 @@
 package workspace
 
 import (
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/nebari-dev/javo/internal/chatbridge"
 	"github.com/nebari-dev/javo/internal/controller/secretenv"
@@ -148,7 +150,28 @@ func Plan(in Inputs) (workload.Spec, error) {
 		hideSSH(&s, at.home)
 	}
 	addAgentHelper(&s, t, in.Images.Runner, in.MCP, in.AppTools)
+	if ws.Channel != "" {
+		if in.Images.Runner.Ref == "" || in.APIInternalURL == "" {
+			return workload.Spec{}, errors.New("an app of a channel waits for its network policy: that needs --runner-image and the gateway's address in the cluster")
+		}
+		s.Pull(in.Images.Runner.PullSecrets)
+		s.Steps = append([]workload.Unit{heldStep(in)}, s.Steps...)
+	}
 	return s, nil
+}
+
+// heldContainer is the step an app of a channel starts with.
+const heldContainer = "network-policy"
+
+// heldStep ends once the pod's network policy is in force, which some
+// clusters apply only after a pod has started. It comes before every other
+// step and has none of the pod's volumes: what the channel's agent wrote runs
+// only in a pod that reaches nothing of the person's.
+func heldStep(in Inputs) workload.Unit {
+	return workload.Unit{
+		Name: heldContainer, Image: in.Images.Runner.Ref, ReadOnlyRoot: true,
+		Command: []string{"/" + model.ProductName, "netprobe", "held", "--control=" + strings.TrimSuffix(in.APIInternalURL, "/") + "/healthz"},
+	}
 }
 
 // planRun is the app's own part of its workload: what its template runs,

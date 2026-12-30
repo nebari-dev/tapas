@@ -70,7 +70,7 @@ func (o *controllerOptions) runOnCluster(ctx context.Context, common *commonFlag
 	if err != nil {
 		return err
 	}
-	egress.AllowNamespaces = o.egressAllowN
+	egress.AllowNamespaces, egress.Packages = o.egressAllowN, mirrorNamespace(platform.Environments.Mirror.URL, o.egressAllowN)
 	// Pods get the name servers this pod has (kubelet's --cluster-dns).
 	if egress.NameServers, err = namespace.ReadNameServers("/etc/resolv.conf"); err != nil {
 		return err
