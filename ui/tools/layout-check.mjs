@@ -142,6 +142,7 @@ const PAGES = [
   { path: '/jobs/weekly-report', name: 'job custom size open', act: [click('button', 'Change size'), click('label.choice', 'Custom')] },
   { path: '/jobs/weekly-mailer', name: 'workflow copy with its event address' },
   { path: '/jobs/weekly-mailer?events=waiting', name: 'event address waiting for the owner' },
+  { path: '/jobs/weekly-mailer', name: 'replacing the event address', act: [click('button', 'Replace')] },
   { path: '/jobs/weekly-mailer?events=none', name: 'event address just made, its secret shown', act: [click('button', 'Make address')] },
   { path: '/jobs/new', name: 'new job, custom size', act: [click('label.choice', 'Custom')] },
   { path: '/jobs/new', name: 'schedule every few minutes', act: [onSchedule, choose('Repeats', 'minutes')] },

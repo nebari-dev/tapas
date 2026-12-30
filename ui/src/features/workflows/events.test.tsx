@@ -66,6 +66,21 @@ describe('An installed copy that starts on events', () => {
     expect(await within(card).findByRole('button', { name: 'Make address' })).toBeTruthy()
   })
 
+  it('replaces the address only after asking, since the old one stops', async () => {
+    const api = open(onEvents, {
+      [`GET ${route}`]: { body: { address } },
+      [`POST ${route}`]: { body: { ...address, id: 'h-2', url: 'https://hub.example.com/hooks/events/h-2', secret: 'new-secret', notice: 'Copy the secret now.' } },
+    })
+    renderApp('/jobs/weekly-mailer')
+    const card = await screen.findByRole('region', { name: 'Event address' })
+    await userEvent.click(await within(card).findByRole('button', { name: 'Replace' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Keep it' }))
+    expect(api.calls.some((c) => c.method === 'POST' && c.path === route)).toBe(false)
+    await userEvent.click(within(card).getByRole('button', { name: 'Replace' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Replace address' }))
+    expect(await within(card).findByText('new-secret')).toBeTruthy()
+  })
+
   it('is not shown for a copy that does not take events, nor where events are off', async () => {
     open(installedJob)
     renderApp('/jobs/weekly-mailer')

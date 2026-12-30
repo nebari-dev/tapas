@@ -20,15 +20,16 @@ export function EventAddress({ job }: { job: JobDetail }) {
   const key = ['jobs', job.name, 'event-address']
   const on = !!job.installed?.events
   const qc = useQueryClient()
-  const path = { name: encodeURIComponent(job.name) }
+  const path = { name: job.name }
   const view = useQuery({ queryKey: key, queryFn: async () => (await getJobEventAddress({ path, throwOnError: true })).data, enabled: on, retry: false })
   const [shown, setShown] = useState<NewEventAddress>()
-  const [asking, setAsking] = useState(false)
+  const [asking, setAsking] = useState<'replace' | 'remove'>()
   const reread = () => qc.invalidateQueries({ queryKey: key })
   const make = useMutation({
     mutationFn: async () => (await setJobEventAddress({ path, throwOnError: true })).data,
     onSuccess: (made) => {
       setShown(made)
+      setAsking(undefined)
       void reread()
     },
   })
@@ -42,13 +43,13 @@ export function EventAddress({ job }: { job: JobDetail }) {
     },
     onSuccess: () => {
       setShown(undefined)
-      setAsking(false)
+      setAsking(undefined)
       void reread()
     },
   })
   if (!on || (view.error instanceof ApiError && view.error.status === 404)) return null
   const address = view.data?.address ?? undefined
-  const error = make.error ?? approve.error ?? (view.isError ? view.error : undefined)
+  const error = (asking ? undefined : make.error) ?? approve.error ?? (view.isError ? view.error : undefined)
   return (
     <Card className="pad stack" role="region" aria-labelledby={titleId}>
       <h2 className="label" id={titleId}>
@@ -73,17 +74,17 @@ export function EventAddress({ job }: { job: JobDetail }) {
               Turn on
             </Button>
           )}
-          <Button icon={address ? RefreshCw : Webhook} disabled={make.isPending} onClick={() => make.mutate()}>
+          <Button icon={address ? RefreshCw : Webhook} disabled={make.isPending} onClick={() => (address ? setAsking('replace') : make.mutate())}>
             {address ? 'Replace' : 'Make address'}
           </Button>
           {address && (
-            <Button icon={Trash2} onClick={() => setAsking(true)}>
+            <Button icon={Trash2} onClick={() => setAsking('remove')}>
               Remove
             </Button>
           )}
         </div>
       )}
-      {asking && (
+      {asking === 'remove' && (
         <Confirm
           title="Remove the event address?"
           body="Events sent to it start no runs from then on. You can make a new address later, with a new secret."
@@ -96,7 +97,23 @@ export function EventAddress({ job }: { job: JobDetail }) {
           onConfirm={() => remove.mutate()}
           onCancel={() => {
             remove.reset()
-            setAsking(false)
+            setAsking(undefined)
+          }}
+        />
+      )}
+      {asking === 'replace' && (
+        <Confirm
+          title="Replace the event address?"
+          body="The old address stops at once. Give the new address and secret to whatever sends the events."
+          confirm="Replace address"
+          cancel="Keep it"
+          icon={RefreshCw}
+          busy={make.isPending}
+          error={make.error}
+          onConfirm={() => make.mutate()}
+          onCancel={() => {
+            make.reset()
+            setAsking(undefined)
           }}
         />
       )}
