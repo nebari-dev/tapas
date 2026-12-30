@@ -71,12 +71,13 @@ func TestAJobWithSomethingThatHasNoWordsSaysSo(t *testing.T) {
 	t.Parallel()
 	odd := weekly()
 	odd.Spec.Schedule.Cron = "*/7 * * * *"
-	if got, unshown := settingsOf(nil, odd); !slices.Equal(unshown, []string{itsSchedule}) || !slices.Contains(got, actions.Change{Field: "Schedule", To: noWords}) {
+	if got, unshown := settingsOf(nil, odd); !slices.Equal(unshown, []string{itsSchedule}) || !slices.Contains(got, actions.Change{Field: "Schedule", To: "As stored: */7 * * * * (Europe/London)"}) {
 		t.Errorf("settings %q, not shown %q", got, unshown)
 	}
 	// What the schedule was is part of the change.
-	if _, unshown := settingsOf(odd, weekly()); !slices.Equal(unshown, []string{itsSchedule}) {
-		t.Errorf("not shown %q", unshown)
+	was := actions.Change{Field: "Schedule", From: "As stored: */7 * * * * (Europe/London)", To: "Every Monday at 09:00 (Europe/London)"}
+	if got, unshown := settingsOf(odd, weekly()); !slices.Equal(unshown, []string{itsSchedule}) || !slices.Contains(got, was) {
+		t.Errorf("settings %q, not shown %q", got, unshown)
 	}
 	copied := weekly()
 	copied.Installed = &model.JobInstalled{Workflow: "reviews", Version: 2}

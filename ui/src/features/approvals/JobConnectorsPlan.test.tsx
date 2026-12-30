@@ -21,13 +21,13 @@ const items = (card: HTMLElement, name: string) => within(within(card).getByRole
 
 describe('A job-connectors plan on its approval page', () => {
   it('shows the schedule, the command, the secrets and that the job runs as you', async () => {
-    open({ secrets: ['WAREHOUSE_PASSWORD', 'SLACK_TOKEN'] })
+    const { settings } = jobConnectorsPlan.planned.job
+    open({ settings: settings.map((s) => (s.field === 'Secrets' ? { ...s, to: 'WAREHOUSE_PASSWORD, SLACK_TOKEN' } : s)) })
     const card = await screen.findByRole('article', { name: QUESTION })
     const job = within(card).getByRole('group', { name: 'The job' })
-    expect(within(job).getByText(/At 06:00( AM)? \(UTC\)/)).toBeTruthy()
+    expect(within(job).getByText('Every day at 06:00 (UTC)')).toBeTruthy()
     expect(within(job).getByText('python sync.py')).toBeTruthy()
-    expect(within(job).getByText('WAREHOUSE_PASSWORD')).toBeTruthy()
-    expect(within(job).getByText('SLACK_TOKEN')).toBeTruthy()
+    expect(within(job).getByText('WAREHOUSE_PASSWORD, SLACK_TOKEN')).toBeTruthy()
     expect(within(within(card).getByRole('list', { name: 'What happens' })).getByText('Runs as you')).toBeTruthy()
     expect(within(card).getByRole('button', { name: 'Create job' })).toBeTruthy()
   })
@@ -57,10 +57,25 @@ describe('A job-connectors plan on its approval page', () => {
     const card = await screen.findByRole('article', { name: QUESTION })
     expect(within(card).getByText('Syncs your records.')).toBeTruthy()
     const job = within(card).getByRole('group', { name: 'The job' })
-    expect(within(job).getAllByRole('term').map((e) => e.textContent)).toEqual(['Command', 'Secrets', 'Schedule', 'Variable REGION'])
+    expect(within(job).getAllByRole('term').map((e) => e.textContent)).toEqual(['Schedule', 'Command', 'Variable REGION'])
     expect(within(job).getByText('Every day at 05:00 (UTC) → Every day at 06:00 (UTC)')).toBeTruthy()
     expect(within(job).getByText('eu')).toBeTruthy()
     expect(within(card).getByText(/does not show one of its settings/)).toBeTruthy()
+  })
+
+  it('shows a schedule there are no words for as it is stored, before and after', async () => {
+    const stored = 'As stored: */7 9 * * * (Europe/London)'
+    open({ schedule: '*/7 9 * * * Europe/London', unshown: ['its schedule'], settings: [{ field: 'Schedule', from: 'Every Monday at 09:00 (Europe/London)', to: stored }] })
+    const job = within(await screen.findByRole('article', { name: QUESTION })).getByRole('group', { name: 'The job' })
+    expect(job.textContent).toContain('Every Monday at 09:00 (Europe/London)')
+    expect(job.textContent).toContain(stored)
+  })
+
+  it('shows a new schedule there are no words for as it is stored', async () => {
+    const stored = 'As stored: */7 9 * * * (Europe/London)'
+    open({ schedule: '*/7 9 * * * Europe/London', unshown: ['its schedule'], settings: [{ field: 'Schedule', from: '', to: stored }] })
+    const job = within(await screen.findByRole('article', { name: QUESTION })).getByRole('group', { name: 'The job' })
+    expect(within(job).getByText(stored)).toBeTruthy()
   })
 
   it('lists each call with its connector and mode, and each rule in the words of Tapas', async () => {

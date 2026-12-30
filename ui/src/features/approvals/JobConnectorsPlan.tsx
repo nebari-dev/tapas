@@ -152,54 +152,37 @@ export function ConnectorGrant({ calls, rules, examples }: { calls: GrantCall[];
   )
 }
 
+/** A setting's value; what the job runs is code. */
+function Value({ field, children }: { field: string; children: string }) {
+  return field === 'Command' ? <code>{visibleLines(children)}</code> : visibleLines(children)
+}
+
 /**
  * A job-connectors plan on its approval card: the schedule, the command, the
  * secrets, each call and rule with examples, and that the script file's
  * contents are not part of the approval. All words are Tapas's own but `words`, its agent's.
  */
 export function JobConnectorsPlan({ job, words }: { job: JobPlan; words?: string }) {
-  const secrets = job.secrets ?? []
-  // What the job is set to, as the server words it; missing on a plan stored before it did.
-  const settings = (job.settings ?? []).filter((s) => !['Schedule', 'Command', 'Secrets'].includes(s.field) || s.from)
-  const listed = (field: string) => settings.some((s) => s.field === field)
+  // All the job is set to, as the server words it; missing on a plan stored before it did.
+  const settings = job.settings?.length
+    ? job.settings
+    : [
+        { field: 'Schedule', from: '', to: job.schedule ? scheduleText(job.schedule) : 'Run on demand' },
+        { field: 'Command', from: '', to: job.command },
+        { field: 'Secrets', from: '', to: job.secrets?.join(', ') || 'None' },
+      ]
+  // A schedule with no words is there as it is stored.
   const unshown = (job.unshown ?? []).filter((u) => u !== 'its schedule')
   return (
     <div className="jc">
       {words && <p className="jc-note">{visibleText(words)}</p>}
       <dl className="values" role="group" aria-label="The job">
-        {!listed('Schedule') && (
-          <div>
-            <dt>Schedule</dt>
-            <dd>{job.schedule ? scheduleText(job.schedule) : 'Run on demand'}</dd>
-          </div>
-        )}
-        {!listed('Command') && (
-          <div>
-            <dt>Command</dt>
-            <dd>
-              <code>{visibleText(job.command)}</code>
-            </dd>
-          </div>
-        )}
-        {!listed('Secrets') && (
-          <div>
-            <dt>Secrets</dt>
-            <dd>
-              {secrets.length === 0
-                ? 'None'
-                : secrets.map((s, i) => (
-                    <span key={s}>
-                      {i > 0 && ', '}
-                      <code>{s}</code>
-                    </span>
-                  ))}
-            </dd>
-          </div>
-        )}
         {settings.map((s) => (
           <div key={s.field}>
             <dt>{visibleText(s.field)}</dt>
-            <dd>{visibleLines(s.from ? `${s.from} → ${s.to}` : s.to)}</dd>
+            <dd>
+              <Value field={s.field}>{s.from ? `${s.from} → ${s.to}` : s.to}</Value>
+            </dd>
           </div>
         ))}
       </dl>

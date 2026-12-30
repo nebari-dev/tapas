@@ -139,7 +139,7 @@ func settingWords(j *model.Job) (out []setting, unshown []string) {
 	if sc == nil {
 		sc = &model.JobSchedule{}
 	} else if when = schedule.Words(sc.Cron, sc.TimeZone); when == "" {
-		when, unshown = noWords, append(unshown, itsSchedule)
+		when, unshown = "As stored: "+sc.Cron+" ("+sc.TimeZone+")", append(unshown, itsSchedule)
 	}
 	add("Schedule", when, "")
 	add("Schedule paused", yes(sc.Paused), "No")
