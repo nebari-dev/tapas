@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"log/slog"
 	"path"
 	"slices"
 	"strconv"
@@ -68,8 +69,8 @@ func skillFolder(p string) (string, bool) {
 
 // find is the skill folders of the home h, as paths in it, sorted: each
 // folder under Folders that holds a file SKILL.md, with no folder below it
-// looked at, as pi finds them. A listing that fails for any other reason
-// than a missing folder fails it.
+// looked at, as pi finds them. A folder too crowded to list is passed
+// over; a listing that fails for any other reason fails it.
 func find(h fs.FS) ([]string, error) {
 	var out []string
 	listed := 0
@@ -80,7 +81,13 @@ func find(h fs.FS) ([]string, error) {
 		}
 		listed++
 		entries, err := fs.ReadDir(h, dir)
-		if errors.Is(err, fs.ErrNotExist) {
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return nil
+		case errors.Is(err, files.ErrFolderTooLarge):
+			// Too crowded to list whole: passed over, so it hides no
+			// skill elsewhere.
+			slog.Warn("skills.folder_too_large", "folder", dir)
 			return nil
 		}
 		if err != nil {
