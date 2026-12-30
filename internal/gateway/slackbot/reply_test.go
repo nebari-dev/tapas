@@ -524,3 +524,33 @@ func TestARetryAfterARecordedEventIsAnsweredOnce(t *testing.T) {
 		t.Errorf("ran %d, want it once", len(ran)-1)
 	}
 }
+
+// Someone told once that they must connect, who does and later disconnects,
+// is told again.
+func TestWhoDisconnectsAgainIsToldAgain(t *testing.T) {
+	t.Parallel()
+	f := begun(t)
+	n := 0
+	told := func() int {
+		n++
+		posts, _ := f.got()
+		f.deliver(spoken("Ev030"+strconv.Itoa(n), "U0001", "hello?", map[string]any{"ts": "1700000000.00098" + strconv.Itoa(n)}), nil)
+		return strings.Count(strings.Join(f.since(len(posts)), "\n"), "Connect your Slack account")
+	}
+	for round := range 2 {
+		if err := f.db.ConnectorConnections().Delete(ctx, model.Actor{Person: f.alice}, f.conn.ID, f.alice, nil); err != nil {
+			t.Fatal(err)
+		}
+		if first, second := told(), told(); first != 1 || second != 0 {
+			t.Errorf("round %d: told %d, then %d", round, first, second)
+		}
+		f.connect(f.alice, "U0001")
+		_, ran := f.got()
+		if told() != 0 {
+			t.Errorf("round %d: told while connected", round)
+		}
+		if _, now := f.got(); len(now) != len(ran)+1 {
+			t.Errorf("round %d: not answered when connected", round)
+		}
+	}
+}

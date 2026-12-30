@@ -93,10 +93,17 @@ func (h *Handler) lookUp(ctx context.Context, t store.SlackThread) (bool, error)
 
 // toldBefore reports whether nothing is said to m, a message in a channel by
 // the Slack user user: an unnamed one of a person who may not ask, for one,
-// because they disconnected, and was told so in that thread. A mention is
-// always answered.
+// because they disconnected, and was told so in that thread since they last
+// could. A mention is always answered.
 func (h *Handler) toldBefore(ctx context.Context, m Message, user string) bool {
-	if h.mayAsk(ctx, user) {
+	may, known := h.mayAsk(ctx, user)
+	if !known {
+		return false
+	}
+	if may {
+		if err := h.c.DB.SlackThreads().Answered(ctx, h.at(m, user)); err != nil {
+			slog.Error("slack.thread_record", "err", err)
+		}
 		return false
 	}
 	first, err := h.c.DB.SlackThreads().Tell(ctx, h.at(m, user), m.event)
@@ -106,16 +113,17 @@ func (h *Handler) toldBefore(ctx context.Context, m Message, user string) bool {
 	return m.unnamed && !first && ctx.Err() == nil
 }
 
-// mayAsk is false when the Slack user user is no person who may ask, by the
-// checks each message is answered with; true when that cannot be told now.
-func (h *Handler) mayAsk(ctx context.Context, user string) bool {
+// mayAsk reports whether the Slack user user is a person who may ask, by the
+// checks each message is answered with; known is false when that cannot be
+// told now.
+func (h *Handler) mayAsk(ctx context.Context, user string) (may, known bool) {
 	c, person, err := h.sender(ctx, user)
 	if err != nil {
-		return !errors.Is(err, errUnmapped) && !errors.Is(err, errAmbiguous)
+		return false, errors.Is(err, errUnmapped) || errors.Is(err, errAmbiguous)
 	}
 	pctx, err := h.c.Persons.PersonContext(ctx, person)
 	if err != nil {
-		return !errors.Is(err, authn.ErrSignInAgain) && !errors.Is(err, store.ErrNotFound)
+		return false, errors.Is(err, authn.ErrSignInAgain) || errors.Is(err, store.ErrNotFound)
 	}
-	return h.mayUse(pctx, c)
+	return h.mayUse(pctx, c), true
 }

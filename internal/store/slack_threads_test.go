@@ -55,6 +55,17 @@ func TestSlackThreads(t *testing.T) {
 	if !tell(one, "Ev1") || !tell(one, "Ev1") || tell(one, "Ev2") {
 		t.Error("not told once")
 	}
+	two := store.SlackThread{Team: "T1", Channel: "C1", Thread: "1.2", Sender: "U1"}
+	use(two, now)
+	if !tell(two, "Ev1") {
+		t.Error("not told in another thread")
+	}
+	if err := x.Answered(ctx, two); err != nil {
+		t.Fatal(err)
+	}
+	if tell(one, "Ev2") || !tell(two, "Ev2") || tell(two, "Ev3") {
+		t.Error("not told once more after an answer there")
+	}
 	later := now.Add(20 * 24 * time.Hour)
 	use(one, later)
 	if !known(one, later.Add(store.SlackThreadsKept)) || tell(one, "Ev2") {

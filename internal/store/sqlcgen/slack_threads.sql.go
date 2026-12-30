@@ -11,6 +11,27 @@ import (
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 )
 
+const answerSlackThread = `-- name: AnswerSlackThread :exec
+UPDATE slack_threads SET told = '' WHERE team = $1 AND channel = $2 AND thread = $3 AND sender = $4 AND told <> ''
+`
+
+type AnswerSlackThreadParams struct {
+	Team    string
+	Channel string
+	Thread  string
+	Sender  string
+}
+
+func (q *Queries) AnswerSlackThread(ctx context.Context, arg AnswerSlackThreadParams) error {
+	_, err := q.db.ExecContext(ctx, answerSlackThread,
+		arg.Team,
+		arg.Channel,
+		arg.Thread,
+		arg.Sender,
+	)
+	return err
+}
+
 const countSlackThread = `-- name: CountSlackThread :one
 SELECT COUNT(*) FROM slack_threads WHERE team = $1 AND channel = $2 AND thread = $3 AND sender = $4 AND used_at >= $5
 `

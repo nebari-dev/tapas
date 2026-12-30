@@ -46,3 +46,9 @@ func (x *SlackThreads) Tell(ctx context.Context, t SlackThread, id string) (bool
 	n, err := x.s.q.TellSlackThread(ctx, sqlcgen.TellSlackThreadParams{Told: id, Team: t.Team, Channel: t.Channel, Thread: t.Thread, Sender: t.Sender})
 	return n == 1, err
 }
+
+// Answered records that t's sender was answered as a person the app knows,
+// so that Tell is true again should that end.
+func (x *SlackThreads) Answered(ctx context.Context, t SlackThread) error {
+	return x.s.q.AnswerSlackThread(ctx, sqlcgen.AnswerSlackThreadParams{Team: t.Team, Channel: t.Channel, Thread: t.Thread, Sender: t.Sender})
+}
