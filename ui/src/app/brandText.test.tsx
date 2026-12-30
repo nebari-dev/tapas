@@ -53,6 +53,31 @@ const PRODUCT = /.{0,40}(?<![\w/.$-])(?:[Tt][Aa][Pp][Aa][Ss]|Javo)(?![\w/-]|\.\w
 
 // The platform shows its own name (branding.name), never the name of the code
 // it runs: no page, label or hint may say Tapas.
+// The mock's requests not answered yet: window.fetch counts them, whichever
+// function the mock puts there.
+let pending = 0
+let fetchImpl = window.fetch
+Object.defineProperty(window, 'fetch', {
+  configurable: true,
+  get: () => {
+    const f = fetchImpl
+    return (...args: Parameters<typeof fetch>) => {
+      pending++
+      return f(...args).finally(() => pending--)
+    }
+  },
+  set: (f: typeof fetch) => {
+    fetchImpl = f
+  },
+})
+
+/** Waits until the page's requests are answered and it has rendered what they said. */
+async function settled() {
+  await act(async () => {
+    for (let quiet = 0; quiet < 5; quiet = pending === 0 ? quiet + 1 : 0) await new Promise((r) => setTimeout(r, 0))
+  })
+}
+
 it('no main page names the code base', { timeout: 120_000 }, async () => {
   window.history.replaceState(null, '', '/?admin=1')
   document.body.innerHTML = '<div id="root"></div>'
@@ -67,7 +92,7 @@ it('no main page names the code base', { timeout: 120_000 }, async () => {
     })
     await waitFor(() => expect(document.querySelector('h1')).not.toBeNull(), { timeout: 5000 })
     // Let the page's own requests answer.
-    await act(() => new Promise((r) => setTimeout(r, 400)))
+    await settled()
     for (const m of shown().matchAll(PRODUCT)) found.push(`${path}: ${m[0]}`)
   }
   expect(found).toEqual([])
