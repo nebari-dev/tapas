@@ -21,7 +21,7 @@ ln -sfn "$PWD/node_modules/playwright-core" "$CONDA_PREFIX/lib/node_modules/play
 # fetch SHA256 URL FILE: FILE is URL's content, or the install fails.
 fetch() {
   echo "Fetching $2"
-  curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 -o "$3" "$2"
+  curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --connect-timeout 20 --speed-limit 1000 --speed-time 60 -o "$3" "$2"
   # Not sha256sum -c: a machine's own sha256sum may be the platform's
   # stand-in, which only prints (internal/executor/process).
   [ "$(sha256sum "$3" | cut -d ' ' -f 1)" = "$1" ] || {
