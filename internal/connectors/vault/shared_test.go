@@ -346,3 +346,21 @@ func TestAStrayRowIsNotTheSharedConnection(t *testing.T) {
 		t.Fatalf("TokenVia = %q from a stray row", tok)
 	}
 }
+
+// An admin's snapshot of a connector's tools may use its shared connection,
+// whoever it is shared with: the bearer and the header it goes in.
+func TestSharedTokenIsForTheAdminsSnapshot(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	c := f.shareable()
+	if _, _, err := f.v.SharedToken(ctx, c); !errors.Is(err, connectors.ErrNotConnected) {
+		t.Fatalf("without one: %v", err)
+	}
+	if err := f.v.PutSharedKey(ctx, alice, c, []string{"/org/ds"}, "key-1", "X-Api-Key"); err != nil {
+		t.Fatal(err)
+	}
+	tok, via, err := f.v.SharedToken(ctx, c)
+	if err != nil || tok != "key-1" || !via.Shared || via.Header != "X-Api-Key" {
+		t.Fatalf("SharedToken = %q %+v %v", tok, via, err)
+	}
+}

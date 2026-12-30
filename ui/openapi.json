@@ -398,7 +398,7 @@
             "type": "string"
           },
           "connections": {
-            "description": "How many accounts are connected",
+            "description": "How many people connected their own account",
             "format": "int64",
             "type": "integer"
           },
@@ -429,6 +429,10 @@
               "array",
               "null"
             ]
+          },
+          "shared": {
+            "$ref": "#/components/schemas/AdminShared",
+            "description": "Its shared connection, when it has one"
           },
           "slug": {
             "type": "string"
@@ -526,6 +530,63 @@
           "clientId",
           "secretStored",
           "registration"
+        ],
+        "type": "object"
+      },
+      "AdminShared": {
+        "additionalProperties": false,
+        "properties": {
+          "connectedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "connectedBy": {
+            "description": "The admin who connected the account or gave the key",
+            "type": "string"
+          },
+          "credential": {
+            "description": "oauth: an account an admin signed in with; key: a key the service gave",
+            "enum": [
+              "oauth",
+              "key"
+            ],
+            "type": "string"
+          },
+          "groups": {
+            "description": "Groups whose members may use it, among those the connector is open to; * is everyone it is open to",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "header": {
+            "description": "The header the key is sent in; empty: Authorization: Bearer",
+            "type": "string"
+          },
+          "state": {
+            "description": "As a person's connection: needs_reconnect: the service refused it; connect again or give a new key",
+            "enum": [
+              "connected",
+              "needs_reconnect",
+              "settings_changed",
+              "unavailable"
+            ],
+            "type": "string"
+          },
+          "stateSince": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "credential",
+          "groups",
+          "connectedBy",
+          "connectedAt",
+          "state"
         ],
         "type": "object"
       },
@@ -2766,6 +2827,10 @@
         "properties": {
           "connector": {
             "$ref": "#/components/schemas/MyConnector"
+          },
+          "shared": {
+            "description": "The sign-in was an admin's, for the connector's shared connection",
+            "type": "boolean"
           }
         },
         "required": [
@@ -5836,6 +5901,9 @@
           "mode": {
             "type": "string"
           },
+          "shared": {
+            "type": "boolean"
+          },
           "tool": {
             "type": "string"
           }
@@ -6551,6 +6619,10 @@
           "name": {
             "type": "string"
           },
+          "shared": {
+            "$ref": "#/components/schemas/MyShared",
+            "description": "The connector's shared connection, when it has one open to you: everyone it is open to sees what its account can see"
+          },
           "slug": {
             "type": "string"
           },
@@ -6616,6 +6688,30 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "MyShared": {
+        "additionalProperties": false,
+        "properties": {
+          "inUse": {
+            "description": "Your calls use it: you have no connection of your own, or you chose it",
+            "type": "boolean"
+          },
+          "state": {
+            "description": "needs_reconnect: an admin must connect it again",
+            "enum": [
+              "connected",
+              "needs_reconnect",
+              "settings_changed",
+              "unavailable"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "inUse",
+          "state"
         ],
         "type": "object"
       },
@@ -9142,7 +9238,7 @@
             "type": "boolean"
           },
           "connections": {
-            "description": "How many accounts are connected",
+            "description": "How many people connected their own account",
             "format": "int64",
             "type": "integer"
           },
@@ -9173,6 +9269,10 @@
               "array",
               "null"
             ]
+          },
+          "shared": {
+            "$ref": "#/components/schemas/AdminShared",
+            "description": "Its shared connection, when it has one"
           },
           "slug": {
             "type": "string"
@@ -9563,6 +9663,56 @@
           "url",
           "owner",
           "via"
+        ],
+        "type": "object"
+      },
+      "SharedConnectInput": {
+        "additionalProperties": false,
+        "properties": {
+          "groups": {
+            "description": "As SharedInput.groups",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "groups"
+        ],
+        "type": "object"
+      },
+      "SharedInput": {
+        "additionalProperties": false,
+        "properties": {
+          "groups": {
+            "description": "Groups whose members may use it, among those the connector is open to; * is everyone it is open to; empty is nobody",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "header": {
+            "description": "With key: the header to send it in, such as X-Api-Key; empty: Authorization: Bearer. Headers that carry sign-in, the host or the connection itself are refused",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "key": {
+            "description": "Write-only: a key the service gave, replacing the credential it holds; leave out to keep it",
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "groups"
         ],
         "type": "object"
       },
@@ -10973,6 +11123,19 @@
           "apps",
           "people",
           "runningNow"
+        ],
+        "type": "object"
+      },
+      "UseInput": {
+        "additionalProperties": false,
+        "properties": {
+          "shared": {
+            "description": "true: the connector's shared connection; false: your own",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "shared"
         ],
         "type": "object"
       },
@@ -14443,9 +14606,324 @@
         ]
       }
     },
+    "/api/admin/connectors/{id}/shared": {
+      "delete": {
+        "description": "Revokes a signed-in account's tokens at the vendor when it allows it, and deletes the credential whatever it answered. Calls that used it stop at once; people with their own connection go on with it.",
+        "operationId": "adminDeleteSharedConnection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove a connector's shared connection (platform admins, browser session only)",
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "description": "With key, the key replaces the credential the shared connection holds (made if there is none), sent in header; calls that use it go on with the new one. Without key, only the groups change. The key is stored encrypted and never returned or logged.",
+        "operationId": "adminSetSharedConnection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminConnector"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Give a key for a connector's shared connection, or change its groups (platform admins, browser session only)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/connectors/{id}/shared/connect": {
+      "post": {
+        "description": "Answers the vendor's sign-in address, as POST /api/connectors/{id}/connect does. Finishing the sign-in replaces the shared connection's credential with the account, for groups.",
+        "operationId": "adminConnectSharedConnection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedConnectInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizeURL"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Start connecting a connector's shared account (platform admins, browser session only)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/admin/connectors/{id}/tools/refresh": {
       "post": {
-        "description": "Lists the tools at the connector's MCP server with your own connection to it.",
+        "description": "Lists the tools at the connector's MCP server with your own connection to it, or, without one, its shared connection.",
         "operationId": "adminRefreshConnectorTools",
         "parameters": [
           {
@@ -18650,6 +19128,114 @@
           }
         ],
         "summary": "Disconnect your account from a connector (browser session only)",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/api/connectors/{id}/use": {
+      "put": {
+        "description": "Only with a connection of your own (409 otherwise: your calls already use the shared one) and, to choose it, the shared connection open to you. The choice stays until you change it; if the connection you chose stops working, calls stop too rather than move to the other.",
+        "operationId": "useConnection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompleteOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Choose whether your calls to a connector use your own connection or its shared one (browser session only)",
         "tags": [
           "connectors"
         ]

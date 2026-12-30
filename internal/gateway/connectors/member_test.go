@@ -67,7 +67,13 @@ func (f *oauthFixture) create(t *testing.T) string {
 // returning the body the callback page posts.
 func (f *oauthFixture) start(t *testing.T, path string, c *http.Cookie) string {
 	t.Helper()
-	w := f.Do("POST", path, "", c)
+	return f.startWith(t, path, "", c)
+}
+
+// startWith is start with body posted to path.
+func (f *oauthFixture) startWith(t *testing.T, path, body string, c *http.Cookie) string {
+	t.Helper()
+	w := f.Do("POST", path, body, c)
 	if w.Code != http.StatusOK {
 		t.Fatalf("POST %s: %d %s", path, w.Code, w.Body)
 	}

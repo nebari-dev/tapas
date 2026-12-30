@@ -559,6 +559,39 @@ func TestWrongPersonIsRefusedAndTheStateIsSpent(t *testing.T) {
 	}
 }
 
+// A sign-in an admin starts for a connector's shared connection finishes
+// as one, for the groups chosen at the start; a person's own sign-in is
+// never one.
+func TestASharedSignInFinishesAsTheSharedConnection(t *testing.T) {
+	t.Parallel()
+	f := setup(t, connectorstest.AuthServerOptions{}, nil)
+	conn, err := f.reg.Get(ctx, f.conn.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := f.svc.StartShared(ctx, model.Actor{Person: "admin"}, conn, "admin", []string{"team"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := f.as.Authorize(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.complete("alice", completionOf(back)); !errors.Is(err, connectors.ErrSignInExpired) {
+		t.Fatalf("alice completes the admin's shared sign-in: %v", err)
+	}
+	u, _ = f.svc.StartShared(ctx, model.Actor{Person: "admin"}, conn, "admin", []string{"team"})
+	back, _ = f.as.Authorize(u)
+	g, err := f.complete("admin", completionOf(back))
+	if err != nil || !g.Shared || len(g.Groups) != 1 || g.Groups[0] != "team" {
+		t.Fatalf("Complete = %+v, %v", g, err)
+	}
+	_, back = f.signIn(t, "admin")
+	if g, err := f.complete("admin", completionOf(back)); err != nil || g.Shared {
+		t.Fatalf("own sign-in = shared %v, %v", g.Shared, err)
+	}
+}
+
 func TestStateIsSingleUse(t *testing.T) {
 	t.Parallel()
 	f := setup(t, connectorstest.AuthServerOptions{}, nil)

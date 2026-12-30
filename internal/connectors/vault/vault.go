@@ -58,6 +58,10 @@ type Grant struct {
 	// to, which still works when an admin replaced the client meanwhile;
 	// nil when the server has no revocation endpoint.
 	Revoke RevokeToken
+	// Shared is a sign-in an admin started for the connector's shared
+	// connection, for Groups (oauth.Service.StartShared).
+	Shared bool
+	Groups []string
 }
 
 // OAuth reaches a connector's authorization server.

@@ -3,7 +3,6 @@ package vault
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/model"
@@ -18,13 +17,13 @@ import (
 // never returned.
 
 // SharedConnection is a connector's shared connection as admins and people
-// see it: never its credential. Credential is store.CredentialOAuth or
-// store.CredentialKey, Header the header a key is sent in ("" for
-// Authorization: Bearer), Groups whose members may use it.
+// see it: never its credential. Its Subject is empty. Credential is
+// store.CredentialOAuth or store.CredentialKey, Header the header a key is
+// sent in ("" for Authorization: Bearer), Groups whose members may use it.
 type SharedConnection struct {
-	ConnectorID, ConnectedBy, Status, Problem, Credential, Header string
-	Groups                                                        []string
-	ConnectedAt, ProblemAt                                        time.Time
+	Connection
+	Credential, Header string
+	Groups             []string
 }
 
 // PutShared stores the tokens of an admin's sign-in, t, as c's shared
@@ -77,9 +76,11 @@ func (v *Vault) Shared(ctx context.Context, c connectors.Connector) (SharedConne
 		return SharedConnection{}, err
 	}
 	return SharedConnection{
-		ConnectorID: row.ConnectorID, ConnectedBy: row.ConnectedBy, Status: row.Status, Problem: row.Problem,
+		Connection: Connection{
+			ConnectorID: row.ConnectorID, ConnectedBy: row.ConnectedBy, Status: row.Status, Problem: row.Problem,
+			ConnectedAt: row.CreatedAt, ProblemAt: row.ProblemAt,
+		},
 		Credential: row.Credential, Header: row.KeyHeader, Groups: row.SharedGroups,
-		ConnectedAt: row.CreatedAt, ProblemAt: row.ProblemAt,
 	}, nil
 }
 
@@ -173,11 +174,32 @@ func (v *Vault) pick(ctx context.Context, c connectors.Connector, caller connect
 	case err != nil && !errors.Is(err, store.ErrNotFound):
 		return which{}, connectors.Via{}, err
 	}
+	return whichOf(shared), viaOf(shared), nil
+}
+
+// viaOf names the shared connection row and the header its credential
+// goes in.
+func viaOf(row store.ConnectorConnection) connectors.Via {
 	via := connectors.Via{Shared: true}
-	if shared.Credential == store.CredentialKey {
-		via.Header = shared.KeyHeader
+	if row.Credential == store.CredentialKey {
+		via.Header = row.KeyHeader
 	}
-	return whichOf(shared), via, nil
+	return via
+}
+
+// SharedToken is the bearer of c's shared connection, whoever it is shared
+// with, and the header it goes in: for an admin's snapshot of c's tools,
+// never for a call. connectors.ErrNotConnected without one.
+func (v *Vault) SharedToken(ctx context.Context, c connectors.Connector) (string, connectors.Via, error) {
+	row, err := v.c.DB.ConnectorConnections().Shared(ctx, c.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", connectors.Via{}, connectors.ErrNotConnected
+	}
+	if err != nil {
+		return "", connectors.Via{}, err
+	}
+	tok, err := v.token(ctx, c, whichOf(row))
+	return tok, viaOf(row), err
 }
 
 // InvalidateVia replaces the bearer the connector refused, refused, on the

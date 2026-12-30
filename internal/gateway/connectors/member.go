@@ -25,13 +25,17 @@ type SignIn interface {
 	// Start returns the vendor's address to send person to, for their own
 	// connection.
 	Start(ctx context.Context, actor model.Actor, c connectors.Connector, person string) (string, error)
+	// StartShared returns the vendor's address to send admin to, for c's
+	// shared connection, for groups; the grant Complete gives is Shared.
+	StartShared(ctx context.Context, actor model.Actor, c connectors.Connector, admin string, groups []string) (string, error)
 	// Complete finishes person's sign-in with what the vendor sent back.
 	Complete(ctx context.Context, person, slug, state, code, iss string) (vault.Grant, error)
 }
 
-// ToolLister lists a connector's tools at its MCP server with bearer.
+// ToolLister lists a connector's tools at its MCP server with bearer, sent
+// as via says.
 type ToolLister interface {
-	ListTools(ctx context.Context, c connectors.Connector, bearer string) ([]connectors.Tool, error)
+	ListTools(ctx context.Context, c connectors.Connector, bearer string, via connectors.Via) ([]connectors.Tool, error)
 }
 
 // ConnectionsPath is the page of the UI people connect accounts at.
@@ -57,6 +61,7 @@ type MyConnector struct {
 	StateSince  *time.Time `json:"stateSince,omitempty" doc:"When the state began: when you connected, or when the problem was last seen"`
 	ConnectURL  string     `json:"connectUrl" doc:"The page to connect it at"`
 	Tools       []MyTool   `json:"tools" doc:"Its tools, from the last snapshot an admin took"`
+	Shared      *MyShared  `json:"shared,omitempty" doc:"The connector's shared connection, when it has one open to you: everyone it is open to sees what its account can see"`
 }
 
 type myListOutput struct {
@@ -85,6 +90,7 @@ type completeInput struct{ Body CompleteInput }
 type completeOutput struct {
 	Body struct {
 		Connector MyConnector `json:"connector"`
+		Shared    bool        `json:"shared,omitempty" doc:"The sign-in was an admin's, for the connector's shared connection"`
 	}
 }
 
@@ -120,7 +126,11 @@ func (a *API) registerMember(api huma.API) {
 				continue
 			}
 			conn, ok := find(mine, c.ID)
-			out.Body.Items = append(out.Body.Items, a.myView(c, conn, ok))
+			v, err := a.myView(ctx, u, c, conn, ok)
+			if err != nil {
+				return nil, err
+			}
+			out.Body.Items = append(out.Body.Items, v)
 		}
 		return out, nil
 	})
@@ -164,6 +174,9 @@ func (a *API) registerMember(api huma.API) {
 		if err != nil {
 			return nil, signInFailed(err)
 		}
+		if g.Shared {
+			return a.completeShared(ctx, u, g)
+		}
 		// Who may connect is checked again, on the connector as it is now:
 		// it may have changed since the sign-in started, or during the
 		// exchange. Tokens that are not kept are revoked, so the refresh
@@ -181,7 +194,7 @@ func (a *API) registerMember(api huma.API) {
 		} else if err != nil {
 			return nil, problem.Internal("store a connection", err)
 		}
-		return a.mine(ctx, g.Connector, u.ID)
+		return a.mine(ctx, g.Connector, u)
 	})
 
 	huma.Register(api, huma.Operation{
@@ -207,7 +220,7 @@ func (a *API) registerMember(api huma.API) {
 		case err != nil:
 			return nil, problem.Internal("check a connection", err)
 		}
-		return a.mine(ctx, c, u.ID)
+		return a.mine(ctx, c, u)
 	})
 
 	huma.Register(api, huma.Operation{
@@ -245,7 +258,7 @@ func (a *API) registerRefresh(api huma.API, base string) {
 	authn.RegisterAdmin(api, a.Roles, huma.Operation{
 		OperationID: "adminRefreshConnectorTools", Method: http.MethodPost, Path: base + "/{id}/tools/refresh",
 		Summary:     "Take a new snapshot of a connector's tools (platform admins, browser session only)",
-		Description: "Lists the tools at the connector's MCP server with your own connection to it.",
+		Description: "Lists the tools at the connector's MCP server with your own connection to it, or, without one, its shared connection.",
 		Errors:      []int{http.StatusNotFound, http.StatusConflict, http.StatusBadGateway},
 		Security:    authn.SessionOnly,
 	}, func(ctx context.Context, in *idInput) (*connectorOutput, error) {
@@ -259,14 +272,14 @@ func (a *API) registerRefresh(api huma.API, base string) {
 		if err != nil {
 			return nil, failed("read the connector", err, "")
 		}
-		bearer, err := a.Vault.Token(ctx, c, authn.User(ctx).ID)
+		bearer, via, err := a.snapshotToken(ctx, c, authn.User(ctx).ID)
 		if errors.Is(err, connectors.ErrNotConnected) {
 			return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgConnectorNotConnected, c.Name, a.connectURL()))
 		}
 		if err != nil {
 			return nil, problem.Internal("open a connection", err)
 		}
-		tools, err := a.Tools.ListTools(ctx, c, bearer)
+		tools, err := a.Tools.ListTools(ctx, c, bearer, via)
 		if err != nil {
 			slog.Warn("list a connector's tools", "connector", c.Slug, "err", err)
 			return nil, problem.New(http.StatusBadGateway, reasons.Msg(reasons.MsgServerError))
@@ -310,17 +323,33 @@ func (a *API) mayUse(p authz.Principal, c connectors.Connector) bool {
 
 func (a *API) connectURL() string { return strings.TrimRight(a.PublicURL, "/") + ConnectionsPath }
 
-// mine answers c as the person subject sees it, with their connection to
-// it as stored now.
-func (a *API) mine(ctx context.Context, c connectors.Connector, subject string) (*completeOutput, error) {
-	all, err := a.Vault.ForSubject(ctx, subject)
+// mine answers c as the person p sees it, with their connection to it as
+// stored now.
+func (a *API) mine(ctx context.Context, c connectors.Connector, p authz.Principal) (*completeOutput, error) {
+	all, err := a.Vault.ForSubject(ctx, p.ID)
 	if err != nil {
 		return nil, problem.Internal("read a connection", err)
 	}
 	conn, ok := find(all, c.ID)
 	out := &completeOutput{}
-	out.Body.Connector = a.myView(c, conn, ok)
+	if out.Body.Connector, err = a.myView(ctx, p, c, conn, ok); err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+// snapshotToken is the bearer an admin's snapshot of c's tools is taken
+// with: their own connection's, or, without one, c's shared connection's.
+func (a *API) snapshotToken(ctx context.Context, c connectors.Connector, admin string) (string, connectors.Via, error) {
+	bearer, err := a.Vault.Token(ctx, c, admin)
+	if !errors.Is(err, connectors.ErrNotConnected) {
+		return bearer, connectors.Via{}, err
+	}
+	mine, gerr := a.Vault.ForSubject(ctx, admin)
+	if _, own := find(mine, c.ID); gerr != nil || own {
+		return "", connectors.Via{}, err // their own connection lapsed: say so, never take another
+	}
+	return a.Vault.SharedToken(ctx, c)
 }
 
 func find(all []vault.Connection, connectorID string) (vault.Connection, bool) {
@@ -332,7 +361,9 @@ func find(all []vault.Connection, connectorID string) (vault.Connection, bool) {
 	return vault.Connection{}, false
 }
 
-func (a *API) myView(c connectors.Connector, conn vault.Connection, connected bool) MyConnector {
+// myView is c as p sees it, with conn, their own connection when
+// connected, and c's shared connection when it is open to them.
+func (a *API) myView(ctx context.Context, p authz.Principal, c connectors.Connector, conn vault.Connection, connected bool) (MyConnector, error) {
 	v := MyConnector{
 		ID: c.ID, Slug: c.Slug, CatalogID: c.CatalogID, Name: c.Name, Connected: connected,
 		ConnectURL: a.connectURL(), Tools: []MyTool{},
@@ -354,7 +385,13 @@ func (a *API) myView(c connectors.Connector, conn vault.Connection, connected bo
 		}
 		v.Tools = append(v.Tools, MyTool{Name: name, Mode: string(mode)})
 	}
-	return v
+	s, ok, err := a.sharedFor(ctx, p, c)
+	if err != nil || !ok {
+		return v, err
+	}
+	v.Shared = &MyShared{InUse: !connected || conn.UseShared}
+	v.Shared.State, _ = stateOf(s.Connection, true)
+	return v, nil
 }
 
 // stateOf is what the person's row says of their connection (conn, when
