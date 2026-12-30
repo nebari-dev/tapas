@@ -2,6 +2,7 @@ package opa_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -213,28 +214,42 @@ func TestArgumentLimitsWords(t *testing.T) {
 	}
 	branch := typedTool("github", "github__create_branch", "read", branchProps)
 	branch.Destinations = map[string]string{"owner": "account", "repo": "repository"}
-	bidi := typedTool("slack", "slack__post", "write", map[string]string{"chan\u202enel": `{"type":"string"}`, "text": `{"type":"string"}`})
+	bidi := typedTool("slack", "slack__post", "write", map[string]string{"chan\u202enel": `{"type":"string"}`, "te\nxt": `{"type":"string"}`})
+	manyProps, manyNames := map[string]string{}, []string{}
+	for i := range 30 {
+		manyProps[fmt.Sprintf("a%02d", i)] = `{"type":"string"}`
+		manyNames = append(manyNames, fmt.Sprintf("a%02d", i))
+	}
+	many := typedTool("chat", "chat__post", "write", manyProps)
+	manyJSON, _ := json.Marshal(manyNames)
+	manyArguments := string(manyJSON)
 	for _, tc := range []struct {
 		tool        policy.UsedTool
 		arguments   string
 		limits      string
 		description string
 	}{
-		{post, postArguments, `[{"argument":"channel","equals":"C1"}]`, `Only when channel is "C1".`},
-		{post, postArguments, `[{"argument":"channel","oneOf":["C1","C2"]}]`, `Only when channel is "C1" or "C2".`},
-		{post, postArguments, `[{"argument":"channel","equals":"С1\u200b"}]`, `Only when channel is "\u04211\u200b".`},
-		{post, postArguments, `[{"argument":"channel","isOwner":true}]`, `Only when channel is the job owner's verified email address.`},
-		{post, postArguments, `[{"argument":"to","isOwner":true,"list":true}]`, `Only when to is the job owner's verified email address. to is a list of at least one item, each of which must be so.`},
-		{post, postArguments, `[{"argument":"priority","oneOf":[1,2,3]}]`, `Only when priority is 1, 2 or 3.`},
-		{post, postArguments, `[{"argument":"channel","equals":"C1"},{"argument":"urgent","equals":false}]`, `Only when channel is "C1". Only when urgent is false.`},
+		{post, postArguments, `[{"argument":"channel","equals":"C1"}]`, `Only when channel is "C1". Any value is allowed for priority, text, to and urgent.`},
+		{post, postArguments, `[{"argument":"channel","oneOf":["C1","C2"]}]`, `Only when channel is "C1" or "C2". Any value is allowed for priority, text, to and urgent.`},
+		{post, postArguments, `[{"argument":"channel","equals":"С1\u200b"}]`, `Only when channel is "\u04211\u200b". Any value is allowed for priority, text, to and urgent.`},
+		{post, postArguments, `[{"argument":"channel","isOwner":true}]`, `Only when channel is the job owner's verified email address. Any value is allowed for priority, text, to and urgent.`},
+		{post, postArguments, `[{"argument":"to","isOwner":true,"list":true}]`, `Only when to is the job owner's verified email address. to is a list of at least one item, each of which must be so. Any value is allowed for channel, priority, text and urgent.`},
+		{post, postArguments, `[{"argument":"priority","oneOf":[1,2,3]}]`, `Only when priority is 1, 2 or 3. Any value is allowed for channel, text, to and urgent.`},
+		{post, postArguments, `[{"argument":"channel","equals":"C1"},{"argument":"urgent","equals":false}]`, `Only when channel is "C1". Only when urgent is false. Any value is allowed for priority, text and to.`},
 		{branch, `["branch","from_branch","owner","repo"]`, `[{"argument":"repo","oneOf":["tapas","site"]},{"argument":"owner","equals":"nebari-dev"},{"argument":"branch","equals":"main"}]`,
-			`Only to repository "tapas" or "site" (repo). Only to account "nebari-dev" (owner). Only when branch is "main".`},
-		// A destination argument left free is said to be free.
+			`Only to repository "tapas" or "site" (repo). Only to account "nebari-dev" (owner). Only when branch is "main". Any value is allowed for from_branch.`},
+		// Every argument left free is named, a destination first by its noun.
 		{branch, `["branch","from_branch","owner","repo"]`, `[{"argument":"repo","equals":"site"}]`,
-			`Only to repository "site" (repo). The account (owner) is not limited.`},
+			`Only to repository "site" (repo). Any value is allowed for account (owner), branch and from_branch.`},
+		// A tool nobody described: a second destination left free is named all the same.
+		{post, postArguments, `[{"argument":"to","equals":"alice@example.com","list":true}]`,
+			`Only when to is "alice@example.com". to is a list of at least one item, each of which must be so. Any value is allowed for channel, priority, text and urgent.`},
+		// Many free arguments: the first 16 by name, then how many more.
+		{many, manyArguments, `[{"argument":"a00","equals":"x"}]`,
+			`Only when a00 is "x". Any value is allowed for a01, a02, a03, a04, a05, a06, a07, a08, a09, a10, a11, a12, a13, a14, a15, a16 and 13 other arguments.`},
 		// A name that is not plain printable ASCII is shown escaped, so it cannot hide or reorder text.
-		{bidi, `["chan\u202enel","text"]`, `[{"argument":"chan\u202enel","equals":"C1"},{"argument":"text","equals":"hi"}]`,
-			`Only when "chan\u202enel" is "C1". Only when text is "hi".`},
+		{bidi, `["chan\u202enel","te\nxt"]`, `[{"argument":"chan\u202enel","equals":"C1"}]`,
+			`Only when "chan\u202enel" is "C1". Any value is allowed for "te\nxt".`},
 	} {
 		t.Run(tc.limits, func(t *testing.T) {
 			rules, err := jobRules(t).Describe(ctx, []policy.JobRuleUse{limitsUse(tc.tool.Tool, tc.arguments, tc.limits)}, []policy.UsedTool{tc.tool})
@@ -359,5 +374,50 @@ func TestArgumentLimitsDoNotReplaceACoveringTemplate(t *testing.T) {
 	}
 	if d := checkJob(t, both, jobCallOf(t, "gmail__send_message", 0, `{"to":["alice@example.com"],"draftId":"d-1"}`)); d.Effect != policy.Deny {
 		t.Fatalf("a saved draft under both: %+v", d)
+	}
+}
+
+// A name the approver reads in a rule's words or an example's title, of a
+// tool or an argument, is shown escaped when it holds a character that could
+// hide or reorder text: never raw.
+func TestArgumentLimitsEscapeNamesTheApproverReads(t *testing.T) {
+	tool := "chat__po\u202est"
+	odd := typedTool("chat", tool, "write", map[string]string{"chan\u202enel": `{"type":"string"}`, "te\nxt": `{"type":"string"}`})
+	uses := []policy.JobRuleUse{
+		limitsUse(tool, `["chan\u202enel","te\nxt"]`, `[{"argument":"chan\u202enel","equals":"C1"},{"argument":"te\nxt","isOwner":true}]`),
+		{Template: policy.TemplateMaxCallsPerRun, Params: json.RawMessage(`{"tool":"chat__po\u202est","n":2}`)},
+	}
+	rules, err := jobRules(t).Describe(ctx, uses, []policy.UsedTool{odd})
+	if err != nil {
+		t.Fatal(err)
+	}
+	examples, err := jobRules(t).Derive(ctx, uses, "alice@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var words []string
+	for _, r := range rules {
+		words = append(words, r.Title, r.Description)
+	}
+	firstExample := len(words)
+	for _, e := range examples {
+		words = append(words, e.Title)
+	}
+	for _, w := range words {
+		if strings.ContainsAny(w, "\u202e\n") {
+			t.Errorf("raw name in %q", w)
+		}
+	}
+	if rules[0].Title != `Limits on "chat__po\u202est"` {
+		t.Errorf("title %q", rules[0].Title)
+	}
+	if rules[1].Title != `At most 2 calls of "chat__po\u202est" per run` {
+		t.Errorf("title %q", rules[1].Title)
+	}
+	titles := strings.Join(words[firstExample:], "|")
+	for _, want := range []string{`A call of "chat__po\u202est" inside its limits`, `Call 3 of "chat__po\u202est" in one run`, `A call with "chan\u202enel" outside its limit`, `A call with "te\nxt" outside its limit`} {
+		if !strings.Contains(titles, want) {
+			t.Errorf("no example %q in %q", want, titles)
+		}
 	}
 }

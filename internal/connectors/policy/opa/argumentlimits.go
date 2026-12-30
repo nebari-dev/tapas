@@ -338,14 +338,37 @@ func limitWords(p useParams, nouns map[string]string) (string, string) {
 		}
 		desc.WriteString(" ")
 	}
-	for _, a := range slices.Sorted(maps.Keys(nouns)) {
-		if slices.Contains(p.arguments, a) && !slices.ContainsFunc(p.limits, func(l argLimit) bool { return l.argument == a }) {
-			fmt.Fprintf(&desc, "The %s (%s) is not limited. ", nouns[a], nameText(a))
-		}
+	if free := freeWords(p, nouns); free != "" {
+		fmt.Fprintf(&desc, "Any value is allowed for %s. ", free)
 	}
 	desc.WriteString("Values are compared exactly, letter case included. A call that leaves out a limited argument, " +
 		"gives it another type, or passes an argument the tool did not take when this was approved is refused.")
-	return "Limits on " + p.tool, desc.String()
+	return "Limits on " + nameText(p.tool), desc.String()
+}
+
+// maxFreeNamed is how many free arguments without a noun the words name
+// before saying how many more there are.
+const maxFreeNamed = 16
+
+// freeWords names the arguments of p no limit holds: each destination by its
+// noun and name, all of them, then the others by name, at most maxFreeNamed
+// and then how many more; "" when every argument is limited.
+func freeWords(p useParams, nouns map[string]string) string {
+	var named, plain []string
+	for _, a := range slices.Sorted(slices.Values(p.arguments)) {
+		if slices.ContainsFunc(p.limits, func(l argLimit) bool { return l.argument == a }) {
+			continue
+		}
+		if noun, ok := nouns[a]; ok {
+			named = append(named, fmt.Sprintf("%s (%s)", noun, nameText(a)))
+		} else {
+			plain = append(plain, nameText(a))
+		}
+	}
+	if more := len(plain) - maxFreeNamed; more > 0 {
+		plain = append(plain[:maxFreeNamed], fmt.Sprintf("%d other arguments", more))
+	}
+	return andList(append(named, plain...))
 }
 
 // nameText is an argument's name as words show it: as it is when it is
@@ -415,16 +438,16 @@ func (l argLimit) outsideValue(owner string) (any, bool) {
 // call every use on the tool allows: base itself, then for each limit base
 // with that argument outside it, or left out when no value is.
 func limitExamples(p useParams, base map[string]any, owner string) []policy.Example {
-	out := []policy.Example{example(fmt.Sprintf("A call of %s inside its limits", p.tool), p.tool, base, false, 0)}
+	out := []policy.Example{example(fmt.Sprintf("A call of %s inside its limits", nameText(p.tool)), p.tool, base, false, 0)}
 	for _, l := range p.limits {
 		args := maps.Clone(base)
 		if v, ok := l.outsideValue(owner); ok {
 			args[l.argument] = v
-			out = append(out, example(fmt.Sprintf("A call with %s outside its limit", l.argument), p.tool, args, true, 0))
+			out = append(out, example(fmt.Sprintf("A call with %s outside its limit", nameText(l.argument)), p.tool, args, true, 0))
 			continue
 		}
 		delete(args, l.argument)
-		out = append(out, example(fmt.Sprintf("A call without %s", l.argument), p.tool, args, true, 0))
+		out = append(out, example(fmt.Sprintf("A call without %s", nameText(l.argument)), p.tool, args, true, 0))
 	}
 	return out
 }

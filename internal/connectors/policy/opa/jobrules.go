@@ -404,16 +404,22 @@ func jobWords(id string, p useParams) (string, string) {
 	if p.n == 1 {
 		calls, times = "call", "once"
 	}
-	return fmt.Sprintf("At most %d %s of %s per run", p.n, calls, p.tool),
-		fmt.Sprintf("Each run of the job may call %s at most %s, over all its attempts; later calls are refused. The call's arguments are not checked.", p.tool, times)
+	return fmt.Sprintf("At most %d %s of %s per run", p.n, calls, nameText(p.tool)),
+		fmt.Sprintf("Each run of the job may call %s at most %s, over all its attempts; later calls are refused. The call's arguments are not checked.", nameText(p.tool), times)
 }
 
 // orList is "a", "a or b", "a, b or c".
-func orList(xs []string) string {
-	if len(xs) == 1 {
-		return xs[0]
+func orList(xs []string) string { return listed(xs, "or") }
+
+// andList is "a, b and c".
+func andList(xs []string) string { return listed(xs, "and") }
+
+// listed joins xs with commas and conj before the last; "" for none.
+func listed(xs []string, conj string) string {
+	if len(xs) <= 1 {
+		return strings.Join(xs, "")
 	}
-	return strings.Join(xs[:len(xs)-1], ", ") + " or " + xs[len(xs)-1]
+	return strings.Join(xs[:len(xs)-1], ", ") + " " + conj + " " + xs[len(xs)-1]
 }
 
 var plainAddress = regexp.MustCompile(`^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
@@ -469,8 +475,8 @@ func (r *JobRules) Derive(ctx context.Context, uses []policy.JobRuleUse, ownerEm
 				args = merged[p.tool]
 			}
 			out = append(out,
-				example(fmt.Sprintf("Call %d of %s in one run", p.n, p.tool), p.tool, args, false, p.n-1),
-				example(fmt.Sprintf("Call %d of %s in one run", p.n+1, p.tool), p.tool, args, true, p.n))
+				example(fmt.Sprintf("Call %d of %s in one run", p.n, nameText(p.tool)), p.tool, args, false, p.n-1),
+				example(fmt.Sprintf("Call %d of %s in one run", p.n+1, nameText(p.tool)), p.tool, args, true, p.n))
 		}
 	}
 	if len(limited) > 0 {
