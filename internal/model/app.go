@@ -369,6 +369,11 @@ type App struct {
 	// gateway's model endpoint with its own token, as the owner, while its
 	// template allows it (TemplateSpec.ModelAccess).
 	ModelAccess bool
+	// ToolsPath is the path of the app's own address where it serves its
+	// tools over MCP (Streamable HTTP), set by its owner; "" when it offers
+	// none. People who may open the app reach those tools on the platform's
+	// MCP endpoint while connectors.apps.enabled is on (internal/appmcp).
+	ToolsPath string
 	// ParentID and PullNumber are set on a preview: the app it previews and
 	// the pull request it follows. Empty and 0 on every ordinary app. They are
 	// columns and never change.

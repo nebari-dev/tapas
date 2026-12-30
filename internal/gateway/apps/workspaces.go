@@ -151,6 +151,10 @@ type Workspace struct {
 	// public).
 	ModelAccess          bool `json:"modelAccess" doc:"The app may call the model endpoint ($JAVO_URL/api/ai/openai/v1) with its own token, as its owner"`
 	ModelAccessAvailable bool `json:"modelAccessAvailable" doc:"The platform and the template let the owner turn modelAccess on, and the app is not public"`
+	// ToolsPath is where the app serves its own MCP tools, set by its owner;
+	// ToolsAvailable is whether the platform lets this app offer them.
+	ToolsPath      string `json:"toolsPath" doc:"The path of the app where it serves its own tools over MCP (Streamable HTTP); empty when it offers none. People who may open the app use those tools from chat and coding agents"`
+	ToolsAvailable bool   `json:"toolsAvailable" doc:"The platform lets this app offer its tools (connectors.apps.enabled, and not a preview)"`
 }
 
 // Workspaces is the app API: /api/workspaces and every route about one app.
@@ -954,6 +958,8 @@ func (s *Workspaces) View(ctx context.Context, app *model.App, tpls map[string]*
 		Folders:              s.foldersView(app, tpls[app.Template]),
 		ModelAccess:          app.ModelAccess,
 		ModelAccessAvailable: s.modelAccessAllowed(app, tpls[app.Template]),
+		ToolsPath:            app.ToolsPath,
+		ToolsAvailable:       s.toolsAllowed(app),
 	}
 }
 
@@ -1047,6 +1053,9 @@ type Config struct {
 	// AppModels is ai.agent.apps: owners may let apps whose template sets
 	// modelAccess call the model endpoint (model-access).
 	AppModels bool
+	// AppTools is connectors.apps.enabled with connectors on: owners may
+	// offer their apps' own MCP tools (tools.go).
+	AppTools bool
 	// ExtraActions join the app actions in the catalog plans are made
 	// from: the connectors' connector-call, when connectors are on.
 	ExtraActions []actions.Action
@@ -1067,7 +1076,7 @@ func New(c Config) *Workspaces {
 		previews: c.PreviewsEnabled, thumbnails: c.Thumbnails, decodes: c.Decodes, previewsCap: min(cmp.Or(c.PreviewsMaxPerApp, model.MaxPreviewMax), model.MaxPreviewMax), now: c.Now, urls: c.URLs, hosts: c.CodeHosts,
 		cfg: c,
 	}
-	ws.actions = actions.NewCatalog(slices.Concat(ws.appActions(), ws.secretActions(), []actions.Action{ws.publishAction(), createAction{ws}}, c.ExtraActions)...)
+	ws.actions = actions.NewCatalog(slices.Concat(ws.appActions(), ws.secretActions(), []actions.Action{ws.publishAction(), createAction{ws}, ws.toolsAction()}, c.ExtraActions)...)
 	return ws
 }
 
@@ -1090,6 +1099,7 @@ func (s *Workspaces) Register(api huma.API) {
 	s.registerLaunch(api)
 	s.registerAPIAccess(api)
 	s.registerModelAccess(api)
+	s.registerTools(api)
 	s.registerIdleStop(api)
 	s.registerTransfer(api)
 	s.registerEnv(api)

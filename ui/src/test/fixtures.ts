@@ -192,6 +192,8 @@ export function ws(name: string, displayName: string, phase: string, steps: Step
     env: [],
     modelAccess: false,
     modelAccessAvailable: false,
+    toolsPath: '',
+    toolsAvailable: false,
     ...over,
   }
 }

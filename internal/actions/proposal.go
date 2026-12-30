@@ -46,6 +46,9 @@ const (
 	// becomes one for the owner, and an agent proposes it through
 	// POST /api/plans or the MCP tool propose_plan.
 	PublishDraft = "publish-draft"
+	// AppTools sets the path an app serves its own MCP tools at (param
+	// "path"; empty stops offering them). Only the app's owner applies it.
+	AppTools = "app-tools"
 )
 
 // Proposal names one catalog action, the object it targets (an app's short

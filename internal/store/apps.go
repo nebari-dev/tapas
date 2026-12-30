@@ -48,6 +48,8 @@ type appSpec struct {
 	Environment *model.Environment `json:"environment,omitempty"`
 	// ModelAccess: see model.App.
 	ModelAccess bool `json:"modelAccess,omitempty"`
+	// ToolsPath: see model.App.
+	ToolsPath string `json:"toolsPath,omitempty"`
 	// EditorsPublish: see model.App; the editors are app_shares rows.
 	EditorsPublish bool `json:"editorsPublish,omitempty"`
 }
@@ -300,7 +302,7 @@ func resourcesOf(cpuMillis, memoryBytes int64) *model.AppResources {
 
 func specOf(a model.App) appSpec {
 	return appSpec{DisplayName: a.DisplayName, File: a.File, Sample: a.Sample, Command: a.Command, Image: a.Image, Port: a.Port, APIAccess: a.APIAccess, AgentPrompt: a.AgentPrompt, Env: a.Env, Folders: a.Folders, MadeBy: a.MadeBy,
-		StoppedIdleAfter: a.StoppedIdleAfter, Source: a.Source, StoppedByAdmin: a.StoppedByAdmin, Environment: a.Environment, ModelAccess: a.ModelAccess,
+		StoppedIdleAfter: a.StoppedIdleAfter, Source: a.Source, StoppedByAdmin: a.StoppedByAdmin, Environment: a.Environment, ModelAccess: a.ModelAccess, ToolsPath: a.ToolsPath,
 		EditorsPublish: a.EditorsPublish}
 }
 
@@ -591,7 +593,7 @@ func appOf(r sqlcgen.App, shares []sqlcgen.AppShare) (model.App, error) {
 		RestartRequestedAt: timeOf(r.RestartRequestedAt), TokenRevoked: r.TokenRevoked, TrustedUntil: timeOf(r.TrustedUntil), Version: r.Version, CreatedAt: r.CreatedAt.Time(),
 		DeletedAt: timeOf(r.DeletedAt), IdleStopMinutes: r.IdleStopMinutes, StoppedIdleAfter: spec.StoppedIdleAfter, StoppedByAdmin: spec.StoppedByAdmin,
 		LastActiveAt: timeOf(r.LastActiveAt), RestoreHold: r.RestoreHold, ReleaseAt: timeOf(r.RestoreReleaseAt),
-		ModelAccess: spec.ModelAccess, EditorsPublish: spec.EditorsPublish,
+		ModelAccess: spec.ModelAccess, ToolsPath: spec.ToolsPath, EditorsPublish: spec.EditorsPublish,
 	}
 	for _, s := range shares {
 		switch s.Kind {

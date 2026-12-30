@@ -4458,6 +4458,13 @@ export type ToolView = {
     readOnlyHint: boolean;
 };
 
+export type ToolsInputBody = {
+    /**
+     * The path of the app where it serves its tools over MCP (Streamable HTTP), such as /mcp; empty stops offering them. People who may open the app then use its tools from chat and coding agents, and the app learns who calls.
+     */
+    path: string;
+};
+
 export type TotalsStruct = {
     hours: number;
     people: number;
@@ -4776,6 +4783,14 @@ export type Workspace = {
     stoppedIdleAfter: number;
     template: string;
     thumbnail?: Thumbnail;
+    /**
+     * The platform lets this app offer its tools (connectors.apps.enabled, and not a preview)
+     */
+    toolsAvailable: boolean;
+    /**
+     * The path of the app where it serves its own tools over MCP (Streamable HTTP); empty when it offers none. People who may open the app use those tools from chat and coding agents
+     */
+    toolsPath: string;
     trust?: TrustView;
     url: string;
 };
@@ -5094,6 +5109,14 @@ export type WorkspaceWritable = {
     stoppedIdleAfter: number;
     template: string;
     thumbnail?: Thumbnail;
+    /**
+     * The platform lets this app offer its tools (connectors.apps.enabled, and not a preview)
+     */
+    toolsAvailable: boolean;
+    /**
+     * The path of the app where it serves its own tools over MCP (Streamable HTTP); empty when it offers none. People who may open the app use those tools from chat and coding agents
+     */
+    toolsPath: string;
     trust?: TrustView;
     url: string;
 };
@@ -15144,6 +15167,58 @@ export type SetWorkspaceThumbnailResponses = {
 };
 
 export type SetWorkspaceThumbnailResponse = SetWorkspaceThumbnailResponses[keyof SetWorkspaceThumbnailResponses];
+
+export type SetWorkspaceToolsData = {
+    body: ToolsInputBody;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/tools';
+};
+
+export type SetWorkspaceToolsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type SetWorkspaceToolsError = SetWorkspaceToolsErrors[keyof SetWorkspaceToolsErrors];
+
+export type SetWorkspaceToolsResponses = {
+    /**
+     * OK
+     */
+    200: Workspace;
+};
+
+export type SetWorkspaceToolsResponse = SetWorkspaceToolsResponses[keyof SetWorkspaceToolsResponses];
 
 export type SetWorkspaceTrustData = {
     body: TrustInputBody;
