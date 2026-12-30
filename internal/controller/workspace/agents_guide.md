@@ -405,6 +405,30 @@ Private (only them), Restricted (named people and groups), SignedIn (everyone
 who can sign in) or Public (anyone with the link), up to the template's
 `maxSharing`. `GET /api/workspaces/NAME/sharing` shows the current setting.
 
+## Offer an app's tools in chat
+
+Where the admin allows it (`toolsAvailable` is true on the app), an app can
+offer its own tools to the people who may open it, in chat and in their
+coding agents. Serve MCP over Streamable HTTP at a path of the app, such as
+`/mcp`, then propose that path; nothing is offered until the person who owns
+the app approves it:
+
+```sh
+javo-api POST /api/plans '{"source":"mcp:agent","proposal":{"action":"app-tools","target":"NAME","params":{"path":"/mcp"}}}'
+```
+
+An empty `path` stops offering them. Only the owner can approve it. Then
+everyone the app is shared with finds its tools as
+`app-<10 letters and digits>__<tool>`, checked against the app's sharing on
+every call. Name tools with letters, digits, `_` and `-` (at most 48), keep
+descriptions short (longer ones are cut), and mark a tool that changes
+nothing with `readOnlyHint`: any other tool asks the caller for approval
+first. Each call carries the caller's `X-Tapas-Id` and the other viewer
+headers, and `Authorization: Bearer` with a 60 second EdDSA JSON Web Token
+whose `aud` is the app's own address; the key to check it is at
+`$JAVO_URL/api/app-identity/keys`. `GET /api/workspaces/NAME/tools` lists
+the tools as the person gets them.
+
 ## Jobs and schedules
 
 ```sh

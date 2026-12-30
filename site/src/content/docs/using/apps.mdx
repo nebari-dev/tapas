@@ -98,6 +98,14 @@ Each value (and each group) is percent-encoded UTF-8: a comma, `%`, control char
 
 An app can trust these headers. Tapas removes every header whose name starts with `X-Tapas-` (in any case, or with `_` for `-`) from what the browser sent, and a template cannot set one. When nobody is signed in, for example on an app shared with anyone who has the link, the app gets none of them. Trust them only on requests that came through Tapas: on Kubernetes a network policy lets only Tapas reach an app, and on Docker each app has a network of its own, but a program running inside the app, or on the same machine when apps run as plain processes, can call the app directly with headers of its own.
 
+## Tools in chat
+
+When your admin allows it, an app can offer its own tools to chat and coding agents. Serve MCP over HTTP (Streamable HTTP) at a path of your app, such as `/mcp`, then on the app page choose **Offer tools** and enter the path. A coding agent can propose this for you; you approve it. Only you, the owner, can turn it on.
+
+The people who may open the app then find its tools in chat, named `app-<10 letters and digits>__<tool>`. When you stop sharing with someone, their calls stop too. A tool you do not mark read only (`readOnlyHint`) asks the caller for approval first. The **Tools in chat** card on the app page lists the tools as you get them.
+
+Each call reaches your app with the [viewer headers](#who-is-viewing) of the person calling, and with `Authorization: Bearer <token>`: a JSON Web Token signed with EdDSA, lasting 60 seconds, whose `aud` is your app's own address and `sub` the caller's `X-Tapas-Id`. To check it, fetch the public key from `/api/app-identity/keys` (a JSON Web Key Set) and verify the signature, `aud` and `exp`. Keep tool names to letters, digits, `_` and `-` (at most 48), and descriptions short: longer ones are cut.
+
 ## Stop when idle
 
 When your admin allows it, the **Stop when idle** switch and **Stop after** choice (from 15 minutes to 7 days, within your admin's limits) stop an app that has had no visits and no open connections for that long. An open JupyterLab or terminal tab counts as use. Some templates start with their own time: a new Terminal stops after 10 minutes and your Home chat after 4 hours, unless you pick another time or turn it off. The app shows **Stopped when idle**; its files and settings are kept, and it starts again from its card. Jobs are not affected.

@@ -78,6 +78,8 @@ Each check gives the rules one input document, the same shape at every phase. Wh
 
 At `apply` the person approves in the browser, but `agent` is still the agent that proposed the plan, as recorded when it was proposed.
 
+For an [app's own tools](/admin/connectors/#apps-own-tools), `where.connector` is the app's short name, `app-` and ten letters and digits, and `where.mode` is `read` only when the app marks the tool read only. The app's owner wrote that mark, so it cannot lift a rule: to have every app tool approved, match `startswith(input.where.connector, "app-")` with `require_approval`.
+
 A job's call has four more fields, and never `approval`. A person's call has none of them, so its input is exactly as above:
 
 ```json

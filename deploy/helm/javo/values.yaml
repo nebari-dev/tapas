@@ -1088,6 +1088,12 @@ config:
   # connectors:
   #   jobs:
   #     enabled: true
+  # Apps' own tools: an app's owner may offer the tools the app serves over
+  # MCP at a path of it, to the people who may open the app, through /mcp.
+  # Off by default. Needs connectors on to do anything.
+  # connectors:
+  #   apps:
+  #     enabled: true
 
 # The Secret holding the model API key (used only with config.ai.enabled). A
 # key a platform admin saves in Admin > Models is used in its place.
