@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/agenthelper"
 	"github.com/nebari-dev/javo/internal/connectors/policy"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/reasons"
@@ -53,6 +54,9 @@ func checkGuideCalls(t *testing.T, guide string, prose bool, allowed func(method
 			viaHelper, method, path := m[1] != "", m[2], m[3]
 			if path == "/api/openapi.json" {
 				continue // the document itself
+			}
+			if strings.HasPrefix(path, agenthelper.OpenRoute) {
+				continue // an app's own paths (TestTheChatsAgentUploadsAFileToItsPersonsApp)
 			}
 			found++
 			runs := viaHelper || curl != "" || (prose && method != "")
