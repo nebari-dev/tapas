@@ -5,6 +5,8 @@ import type { StepLogRecord, Workspace } from '../../api'
 import { mockApi, renderApp } from '../../test/api'
 import { allReady, me, stepsAt, withSince, ws } from '../../test/fixtures'
 
+const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -99,6 +101,7 @@ describe('Live startup steps', () => {
   })
 
   it('keeps a finished step\'s whole output: read once when opened, not followed again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     const api = mockApi({
       'GET /api/me': { body: me },
       'GET /api/workspaces/sales-app': { body: ws('sales-app', 'Sales app', 'Starting', stepsAt(4, 'Starting', [], ENV_TYPES)) },
@@ -116,7 +119,7 @@ describe('Live startup steps', () => {
     expect(api.count('GET', '/api/workspaces/sales-app/steps/EnvReady/log')).toBe(0)
     await userEvent.click(within(item).getByRole('button', { name: /Set up the environment/ }))
     await waitFor(() => expect(linesIn(item)).toEqual(['env-install', 'done installing', 'env-install exited with code 0 (Completed)']))
-    await new Promise((r) => setTimeout(r, 1500))
+    await advance(1500)
     expect(api.count('GET', '/api/workspaces/sales-app/steps/EnvReady/log')).toBe(1)
   })
 })
@@ -138,10 +141,13 @@ describe('Reaching Running', () => {
   }
 
   it('shows every step done, then folds the steps into the start time, and says the app is ready', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     startThenRun()
     await screen.findByRole('list', { name: 'Startup steps' })
     // The page polls while the app starts; the next answer is Running.
-    const ready = (await screen.findByText('Your app is ready', {}, { timeout: 4000 })).closest('.banner') as HTMLElement
+    expect(screen.queryByText('Your app is ready')).toBeNull()
+    await advance(2000)
+    const ready = (await screen.findByText('Your app is ready')).closest('.banner') as HTMLElement
     // The address is not printed; Copy link and Open app carry it.
     expect(within(ready).queryByText(address())).toBeNull()
     const openApp = within(ready).getByRole('link', { name: /Open app/ })
@@ -161,19 +167,23 @@ describe('Reaching Running', () => {
     expect(within(steps).getAllByRole('listitem').map((i) => i.dataset.state)).toEqual(['done', 'done', 'done', 'done', 'done'])
     expect(screen.getByRole('button', { name: 'Started in 42 s: hide the startup steps' })).toBeTruthy()
 
-    await waitFor(() => expect(screen.queryByRole('list', { name: 'Startup steps' })).toBeNull(), { timeout: 8000 })
+    await advance(4400)
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Startup steps' })).toBeNull())
     expect(screen.getByRole('button', { name: 'Started in 42 s: show the startup steps' })).toBeTruthy()
     // The ready card stays after the steps fold.
     expect(screen.getByText('Your app is ready')).toBeTruthy()
-  }, 15000)
+  })
 
   it('hides the ready card when it is dismissed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     startThenRun()
-    await screen.findByText('Your app is ready', {}, { timeout: 4000 })
+    await screen.findByRole('list', { name: 'Startup steps' })
+    await advance(2000)
+    await screen.findByText('Your app is ready')
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(screen.queryByText('Your app is ready')).toBeNull()
     expect(screen.getByRole('link', { name: /^Open$/ })).toBeTruthy()
-  }, 8000)
+  })
 
   it('shows no ready card or steps for an app already running when the page opens', async () => {
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/workspaces/sales-app': { body: running } })

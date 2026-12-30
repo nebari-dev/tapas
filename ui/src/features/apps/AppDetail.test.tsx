@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StepLogRecord } from '../../api'
 import { location, mockApi, renderApp } from '../../test/api'
+import { POLL_MS } from '../../lib/queries'
 import { FakeEventSource } from '../../test/eventsource'
 import { allowance, allReady, allStopped, containerTemplate, customTemplate, singleNodeSizes, me, NOTICES, NPM_ERRORS, previewApp, REASONS, repoApp, SITE_TYPES, sizes, staticTemplate, stepsAt, storageView, templates, TOO_BIG, withSince, ws } from '../../test/fixtures'
 
@@ -200,6 +201,7 @@ describe('App status page', () => {
   })
 
   it('asks before stopping, and shows Stopping until the app is stopped', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     const api = mockApi({
       'GET /api/me': { body: me },
       'GET /api/workspaces/sales-app': [
@@ -220,7 +222,9 @@ describe('App status page', () => {
     expect(api.count('POST', '/api/workspaces/sales-app/stop')).toBe(1)
     expect(await screen.findByText('Stopping')).toBeTruthy()
     // Polling picks up the stopped app: it can be started again.
-    expect(await screen.findByRole('button', { name: 'Start' }, { timeout: 4000 })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS))
+    expect(await screen.findByRole('button', { name: 'Start' })).toBeTruthy()
   })
 
   it('calls Stop "Stop retrying" on a failed app and says what it does', async () => {
