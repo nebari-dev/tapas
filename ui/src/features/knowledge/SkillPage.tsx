@@ -1,11 +1,15 @@
-import { ArrowLeft } from 'lucide-react'
-import { Link, useParams } from 'react-router'
+import { ArrowLeft, Check, Eye, RotateCcw, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+import type { SkillDetail, SkillVersionView } from '../../api'
 import { Banner } from '../../components/Banner'
+import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
+import { InlineConfirm, useAsking } from '../../components/InlineConfirm'
 import { ApiError, problemText } from '../../lib/http'
 import { visibleLines, visibleText } from '../../lib/visibleText'
 import { SettingsPage, SettingsSection } from '../settings/SettingsPage'
-import { useSkill } from './skillQueries'
+import { useSkill, useSkillChange, useSkillVersion } from './skillQueries'
 import { SkillSwitch } from './Skills'
 import { STATE_LABEL, where } from './skillState'
 
@@ -21,6 +25,105 @@ const KIND: Record<string, string> = {
   change: 'Changed',
   remove: 'Removed',
   restore: 'Restored',
+}
+
+/** One version's SKILL.md, read when the person opens it. */
+function VersionText({ path, version }: { path: string; version: number }) {
+  const q = useSkillVersion(path, version)
+  if (q.isPending) return <p className="muted small">Reading…</p>
+  if (q.isError) return <span className="errmsg">{problemText(q.error)}</span>
+  return (
+    <pre className="skill-text" tabIndex={0} aria-label={`SKILL.md of version ${version}`}>
+      {visibleLines(q.data?.text ?? '')}
+    </pre>
+  )
+}
+
+/** A version the person confirmed: read its text, or go back to it. */
+function VersionRow({ path, v }: { path: string; v: SkillVersionView }) {
+  const [reading, setReading] = useState(false)
+  const restore = useSkillChange(path, 'restore')
+  const { asking, trigger, ask, cancel } = useAsking()
+  return (
+    <li className="tok-row sec-row">
+      <span className="tok-title">
+        Version {v.version}: {KIND[v.kind] ?? v.kind}
+        {v.current && <span className="tok-scope">Current</span>}
+      </span>
+      <span className="muted small">{day(v.createdAt)}</span>
+      <div className="tok-act sec-act row">
+        <Button size="sm" variant="ghost" icon={Eye} aria-label={`Read version ${v.version}`} aria-expanded={reading} onClick={() => setReading(!reading)}>
+          <span className="tok-act-label">Read</span>
+        </Button>
+        {!v.current && !asking && (
+          <Button ref={trigger} size="sm" variant="ghost" icon={RotateCcw} aria-label={`Go back to version ${v.version}`} onClick={ask}>
+            <span className="tok-act-label">Go back</span>
+          </Button>
+        )}
+      </div>
+      {reading && (
+        <div className="sec-row-full">
+          <VersionText path={path} version={v.version} />
+        </div>
+      )}
+      {asking && (
+        <InlineConfirm
+          title={`Go back to version ${v.version}?`}
+          body="Its files replace what the folder holds now. The version you leave stays in the list."
+          confirm="Go back"
+          icon={RotateCcw}
+          busy={restore.isPending}
+          error={restore.isError ? restore.error : undefined}
+          onConfirm={() => restore.mutate(v.version, { onSuccess: cancel })}
+          onCancel={() => {
+            restore.reset()
+            cancel()
+          }}
+        />
+      )}
+    </li>
+  )
+}
+
+/** Keep the skill as it is, or remove it; a removed skill can be put back from the list. */
+function SkillActions({ s, name }: { s: SkillDetail; name: string }) {
+  const keep = useSkillChange(s.path, 'keep')
+  const remove = useSkillChange(s.path, 'remove')
+  const navigate = useNavigate()
+  const { asking, trigger, ask, cancel } = useAsking()
+  return (
+    <div className="stack-sm">
+      <div className="row">
+        {(s.state === 'new' || s.state === 'changed') && (
+          <Button size="sm" icon={Check} disabled={keep.isPending} onClick={() => keep.mutate(undefined)}>
+            Keep as it is
+          </Button>
+        )}
+        {!asking && (
+          <Button ref={trigger} size="sm" variant="ghost" icon={Trash2} onClick={ask}>
+            Remove
+          </Button>
+        )}
+      </div>
+      {keep.isError && <Banner tone="err" title={problemText(keep.error)} />}
+      {asking && (
+        <InlineConfirm
+          title={`Remove ${name}?`}
+          body="Its folder is deleted. Put it back from the list of skills."
+          confirm="Remove"
+          icon={Trash2}
+          danger
+          busy={remove.isPending}
+          error={remove.isError ? remove.error : undefined}
+          onConfirm={() => remove.mutate(undefined, { onSuccess: () => navigate('/knowledge/skills') })}
+          onCancel={() => {
+            remove.reset()
+            cancel()
+          }}
+        />
+      )}
+    </div>
+  )
 }
 
 /** Knowledge, one skill: its SKILL.md as plain text, never rendered, with its files and the versions the person confirmed. */
@@ -46,11 +149,12 @@ export function SkillPage() {
         <div className="muted">Loading</div>
       ) : (
         <>
-          {state && <Banner tone="warn" title={`${state}. Read it before you use it.`} />}
+          {state && <Banner tone="warn" title={`${state}. Read it, then keep it as it is or remove it.`} />}
           {s.problem && <Banner tone="warn" title={visibleText(s.problem)} />}
           <SettingsSection part="skills" title={name} sub={s.description ? visibleText(s.description) : undefined} actions={<SkillSwitch s={s} />}>
             <div className="stack-sm">
               <span className="muted small tok-prefix">{where(s)}</span>
+              <SkillActions s={s} name={name} />
               <pre className="skill-text" tabIndex={0} aria-label={`SKILL.md of ${name}`}>
                 {visibleLines(s.text)}
               </pre>
@@ -75,13 +179,7 @@ export function SkillPage() {
               <Card>
                 <ul className="tok-list" aria-label="Versions">
                   {(s.history ?? []).map((v) => (
-                    <li key={v.version} className="tok-row sec-row">
-                      <span className="tok-title">
-                        Version {v.version}: {KIND[v.kind] ?? v.kind}
-                        {v.current && <span className="tok-scope">Current</span>}
-                      </span>
-                      <span className="muted small">{day(v.createdAt)}</span>
-                    </li>
+                    <VersionRow key={v.version} path={s.path} v={v} />
                   ))}
                 </ul>
               </Card>

@@ -2836,17 +2836,6 @@ export type OciSource = {
     ref: string;
 };
 
-export type OffInputBody = {
-    /**
-     * true turns it off, false on
-     */
-    off: boolean;
-    /**
-     * The skill's folder, as a path in your home
-     */
-    path: string;
-};
-
 export type Owner = {
     displayName: string;
     id: string;
@@ -4121,6 +4110,24 @@ export type SizeListOutputBody = {
     items: Array<Size> | null;
 };
 
+export type SkillChangeInputBody = {
+    /**
+     * The skill's folder, as a path in your home
+     */
+    path: string;
+    /**
+     * For restore: the version to put back
+     */
+    version?: number;
+};
+
+export type SkillChanged = {
+    /**
+     * The version recorded; going back to it undoes what came after
+     */
+    version: number;
+};
+
 export type SkillDetail = {
     /**
      * SKILL.md's description; empty when it does not read
@@ -4155,9 +4162,9 @@ export type SkillDetail = {
      */
     problem?: string;
     /**
-     * confirmed: as you last kept or approved it. new: never confirmed, it came from outside Knowledge. changed: its files differ from the version you last confirmed. unchecked: too large or unreadable to compare
+     * confirmed: as you last kept or approved it. new: never confirmed, it came from outside Knowledge. changed: its files differ from the version you last confirmed. unchecked: too large or unreadable to compare. removed: you removed it; its last version puts it back. missing: its folder went away without your approval
      */
-    state: 'confirmed' | 'new' | 'changed' | 'unchecked';
+    state: 'confirmed' | 'new' | 'changed' | 'unchecked' | 'removed' | 'missing';
     /**
      * SKILL.md as written, as text; never rendered or run. Empty when it could not be read
      */
@@ -4178,9 +4185,45 @@ export type SkillFileView = {
 
 export type SkillList = {
     /**
+     * Skills you confirmed whose folder is gone: removed in Knowledge, or missing; each by path, named as its last version
+     */
+    removed: Array<SkillView> | null;
+    /**
      * Your skills, by path
      */
     skills: Array<SkillView> | null;
+};
+
+export type SkillOffInputBody = {
+    /**
+     * true turns it off, false on
+     */
+    off: boolean;
+    /**
+     * The skill's folder, as a path in your home
+     */
+    path: string;
+};
+
+export type SkillVersionText = {
+    createdAt: string;
+    /**
+     * The skill's files are this version's now
+     */
+    current: boolean;
+    /**
+     * The files of this version, by path
+     */
+    files: Array<SkillFileView> | null;
+    /**
+     * keep: kept as found. add, change: written by a change you approved. remove: removed, with what it held. restore: put back from an earlier version
+     */
+    kind: 'keep' | 'add' | 'change' | 'remove' | 'restore';
+    /**
+     * SKILL.md of this version, as written; never rendered or run
+     */
+    text: string;
+    version: number;
 };
 
 export type SkillVersionView = {
@@ -4222,9 +4265,9 @@ export type SkillView = {
      */
     problem?: string;
     /**
-     * confirmed: as you last kept or approved it. new: never confirmed, it came from outside Knowledge. changed: its files differ from the version you last confirmed. unchecked: too large or unreadable to compare
+     * confirmed: as you last kept or approved it. new: never confirmed, it came from outside Knowledge. changed: its files differ from the version you last confirmed. unchecked: too large or unreadable to compare. removed: you removed it; its last version puts it back. missing: its folder went away without your approval
      */
-    state: 'confirmed' | 'new' | 'changed' | 'unchecked';
+    state: 'confirmed' | 'new' | 'changed' | 'unchecked' | 'removed' | 'missing';
     /**
      * The last version you confirmed; absent when none
      */
@@ -12563,8 +12606,57 @@ export type GetSkillResponses = {
 
 export type GetSkillResponse = GetSkillResponses[keyof GetSkillResponses];
 
+export type KeepSkillData = {
+    body: SkillChangeInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/skills/keep';
+};
+
+export type KeepSkillErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type KeepSkillError = KeepSkillErrors[keyof KeepSkillErrors];
+
+export type KeepSkillResponses = {
+    /**
+     * OK
+     */
+    200: SkillChanged;
+};
+
+export type KeepSkillResponse = KeepSkillResponses[keyof KeepSkillResponses];
+
 export type SetSkillOffData = {
-    body: OffInputBody;
+    body: SkillOffInputBody;
     path?: never;
     query?: never;
     url: '/api/skills/off';
@@ -12603,6 +12695,155 @@ export type SetSkillOffResponses = {
 };
 
 export type SetSkillOffResponse = SetSkillOffResponses[keyof SetSkillOffResponses];
+
+export type RemoveSkillData = {
+    body: SkillChangeInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/skills/remove';
+};
+
+export type RemoveSkillErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type RemoveSkillError = RemoveSkillErrors[keyof RemoveSkillErrors];
+
+export type RemoveSkillResponses = {
+    /**
+     * OK
+     */
+    200: SkillChanged;
+};
+
+export type RemoveSkillResponse = RemoveSkillResponses[keyof RemoveSkillResponses];
+
+export type RestoreSkillData = {
+    body: SkillChangeInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/skills/restore';
+};
+
+export type RestoreSkillErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type RestoreSkillError = RestoreSkillErrors[keyof RestoreSkillErrors];
+
+export type RestoreSkillResponses = {
+    /**
+     * OK
+     */
+    200: SkillChanged;
+};
+
+export type RestoreSkillResponse = RestoreSkillResponses[keyof RestoreSkillResponses];
+
+export type GetSkillVersionData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * The skill's folder, as a path in your home
+         */
+        path: string;
+        version: number;
+    };
+    url: '/api/skills/version';
+};
+
+export type GetSkillVersionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type GetSkillVersionError = GetSkillVersionErrors[keyof GetSkillVersionErrors];
+
+export type GetSkillVersionResponses = {
+    /**
+     * OK
+     */
+    200: SkillVersionText;
+};
+
+export type GetSkillVersionResponse = GetSkillVersionResponses[keyof GetSkillVersionResponses];
 
 export type GetStorageData = {
     body?: never;

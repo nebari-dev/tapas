@@ -15,8 +15,10 @@ package skills
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"path"
 	"slices"
@@ -28,19 +30,26 @@ import (
 	"github.com/nebari-dev/javo/internal/files"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
 )
 
 const (
-	listRoute   = "/api/skills"
-	detailRoute = "/api/skills/detail"
-	offRoute    = "/api/skills/off"
+	listRoute    = "/api/skills"
+	detailRoute  = "/api/skills/detail"
+	versionRoute = "/api/skills/version"
+	keepRoute    = "/api/skills/keep"
+	removeRoute  = "/api/skills/remove"
+	restoreRoute = "/api/skills/restore"
+	offRoute     = "/api/skills/off"
 )
 
 // Homes reads and writes a person's home: files.Lister in production.
 type Homes interface {
 	files.FolderReader
+	Unpack(ctx context.Context, userID, path string, archive io.Reader, limits files.UploadLimits, replace bool) (files.Unpacked, error)
+	RemoveFolder(ctx context.Context, userID, path string) error
 }
 
 // API is the skills routes.
@@ -61,6 +70,10 @@ const (
 	StateChanged = "changed"
 	// StateUnchecked: too large or unreadable to compare.
 	StateUnchecked = "unchecked"
+	// StateRemoved: removed in Knowledge; its last version puts it back.
+	StateRemoved = "removed"
+	// StateMissing: its folder went away outside Knowledge.
+	StateMissing = "missing"
 )
 
 // SkillView is one skill as Knowledge shows it.
@@ -70,14 +83,28 @@ type SkillView struct {
 	Description string `json:"description" doc:"SKILL.md's description; empty when it does not read"`
 	Folder      string `json:"folder" enum:".pi/agent/skills,.agents/skills" doc:"Where in your home the chat's agent finds it"`
 	Off         bool   `json:"off" doc:"You turned it off: the chat's agent is not told of it, and /skill: of it does not load it"`
-	State       string `json:"state" enum:"confirmed,new,changed,unchecked" doc:"confirmed: as you last kept or approved it. new: never confirmed, it came from outside Knowledge. changed: its files differ from the version you last confirmed. unchecked: too large or unreadable to compare"`
+	State       string `json:"state" enum:"confirmed,new,changed,unchecked,removed,missing" doc:"confirmed: as you last kept or approved it. new: never confirmed, it came from outside Knowledge. changed: its files differ from the version you last confirmed. unchecked: too large or unreadable to compare. removed: you removed it; its last version puts it back. missing: its folder went away without your approval"`
 	Problem     string `json:"problem,omitempty" doc:"Why it could not be read whole or SKILL.md does not read"`
 	Version     int64  `json:"version,omitempty" doc:"The last version you confirmed; absent when none"`
 }
 
 // SkillList is the list's answer.
 type SkillList struct {
-	Skills []SkillView `json:"skills" doc:"Your skills, by path"`
+	Skills  []SkillView `json:"skills" doc:"Your skills, by path"`
+	Removed []SkillView `json:"removed" doc:"Skills you confirmed whose folder is gone: removed in Knowledge, or missing; each by path, named as its last version"`
+}
+
+// SkillVersionText is one version of a skill, to read before going back
+// to it.
+type SkillVersionText struct {
+	SkillVersionView
+	Text  string          `json:"text" doc:"SKILL.md of this version, as written; never rendered or run"`
+	Files []SkillFileView `json:"files" doc:"The files of this version, by path"`
+}
+
+// SkillChanged is the version a change recorded.
+type SkillChanged struct {
+	Version int64 `json:"version" doc:"The version recorded; going back to it undoes what came after"`
 }
 
 // SkillFileView is one file of a skill's folder.
@@ -106,7 +133,19 @@ type pathInput struct {
 	Path string `query:"path" required:"true" maxLength:"1024" doc:"The skill's folder, as a path in your home"`
 }
 
-type offInput struct {
+type versionInput struct {
+	Path    string `query:"path" required:"true" maxLength:"1024" doc:"The skill's folder, as a path in your home"`
+	Version int64  `query:"version" required:"true" minimum:"1"`
+}
+
+type skillChangeInput struct {
+	Body struct {
+		Path    string `json:"path" maxLength:"1024" doc:"The skill's folder, as a path in your home"`
+		Version int64  `json:"version,omitempty" minimum:"1" doc:"For restore: the version to put back"`
+	}
+}
+
+type skillOffInput struct {
 	Body struct {
 		Path string `json:"path" maxLength:"1024" doc:"The skill's folder, as a path in your home"`
 		Off  bool   `json:"off" doc:"true turns it off, false on"`
@@ -143,7 +182,110 @@ func (a *API) Register(api huma.API) {
 		Security:      authn.SessionOnly,
 		Errors:        []int{http.StatusUnprocessableEntity},
 	}), a.setOff)
+	huma.Register(api, tagged(huma.Operation{
+		OperationID: "getSkillVersion", Method: http.MethodGet, Path: versionRoute,
+		Summary:     "One version of a skill you confirmed, with its SKILL.md",
+		Description: "404 when there is no such version.",
+		Errors:      []int{http.StatusNotFound, http.StatusUnprocessableEntity},
+	}), a.version)
+	change := func(id, route, summary, description string, h func(context.Context, *skillChangeInput) (*struct{ Body SkillChanged }, error)) {
+		huma.Register(api, tagged(huma.Operation{
+			OperationID: id, Method: http.MethodPost, Path: route,
+			Summary:     summary + " (browser session only)",
+			Description: description + " Only you, signed in in the browser, can: an agent proposes it as a skill-change plan.",
+			Security:    authn.SessionOnly,
+			Errors:      []int{http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity},
+		}), h)
+	}
+	change("keepSkill", keepRoute, "Confirm one of your skills as it is now",
+		"Records its files as a version, so a later change made without your approval shows. 422 when it is too large to read whole.", a.keepRoute)
+	change("removeSkill", removeRoute, "Remove one of your skills",
+		"Records what it holds as a version, then deletes its folder; restoring that version undoes it. 422 when it is too large to read whole.", a.removeRoute)
+	change("restoreSkill", restoreRoute, "Put back a version of one of your skills",
+		"Writes that version's files in place of what the folder holds, and records it as a new version. 404 when there is no such version; 409 when something other than a folder is at the path.", a.restoreRoute)
 }
+
+// changing is who changes owner's skill at p in a browser session, or why not.
+func (a *API) changing(ctx context.Context, p string) (model.Actor, string, error) {
+	if authn.NoTokens(ctx) != nil {
+		return model.Actor{}, "", problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgSkillSessionOnly))
+	}
+	if err := a.on(); err != nil {
+		return model.Actor{}, "", err
+	}
+	if _, ok := skillFolder(p); !ok {
+		return model.Actor{}, "", problem.FieldError("body.path", reasons.MsgSkillPath)
+	}
+	return authn.Actor(ctx), authn.User(ctx).ID, nil
+}
+
+func changed(v store.SkillVersion, err error) (*struct{ Body SkillChanged }, error) {
+	if err != nil {
+		return nil, err
+	}
+	return &struct{ Body SkillChanged }{Body: SkillChanged{Version: v.Version}}, nil
+}
+
+func (a *API) keepRoute(ctx context.Context, in *skillChangeInput) (*struct{ Body SkillChanged }, error) {
+	actor, owner, err := a.changing(ctx, in.Body.Path)
+	if err != nil {
+		return nil, err
+	}
+	return changed(a.keep(ctx, actor, owner, in.Body.Path, store.SkillKeep))
+}
+
+func (a *API) removeRoute(ctx context.Context, in *skillChangeInput) (*struct{ Body SkillChanged }, error) {
+	actor, owner, err := a.changing(ctx, in.Body.Path)
+	if err != nil {
+		return nil, err
+	}
+	return changed(a.remove(ctx, actor, owner, in.Body.Path))
+}
+
+func (a *API) restoreRoute(ctx context.Context, in *skillChangeInput) (*struct{ Body SkillChanged }, error) {
+	actor, owner, err := a.changing(ctx, in.Body.Path)
+	if err != nil {
+		return nil, err
+	}
+	v, err := a.DB.Skills().Version(ctx, owner, in.Body.Path, in.Body.Version)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgSkillVersionNotFound))
+	}
+	if err != nil {
+		return nil, err
+	}
+	return changed(a.write(ctx, actor, owner, in.Body.Path, store.SkillRestore, v.Files))
+}
+
+func (a *API) version(ctx context.Context, in *versionInput) (*struct{ Body SkillVersionText }, error) {
+	if err := a.on(); err != nil {
+		return nil, err
+	}
+	if _, ok := skillFolder(in.Path); !ok {
+		return nil, problem.FieldError("path", reasons.MsgSkillPath)
+	}
+	v, err := a.DB.Skills().Version(ctx, authn.User(ctx).ID, in.Path, in.Version)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgSkillVersionNotFound))
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := SkillVersionText{SkillVersionView: SkillVersionView{Version: v.Version, Kind: v.Kind, CreatedAt: v.CreatedAt}, Text: string(v.Files["SKILL.md"]), Files: fileViews(v.Files)}
+	return &struct{ Body SkillVersionText }{Body: out}, nil
+}
+
+// fileViews are fileset's paths and sizes, by path.
+func fileViews(fileset map[string][]byte) []SkillFileView {
+	out := make([]SkillFileView, 0, len(fileset))
+	for p, b := range fileset {
+		out = append(out, SkillFileView{Path: p, Size: int64(len(b))})
+	}
+	slices.SortFunc(out, func(x, y SkillFileView) int { return strings.Compare(x.Path, y.Path) })
+	return out
+}
+
+func notFound() error { return problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgSkillNotFound)) }
 
 func (a *API) on() error {
 	if a.DB == nil || a.Homes == nil {
@@ -176,7 +318,28 @@ func (a *API) list(ctx context.Context, _ *struct{}) (*struct{ Body SkillList },
 		}
 		out.Body.Skills = append(out.Body.Skills, v)
 	}
+	out.Body.Removed = gone(paths, marks)
 	return out, nil
+}
+
+// gone are the skills with a version whose folder holds no skill now:
+// removed in Knowledge, or missing when they went some other way.
+func gone(found []string, m marks) []SkillView {
+	out := []SkillView{}
+	for _, p := range slices.Sorted(maps.Keys(m.latest)) {
+		last := m.latest[p]
+		folderOf, ok := skillFolder(p)
+		if !ok || slices.Contains(found, p) {
+			continue
+		}
+		v := SkillView{Path: p, Folder: folderOf, Off: slices.Contains(m.off, p), State: StateMissing, Version: last.Version}
+		if last.Kind == store.SkillRemove {
+			v.State = StateRemoved
+		}
+		v.Name, v.Description, _ = front(p, last.Files["SKILL.md"])
+		out = append(out, v)
+	}
+	return out
 }
 
 func (a *API) detail(ctx context.Context, in *pathInput) (*struct{ Body SkillDetail }, error) {
@@ -193,16 +356,12 @@ func (a *API) detail(ctx context.Context, in *pathInput) (*struct{ Body SkillDet
 	}
 	v, f, err := a.read(ctx, owner, in.Path, marks)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgSkillNotFound))
+		return nil, notFound()
 	}
 	if err != nil {
 		return nil, unreadable(owner, err)
 	}
-	d := SkillDetail{SkillView: v, Files: []SkillFileView{}, History: []SkillVersionView{}}
-	for p, b := range f.Files {
-		d.Files = append(d.Files, SkillFileView{Path: p, Size: int64(len(b))})
-	}
-	slices.SortFunc(d.Files, func(x, y SkillFileView) int { return strings.Compare(x.Path, y.Path) })
+	d := SkillDetail{SkillView: v, Files: fileViews(f.Files), History: []SkillVersionView{}}
 	d.Text = string(f.Files["SKILL.md"])
 	history, err := a.DB.Skills().History(ctx, owner, in.Path)
 	if err != nil {
@@ -214,18 +373,12 @@ func (a *API) detail(ctx context.Context, in *pathInput) (*struct{ Body SkillDet
 	return &struct{ Body SkillDetail }{Body: d}, nil
 }
 
-func (a *API) setOff(ctx context.Context, in *offInput) (*struct{}, error) {
-	if authn.NoTokens(ctx) != nil {
-		return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgSkillSessionOnly))
-	}
-	if err := a.on(); err != nil {
+func (a *API) setOff(ctx context.Context, in *skillOffInput) (*struct{}, error) {
+	actor, owner, err := a.changing(ctx, in.Body.Path)
+	if err != nil {
 		return nil, err
 	}
-	if _, ok := skillFolder(in.Body.Path); !ok {
-		return nil, problem.FieldError("body.path", reasons.MsgSkillPath)
-	}
-	u := authn.User(ctx)
-	return nil, a.DB.Skills().SetOff(ctx, authn.Actor(ctx), u.ID, in.Body.Path, in.Body.Off)
+	return nil, a.DB.Skills().SetOff(ctx, actor, owner, in.Body.Path, in.Body.Off)
 }
 
 // marks are what the database holds of a person's skills: the paths that

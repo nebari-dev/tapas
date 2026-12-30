@@ -6,6 +6,8 @@ export const STATE_LABEL: Record<SkillView['state'], string | undefined> = {
   new: 'Not confirmed',
   changed: 'Changed, not confirmed',
   unchecked: 'Not checked',
+  removed: 'Removed',
+  missing: 'Deleted without your approval',
 }
 
 /** A skill's folder as the person finds it in their home. */

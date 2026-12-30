@@ -87,4 +87,66 @@ describe('Knowledge, Skills', () => {
     expect(container.querySelector('img[src="x"]')).toBeNull()
     expect(screen.getByText('scripts/read.sh')).toBeTruthy()
   })
+
+  it('puts back a removed skill', async () => {
+    const removed: SkillView = { ...pdf, state: 'removed', version: 3 }
+    const { calls } = setup({
+      'GET /api/skills': { body: { skills: [notes], removed: [removed] } },
+      'POST /api/skills/restore': { body: { version: 4 } },
+    })
+    renderApp('/knowledge/skills')
+    const list = await screen.findByRole('list', { name: 'Removed skills' })
+    expect(within(list).getByText('pdf-tools')).toBeTruthy()
+    await userEvent.click(within(list).getByRole('button', { name: 'Put back pdf-tools' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/skills/restore')).toBe(true))
+    expect(calls.find((c) => c.path === '/api/skills/restore')?.body).toEqual({ path: pdf.path, version: 3 })
+  })
+
+  it('says when a skill went away without the person', async () => {
+    setup({ 'GET /api/skills': { body: { skills: [], removed: [{ ...pdf, state: 'missing', version: 2 }] } } })
+    renderApp('/knowledge/skills')
+    const list = await screen.findByRole('list', { name: 'Removed skills' })
+    expect(within(list).getByText('Deleted without your approval')).toBeTruthy()
+  })
+
+  it('keeps a skill nobody confirmed as it is', async () => {
+    const { calls } = setup({
+      'GET /api/skills/detail': { body: { ...pdfDetail, state: 'new', history: [] } },
+      'POST /api/skills/keep': { body: { version: 1 } },
+    })
+    renderApp('/knowledge/skills/.pi/agent/skills/pdf-tools')
+    await userEvent.click(await screen.findByRole('button', { name: 'Keep as it is' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/skills/keep')).toBe(true))
+    expect(calls.find((c) => c.path === '/api/skills/keep')?.body).toEqual({ path: pdf.path })
+  })
+
+  it('removes a skill after asking, then lists it to put back', async () => {
+    const { calls } = setup({
+      'GET /api/skills/detail': { body: pdfDetail },
+      'POST /api/skills/remove': { body: { version: 3 } },
+    })
+    renderApp('/knowledge/skills/.pi/agent/skills/pdf-tools')
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove' }))
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/skills/remove')).toBe(true))
+    expect(calls.find((c) => c.path === '/api/skills/remove')?.body).toEqual({ path: pdf.path })
+    expect(await screen.findByRole('list', { name: 'Skills' })).toBeTruthy()
+  })
+
+  it('reads an earlier version, then goes back to it', async () => {
+    const { calls } = setup({
+      'GET /api/skills/detail': { body: pdfDetail },
+      'GET /api/skills/version': { body: { version: 1, kind: 'keep', createdAt: '2026-12-01T09:00:00Z', current: false, text: 'old <b>text</b>', files: [{ path: 'SKILL.md', size: 15 }] } },
+      'POST /api/skills/restore': { body: { version: 3 } },
+    })
+    renderApp('/knowledge/skills/.pi/agent/skills/pdf-tools')
+    const versions = await screen.findByRole('list', { name: 'Versions' })
+    expect(within(versions).queryByRole('button', { name: 'Go back to version 2' })).toBeNull()
+    await userEvent.click(within(versions).getByRole('button', { name: 'Read version 1' }))
+    expect((await screen.findByLabelText('SKILL.md of version 1')).textContent).toBe('old <b>text</b>')
+    await userEvent.click(within(versions).getByRole('button', { name: 'Go back to version 1' }))
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Go back' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/skills/restore')).toBe(true))
+    expect(calls.find((c) => c.path === '/api/skills/restore')?.body).toEqual({ path: pdf.path, version: 1 })
+  })
 })
