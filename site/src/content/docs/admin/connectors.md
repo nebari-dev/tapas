@@ -53,7 +53,7 @@ In **Admin, Connectors**, click **Edit** on the connector. Under **Shared accoun
 
 To replace the credential, connect again or paste a new key: calls go on with the new one. Changing only the groups needs no key. **Remove shared account** revokes a signed-in account at the service and deletes the credential; calls through it stop at once.
 
-Group membership is checked on every call, so someone who leaves the group loses the shared account at their next call. Everything else is as for a person's own account: your organisation's rules, the tools' modes and approvals apply, the audit log names the person who called and says the shared account was used, and a job uses the shared account only if its owner still may when it runs. Pages that show a person their own data, such as the calendar on Home, use only their own account. Only a platform admin, signed in in the browser, connects, changes or removes it, never with an API token.
+Group membership is checked on every call, so someone who leaves the group loses the shared account at their next call. Everything else is as for a person's own account: your organisation's rules, the tools' modes and approvals apply (a write through it is always approved first, since it reaches everyone who shares it), the audit log names the person who called and says the shared account was used, and a job uses the shared account only if its owner still may when it runs. Pages that show a person their own data, such as the calendar on Home, use only their own account. Only a platform admin, signed in in the browser, connects, changes or removes it, never with an API token.
 
 Not yet done: groups managing their own shared account without an admin, and a spending limit per group.
 
