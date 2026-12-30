@@ -68,7 +68,7 @@ var pages = map[MessageCode]Page{
 		What: "It was started several times in a short while.",
 		Todo: "Wait a few minutes, then open it again."},
 	MsgAppCannotStart: {Title: "This app cannot start now",
-		What: "It stopped after a while without use, and a limit of its owner's, or an admin, keeps it from starting.",
+		What: "Its owner already runs as many apps as they may, or an admin is holding it.",
 		Todo: "Ask its owner to start it."},
 	MsgAppStartFailed: {Title: "This app could not start",
 		What: "It stopped after a while without use, and starting it again failed.",

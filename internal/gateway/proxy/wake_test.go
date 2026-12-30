@@ -429,3 +429,28 @@ func TestALaterRestartIsNotTheStartOnOpen(t *testing.T) {
 		t.Fatalf("got %d %s", w.Code, w.Body)
 	}
 }
+
+// An app whose template keeps it private (the chat app, a terminal) is
+// private whatever level it was given: opening it starts nothing.
+func TestAnAppItsTemplateKeepsPrivateStartsNothing(t *testing.T) {
+	t.Parallel()
+	f := subdomainSetup(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("backend reached") }), nil)
+	tpl := gatewaytest.Template("talk", "chat")
+	tpl.Spec.MaxSharing = model.AccessPublic
+	in := gatewaytest.App("bob-bbbbbbbb", "chat")
+	in.Template, in.IdleStopMinutes, in.Sharing = "talk", 30, model.Sharing{Access: model.AccessSignedIn}
+	gatewaytest.Seed(t, f.db, []any{tpl, in})
+	got, err := f.db.Apps().GetByOwnerName(context.Background(), "bob-bbbbbbbb", "chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := stopAgain(t, f, got)
+	if app.Sharing.Access != model.AccessSignedIn {
+		t.Fatalf("seeded at %q", app.Sharing.Access)
+	}
+	bob := authz.Principal{ID: "bob-bbbbbbbb", Username: "bob"}
+	w := open(t, f, app, &bob, pageLoad)
+	if !now(t, f, app).Paused || w.Code != http.StatusBadGateway {
+		t.Fatalf("got %d, paused %v", w.Code, now(t, f, app).Paused)
+	}
+}

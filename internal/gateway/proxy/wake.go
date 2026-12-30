@@ -33,7 +33,7 @@ var (
 
 // wake answers a request for a stopped app: a person who may open a shared
 // app, opening it in their browser, starts it when the idle check stopped
-// it. A private app gets the not-answering page, as before. Until the app
+// it. A private app (shared) gets the not-answering page, as before. Until the app
 // so started runs, opening it shows how the start goes (startingOnOpen). It
 // returns false when the request goes on to the app.
 func (p *proxy) wake(w http.ResponseWriter, r *http.Request, a access) bool {
@@ -41,7 +41,7 @@ func (p *proxy) wake(w http.ResponseWriter, r *http.Request, a access) bool {
 	if !app.Paused {
 		return p.startingOnOpen(w, r, a)
 	}
-	if app.Sharing.Access == model.AccessPrivate {
+	if !shared(a) {
 		// Nothing listens, so do not wait to dial.
 		p.badGateway(w, ownName(a.who, a.signedIn, app))
 		return true
@@ -77,6 +77,13 @@ func (p *proxy) wake(w http.ResponseWriter, r *http.Request, a access) bool {
 		p.pages.show(w, http.StatusInternalServerError, reasons.MsgServerError, false)
 	}
 	return true
+}
+
+// shared is true when the app opens for more people than its owner: its
+// sharing level within its template's cap (as authz reads it) is above
+// Private. An app of a private-only kind, such as the chat app, never is.
+func shared(a access) bool {
+	return min(model.AccessRank(a.app.Sharing.Access), model.AccessRank(model.MaxSharing(a.tpl))) > model.AccessRank(model.AccessPrivate)
 }
 
 // startingOnOpen answers a page load of an app that opening it started and
