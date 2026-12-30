@@ -11,6 +11,7 @@ on:
       - 'pod/files/skills/demo-video/**'
       - 'deploy/helm/javo/files/templates/jobs-render.yaml'
       - 'internal/pixienv/**'
+      - 'pod/files/spare-env.sh'
       - 'scripts/test/render-video.sh'
       - '.github/workflows/render.yml'
   pull_request:
@@ -41,10 +42,16 @@ jobs:
           curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" |
             tar -xz --strip-components=1
-      - name: Start installing Go and fetching the image
+      # The environment's conda packages are fetched while the platform is
+      # built; the job installs from them and fetches the rest itself.
+      - name: Start installing Go and fetching the packages
         run: |
           scripts/build/background.sh start go-install scripts/build/install-go.sh "$RUNNER_TEMP/go"
-          scripts/build/background.sh start image docker pull -q "$(sed -n 's/^ *pixiImage: //p' deploy/helm/javo/values.yaml)"
+          mkdir "$RUNNER_TEMP/pixi-cache" && chmod 777 "$RUNNER_TEMP/pixi-cache"
+          scripts/build/background.sh start packages docker run --rm --user 10001:10001 -e HOME=/tmp \
+            -e PIXI_CACHE_DIR=/cache -v "$RUNNER_TEMP/pixi-cache:/cache" -v "$PWD/pod/files/envs/jobs-render:/env:ro" \
+            "$(sed -n 's/^ *pixiImage: //p' deploy/helm/javo/values.yaml)" \
+            sh -c 'cp -r /env /tmp/env && cd /tmp/env && pixi install -q --frozen'
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -54,7 +61,8 @@ jobs:
           restore-keys: |
             go-local-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
             go-local-${{ runner.os }}-
-      # The web pages are not looked at, so an empty one stands in for the UI.
+      # As make test-local compiles it, so main's cache has all but the last
+      # package. The web pages are not looked at: an empty one stands in.
       - name: Build the platform
         run: |
           scripts/build/background.sh wait go-install
@@ -62,11 +70,12 @@ jobs:
           export PATH GOTOOLCHAIN=local
           mkdir "$RUNNER_TEMP/ui"
           echo '<!doctype html>' > "$RUNNER_TEMP/ui/index.html"
-          UI_DIST="$RUNNER_TEMP/ui" scripts/build/local-javo.sh "$RUNNER_TEMP/javo" linux/amd64
+          go run ./internal/bundle/pack -ui "$RUNNER_TEMP/ui" -os linux -arch amd64 -o internal/bundle/assets/bundle.zip
+          go build -tags local -o "$RUNNER_TEMP/javo" ./cmd/javo
       - name: Make a video as an agent does
         run: |
-          scripts/build/background.sh wait image
-          scripts/test/render-video.sh "$RUNNER_TEMP/javo/linux_amd64/javo" "$RUNNER_TEMP/video"
+          scripts/build/background.sh wait packages
+          scripts/test/render-video.sh "$RUNNER_TEMP/javo" "$RUNNER_TEMP/video" "$RUNNER_TEMP/pixi-cache"
       # To look at: what this machine drew and said.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

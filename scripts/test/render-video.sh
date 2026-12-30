@@ -5,16 +5,20 @@
 # the environment jobs-render, speaks, draws in Chromium and encodes; the MP4
 # is then read by ffprobe. Needs Linux, Docker, node and the network.
 #
-# Usage: scripts/test/render-video.sh <javo built by local-javo.sh> <folder for the video>
+# Usage: scripts/test/render-video.sh <javo built with the tag local> <folder for the video> [<pixi cache>]
+# The job's install then takes its conda packages from that cache.
 set -euo pipefail
 javo=$(readlink -f "$1")
 mkdir -p "$2"
 out=$(readlink -f "$2")
+cache=${3:+$(readlink -f "$3")}
 cd "$(dirname "$0")/../.."
 image=$(sed -n 's/^ *pixiImage: //p' deploy/helm/javo/values.yaml)
 work=$(mktemp -d)
 mkdir -p "$work/film"
 sed -n '/^```html$/,/^```$/p' pod/files/skills/demo-video/SKILL.md | sed '1d;$d' >"$work/film/film.html"
+
+[ -z "$cache" ] || mv "$cache" "$work/pixi-cache"
 
 cat >"$work/signin.mjs" <<'SIGNIN'
 // Signs in with the one-time link and prints a token, as the Tokens page makes one.
@@ -44,6 +48,7 @@ files=$(echo /work/tapas/files/*)
 export PATH=$files/bin:$PATH
 javo-api /api/files >/dev/null # the first use of the home makes it
 cd /work/tapas/homes/home-local-*
+[ ! -d /work/pixi-cache ] || { mkdir -p .javo && mv /work/pixi-cache .javo/pixi-cache; }
 mkdir -p videos
 cp -r /work/film videos/holidays
 start=$SECONDS
@@ -58,6 +63,18 @@ for want in codec_name=h264 profile=High width=1920 height=1080 pix_fmt=yuv420p 
 done
 awk -F= '$1 == "duration" { ok = $2 > 10 && $2 < 60 } END { exit !ok }' /work/probe.txt ||
   { echo "The video's length is wrong" >&2; exit 1; }
+
+# A film that opens a window elsewhere is refused, and nothing leaves.
+mkdir -p videos/elsewhere
+sed 's#^film({#window.open("http://127.0.0.1:7999/")\nfilm({#' /work/film/film.html >videos/elsewhere/film.html
+node -e 'require("http").createServer((q, r) => { require("fs").writeFileSync("/work/reached", q.url); r.end() }).listen(7999)' &
+here=$(dirname "$probe")
+if "$here/node" "$files/skills/demo-video/kit/make.mjs" videos/elsewhere draft >/work/elsewhere.txt 2>&1; then
+  echo "A film that opens a window elsewhere passed" >&2
+  exit 1
+fi
+grep -q '127.0.0.1:7999/ is not in the film' /work/elsewhere.txt || { cat /work/elsewhere.txt >&2; exit 1; }
+[ ! -e /work/reached ] || { echo "The film reached the network" >&2; exit 1; }
 INSIDE
 
 # As internal/controller/workspace gives a pod: no root, no capability, no
