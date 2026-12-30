@@ -112,24 +112,18 @@ func jobText(pl actions.Planned) (text, why string) {
 		return "", "This card cannot show the job."
 	}
 	var lines []string
-	add := func(field, from, to string) {
-		if from != "" {
-			to = from + " → " + to
-		}
-		lines = append(lines, strings.ReplaceAll(field+": "+to, "\n", "\n    "))
-	}
 	words, title := strings.TrimSpace(pl.Params[actions.WordsParam]), jobTitle(pl)
 	// given is what others wrote, before a line of it is moved in.
 	given := []string{words, title, pl.Summary, pl.TargetName}
 	for _, c := range j.Settings {
-		add(c.Field, c.From, c.To)
+		lines = append(lines, changeText(c))
 		given = append(given, c.Field, c.From, c.To)
 	}
 	runsAs := "You"
 	if j.RunsAs != pl.Owner {
 		runsAs = j.RunsAs
 	}
-	add("Runs as", "", runsAs)
+	lines = append(lines, changeText(actions.Change{Field: "Runs as", To: runsAs}))
 	calls := callsText(j.Calls, j.Rules)
 	lines = append(lines, "", "Its runs make the calls below without asking you again. Any other call is refused.", calls)
 	if !j.Creates {

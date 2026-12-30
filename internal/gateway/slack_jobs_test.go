@@ -207,7 +207,7 @@ func TestAScheduledJobIsApprovedOnItsSlackCard(t *testing.T) {
 	// Its new schedule is one more card, from what to what.
 	f.ask(t, "Ev0002", "30 8 * * 2", "")
 	f.waitSent(t, "Change the job Nightly sync and let it call Fake")
-	f.waitSent(t, "Every Monday at 09:00 (Europe/London) → Every Tuesday at 08:30 (Europe/London)")
+	f.waitSent(t, `Schedule:\n    Before: Every Monday at 09:00 (Europe/London)\n    After: Every Tuesday at 08:30 (Europe/London)\n`)
 	f.waitSent(t, "It may make the same calls already.")
 	slackPress(t, f.Fixture, "U0001", slackbot.ApproveAction, f.button(slackbot.ApproveAction))
 	f.waitSent(t, "Approved: Change the job Nightly sync and let it call Fake")

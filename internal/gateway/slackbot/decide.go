@@ -79,8 +79,7 @@ func titleOf(pl actions.Planned) string {
 }
 
 // changesText is what a card shows of pl: a connector's call in its agent's
-// words, any other change field by field, a line each, a value's own lines
-// indented so that none can pass for another field. whole is false when a
+// words, any other change field by field (changeText). whole is false when a
 // card cannot show all of the change, which then is not approved in Slack:
 // so too a call its agent did not put in words.
 func changesText(pl actions.Planned) (text string, whole bool) {
@@ -90,11 +89,7 @@ func changesText(pl actions.Planned) (text string, whole bool) {
 	}
 	var lines []string
 	for _, c := range pl.Changes {
-		line := c.Field + ": " + c.To
-		if c.From != "" {
-			line = c.Field + ": " + c.From + " → " + c.To
-		}
-		lines = append(lines, strings.ReplaceAll(line, "\n", "\n    "))
+		lines = append(lines, changeText(c))
 	}
 	text = strings.Join(lines, "\n")
 	whole = slices.Contains(cardActions, pl.Action) && !hides(text) && !hides(pl.Summary) && !hides(pl.TargetName)
@@ -107,6 +102,17 @@ func changesText(pl actions.Planned) (text string, whole bool) {
 		whole = false
 	}
 	return text, whole
+}
+
+// changeText is c on a line, or what it was and what it becomes on a line
+// each under its field. A value's own further lines begin with a bar, so none
+// can pass for another field or for a line the card writes.
+func changeText(c actions.Change) string {
+	own := func(s string) string { return strings.ReplaceAll(s, "\n", "\n    | ") }
+	if c.From == "" {
+		return own(c.Field) + ": " + own(c.To)
+	}
+	return own(c.Field) + ":\n    Before: " + own(c.From) + "\n    After: " + own(c.To)
 }
 
 // lined is text as it is, in a block that keeps its lines: a section's

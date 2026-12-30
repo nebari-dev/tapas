@@ -1101,7 +1101,7 @@ func TestAProposedChangeIsDecidedWithButtons(t *testing.T) {
 			posts, _ := f.got()
 			card := f.shown[1]
 			if len(posts) != 3 || !slices.Equal(card.Buttons, []string{"Approve plan_approve", "Deny plan_deny"}) ||
-				!slices.Contains(card.Notes, "state: Running → Restarted") {
+				!strings.Contains(strings.Join(card.Notes, "\n"), "state:\n    Before: Running\n    After: Restarted\n") {
 				t.Fatalf("posted %+v with card %+v", posts, card)
 			}
 			if w := f.press(click("T0001", "U0001", tc.action, card.Values[tc.action]), nil); w.Code != http.StatusOK || w.Body.Len() != 0 {

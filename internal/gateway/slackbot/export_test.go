@@ -5,4 +5,6 @@ var (
 	Every    = everyTick
 	NoteHead = noteHead
 	JobText  = jobText
+	// ChangesText is what a card shows of any change.
+	ChangesText = changesText
 )

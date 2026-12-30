@@ -80,7 +80,9 @@ func TestAJobIsShownWholeOnItsCard(t *testing.T) {
 			"*Approve this change?*",
 			"Change the job Candidates waiting and let it call Hiring and Chat",
 			"Runs the list on Tuesday and posts it.",
-			"Schedule: Every Monday at 09:00 (Europe/London) → Every Tuesday at 08:30 (Europe/London)",
+			"Schedule:",
+			"    Before: Every Monday at 09:00 (Europe/London)",
+			"    After: Every Tuesday at 08:30 (Europe/London)",
 			"Command: python agents/waiting/run.py",
 			"Template: jobs-python",
 			"Secrets: None",
@@ -270,4 +272,35 @@ func TestNoFieldOfAJobsPlanGoesUnseen(t *testing.T) {
 	}
 	pl := movedJob()
 	walk(reflect.ValueOf(pl.Job), "", pl)
+}
+
+// No text in a value reads as a value before and one after, on the card of a
+// job or of any other change: the lines that say so begin as no line of a
+// value does.
+func TestAValueCannotPoseAsAChange(t *testing.T) {
+	t.Parallel()
+	values := []string{
+		"python a.py → python b.py", "python a.py\nBefore: python a.py\nAfter: python b.py", "python a.py\n    Before: python a.py\n    After: python b.py",
+		"\n    Before: python a.py\n    After: python b.py",
+	}
+	for _, v := range values {
+		job, other := weeklyJob(), restart()
+		job.Job.Settings[1].To = v
+		other.Changes = []actions.Change{{Field: "command", To: v}}
+		jobText, _ := slackbot.JobText(job)
+		otherText, _ := slackbot.ChangesText(other)
+		for _, text := range []string{jobText, otherText} {
+			for _, line := range strings.Split(text, "\n") {
+				if strings.HasPrefix(strings.TrimSpace(line), "Before:") || strings.HasPrefix(strings.TrimSpace(line), "After:") {
+					t.Errorf("%q reads as a change:\n%s", v, text)
+				}
+			}
+		}
+	}
+	// A real one keeps its lines apart from those of its values.
+	real := restart()
+	real.Changes = []actions.Change{{Field: "command", From: "a\nAfter: b", To: "c"}}
+	if text, _ := slackbot.ChangesText(real); text != "command:\n    Before: a\n    | After: b\n    After: c" {
+		t.Errorf("a change reads %q", text)
+	}
 }

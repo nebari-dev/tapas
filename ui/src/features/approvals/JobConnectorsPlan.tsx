@@ -154,7 +154,7 @@ export function ConnectorGrant({ calls, rules, examples }: { calls: GrantCall[];
 
 /** A setting's value; what the job runs is code. */
 function Value({ field, children }: { field: string; children: string }) {
-  return field === 'Command' ? <code>{visibleLines(children)}</code> : visibleLines(children)
+  return field === 'Command' ? <code>{visibleLines(children)}</code> : <span>{visibleLines(children)}</span>
 }
 
 /**
@@ -181,7 +181,20 @@ export function JobConnectorsPlan({ job, words }: { job: JobPlan; words?: string
           <div key={s.field}>
             <dt>{visibleText(s.field)}</dt>
             <dd>
-              <Value field={s.field}>{s.from ? `${s.from} → ${s.to}` : s.to}</Value>
+              {s.from ? (
+                <>
+                  <div>
+                    <span className="jc-when">Before</span>
+                    <Value field={s.field}>{s.from}</Value>
+                  </div>
+                  <div>
+                    <span className="jc-when">After</span>
+                    <Value field={s.field}>{s.to}</Value>
+                  </div>
+                </>
+              ) : (
+                <Value field={s.field}>{s.to}</Value>
+              )}
             </dd>
           </div>
         ))}
