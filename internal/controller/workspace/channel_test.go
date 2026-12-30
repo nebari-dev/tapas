@@ -8,11 +8,14 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/chatbridge"
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/naming"
 	"github.com/nebari-dev/javo/internal/podspec"
 )
 
@@ -61,7 +64,14 @@ func TestAChannelsAppHasNothingOfThePersons(t *testing.T) {
 	if fx.exists(&corev1.Pod{}, page.ObjectName()) {
 		t.Fatal("a pod before the channel's volume is ready")
 	}
-	if err := fx.db.Channels().SetStatus(bg, c.ID, model.HomeStatus{Mode: model.HomeModePerUser, ClaimName: "channel-x", Prepared: true, Conditions: readyNow()}); err != nil {
+	claim := naming.ChannelClaimName(c.ID)
+	if err := k8s.Create(bg, &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: fx.ns, Name: claim}, Spec: corev1.PersistentVolumeClaimSpec{
+		AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+		Resources:   corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("5Gi")}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.db.Channels().SetStatus(bg, c.ID, model.HomeStatus{Mode: model.HomeModePerUser, ClaimName: claim, Prepared: true, Conditions: readyNow()}); err != nil {
 		t.Fatal(err)
 	}
 	for _, app := range []model.App{answers, page} {
@@ -73,9 +83,14 @@ func TestAChannelsAppHasNothingOfThePersons(t *testing.T) {
 				claims = append(claims, v.PersistentVolumeClaim.ClaimName)
 			}
 		}
-		if !slices.Equal(claims, []string{"channel-x"}) || len(pod.Spec.SecurityContext.SupplementalGroups) != 0 {
+		if !slices.Equal(claims, []string{claim}) || len(pod.Spec.SecurityContext.SupplementalGroups) != 0 {
 			t.Errorf("%s: claims %v, groups %v", app.Name, claims, pod.Spec.SecurityContext.SupplementalGroups)
 		}
+		// What is said of its files is of the channel's volume.
+		eventually(t, "the claim of "+app.Name, func() bool {
+			st, err := fx.rec.Exec.Observe(bg, RefOf(&app))
+			return err == nil && st != nil && strings.Contains(strings.Join(st.Facts[model.ConditionHomeReady], " "), claim)
+		})
 		// The app that answers says which channel it was built for.
 		want := map[string]string{answers.Name: c.ID}[app.Name]
 		if e := envNamed(&pod.Spec.Containers[0], chatbridge.ChannelEnv); (e == nil) != (want == "") || e != nil && e.Value != want {

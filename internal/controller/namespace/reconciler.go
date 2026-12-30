@@ -276,7 +276,8 @@ func (r *Reconciler) ensurePolicies(ctx context.Context, ns string) error {
 	if err != nil {
 		return err
 	}
-	for _, want := range []*networkingv1.NetworkPolicy{r.allowGatewayOnly(ns), denyFilesEgress(ns), r.limitEgress(ns, nodes), r.channelEgress(ns, nodes)} {
+	// The channels' comes before the one that leaves them out.
+	for _, want := range []*networkingv1.NetworkPolicy{r.allowGatewayOnly(ns), denyFilesEgress(ns), r.channelEgress(ns, nodes), r.limitEgress(ns, nodes)} {
 		got := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: want.Namespace, Name: want.Name}}
 		err := r.reader().Get(ctx, client.ObjectKeyFromObject(got), got)
 		switch {

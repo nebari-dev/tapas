@@ -10,7 +10,7 @@ import (
 )
 
 // startingHere is what the note says while the channel's agent starts.
-const startingHere = "Starting a computer for this channel. The first time takes a few minutes."
+const startingHere = "Starting a computer for this channel. The first time takes longer."
 
 // errNotStarted is why here has no answer when the channel's agent did not
 // start.
