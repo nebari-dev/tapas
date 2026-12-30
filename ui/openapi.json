@@ -3009,7 +3009,8 @@
               "propose",
               "read-write",
               "admin",
-              "connectors"
+              "connectors",
+              "channel"
             ],
             "type": "string"
           },
@@ -10715,7 +10716,8 @@
               "propose",
               "read-write",
               "admin",
-              "connectors"
+              "connectors",
+              "channel"
             ],
             "type": "string"
           }
