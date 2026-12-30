@@ -36,6 +36,9 @@ const (
 	MaxBytes     = 1 << 20
 	MaxText      = 256 << 10
 	maxFileDepth = 8
+	// listBudget is the most one listing reads of all skills together; the
+	// skills past it are listed unchecked, and each still opens on its own.
+	listBudget = 16 << 20
 )
 
 // tooLarge is MaxBytes and MaxFiles in words, for MsgSkillTooLarge.

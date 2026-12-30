@@ -406,6 +406,7 @@ const (
 	MsgSkillNoChange        MessageCode = "SkillNoChange"
 	MsgSkillFiles           MessageCode = "SkillFiles" // arg: what is wrong with the files
 	MsgSkillOp              MessageCode = "SkillOp"
+	MsgSkillNotListed       MessageCode = "SkillNotListed"
 	MsgActionSkillAdd       MessageCode = "ActionSkillAdd"     // arg: the skill's name
 	MsgActionSkillChange    MessageCode = "ActionSkillChange"  // arg: the skill's name
 	MsgActionSkillRemove    MessageCode = "ActionSkillRemove"  // arg: the skill's name
@@ -1108,6 +1109,7 @@ var messages = map[MessageCode]string{
 	MsgSkillChangedSince:    "The skill's files changed after this was proposed, so it was not made. Ask again to see the change as it would be now.",
 	MsgSkillNoChange:        "This changes none of the skill's files.",
 	MsgSkillFiles:           "The skill's files cannot be written: %s.",
+	MsgSkillNotListed:       "Not checked in this list: your skills are too large to check all at once. Open it to check it.",
 	MsgSkillOp:              "Give op as add, change, remove, restore, keep, off or on.",
 	MsgActionSkillAdd:       "Add the skill %s",
 	MsgActionSkillChange:    "Change the skill %s",

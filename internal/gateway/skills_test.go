@@ -2,9 +2,11 @@ package gateway_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -427,5 +429,32 @@ func TestOnlyThePersonChangesASkill(t *testing.T) {
 	}
 	if len(homes.Under(apitest.LocalAlice(), ".pi/agent/skills/pdf-tools")) != 2 {
 		t.Errorf("a token changed the skill's files")
+	}
+}
+
+// A listing reads at most so much of all skills together: the skills past
+// that are listed by their folder, unchecked, and open one by one.
+func TestTheListReadsOnlySoMuch(t *testing.T) {
+	f, _, homes := skillsFixture(t)
+	for i := range 30 {
+		dir := fmt.Sprintf("%s/.pi/agent/skills/big-%02d/", apitest.LocalAlice(), i)
+		homes.Files[dir+"SKILL.md"] = fmt.Sprintf("---\nname: big-%02d\ndescription: Big.\n---\n", i)
+		homes.Files[dir+"data.txt"] = strings.Repeat("x", 900<<10)
+	}
+	unchecked := 0
+	for _, s := range listSkills(t, f, f.LoginAlice()).Skills {
+		if strings.HasPrefix(s.Path, ".pi/agent/skills/big-") && s.State == "unchecked" {
+			unchecked++
+			if s.Problem == "" || s.Name != path.Base(s.Path) {
+				t.Errorf("an unchecked skill says %+v", s)
+			}
+		}
+	}
+	if unchecked == 0 || unchecked == 30 {
+		t.Errorf("%d of 30 large skills unchecked, want some", unchecked)
+	}
+	// Each still opens on its own.
+	if d := skillDetail(t, f, f.LoginAlice(), ".pi/agent/skills/big-29"); d.State != "new" || d.Name != "big-29" {
+		t.Errorf("big-29 opened: %+v", d.skillJSON)
 	}
 }

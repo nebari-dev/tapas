@@ -308,8 +308,18 @@ func (a *API) list(ctx context.Context, _ *struct{}) (*struct{ Body SkillList },
 		return nil, err
 	}
 	out := &struct{ Body SkillList }{Body: SkillList{Skills: make([]SkillView, 0, len(paths))}}
+	spent := 0
 	for _, p := range paths {
-		v, _, err := a.read(ctx, owner, p, marks)
+		if spent >= listBudget {
+			v := base(p, marks)
+			v.Problem = reasons.Msg(reasons.MsgSkillNotListed)
+			out.Body.Skills = append(out.Body.Skills, v)
+			continue
+		}
+		v, f, err := a.read(ctx, owner, p, marks)
+		for _, b := range f.Files {
+			spent += len(b)
+		}
 		if errors.Is(err, fs.ErrNotExist) {
 			continue // removed since it was found
 		}
@@ -401,12 +411,8 @@ func (a *API) marks(ctx context.Context, owner string) (marks, error) {
 // files when they were read whole; fs.ErrNotExist when p holds no
 // SKILL.md. A skill too large to read is shown, with its problem.
 func (a *API) read(ctx context.Context, owner, p string, m marks) (SkillView, folder, error) {
-	folderOf, _ := skillFolder(p)
-	v := SkillView{Path: p, Name: path.Base(p), Folder: folderOf, Off: slices.Contains(m.off, p), State: StateUnchecked}
+	v := base(p, m)
 	last, kept := m.latest[p]
-	if kept {
-		v.Version = last.Version
-	}
 	f, err := readFolder(ctx, a.Homes, owner, p)
 	switch {
 	case errors.Is(err, errTooLarge):
@@ -429,6 +435,17 @@ func (a *API) read(ctx context.Context, owner, p string, m marks) (SkillView, fo
 		v.State = StateChanged
 	}
 	return v, f, nil
+}
+
+// base is the skill at p as Knowledge shows it before its files are read:
+// named by its folder, unchecked.
+func base(p string, m marks) SkillView {
+	folderOf, _ := skillFolder(p)
+	v := SkillView{Path: p, Name: path.Base(p), Folder: folderOf, Off: slices.Contains(m.off, p), State: StateUnchecked}
+	if last, ok := m.latest[p]; ok {
+		v.Version = last.Version
+	}
+	return v
 }
 
 // unreadable logs why owner's home could not be read and answers 503.
