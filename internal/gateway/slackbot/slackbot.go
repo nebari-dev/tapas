@@ -75,14 +75,14 @@ const maxBody = 1 << 20
 // by default.
 const workTimeout = 15 * time.Minute
 
-// Message is a direct message to the app, or a mention of it in a channel.
+// Message is a direct message to the app.
 type Message struct {
 	// Person is the name of the Tapas person who sent it, once known.
 	Person string
 	// user is their Slack account.
 	user string
-	// Channel is the direct message channel, or the channel, and ThreadTS the
-	// thread the answer goes in: the message's own, or the one it was sent in.
+	// Channel is the direct message channel and ThreadTS the thread the
+	// answer goes in: the message's own, or the thread it was sent in.
 	Channel, ThreadTS string
 	// Text is the message as the person wrote it, Slack's escapes undone.
 	Text string
@@ -94,9 +94,6 @@ type Message struct {
 	from mention
 	// files are the files sent with it (files.go).
 	files []slackFile
-	// stage says where a mention answered in its channel is posted (open.go);
-	// nil for any other, which is posted at Channel and ThreadTS.
-	stage *stage
 	// event is the id of the event it came in, and holder the token this
 	// gateway holds it by (slack_events).
 	event, holder string
@@ -369,26 +366,8 @@ func (h *Handler) asked(ctx context.Context, m Message) {
 
 // done records m's event as done.
 func (h *Handler) done(m Message) {
-	defer h.ended(m)
 	if err := h.c.DB.SlackEvents().Done(context.Background(), m.event, m.holder, h.c.Now()); err != nil {
 		slog.Error("slack.event_record", "err", err)
-	}
-}
-
-// ended records that nothing of m is answered in the open any more. One
-// whose answer did not come may be at work still, so it is not opened again.
-func (h *Handler) ended(m Message) {
-	if m.at == nil || m.at.Conversation == "" {
-		return
-	}
-	var err error
-	if runs := h.c.DB.OpenRuns(); m.at.Answered {
-		err = runs.End(context.Background(), m.at.Conversation, h.c.Now())
-	} else {
-		err = runs.PrivateRun(context.Background(), m.at.Conversation, "", h.c.Now())
-	}
-	if err != nil {
-		slog.Error("slack.open_run", "err", err)
 	}
 }
 
@@ -447,8 +426,6 @@ func (h *Handler) Resume(ctx context.Context) {
 			m, ok = h.message(env)
 		}
 		m.event, m.holder, m.asked, m.at = ev.ID, ev.Holder, ev.Asked, progressOf(ev.Progress)
-		// Handed over by an earlier version, and not asked again yet.
-		m.asked = m.asked && (!m.at.Public || m.at.Question != "")
 		tell := ""
 		switch {
 		case !ok:
@@ -456,7 +433,7 @@ func (h *Handler) Resume(ctx context.Context) {
 			continue
 		case ev.Tries > maxEventTries:
 			tell = triedTooOften
-		case ev.Asked && m.from.channel != "" && m.at.Thread == "" && !m.at.inChannel():
+		case ev.Asked && m.from.channel != "" && m.at.Thread == "" && !m.at.Public:
 			// Asked by a version that kept no thread: where is not known.
 			tell = askedBefore
 		default:
@@ -479,7 +456,7 @@ func (h *Handler) giveUp(ctx context.Context, m Message, user, why string) {
 		return
 	}
 	h.reply(ctx, m, why)
-	h.unpost(ctx, m, m.at.note())
+	h.unpost(ctx, m, m.at.Note)
 }
 
 // direct is m in the person's direct messages, where it is answered: a
@@ -494,7 +471,8 @@ func (h *Handler) direct(ctx context.Context, m Message, user string) (Message, 
 	}
 	m, ok := h.toDirect(ctx, m, user)
 	if ok {
-		h.keep(ctx, m, func(p *progress) { p.Channel, p.Thread = m.Channel, m.ThreadTS })
+		m.at.Channel, m.at.Thread = m.Channel, m.ThreadTS
+		h.keep(ctx, m)
 	}
 	return m, ok
 }
@@ -647,24 +625,21 @@ func (h *Handler) handle(ctx context.Context, m Message, user string, place *pla
 		if !h.await(ctx, m, place) {
 			return false
 		}
-		c, person, why := h.mayOpen(ctx, user)
-		if ctx.Err() != nil {
-			return false
+		if done, ok := h.openly(ctx, m, user); done || !ok {
+			return ok
 		}
-		if why == "" {
-			m.Person, m.user = person, user
-			return h.work(ctx, c, h.onStage(ctx, m))
-		}
-		h.closeOpen(ctx, m)
-		h.keep(ctx, m, func(p *progress) { p.Why = why })
 	}
+	// Only what was asked in the open went to the chat so far.
+	m.asked = m.asked && (!m.at.Public || m.at.Question != "")
 	m, ok := h.direct(ctx, m, user)
 	if !ok {
 		return ctx.Err() == nil
 	}
 	// A mention goes on in the thread it was moved to, before what the
 	// person writes there.
-	h.follows(ctx, m)
+	if err := h.c.DB.SlackEvents().Move(ctx, m.event, m.holder, m.thread()); err != nil {
+		slog.Error("slack.event_record", "err", err)
+	}
 	c, person, ok := h.known(ctx, m, user)
 	if !ok {
 		return ctx.Err() == nil
@@ -678,9 +653,9 @@ func (h *Handler) handle(ctx context.Context, m Message, user string, place *pla
 		return ctx.Err() == nil
 	}
 	if !begun {
-		if m.at.note() == "" {
-			ts := h.reply(ctx, m, upNext)
-			h.keep(ctx, m, func(p *progress) { p.Note = ts })
+		if m.at.Note == "" {
+			m.at.Note = h.reply(ctx, m, upNext)
+			h.keep(ctx, m)
 		}
 		if !h.await(ctx, m, place) {
 			return false
@@ -689,31 +664,18 @@ func (h *Handler) handle(ctx context.Context, m Message, user string, place *pla
 			if ctx.Err() != nil {
 				return false
 			}
-			h.unpost(ctx, m, m.at.note())
+			h.unpost(ctx, m, m.at.Note)
 			return true
 		}
 	}
-	m.Person, m.user = person, user
-	return h.work(ctx, c, m)
-}
-
-// work runs m, whose turn it is, and takes its note back. False when ctx
-// ended before it was answered.
-func (h *Handler) work(ctx context.Context, c store.Connector, m Message) bool {
 	ctx, cancel := context.WithTimeout(ctx, h.c.WorkTimeout)
 	defer cancel()
+	m.Person, m.user = person, user
 	if !h.turn(ctx, c, m) {
 		return false
 	}
-	h.unpost(ctx, m.inThread(), m.at.note())
+	h.unpost(ctx, m, m.at.Note)
 	return true
-}
-
-// follows has what is written in m's thread wait for m.
-func (h *Handler) follows(ctx context.Context, m Message) {
-	if err := h.c.DB.SlackEvents().Move(ctx, m.event, m.holder, m.thread()); err != nil {
-		slog.Error("slack.event_record", "err", err)
-	}
 }
 
 // known is the Slack connector and the person who sent m as the Slack user
@@ -782,30 +744,6 @@ func (h *Handler) reply(ctx context.Context, m Message, text string) string {
 }
 
 func (h *Handler) post(ctx context.Context, m Message, what message) string {
-	_, ts := h.postAt(ctx, m, func(Message) message { return what })
-	return ts
-}
-
-// postAt posts what in m's thread, made for where that is now (here): what
-// it says is settled before that is looked up. A channel that does not take
-// it has the answer go on in private. It returns where it was posted, and
-// its ts, "" when it was not.
-func (h *Handler) postAt(ctx context.Context, m Message, what func(at Message) message) (Message, string) {
-	at, ok := h.here(ctx, m)
-	if !ok {
-		return at, ""
-	}
-	ts := h.postIn(ctx, at, what(at))
-	if ts == "" && at.inRoom() && m.stage != nil && ctx.Err() == nil {
-		h.leave(ctx, m, whyNotAnswer)
-		if at, ok = h.here(ctx, m); ok {
-			ts = h.postIn(ctx, at, what(at))
-		}
-	}
-	return at, ts
-}
-
-func (h *Handler) postIn(ctx context.Context, m Message, what message) string {
 	keys, err := h.keys.load()
 	if err != nil {
 		slog.Warn("slack.reply_skipped", "channel", m.Channel, "reason", "no bot token")

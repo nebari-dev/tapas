@@ -66,9 +66,8 @@ func (s *status) set(step chat.Step) {
 // noteHead is the note's first line at its nth change.
 func noteHead(n int) string { return hourglass[n%2] + " *Working on it*" }
 
-// note is what the note shows at its nth change; links is whether
-// it links to the chat, which only its person can open.
-func (s *status) note(n int, links bool) message {
+// note is what the note shows at its nth change.
+func (s *status) note(n int) message {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	blocks := []any{map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": noteHead(n)}}}
@@ -82,18 +81,17 @@ func (s *status) note(n int, links bool) message {
 	case s.doing != "":
 		blocks = append(blocks, footnote(plain("Now: "+s.doing)))
 	}
-	if links && s.begun && s.chat != "" {
+	if s.begun && s.chat != "" {
 		blocks = append(blocks, footnote(map[string]any{"type": "mrkdwn", "text": s.chat}))
 	}
 	return message{text: working, blocks: blocks}
 }
 
-// follow keeps the note of m up to date with s until stop is called, which
-// returns once no change of it is on its way. It has m move as soon as it
-// is to (here).
-func (h *Handler) follow(m Message, s *status) (stop func()) {
+// follow keeps the note ts of m up to date with s until stop is called,
+// which returns once no change of it is on its way.
+func (h *Handler) follow(m Message, ts string, s *status) (stop func()) {
 	keys, err := h.keys.load()
-	if m.at.note() == "" || err != nil {
+	if ts == "" || err != nil {
 		return func() {}
 	}
 	end, ended := make(chan struct{}), make(chan struct{})
@@ -114,20 +112,10 @@ func (h *Handler) follow(m Message, s *status) (stop func()) {
 				continue
 			}
 			n++
-			// What it says is settled before it is looked up where (stage).
-			linked, bare := s.note(n, true), s.note(n, false)
-			at, ok := h.here(context.Background(), m)
-			ts := m.at.note()
-			if !ok || ts == "" {
-				continue
-			}
-			if at.inRoom() {
-				linked = bare
-			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			// Tried once: the next change says it all again.
-			if err := h.api.once(ctx, keys.token, "chat.update", updateArgs(at.Channel, ts, linked), nil); err != nil {
-				slog.Warn("slack.status_failed", "channel", at.Channel, "err", err)
+			if err := h.api.once(ctx, keys.token, "chat.update", updateArgs(m.Channel, ts, s.note(n)), nil); err != nil {
+				slog.Warn("slack.status_failed", "channel", m.Channel, "err", err)
 			}
 			cancel()
 		}

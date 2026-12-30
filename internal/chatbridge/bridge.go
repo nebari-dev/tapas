@@ -17,11 +17,9 @@ package chatbridge
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"math"
@@ -34,8 +32,6 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
-
-	"github.com/nebari-dev/javo/internal/leftover"
 )
 
 // ViaAppProxyHeader is set by the app proxy on what it forwards to a chat
@@ -47,28 +43,21 @@ const (
 	RouteList = "GET /v1/conversations"
 	RouteGet  = "GET /v1/conversations/{id}"
 	RouteSend = "POST /v1/conversations/{id}/messages"
-	// RouteSendOpen is RouteSend for an answer others read: pi is held back
-	// from what is the person's alone until the gateway knows (OpenCommand).
-	// A route of its own: an older bridge refuses it, and never answers with
-	// all their access. It needs KeyHeader, which every request but
-	// RouteHealth must have until the answer ended.
-	RouteSendOpen = "POST /v1/open/{id}/messages"
-	// RouteOpenFile gives a file that such an answer sends (OpenFileBody).
-	RouteOpenFile = "POST /v1/open/{id}/file"
-	RouteStream   = "GET /v1/conversations/{id}/stream"
-	RouteStop     = "POST /v1/conversations/{id}/stop"
-	RouteDelete   = "DELETE /v1/conversations/{id}"
-	RouteReplying = "GET /v1/replying"
-	RouteHealth   = "GET /healthz"
+	// RouteSendPublic starts a conversation whose answer others read, with a
+	// pi that has no access of the person's (Command.Public). It takes one
+	// message, in a conversation that is not there yet. A route of its own:
+	// an older bridge refuses it, and never answers with all their access.
+	RouteSendPublic = "POST /v1/public/{id}/messages"
+	RouteStream     = "GET /v1/conversations/{id}/stream"
+	RouteStop       = "POST /v1/conversations/{id}/stop"
+	RouteDelete     = "DELETE /v1/conversations/{id}"
+	RouteReplying   = "GET /v1/replying"
+	RouteHealth     = "GET /healthz"
 	// RouteExtract reads the text of an upload and saves it beside it.
 	RouteExtract  = "POST /v1/extract"
 	StreamHeader  = "X-Vercel-Ai-Ui-Message-Stream"
 	StreamVersion = "v1"
 )
-
-// KeyHeader holds what tells the gateway from a command pi runs, which
-// reaches the bridge as well, and the other conversations in it.
-const KeyHeader = "X-Tapas-Bridge-Key"
 
 // MaxMessage is the longest message, in characters, the bridge sends pi.
 const MaxMessage = 100_000
@@ -86,9 +75,6 @@ const (
 	// CodeNoConnectors: pi cannot turn connectors off: it runs without the
 	// extension that does (ConnectorsCommand).
 	CodeNoConnectors = "no-connectors"
-	// CodeNotOpen: pi cannot answer where others read it: it runs without the
-	// extension that holds it back (OpenCommand).
-	CodeNotOpen = "not-open"
 	// CodeNoImages: a message sent images, and the conversation's model
 	// takes text only.
 	CodeNoImages = "no-images"
@@ -108,12 +94,6 @@ const (
 // for a conversation, by slug, separated by spaces; none turns every one on.
 // pod/files/agents/chat-connectors.mjs registers it.
 const ConnectorsCommand = "javo-connectors-off"
-
-// OpenCommand is the pi command that says whether others read the answer
-// pi writes next: "on <conversation> <mark>" or "off", as a pi just started
-// has it. What its shell starts has the mark (internal/leftover).
-// pod/files/agents/chat-open.mjs registers it.
-const OpenCommand = "javo-open"
 
 // MaxConnectorsOff is the most connectors a message may turn off.
 const MaxConnectorsOff = 100
@@ -148,10 +128,6 @@ type SendBody struct {
 	ConnectorsOff []string `json:"connectorsOff,omitempty"`
 	Images        []string `json:"images,omitempty"`
 	RequestCap    int64    `json:"requestCap,omitempty"`
-	// First says, of an open answer, that the gateway has no record of the
-	// conversation. When pi has it already, what is in it may be private and
-	// the record lost: it is refused (CodeNotOpen).
-	First bool `json:"first,omitempty"`
 }
 
 // ConversationList is the answer of RouteList.
@@ -179,6 +155,9 @@ type Replying struct {
 type Config struct {
 	// Start starts pi for a conversation (Command.Start).
 	Start Starter
+	// StartPublic starts pi for a public conversation (Command.Public); nil
+	// refuses them.
+	StartPublic Starter
 	// Sessions is the folder pi keeps the bridge's conversations in.
 	Sessions string
 	// Home is the home folder a message's images are read from. Empty
@@ -198,11 +177,8 @@ type Config struct {
 	// Wait bounds a command pi has to answer (get_messages, abort). Zero
 	// means 30 seconds.
 	Wait time.Duration
-	// EndLeft ends what the shells of open answers left running, but for
-	// those of the marks live. Nil means leftover.Kill.
-	EndLeft func(ctx context.Context, live []int) error
-	Log     *slog.Logger
-	Now     func() time.Time
+	Log  *slog.Logger
+	Now  func() time.Time
 }
 
 // Bridge is the chat server of a chat pod.
@@ -216,14 +192,6 @@ type Bridge struct {
 	// closing holds each conversation whose pi is being stopped, until it
 	// has exited, so no second pi is started on the same session file.
 	closing map[string]chan struct{}
-	// gatewayKey is KeyHeader as the open message had it that came when no
-	// other was being answered.
-	gatewayKey string
-	// marks are those of open answers: true while one is written, false from
-	// its end until nothing its shell started runs any more. lastMark is the
-	// last one given.
-	marks    map[int]bool
-	lastMark int
 	// listed is pi's commands as last listed (RouteCommands), at listedAt.
 	listed   []SlashCommand
 	listedAt time.Time
@@ -234,6 +202,8 @@ type conv struct {
 	// refs counts the requests using pi, from acquire to release. A pi in
 	// use is never stopped for being idle or to make room.
 	refs int
+	// public is a pi that has no access of the person's (Command.Public).
+	public bool
 	// run is the reply streaming now, nil when there is none: one at a
 	// time.
 	run  *run
@@ -246,12 +216,6 @@ type conv struct {
 	// last given them; "" for none, as a pi just started has it. Only the
 	// request that holds run reads and writes it.
 	off string
-	// open is whether pi is held back now (OpenCommand). Only the request
-	// that holds run reads and writes it.
-	open bool
-	// mark is what pi's shell starts has while pi is held back, 0 before it
-	// first was. It stays the pi's.
-	mark int
 }
 
 // run is one reply: the stream's chunks, kept until it ends so that a
@@ -345,9 +309,6 @@ func New(cfg Config) *Bridge {
 	if cfg.Wait == 0 {
 		cfg.Wait = 30 * time.Second
 	}
-	if cfg.EndLeft == nil {
-		cfg.EndLeft = leftover.Kill
-	}
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
@@ -360,11 +321,12 @@ func New(cfg Config) *Bridge {
 	if cfg.ExtractTimeout == 0 {
 		cfg.ExtractTimeout = time.Minute
 	}
-	return &Bridge{cfg: cfg, convs: map[string]*conv{}, closing: map[string]chan struct{}{}, marks: map[int]bool{}, extracting: make(chan struct{}, extractAtOnce)}
+	return &Bridge{cfg: cfg, convs: map[string]*conv{}, closing: map[string]chan struct{}{}, extracting: make(chan struct{}, extractAtOnce)}
 }
 
 var (
 	errNotFound = errors.New("no such conversation")
+	errExists   = errors.New("the conversation has begun")
 	errTooMany  = errors.New("too many conversations at once")
 )
 
@@ -373,6 +335,16 @@ var (
 // refuses a conversation pi has not saved. A pi of id that is still being
 // stopped is waited for first.
 func (b *Bridge) acquire(ctx context.Context, id string, create bool) (*conv, error) {
+	if create {
+		return b.acquireNew(ctx, id, b.cfg.Start, false)
+	}
+	return b.acquireNew(ctx, id, nil, false)
+}
+
+// acquireNew is acquire with the starter of a conversation that is not
+// saved, nil to refuse it; fresh is for a public one, and refuses one that
+// has begun (errExists).
+func (b *Bridge) acquireNew(ctx context.Context, id string, create Starter, fresh bool) (*conv, error) {
 	b.mu.Lock()
 	for {
 		gone, ok := b.closing[id]
@@ -389,6 +361,9 @@ func (b *Bridge) acquire(ctx context.Context, id string, create bool) (*conv, er
 	}
 	defer b.mu.Unlock()
 	_, saved := sessionFile(b.cfg.Sessions, id)
+	if _, open := b.convs[id]; fresh && (saved || open) {
+		return nil, errExists
+	}
 	if c, ok := b.convs[id]; ok {
 		if c.pi.running() {
 			c.refs++
@@ -397,17 +372,21 @@ func (b *Bridge) acquire(ctx context.Context, id string, create bool) (*conv, er
 		}
 		delete(b.convs, id)
 	}
-	if !saved && !create {
-		return nil, errNotFound
+	start := b.cfg.Start
+	if !saved {
+		if create == nil {
+			return nil, errNotFound
+		}
+		start = create
 	}
 	if len(b.convs) >= b.cfg.Max && !b.evictLocked() {
 		return nil, errTooMany
 	}
-	p, err := startPi(ctx, b.cfg.Start, id)
+	p, err := startPi(ctx, start, id)
 	if err != nil {
 		return nil, err
 	}
-	c := &conv{pi: p, refs: 1, used: b.cfg.Now()}
+	c := &conv{pi: p, refs: 1, public: fresh, used: b.cfg.Now()}
 	b.convs[id] = c
 	return c, nil
 }
@@ -490,8 +469,7 @@ func (b *Bridge) Handler() http.Handler {
 	mux.HandleFunc(RouteList, b.list)
 	mux.HandleFunc(RouteGet, b.get)
 	mux.HandleFunc(RouteSend, func(w http.ResponseWriter, r *http.Request) { b.send(w, r, false) })
-	mux.HandleFunc(RouteSendOpen, func(w http.ResponseWriter, r *http.Request) { b.send(w, r, true) })
-	mux.HandleFunc(RouteOpenFile, b.openFile)
+	mux.HandleFunc(RouteSendPublic, func(w http.ResponseWriter, r *http.Request) { b.send(w, r, true) })
 	mux.HandleFunc(RouteStream, b.stream)
 	mux.HandleFunc(RouteStop, b.stop)
 	mux.HandleFunc(RouteDelete, b.remove)
@@ -506,8 +484,6 @@ func (b *Bridge) Handler() http.Handler {
 			writeError(sw, http.StatusForbidden, CodeRefused, "Chat is reached through the Tapas API, not the app's own address.")
 		case fromBrowser(r), foreignHost(r):
 			writeError(sw, http.StatusForbidden, CodeRefused, "Chat is reached through the Tapas API, not from a web page.")
-		case r.URL.Path != "/healthz" && !b.known(r):
-			writeError(sw, http.StatusForbidden, CodeRefused, "Chat is reached through the Tapas API, not from the chat app itself.")
 		default:
 			mux.ServeHTTP(sw, r)
 		}
@@ -516,17 +492,6 @@ func (b *Bridge) Handler() http.Handler {
 				"status", sw.status, "duration", b.cfg.Now().Sub(start).Round(time.Millisecond))
 		}
 	})
-}
-
-// known reports whether r is the gateway's. While an answer others read is
-// written (RouteSendOpen), and until what its shell started was ended, that
-// is one with the key its message had. At any other time nothing in the pod
-// has less access than the person, and any request is taken: a gateway of
-// before the key, too, which then never asks for an open answer.
-func (b *Bridge) known(r *http.Request) bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return len(b.marks) == 0 || subtle.ConstantTimeCompare([]byte(b.gatewayKey), []byte(r.Header.Get(KeyHeader))) == 1
 }
 
 // fromBrowser reports whether a web page sent r: the gateway sends neither
@@ -592,14 +557,16 @@ func (b *Bridge) list(w http.ResponseWriter, _ *http.Request) {
 
 // acquireOrFail holds the conversation of the request, or answers why it
 // cannot. The caller releases what it returns.
-func (b *Bridge) acquireOrFail(w http.ResponseWriter, r *http.Request, create bool) (string, *conv, bool) {
+func (b *Bridge) acquireOrFail(w http.ResponseWriter, r *http.Request, create Starter, fresh bool) (string, *conv, bool) {
 	id := r.PathValue("id")
 	if !ValidID(id) {
 		writeError(w, http.StatusNotFound, CodeNotFound, "There is no such conversation.")
 		return "", nil, false
 	}
-	c, err := b.acquire(r.Context(), id, create)
+	c, err := b.acquireNew(r.Context(), id, create, fresh)
 	switch {
+	case errors.Is(err, errExists):
+		writeError(w, http.StatusConflict, CodeBusy, "This conversation has begun already.")
 	case errors.Is(err, errNotFound):
 		writeError(w, http.StatusNotFound, CodeNotFound, "There is no such conversation.")
 	case errors.Is(err, errTooMany):
@@ -614,7 +581,7 @@ func (b *Bridge) acquireOrFail(w http.ResponseWriter, r *http.Request, create bo
 }
 
 func (b *Bridge) get(w http.ResponseWriter, r *http.Request) {
-	id, c, ok := b.acquireOrFail(w, r, false)
+	id, c, ok := b.acquireOrFail(w, r, nil, false)
 	if !ok {
 		return
 	}
@@ -712,7 +679,7 @@ func (b *Bridge) useModel(ctx context.Context, c *conv, model string) error {
 	return nil
 }
 
-var errNoCommand = errors.New("pi has no such command")
+var errNoConnectors = errors.New("pi cannot turn connectors off")
 
 // slugPattern is a connector's slug (connectors.ValidSlug).
 var slugPattern = regexp.MustCompile(`^[a-z][a-z0-9]{1,30}$`)
@@ -733,99 +700,16 @@ func offList(off []string) (string, bool) {
 	return strings.Join(slices.Compact(list), " "), true
 }
 
-// useOpen has the pi of c, the conversation id, held back or not
-// (OpenCommand), when it is not so already. key is the gateway's, by which
-// alone it is known from an open one on. endOpen ends that.
-func (b *Bridge) useOpen(ctx context.Context, c *conv, id string, open bool, key string) error {
-	if open {
-		b.mu.Lock()
-		if len(b.marks) == 0 {
-			b.gatewayKey = key
-		} else if subtle.ConstantTimeCompare([]byte(b.gatewayKey), []byte(key)) != 1 {
-			b.mu.Unlock()
-			return errNotKnown
-		}
-		if c.mark == 0 {
-			b.lastMark = b.lastMark%leftover.Max + 1
-			c.mark = b.lastMark
-		}
-		b.marks[c.mark] = true
-		b.mu.Unlock()
-	}
-	if c.open == open {
-		return nil
-	}
-	args := "off"
-	if open {
-		args = fmt.Sprintf("on %s %d", id, c.mark)
-	}
-	if err := b.command(ctx, c, OpenCommand, args); err != nil {
-		return err
-	}
-	c.open = open
-	return nil
-}
-
-var errNotKnown = errors.New("another gateway's open answer is being written")
-
-// endLeftFor bounds the ending of what a shell left running.
-const endLeftFor = 20 * time.Second
-
-// endOpen ends what the shell of the open answer c's pi wrote left running,
-// if it wrote one. An error says that some of it may still be: then the
-// bridge goes on taking only the gateway's requests.
-func (b *Bridge) endOpen(c *conv) error {
-	b.mu.Lock()
-	if !b.marks[c.mark] {
-		b.mu.Unlock()
-		return nil
-	}
-	b.marks[c.mark] = false
-	var live, ended []int
-	for m, writing := range b.marks {
-		if writing {
-			live = append(live, m)
-		} else {
-			ended = append(ended, m)
-		}
-	}
-	b.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), endLeftFor)
-	defer cancel()
-	if err := b.cfg.EndLeft(ctx, live); err != nil {
-		b.cfg.Log.Error("what an open answer's shell started may still run", "error", err)
-		return err
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for _, m := range ended {
-		if !b.marks[m] {
-			delete(b.marks, m)
-		}
-	}
-	return nil
-}
-
 // useConnectors turns off, in conversation c's pi, the connectors of list
 // (offList) and no other, when they are not already. The list is the pi
 // process's, not the session's: a pi started again has none off. The
 // command is an extension's, sent as a prompt (pi 1.4.0,
 // docs/rpc-commands.md, prompt), so it is sent only to a pi that lists it:
-// any other would take it as a message. errNoCommand when pi does not.
+// any other would take it as a message. errNoConnectors when pi does not.
 func (b *Bridge) useConnectors(ctx context.Context, c *conv, list string) error {
 	if c.off == list {
 		return nil
 	}
-	if err := b.command(ctx, c, ConnectorsCommand, list); err != nil {
-		return err
-	}
-	c.off = list
-	return nil
-}
-
-// command has c's pi run name, a command of one of the chat's extensions,
-// with args; errNoCommand when it has none.
-func (b *Bridge) command(ctx context.Context, c *conv, name, args string) error {
 	ctx, cancel := context.WithTimeout(ctx, b.cfg.Wait)
 	defer cancel()
 	resp, err := c.pi.request(ctx, map[string]any{"type": "get_commands"})
@@ -839,11 +723,11 @@ func (b *Bridge) command(ctx context.Context, c *conv, name, args string) error 
 	var cmds struct {
 		Commands []command `json:"commands"`
 	}
-	has := func(c command) bool { return c.Name == name && c.Source == "extension" }
+	has := func(c command) bool { return c.Name == ConnectorsCommand && c.Source == "extension" }
 	if !resp.Success || json.Unmarshal(resp.Data, &cmds) != nil || !slices.ContainsFunc(cmds.Commands, has) {
-		return errNoCommand
+		return errNoConnectors
 	}
-	resp, err = c.pi.request(ctx, map[string]any{"type": "prompt", "message": strings.TrimSpace("/" + name + " " + args)})
+	resp, err = c.pi.request(ctx, map[string]any{"type": "prompt", "message": strings.TrimSpace("/" + ConnectorsCommand + " " + list)})
 	if err != nil {
 		return err
 	}
@@ -851,8 +735,9 @@ func (b *Bridge) command(ctx context.Context, c *conv, name, args string) error 
 		Disposition string `json:"disposition"`
 	}
 	if !resp.Success || json.Unmarshal(resp.Data, &data) != nil || data.Disposition != "handled" {
-		return errNoCommand
+		return errNoConnectors
 	}
+	c.off = list
 	return nil
 }
 
@@ -1010,7 +895,7 @@ func (b *Bridge) stop(w http.ResponseWriter, r *http.Request) {
 // four bytes each, JSON escaping aside.
 const maxBody = 6 * MaxMessage
 
-func (b *Bridge) send(w http.ResponseWriter, r *http.Request, open bool) {
+func (b *Bridge) send(w http.ResponseWriter, r *http.Request, public bool) {
 	// A page can post text/plain without asking first; only JSON is taken.
 	if ct, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";"); strings.TrimSpace(ct) != "application/json" {
 		writeError(w, http.StatusUnsupportedMediaType, CodeBadRequest, "The body must be JSON with the message's text.")
@@ -1038,13 +923,8 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request, open bool) {
 		writeError(w, http.StatusBadRequest, CodeBadRequest, "connectorsOff must be connectors' slugs, at most 100.")
 		return
 	}
-	// A command of pi's may show what no tool call does (/session, /mcp).
-	if open && (r.Header.Get(KeyHeader) == "" || strings.HasPrefix(strings.TrimSpace(body.Text), "/")) {
-		writeError(w, http.StatusConflict, CodeNotOpen, "An answer others read takes words, and the gateway's key.")
-		return
-	}
-	if _, had := sessionFile(b.cfg.Sessions, r.PathValue("id")); open && body.First && had {
-		writeError(w, http.StatusConflict, CodeNotOpen, "What this conversation holds may be private.")
+	if public && (b.cfg.StartPublic == nil || len(body.Images) > 0 || body.Model != "" || strings.HasPrefix(strings.TrimSpace(body.Text), "/")) {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "A public conversation takes one message of text.")
 		return
 	}
 	images, err := readImages(b.cfg.Home, body.Images)
@@ -1052,7 +932,11 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request, open bool) {
 		writeError(w, ie.status, ie.code, ie.msg)
 		return
 	}
-	id, c, ok := b.acquireOrFail(w, r, true)
+	start := b.cfg.Start
+	if public {
+		start = b.cfg.StartPublic
+	}
+	id, c, ok := b.acquireOrFail(w, r, start, public)
 	if !ok {
 		return
 	}
@@ -1106,13 +990,8 @@ func (b *Bridge) send(w http.ResponseWriter, r *http.Request, open bool) {
 		}
 	}
 
-	if err := b.useOpen(r.Context(), c, id, open, r.Header.Get(KeyHeader)); err != nil {
-		writeError(w, http.StatusConflict, CodeNotOpen, "This chat app cannot answer where others read it.")
-		return
-	}
-
 	switch err := b.useConnectors(r.Context(), c, off); {
-	case errors.Is(err, errNoCommand):
+	case errors.Is(err, errNoConnectors):
 		writeError(w, http.StatusConflict, CodeNoConnectors, "This chat app cannot turn connectors off. Restart the chat app, then try again.")
 		return
 	case err != nil:
@@ -1261,34 +1140,23 @@ func (b *Bridge) drive(id string, c *conv, run *run, sub *subscription, early []
 		// it answers.
 		go b.record(context.Background(), c, *rec)
 	}
-	event := func(ev []byte) {
-		chunks := tr.Event(ev)
-		if tr.Done() && b.endOpen(c) != nil {
-			// Whoever reads the reply takes it as one that did not finish.
-			run.add(Chunk{"type": "error", "errorText": "Something the reply started could not be ended."})
-		}
-		run.add(chunks...)
-	}
 	for _, ev := range early {
-		event(ev)
+		run.add(tr.Event(ev)...)
 	}
 	for !tr.Done() {
 		ev, ok := <-sub.events
 		if !ok {
 			b.cfg.Log.Warn("pi exited during a reply", "conversation", id)
-			_ = b.endOpen(c)
 			run.add(tr.Fail("The chat stopped before the reply was finished.")...)
 			return
 		}
-		event(ev)
+		run.add(tr.Event(ev)...)
 	}
 }
 
 // finish clears run from c, ends the hold on c, then ends run: whoever sees
 // the run end finds the conversation free.
 func (b *Bridge) finish(c *conv, run *run) {
-	// One that was refused had no shell; any other is ended by now.
-	_ = b.endOpen(c)
 	b.mu.Lock()
 	if c.run == run {
 		c.run = nil

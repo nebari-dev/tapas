@@ -21,7 +21,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -62,22 +61,15 @@ type blocks struct {
 }
 
 type fixture struct {
-	t    *testing.T
-	db   *store.Store
-	h    *slackbot.Handler
-	conn store.Connector
-	now  time.Time
-	// later has two hours gone by (openWithPlan).
-	later atomic.Bool
+	t     *testing.T
+	db    *store.Store
+	h     *slackbot.Handler
+	conn  store.Connector
+	now   time.Time
 	mu    sync.Mutex
 	posts []post
 	// home are the files of the person's home, by path.
 	home map[string]string
-	// confined are the apps that were held to their folder.
-	confined []string
-	// room is all that was sent to Slack for the channel C0001, whatever the
-	// method.
-	room []string
 	// raw are the posts as Slack got them, JSON, by index into posts.
 	raw []string
 	// shown are the posts' blocks, by index into posts.
@@ -129,18 +121,16 @@ type fixture struct {
 	plans  []string
 	// steps are what the agent does before it answers.
 	steps []chat.Step
+	// uses are the connectors' tools it calls after those.
+	uses [][2]string
 	// alice and bob are the people's names.
 	alice, bob string
 	// open answers a mention in the channel with openAnswer; without it the
-	// agent asked there reads a calendar first, and then answers as in a
-	// direct message. openly are the questions it got there, and openIDs
-	// their conversations; working, when set, is what it does first, in the
-	// conversation id.
+	// agent there hands every question over. openly are the questions it got,
+	// and openIDs their conversations.
 	open       bool
-	working    func(id string, w chat.Watch)
 	openAnswer chat.Answer
 	openErr    error
-	shownErr   error
 	openly     []chat.Question
 	openIDs    []string
 	// hold, when set, keeps every answer back until it is closed or the
@@ -195,31 +185,13 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 	if !p.MemberOnly {
 		c.f.t.Errorf("asked as %s with admin roles", p.ID)
 	}
-	if q.Open && errors.Is(c.f.openErr, chat.ErrNotOpen) {
+	if q.Public {
 		defer c.f.mu.Unlock()
-		return chat.Answer{}, c.f.openErr
-	}
-	if q.Open {
 		c.f.openly, c.f.openIDs = append(c.f.openly, q), append(c.f.openIDs, id)
-		if err := c.f.db.OpenRuns().Open(ctx, id, chatApp, c.f.now); err != nil {
-			c.f.t.Error(err)
+		if !c.f.open {
+			return chat.Answer{Private: true, Needs: "calendar"}, nil
 		}
-		if c.f.working != nil {
-			c.f.mu.Unlock()
-			c.f.working(id, w)
-			c.f.mu.Lock()
-		}
-		if c.f.open {
-			defer c.f.mu.Unlock()
-			if c.f.hold != nil {
-				c.f.mu.Unlock()
-				<-ctx.Done()
-				c.f.mu.Lock()
-				return chat.Answer{}, ctx.Err()
-			}
-			return c.f.openAnswer, c.f.openErr
-		}
-		c.f.calls("Google Calendar (list events)")
+		return c.f.openAnswer, c.f.openErr
 	}
 	c.f.ran = append(c.f.ran, slackbot.Message{Person: p.ID, Text: q.Text})
 	c.f.questions = append(c.f.questions, q)
@@ -232,6 +204,9 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 	}
 	for _, s := range c.f.steps {
 		w.Step(s)
+	}
+	for _, u := range c.f.uses {
+		w.Uses(u[0], u[1])
 	}
 	if hold != nil {
 		select {
@@ -268,22 +243,6 @@ func (c fakeChat) Stop(_ context.Context, id string) error {
 	return nil
 }
 
-// chatApp is the chat app every answer in these tests comes from.
-const chatApp = "apps/chat"
-
-// calls has the agent ask for needs, which the gateway notes before it is
-// given it (store.OpenRuns.Private).
-func (f *fixture) calls(needs string) {
-	if err := f.db.OpenRuns().Private(ctx, chatApp, needs, f.now); err != nil {
-		f.t.Error(err)
-	}
-}
-
-// Within has only what is under shared/ given to others.
-func (c fakeChat) Within(_ context.Context, id, p string) (bool, error) {
-	return strings.HasPrefix(p, "shared/") || strings.HasPrefix(p, "chat-uploads/"+id+"/"), nil
-}
-
 // OpenFile opens a file of the person's home.
 func (c fakeChat) OpenFile(_ context.Context, p string) (io.ReadCloser, int64, error) {
 	text, ok := c.f.home[p]
@@ -291,25 +250,6 @@ func (c fakeChat) OpenFile(_ context.Context, p string) (io.ReadCloser, int64, e
 		return nil, 0, problem.New(http.StatusNotFound, "No such file.")
 	}
 	return io.NopCloser(strings.NewReader(text)), int64(len(text)), nil
-}
-
-// OpenShown gives the copy of the file that the chat app made.
-func (c fakeChat) OpenShown(ctx context.Context, id, p string) (io.ReadCloser, int64, error) {
-	if in, _ := c.Within(ctx, id, p); !in {
-		c.f.t.Errorf("%s was opened for others", p)
-	}
-	if c.f.shownErr != nil {
-		return nil, 0, c.f.shownErr
-	}
-	text := "copy of " + c.f.home[p]
-	return io.NopCloser(strings.NewReader(text)), int64(len(text)), nil
-}
-
-func (c fakeChat) ConfinedSince(_ context.Context, at time.Time) ([]string, error) {
-	if at.IsZero() {
-		c.f.t.Error("since when is not known")
-	}
-	return c.f.confined, nil
 }
 
 // Upload saves the file as the chat does: refused unread when it is over
@@ -362,14 +302,6 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &in)
 		f.mu.Lock()
-		if r.URL.Path == "/auth.test" {
-			f.mu.Unlock()
-			io.WriteString(w, `{"ok":true,"user_id":"U0BOT"}`)
-			return
-		}
-		if in.Channel == "C0001" || strings.Contains(string(raw), `"channel_id":"C0001"`) {
-			f.room = append(f.room, string(raw))
-		}
 		if f.limited > 0 {
 			f.limited--
 			f.mu.Unlock()
@@ -1332,8 +1264,12 @@ func TestAChangeDecidedElsewhereUpdatesItsCard(t *testing.T) {
 
 // inChannel is a fixture whose Slack has the thread 1700000000.000010 in
 // channel C0001, in two pages.
-func inChannel(t *testing.T) *fixture {
-	f := newFixture(t, nil)
+func inChannel(t *testing.T, change ...func(*slackbot.Config)) *fixture {
+	f := newFixture(t, func(c *slackbot.Config) {
+		for _, set := range change {
+			set(c)
+		}
+	})
 	f.api = map[string]string{
 		"/conversations.open": `{"ok":true,"channel":{"id":"D0001"}}`,
 		"/chat.getPermalink":  `{"ok":true,"permalink":"https://team.slack.example/archives/C0001/p1"}`,
@@ -1371,7 +1307,7 @@ func TestAMentionIsAnsweredPrivatelyWithItsThread(t *testing.T) {
 	if len(posts) != 6 || posts[0].Channel != "C0001" || !slices.Contains(f.deleted, "ts-1") {
 		t.Fatalf("posted %+v, deleted %v", posts, f.deleted)
 	}
-	if p := posts[2]; p.Channel != "C0001" || p.Thread != "1700000000.000010" || p.Text != "Replying in DM: needs Google Calendar (list events)." {
+	if p := posts[2]; p.Channel != "C0001" || p.Thread != "1700000000.000010" || p.Text != "Replying in DM: needs connector access." {
 		t.Errorf("told the channel %+v", p)
 	}
 	posts = slices.Delete(posts[1:], 1, 2)

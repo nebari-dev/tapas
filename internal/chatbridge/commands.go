@@ -207,7 +207,7 @@ func (b *Bridge) commands(w http.ResponseWriter, r *http.Request) {
 	}
 	var held *conv
 	for _, c := range b.convs {
-		if c.pi.running() {
+		if c.pi.running() && !c.public {
 			held = c
 			c.refs++
 			break

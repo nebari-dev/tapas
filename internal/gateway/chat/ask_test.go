@@ -142,3 +142,31 @@ func TestCollectKeepsTheQuestion(t *testing.T) {
 		t.Errorf("a refused question is kept: %+v", got.Question)
 	}
 }
+
+// An agent that hands a public question over says so in the answer.
+func TestCollectTellsAQuestionHandedOver(t *testing.T) {
+	got, err := collect(strings.NewReader(sse(
+		`{"type":"tool-input-start","toolCallId":"c1","toolName":"answer_privately"}`,
+		`{"type":"tool-input-available","toolCallId":"c1","toolName":"answer_privately","input":{"needs":"calendar"}}`,
+		`{"type":"tool-output-available","toolCallId":"c1","output":{}}`, `{"type":"finish"}`, "[DONE]")), Watch{})
+	if err != nil || !got.Private || got.Needs != "calendar" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
+// Each call of a connector's tool is told, by the connector and the tool;
+// no other tool is.
+func TestCollectTellsTheConnectorsUsed(t *testing.T) {
+	var got []string
+	_, err := collect(strings.NewReader(sse(
+		`{"type":"tool-input-start","toolCallId":"c1","toolName":"mcp__tapas__gcalendar__list_events"}`,
+		`{"type":"tool-input-available","toolCallId":"c1","toolName":"mcp__tapas__gcalendar__list_events","input":{}}`,
+		`{"type":"tool-output-available","toolCallId":"c1","output":{}}`,
+		`{"type":"tool-input-available","toolCallId":"c2","toolName":"mcp__tapas__list_workspaces","input":{}}`,
+		`{"type":"tool-input-available","toolCallId":"c3","toolName":"mcp__other__gmail__send","input":{}}`,
+		`{"type":"tool-input-available","toolCallId":"c4","toolName":"bash","input":{}}`, `{"type":"finish"}`, "[DONE]")),
+		Watch{Uses: func(connector, tool string) { got = append(got, connector+" "+tool) }})
+	if err != nil || !slices.Equal(got, []string{"gcalendar list_events"}) {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}

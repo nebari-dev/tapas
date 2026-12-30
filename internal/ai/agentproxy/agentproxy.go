@@ -146,9 +146,14 @@ func (p *Proxy) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+Route+"/models", p.models)
 }
 
+// NoMemoryHeader, set to anything on a request, keeps Memory out of that
+// call, as NoMemory does: pi sends it when others read its answer (a Slack
+// channel; pi-setup.mjs, PUBLIC_DIR).
+const NoMemoryHeader = "Tapas-No-Memory"
+
 // memoryFor reports whether the call r uses Memory.
 func (p *Proxy) memoryFor(r *http.Request) bool {
-	return p.Memory != nil && (p.NoMemory == nil || !p.NoMemory(r.Context()))
+	return p.Memory != nil && r.Header.Get(NoMemoryHeader) == "" && (p.NoMemory == nil || !p.NoMemory(r.Context()))
 }
 
 // fail answers in the OpenAI error shape, which agents show as it is.

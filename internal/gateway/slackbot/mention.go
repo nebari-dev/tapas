@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/nebari-dev/javo/internal/store"
 )
 
 // mention is where in a channel a message mentioned the app: its channel,
@@ -56,9 +58,9 @@ func (h *Handler) toDirect(ctx context.Context, m Message, user string) (Message
 		return m, false
 	}
 	who, there := "<@"+user+">", m.open()
-	tell := func(text string) {
-		if h.reply(ctx, there, text) != "" {
-			return
+	tell := func(text string) string {
+		if ts := h.reply(ctx, there, text); ts != "" {
+			return ts
 		}
 		// Not in the channel, or not allowed to post there.
 		args := map[string]any{"channel": m.from.channel, "user": user, "text": text}
@@ -68,8 +70,8 @@ func (h *Handler) toDirect(ctx context.Context, m Message, user string) (Message
 		if err := h.api.call(ctx, keys.token, "chat.postEphemeral", args, nil); err != nil {
 			slog.Warn("slack.mention_notice_failed", "channel", m.from.channel, "err", err)
 		}
+		return ""
 	}
-	m.stage = nil
 	m.Channel, err = h.api.open(ctx, keys.token, user)
 	if err != nil || !channelPattern.MatchString(m.Channel) {
 		slog.Warn("slack.mention_failed", "channel", m.from.channel, "err", err)
@@ -88,10 +90,38 @@ func (h *Handler) toDirect(ctx context.Context, m Message, user string) (Message
 	}
 	why := m.at.Why
 	if why == "" {
-		why = whyNotAnswer
+		why = needs[""]
 	}
-	tell("Replying in DM: " + reason(why) + ".")
+	notice := tell(inDirect(why))
+	if why == needs[""] || why == needs["connected_account"] {
+		m.at.Notice = notice
+	}
 	return m, true
+}
+
+// inDirect tells a channel why a mention is answered in private.
+func inDirect(why string) string { return "Replying in DM: " + why + "." }
+
+// uses has the channel m was asked in read which connector the answer in
+// private takes, once the agent calls the first: its name and the tool's as
+// Tapas lists them, never as the agent spelled them, for others read it.
+func (h *Handler) uses(ctx context.Context, m Message, slug, tool string) {
+	if m.at.Notice == "" {
+		return
+	}
+	c, err := h.c.DB.Connectors().BySlug(ctx, slug)
+	if err != nil || !c.Enabled {
+		return
+	}
+	why := "needs " + escape(quiet(c.Name))
+	if slices.ContainsFunc(c.Tools, func(t store.ConnectorTool) bool { return t.Name == tool }) {
+		why += " (" + escape(quiet(strings.ReplaceAll(tool, "_", " "))) + ")"
+	}
+	notice := m.at.Notice
+	m.at.Notice = ""
+	h.keep(ctx, m)
+	// The answer does not wait for it.
+	h.wg.Go(func() { h.update(ctx, m.open(), notice, message{text: inDirect(why)}) })
 }
 
 // withThread is m's text with the channel thread it was asked in, when
@@ -103,7 +133,6 @@ func (h *Handler) withThread(ctx context.Context, m Message) (string, []found) {
 	text, files, err := h.threaded(ctx, m)
 	if err != nil {
 		slog.Warn("slack.thread_unread", "channel", m.from.channel, "err", err)
-		h.leave(ctx, m, whyNoThread)
 		h.reply(ctx, m, "I could not read that thread, so I am answering from your message alone. The Slack app may need to be invited to the channel or allowed to read it.")
 	}
 	return text, files

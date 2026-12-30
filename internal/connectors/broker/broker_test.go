@@ -53,7 +53,6 @@ type options struct {
 	forwarder client.Forwarder
 	audit     broker.Auditor
 	now       func() time.Time
-	private   func(context.Context, token.App, string) error
 }
 
 func newFixture(t *testing.T, o options) *fixture {
@@ -87,7 +86,7 @@ func newFixture(t *testing.T, o options) *fixture {
 	ps := &plans.Service{DB: db}
 	b := broker.New(broker.Config{
 		Connectors: reg, Forwarder: o.forwarder, Tokens: o.tokens, Policy: o.policy, Audit: o.audit,
-		PublicURL: "https://tapas.example.org", Now: o.now, Private: o.private,
+		PublicURL: "https://tapas.example.org", Now: o.now,
 		Plans: ps, HoldPoll: 5 * time.Millisecond, HoldPing: 20 * time.Millisecond,
 	})
 	return &fixture{db: db, plans: ps, reg: reg, fake: fake, b: b, conn: conn.Connector}

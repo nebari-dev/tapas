@@ -3324,13 +3324,6 @@ export type PreviewsView = {
     todo?: string;
 };
 
-export type PrivateInputBody = {
-    /**
-     * files: the home folder outside the project; tools: a tool the platform does not provide
-     */
-    what: 'files' | 'tools';
-};
-
 export type Problem = {
     blame: string;
     evidence: Array<string> | null;
@@ -3492,29 +3485,6 @@ export type QuestionListOutputBody = {
 export type QuestionThread = {
     question: PersonQuestion;
     thread: Array<PersonQuestion>;
-};
-
-export type ReachInputBody = {
-    conversation: string;
-    /**
-     * The file asked for, relative to the home folder
-     */
-    file?: string;
-};
-
-export type ReachOutputBody = {
-    /**
-     * What may be read and changed, relative to the home folder
-     */
-    folders: Array<string> | null;
-    /**
-     * The answer goes on in private, and nothing is held back from here
-     */
-    private: boolean;
-    /**
-     * The folder of this conversation's own, relative to the home folder
-     */
-    project: string;
 };
 
 export type ReasonCopy = {
@@ -4774,10 +4744,6 @@ export type Workspace = {
     apiAccess: 'None' | 'Read' | 'ReadWrite';
     canShare: boolean;
     command: string;
-    /**
-     * It opens the folder of its file and nothing else of the home, because a coding agent worked on it from a channel others read. It stays so until its owner, in the browser, ends it (DELETE /api/workspaces/{name}/confined) or changes what it runs
-     */
-    confined?: boolean;
     createdAt?: string;
     displayName: string;
     env: Array<EnvVar> | null;
@@ -5096,10 +5062,6 @@ export type WorkspaceWritable = {
     apiAccess: 'None' | 'Read' | 'ReadWrite';
     canShare: boolean;
     command: string;
-    /**
-     * It opens the folder of its file and nothing else of the home, because a coding agent worked on it from a channel others read. It stays so until its owner, in the browser, ends it (DELETE /api/workspaces/{name}/confined) or changes what it runs
-     */
-    confined?: boolean;
     createdAt?: string;
     displayName: string;
     env: Array<EnvVarWritable> | null;
@@ -8597,56 +8559,6 @@ export type UploadChatFileResponses = {
 };
 
 export type UploadChatFileResponse = UploadChatFileResponses[keyof UploadChatFileResponses];
-
-export type ChatReachesData = {
-    body: ReachInputBody;
-    path?: never;
-    query?: never;
-    url: '/api/chat/open';
-};
-
-export type ChatReachesErrors = {
-    /**
-     * Error
-     */
-    default: ErrorModel;
-};
-
-export type ChatReachesError = ChatReachesErrors[keyof ChatReachesErrors];
-
-export type ChatReachesResponses = {
-    /**
-     * OK
-     */
-    200: ReachOutputBody;
-};
-
-export type ChatReachesResponse = ChatReachesResponses[keyof ChatReachesResponses];
-
-export type ChatUsesPrivateData = {
-    body: PrivateInputBody;
-    path?: never;
-    query?: never;
-    url: '/api/chat/private';
-};
-
-export type ChatUsesPrivateErrors = {
-    /**
-     * Error
-     */
-    default: ErrorModel;
-};
-
-export type ChatUsesPrivateError = ChatUsesPrivateErrors[keyof ChatUsesPrivateErrors];
-
-export type ChatUsesPrivateResponses = {
-    /**
-     * No Content
-     */
-    204: void;
-};
-
-export type ChatUsesPrivateResponse = ChatUsesPrivateResponses[keyof ChatUsesPrivateResponses];
 
 export type GetChatStatusData = {
     body?: never;
@@ -13690,58 +13602,6 @@ export type SetWorkspaceApiAccessResponses = {
 };
 
 export type SetWorkspaceApiAccessResponse = SetWorkspaceApiAccessResponses[keyof SetWorkspaceApiAccessResponses];
-
-export type UnconfineWorkspaceData = {
-    body?: never;
-    path: {
-        name: string;
-    };
-    query?: {
-        /**
-         * Identity name of the app's owner; default the caller
-         */
-        owner?: string;
-    };
-    url: '/api/workspaces/{name}/confined';
-};
-
-export type UnconfineWorkspaceErrors = {
-    /**
-     * Unauthorized
-     */
-    401: ErrorModel;
-    /**
-     * Forbidden
-     */
-    403: ErrorModel;
-    /**
-     * Not Found
-     */
-    404: ErrorModel;
-    /**
-     * Conflict
-     */
-    409: ErrorModel;
-    /**
-     * Unprocessable Entity
-     */
-    422: ErrorModel;
-    /**
-     * Internal Server Error
-     */
-    500: ErrorModel;
-};
-
-export type UnconfineWorkspaceError = UnconfineWorkspaceErrors[keyof UnconfineWorkspaceErrors];
-
-export type UnconfineWorkspaceResponses = {
-    /**
-     * OK
-     */
-    200: Workspace;
-};
-
-export type UnconfineWorkspaceResponse = UnconfineWorkspaceResponses[keyof UnconfineWorkspaceResponses];
 
 export type GetDiagnosisData = {
     body?: never;

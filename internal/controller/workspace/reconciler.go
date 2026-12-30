@@ -292,10 +292,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, id string) (time.Duration, e
 		commit = app.Status.Commit
 	}
 	phase, conds, evidence := status.Derive(&app, p.obs)
-	// What this pass found running was started confined, or nothing ran.
-	// One it stopped may still be ending.
-	isConfined := r.confines(&app, p.tpl) && (have == nil || p.layoutFP != "" && have.Fingerprint.Layout == p.layoutFP)
-	if err := r.writeStatus(ctx, &app, phase, p.url, status.WithEvidence(conds, evidence), commit, isConfined); err != nil {
+	if err := r.writeStatus(ctx, &app, phase, p.url, status.WithEvidence(conds, evidence), commit); err != nil {
 		return 0, err
 	}
 	switch {
@@ -634,8 +631,6 @@ func (r *Reconciler) platform() Platform {
 // the agent's folder and added folders are part of its fingerprint, and a
 // change of them, or of who made the app, replaces it.
 //
-// An app confined to its own folder covers that folder instead of a lock.
-//
 // An app served on a subdomain also covers its address (addressMark).
 func (r *Reconciler) layoutFingerprint(app *model.App, t *model.Template, layout podstorage.Layout, maker *model.App) string {
 	fp, more := LayoutFingerprint(app, t, layout), ""
@@ -643,8 +638,6 @@ func (r *Reconciler) layoutFingerprint(app *model.App, t *model.Template, layout
 		more = " made by an agent"
 	}
 	switch as := lockedAs(app, maker); {
-	case r.confines(app, t):
-		more += " confined to " + OwnFolder(app)
 	case !locksIn(app, t, r.LockAgents):
 	case as == nil:
 		more += " landlock, its agent gone"
@@ -759,9 +752,9 @@ func (r *Reconciler) readyRecheck(have *workload.State, phase string, now time.T
 // columns, so a spec edit made meanwhile is kept and reconciled next. A
 // commit is the one the current pod's clone reported, "" when there is no pod
 // or it has not reported yet, so a replaced pod's commit never lingers.
-func (r *Reconciler) writeStatus(ctx context.Context, app *model.App, phase, url string, conds []metav1.Condition, commit string, isConfined bool) error {
+func (r *Reconciler) writeStatus(ctx context.Context, app *model.App, phase, url string, conds []metav1.Condition, commit string) error {
 	next := app.Status
-	next.Phase, next.URL, next.ObservedVersion, next.Commit, next.Confined = phase, url, app.Version, commit, isConfined
+	next.Phase, next.URL, next.ObservedVersion, next.Commit = phase, url, app.Version, commit
 	next.Conditions = append([]metav1.Condition(nil), app.Status.Conditions...)
 	for _, c := range conds {
 		meta.SetStatusCondition(&next.Conditions, c)

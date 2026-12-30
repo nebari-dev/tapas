@@ -522,7 +522,6 @@ var sessionOnlyRoutes = []struct {
 	{anyMethod(IsPlanDecision), reasons.MsgPlanSessionOnly},
 	{anyMethod(IsTrustChange), reasons.MsgTrustSessionOnly},
 	{anyMethod(IsFoldersChange), reasons.MsgFoldersOwnerOnly},
-	{anyMethod(IsConfineEnd), reasons.MsgConfineSession},
 	{anyMethod(IsDeviceDecision), reasons.MsgDeviceSessionOnly},
 	{anyMethod(IsConnectorSignIn), reasons.MsgConnectorSessionOnly},
 	{anyMethod(IsAgentAccess), reasons.MsgAgentAccessSessionOnly},
@@ -1066,11 +1065,6 @@ func IsTrustChange(p string) bool { return isAppRoute(p, "trust") }
 // token, so no agent, can open its own lock. Paths match as for
 // IsTrustChange.
 func IsFoldersChange(p string) bool { return isAppRoute(p, "folders") }
-
-// IsConfineEnd is true for the route that lets an app held to its own folder
-// open the home again, which only a signed-in person in the browser may use:
-// no token, so no agent, can end that. Paths match as for IsTrustChange.
-func IsConfineEnd(p string) bool { return isAppRoute(p, "confined") }
 
 // IsMemoryDelete is true for the route that deletes one memory,
 // /api/memories/<id>, which only a signed-in person in the browser may use:

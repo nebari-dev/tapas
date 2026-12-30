@@ -39,7 +39,17 @@ type Answer struct {
 	// Question is what the agent asks the person, the last when it asked
 	// more than once; nil when it asked nothing.
 	Question *Asked
+	// Private is set when the agent of a public question (Question.Public)
+	// handed it over: it takes the person's own access to answer.
+	Private bool
+	// Needs is what of the person's it takes, one of the tool's words
+	// (chat-public.mjs, NEEDS), as the agent gave it: not to be shown as it is.
+	Needs string
 }
+
+// PrivatelyTool is the tool of pi's that sets Answer.Private
+// (chat-public.mjs).
+const PrivatelyTool = "answer_privately"
 
 // SendFilesTool is the tool the agent gives the person files with, besides
 // its answer (chat-tell.mjs).
@@ -52,11 +62,10 @@ const SendFilesTool = "send_files"
 type Question struct {
 	Text          string
 	Files, Images []string
-	// Open has others read the answer, until the agent asks for anything of
-	// the caller's: whoever shows the answer asks store.OpenRuns, each time,
-	// whether they still may. The conversation is one with nothing private in
-	// it. It is ErrNotOpen, with nothing asked, when that cannot be done.
-	Open bool
+	// Public has it answered by an agent that has nothing of the caller's
+	// (chatbridge.RouteSendPublic), so others may read the answer. It is
+	// asked in a new conversation, and has no files.
+	Public bool
 }
 
 // Watch hears of a reply while it is written. Each may be nil.
@@ -65,6 +74,9 @@ type Watch struct {
 	Plan func(id string)
 	// Step hears of what the agent does, as it starts it.
 	Step func(Step)
+	// Uses hears of each call of a connector's tool, by the connector's slug
+	// and the tool's name as the agent gave them: not to be shown as they are.
+	Uses func(connector, tool string)
 }
 
 // Step is what is known of the agent's work now: what it said it is doing
@@ -74,10 +86,6 @@ type Step struct {
 	Doing   string
 	Waiting bool
 }
-
-// ErrNotOpen is a question with Open that the caller's chat app cannot
-// answer where others read it, such as one started by an older version.
-var ErrNotOpen = errors.New("chat: this chat app cannot answer in the open")
 
 // ErrReplyBroken is a reply whose stream ended before its finish.
 var ErrReplyBroken = errors.New("chat: the reply broke off")
@@ -102,11 +110,14 @@ func (a *API) Ask(ctx context.Context, id string, q Question, w Watch) (Answer, 
 	if err := checkImages(q.Files, q.Images); err != nil {
 		return Answer{}, err
 	}
+	if q.Public && len(q.Files) > 0 {
+		return Answer{}, problem.FieldError("files", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
+	}
 	var byPath bool
-	t, resp, err := a.deliver(ctx, id, chatbridge.SendBody{Text: text, Images: q.Images}, q.Open)
+	t, resp, err := a.deliver(ctx, id, chatbridge.SendBody{Text: text, Images: q.Images}, q.Public)
 	if len(q.Images) > 0 && imagesRefused(err) {
 		byPath = true
-		t, resp, err = a.deliver(ctx, id, chatbridge.SendBody{Text: text}, q.Open)
+		t, resp, err = a.deliver(ctx, id, chatbridge.SendBody{Text: text}, false)
 	}
 	if err != nil {
 		return Answer{}, err
@@ -149,6 +160,9 @@ const (
 // planID is a plan id a reply may name: the chat app is not trusted to
 // send one that is safe in a link.
 var planID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// connectorTool is a connector's tool as pi names it (chat-connectors.mjs).
+var connectorTool = regexp.MustCompile(`^mcp__` + chatbridge.TapasServer + `__([a-z][a-z0-9]{1,30})__(.+)$`)
 
 // collect reads a reply's stream from r to its end.
 func collect(r io.Reader, w Watch) (Answer, error) {
@@ -220,6 +234,13 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 			}
 		case "tool-input-start", "tool-input-available":
 			flush()
+			if c.ToolName == PrivatelyTool {
+				out.Private = true
+				var in struct{ Needs string }
+				if json.Unmarshal(c.Input, &in) == nil && in.Needs != "" {
+					out.Needs = in.Needs
+				}
+			}
 			switch c.ToolName {
 			case AskTool:
 				questions[c.ToolCallID] = asked(c.Input)
@@ -232,6 +253,9 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 					before, texts = texts, nil
 				}
 				running[c.ToolCallID] = true
+			}
+			if p := connectorTool.FindStringSubmatch(c.ToolName); p != nil && c.Type == "tool-input-available" && w.Uses != nil {
+				w.Uses(p[1], p[2])
 			}
 			step(Step{Doing: c.Title})
 		case "tool-output-available", "tool-output-error":

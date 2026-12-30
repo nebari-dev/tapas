@@ -119,11 +119,7 @@ func Plan(in Inputs) (workload.Spec, error) {
 	if err != nil {
 		return workload.Spec{}, err
 	}
-	if !confined(in) {
-		addAgentLock(&s, in, at)
-	} else if t.Spec.Build == nil {
-		at.lockMain(&s, slices.Concat(at.ownFolderLock(ws), []string{"--"}, s.Main.Command))
-	}
+	addAgentLock(&s, in, at)
 	if in.NebiURL != "" {
 		addNebi(&s, in.NebiURL, in.Images.Runner)
 	}
@@ -143,7 +139,7 @@ func Plan(in Inputs) (workload.Spec, error) {
 		return s, nil
 	}
 	addSSHAgent(&s, t, ownsSSH(in))
-	if (ws.MadeBy != "" || confined(in)) && t.Spec.Category != model.CategoryAgents {
+	if ws.MadeBy != "" && t.Spec.Category != model.CategoryAgents {
 		// A coding agent's template has the step above instead.
 		hideSSH(&s, at.home)
 	}
@@ -169,11 +165,7 @@ func planRun(in Inputs, at places) (workload.Spec, error) {
 			return workload.Spec{}, err
 		}
 	} else if t.Spec.Build != nil && data.File != "" {
-		copied := siteFromHomeStep(t, data.File)
-		if confined(in) {
-			at.confineCopy(&copied, ws, t)
-		}
-		if site, err = withSiteConfigStep([]workload.Unit{copied}, t); err != nil {
+		if site, err = withSiteConfigStep([]workload.Unit{siteFromHomeStep(t, data.File)}, t); err != nil {
 			return workload.Spec{}, err
 		}
 	}

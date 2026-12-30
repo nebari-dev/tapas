@@ -11,7 +11,7 @@ import { Segmented } from '../../components/Segmented'
 import { Switch } from '../../components/Switch'
 import { brand } from '../../lib/brand'
 import { problemText } from '../../lib/http'
-import { useSetTrust, useUnconfine } from '../../lib/queries'
+import { useSetTrust } from '../../lib/queries'
 import { agentOf } from './agents'
 
 // How long the owner may pick, in hours; the server allows 1 to 24 and picks 8.
@@ -134,34 +134,6 @@ export function TrustCard({ ws }: { ws: Workspace }) {
           }}
         />
       )}
-    </Card>
-  )
-}
-
-/**
- * On the page of an app that the platform held to its own folder, because an
- * agent worked on it in a channel: what that means, and the way out of it.
- */
-export function ConfinedCard({ ws }: { ws: Workspace }) {
-  const end = useUnconfine(ws.name)
-  if (!ws.confined) return null
-  const file = ws.filePath || ws.file
-  return (
-    <Card className="pad">
-      <div className="label">
-        <PartIcon part="access" />
-        What it can open
-      </div>
-      <div className="field fit tight">
-        <p className="tight">
-          This app opens only its own folder, <code>{file.slice(0, file.lastIndexOf('/'))}</code>, because an agent worked on it in a channel that others read.
-        </p>
-        <Button disabled={end.isPending} onClick={() => end.mutate()}>
-          Let it open your home folder
-        </Button>
-        <span className="hint">The app restarts. Agents then change it only in your direct messages, never in a channel.</span>
-        {end.isError && <span className="errmsg">{problemText(end.error)}</span>}
-      </div>
     </Card>
   )
 }

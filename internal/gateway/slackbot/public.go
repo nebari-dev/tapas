@@ -6,12 +6,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/url"
 	"regexp"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/chat"
 )
 
@@ -94,13 +96,155 @@ func printOf(a chat.Answer) string {
 	return hex.EncodeToString(sum[:16])
 }
 
+// needs says, for everyone in a channel, why a question asked there is
+// answered in private, by what the agent said it takes (chat.Answer.Needs).
+// The words are ours, never the agent's: a thread's text could have it say
+// anything.
+var needs = map[string]string{
+	"":                  "needs private access",
+	"calendar":          "needs connector access",
+	"mail":              "needs connector access",
+	"messages":          "needs connector access",
+	"files":             "needs file access",
+	"private_code":      "needs connector access",
+	"connected_account": "needs connector access",
+	"apps":              "needs app access",
+	"history":           "needs chat history",
+	"action":            "changes are made with your account",
+}
+
+// Why else a mention is answered in private.
+const (
+	whyFiles      = "has files"
+	whyNoThread   = "could not read this thread"
+	whyNotAnswer  = "could not answer here"
+	whyNotKnown   = "Slack account not connected"
+	whySignIn     = "sign-in expired"
+	whyNotAllowed = "not allowed here"
+)
+
+// open is m, a mention, in the channel's thread it was sent in, or that it
+// starts: where everyone in the channel reads.
+func (m Message) open() Message {
+	m.Channel, m.ThreadTS = m.from.channel, m.from.thread
+	if m.ThreadTS == "" {
+		m.ThreadTS = m.from.ts
+	}
+	return m
+}
+
+// openly answers m, a mention, in the channel's thread, by an agent that
+// has nothing of the person's (chat.Question.Public), so there is nothing
+// of theirs it could say there. Not done when the question takes their
+// access, comes with files, or could not be answered so for any reason: it
+// is then asked again in their direct messages, as if it had not been. ok
+// is false when ctx was canceled meanwhile.
+func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok bool) {
+	stay := func(why string) (bool, bool) {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return false, false
+		}
+		m.at.Why = why
+		h.closeOpen(ctx, m)
+		return false, true
+	}
+	c, person, err := h.sender(ctx, user)
+	switch {
+	case errors.Is(err, errUnmapped), errors.Is(err, errAmbiguous):
+		return stay(whyNotKnown)
+	case err != nil:
+		return stay(whyNotAnswer)
+	case len(m.files) > 0:
+		return stay(whyFiles)
+	case m.Text == "":
+		return stay(whyNotAnswer)
+	}
+	pctx, err := h.c.Persons.PersonContext(ctx, person)
+	switch {
+	case errors.Is(err, authn.ErrSignInAgain):
+		return stay(whySignIn)
+	case err != nil:
+		return stay(whyNotAnswer)
+	case !h.mayUse(pctx, c):
+		return stay(whyNotAllowed)
+	}
+	text, _, err := h.threaded(ctx, m)
+	if err != nil {
+		return stay(whyNoThread)
+	}
+	m.Person, m.user = person, user
+	there := m.open()
+	doing := &status{}
+	if m.at.Note == "" {
+		m.at.Public, m.at.Note = true, h.post(ctx, there, doing.note(0))
+		h.keep(ctx, m)
+	}
+	stop := h.follow(there, m.at.Note, doing)
+	wctx, cancel := context.WithTimeout(ctx, h.c.WorkTimeout)
+	defer cancel()
+	// Its own conversation: what is private never gets into it.
+	answer, err := h.answer(wctx, pctx, m, conversationID(person+"\x00public", there.at1()), func() chat.Question {
+		return chat.Question{Text: text, Public: true}
+	}, chat.Watch{Step: func(s chat.Step) {
+		if !m.at.Begun {
+			m.at.Begun = true
+			h.keep(ctx, m)
+		}
+		doing.set(s)
+	}})
+	stop()
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return stay("")
+	}
+	if err == nil && !answer.Private && answer.Question == nil && len(answer.Plans) == 0 && answer.Text != "" {
+		if h.post(context.WithoutCancel(ctx), there, answerMessage(quiet(answer.Text), nil, nil)) != "" {
+			h.unpost(ctx, there, m.at.Note)
+			return true, true
+		}
+	} else if err != nil {
+		slog.Warn("slack.public_answer_failed", "person", person, "err", err)
+	}
+	why := whyNotAnswer
+	switch {
+	case answer.Private:
+		if why = needs[answer.Needs]; why == "" {
+			why = needs[""]
+		}
+	case len(answer.Plans) > 0:
+		why = needs["action"]
+	}
+	return stay(why)
+}
+
+// at1 is m with its own message as the thread: each mention is asked in a
+// conversation of its own, whatever the thread it was sent in.
+func (m Message) at1() Message {
+	m.ThreadTS = m.from.ts
+	return m
+}
+
+// closeOpen ends what m left in the channel, so that it starts afresh in
+// the person's direct messages.
+func (h *Handler) closeOpen(ctx context.Context, m Message) {
+	if m.at == nil || !m.at.Public || m.at.Thread != "" {
+		return
+	}
+	h.unpost(ctx, m.open(), m.at.Note)
+	m.at.Note, m.at.Question, m.at.Begun = "", "", false
+}
+
+// quiet is an answer's text that names no one and no group so that Slack
+// would notify them: a thread's text may have asked for it.
+func quiet(s string) string {
+	return strings.NewReplacer("<!", "< !", "<@", "< @", "@channel", "@\u2060channel", "@here", "@\u2060here", "@everyone", "@\u2060everyone").Replace(s)
+}
+
 // offer asks, under the private answer to m, whether to share it in the
 // channel, when m's thread began with a mention there. Slack asks once more
 // before it is.
 func (h *Handler) offer(ctx context.Context, m Message, answer chat.Answer) {
-	m, ok := h.here(ctx, m)
 	keys, err := h.keys.load()
-	if err != nil || !ok || m.inRoom() {
+	if err != nil {
 		return
 	}
 	from := h.source(ctx, keys, m)
@@ -139,11 +283,7 @@ func (h *Handler) shareAnswer(ctx context.Context, m Message, user, id, ts strin
 	p := sharePattern.FindStringSubmatch(id)
 	there := Message{Channel: p[1], ThreadTS: p[2] + "." + p[3]}
 	where := "<#" + there.Channel + ">"
-	conversation, err := h.chatOf(ctx, m)
-	var answer chat.Answer
-	if err == nil {
-		answer, err = h.c.Chat.Rejoin(pctx, conversation, p[4], chat.Watch{})
-	}
+	answer, err := h.c.Chat.Rejoin(pctx, conversationID(person, m), p[4], chat.Watch{})
 	if err != nil || answer.Text == "" && answer.Question == nil {
 		slog.Warn("slack.share_unread", "person", person, "err", err)
 		h.reply(ctx, m, "I could not read that answer from your chat, so I shared nothing. Try again in a minute.")

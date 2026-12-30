@@ -50,8 +50,6 @@ type fakePi struct {
 	models []string
 	// connectors is whether pi has the extension's ConnectorsCommand.
 	connectors bool
-	// open is whether pi has the extension's OpenCommand.
-	open bool
 	// vision are the models that take images (input ["text","image"]).
 	vision []string
 	// home is the home folder the bridge reads images from.
@@ -69,7 +67,6 @@ type fakePi struct {
 
 	mu      sync.Mutex
 	offs    []string // what ConnectorsCommand was given, in order
-	opens   []string // what OpenCommand was given, and "prompt" for each prompt
 	model   string   // the model in use, "" for models[0]
 	sets    []string // the models set_model was asked for
 	starts  []string
@@ -164,9 +161,6 @@ func (f *fakePi) serve(id string, in *io.PipeReader, out *io.PipeWriter, p *fake
 			if f.connectors {
 				cmds = append(cmds, map[string]string{"name": ConnectorsCommand, "source": "extension"})
 			}
-			if f.open {
-				cmds = append(cmds, map[string]string{"name": OpenCommand, "source": "extension"})
-			}
 			list := []any{}
 			for _, c := range cmds {
 				list = append(list, c)
@@ -196,16 +190,6 @@ func (f *fakePi) serve(id string, in *io.PipeReader, out *io.PipeWriter, p *fake
 			f.appendEntry(id, map[string]any{"type": "session_info", "name": cmd.Name})
 			respond(cmd.ID, "set_session_name", true, nil, "")
 		case "prompt":
-			if args, ok := strings.CutPrefix(cmd.Message, "/"+OpenCommand); ok && f.open {
-				f.mu.Lock()
-				f.opens = append(f.opens, strings.TrimSpace(args))
-				f.mu.Unlock()
-				respond(cmd.ID, "prompt", true, map[string]string{"disposition": "handled"}, "")
-				continue
-			}
-			f.mu.Lock()
-			f.opens = append(f.opens, "prompt")
-			f.mu.Unlock()
 			if args, ok := strings.CutPrefix(cmd.Message, "/"+ConnectorsCommand); ok && f.connectors {
 				f.mu.Lock()
 				f.offs = append(f.offs, strings.TrimSpace(args))
@@ -1307,139 +1291,80 @@ func TestBadConnectorsOffIsRefused(t *testing.T) {
 	}
 }
 
-func sendAs(t *testing.T, srv *httptest.Server, by, route, body string) int {
-	t.Helper()
-	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/"+route+"/messages", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	if by != "" {
-		req.Header.Set(KeyHeader, by)
+// A public conversation is answered by the pi that has nothing of the
+// person's, never by the other one; it takes one message, in a
+// conversation that has not begun.
+func TestAPublicConversationHasItsOwnPi(t *testing.T) {
+	own := &fakePi{t: t, sessions: t.TempDir(), reply: recordedReply(t, "reply-with-tool.jsonl")}
+	bare := &fakePi{t: t, sessions: own.sessions, reply: recordedReply(t, "reply-with-tool.jsonl")}
+	b := New(Config{Start: own.start, StartPublic: bare.start, Sessions: own.sessions, Wait: 5 * time.Second, Log: slog.New(slog.DiscardHandler)})
+	srv := httptest.NewServer(b.Handler())
+	t.Cleanup(func() { srv.Close(); b.Close() })
+	send := func(route, id, body string) int {
+		resp := post(t, srv.URL+"/v1/"+route+"/"+id+"/messages", body)
+		defer resp.Body.Close()
+		_, _ = io.Copy(io.Discard, resp.Body)
+		return resp.StatusCode
 	}
-	resp, err := http.DefaultClient.Do(req)
+	if got := send("public", convID, `{"text":"hi"}`); got != http.StatusOK || bare.startCount() != 1 || own.startCount() != 0 {
+		t.Fatalf("status %d, bare %d, own %d", got, bare.startCount(), own.startCount())
+	}
+	if got := send("public", convID, `{"text":"again"}`); got != http.StatusConflict {
+		t.Errorf("a second message: %d", got)
+	}
+	const other = "aaaaaaaa-0000-4000-8000-000000000001"
+	if got := send("conversations", other, `{"text":"hi"}`); got != http.StatusOK || own.startCount() != 1 {
+		t.Fatalf("status %d, own %d", got, own.startCount())
+	}
+	if got := send("public", other, `{"text":"hi"}`); got != http.StatusConflict {
+		t.Errorf("in a conversation of the person's: %d", got)
+	}
+	for _, body := range []string{`{"text":"/compact"}`, `{"text":"hi","images":["a.png"]}`, `{"text":"hi","model":"m"}`} {
+		if got := send("public", "aaaaaaaa-0000-4000-8000-000000000002", body); got != http.StatusBadRequest {
+			t.Errorf("%s: %d", body, got)
+		}
+	}
+	if bare.startCount() != 1 || own.startCount() != 1 {
+		t.Errorf("bare %d, own %d", bare.startCount(), own.startCount())
+	}
+}
+
+// Without its own pi there are no public conversations.
+func TestNoPublicConversationWithoutItsPi(t *testing.T) {
+	f := &fakePi{t: t, sessions: t.TempDir()}
+	_, srv := newBridge(t, f, nil)
+	resp := post(t, srv.URL+"/v1/public/"+convID+"/messages", `{"text":"hi"}`)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest || f.startCount() != 0 {
+		t.Fatalf("status %d, started %d", resp.StatusCode, f.startCount())
+	}
+}
+
+// What a public pi is started with leaves it no tool, file or setting of
+// the person's.
+func TestAPublicPiIsStartedBare(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "pi")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho \"$PI_CODING_AGENT_DIR\"; for a; do echo \"$a\"; done\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c := Command{Path: script, Dir: dir, Sessions: "/s", Extensions: []string{"/own.mjs"}, PromptTemplates: []string{"/prompts"}, PublicExtension: "/public.mjs", PublicAgentDir: "/agent/public"}
+	p, err := c.Public(context.Background(), "c1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, resp.Body)
-	return resp.StatusCode
-}
-
-// An answer others read is asked for only once pi is held back; the same
-// conversation goes on in private with it held back no more.
-func TestPiIsHeldBackBeforeAnOpenPrompt(t *testing.T) {
-	f := &fakePi{t: t, sessions: t.TempDir(), open: true, reply: recordedReply(t, "reply-with-tool.jsonl")}
-	_, srv := newBridge(t, f, nil)
-	for _, route := range []string{"open", "open", "conversations"} {
-		if got := sendAs(t, srv, "gw", route+"/"+convID, `{"text":"hi"}`); got != http.StatusOK {
-			t.Fatalf("%s: %d", route, got)
+	out, _ := io.ReadAll(p.Stdout())
+	_ = p.Wait()
+	got := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if got[0] != "/agent/public" {
+		t.Errorf("agent folder %q", got[0])
+	}
+	for _, want := range []string{"--no-builtin-tools", "--no-mcp", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-approve", "--system-prompt", "--append-system-prompt", "/public.mjs"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("no %s in %q", want, got)
 		}
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if want := []string{"on " + convID + " 1", "prompt", "prompt", "off", "prompt"}; !slices.Equal(f.opens, want) {
-		t.Errorf("pi was given %q, want %q", f.opens, want)
-	}
-}
-
-// Without the extension, the gateway's key, or for a command, nothing is
-// asked where others read the answer.
-func TestNoOpenAnswerThatIsNotHeldBack(t *testing.T) {
-	for name, tc := range map[string]struct {
-		has      bool
-		by, body string
-	}{
-		"no extension": {false, "gw", `{"text":"hi"}`}, "no key": {true, "", `{"text":"hi"}`}, "a command": {true, "gw", `{"text":" /session"}`},
-	} {
-		f := &fakePi{t: t, sessions: t.TempDir(), open: tc.has, reply: recordedReply(t, "reply-with-tool.jsonl")}
-		_, srv := newBridge(t, f, nil)
-		if got := sendAs(t, srv, tc.by, "open/"+convID, tc.body); got != http.StatusConflict || slices.Contains(f.opens, "prompt") {
-			t.Errorf("%s: %d, pi was given %q", name, got, f.opens)
-		}
-	}
-	// A conversation the gateway has no record of, and pi has.
-	f := &fakePi{t: t, sessions: t.TempDir(), open: true, reply: recordedReply(t, "reply-with-tool.jsonl")}
-	_, srv := newBridge(t, f, nil)
-	for i, want := range []int{http.StatusOK, http.StatusConflict} {
-		if got := sendAs(t, srv, "gw", "open/"+convID, `{"text":"hi","first":true}`); got != want {
-			t.Errorf("first, time %d: %d, want %d", i+1, got, want)
-		}
-	}
-}
-
-// While an open answer is written, a command pi runs, which reaches the
-// bridge too, gets nothing of the other conversations from it. Before and
-// after, a gateway of before the key is answered.
-func TestOnlyTheGatewayIsAnsweredWhileAnAnswerIsOpen(t *testing.T) {
-	ended := 0
-	f := &fakePi{t: t, sessions: t.TempDir(), open: true, reply: recordedReply(t, "reply-with-tool.jsonl")}
-	b, srv := newBridge(t, f, nil)
-	list := func(by string) int {
-		t.Helper()
-		req, _ := http.NewRequest(http.MethodGet, srv.URL+"/v1/conversations", nil)
-		req.Header.Set(KeyHeader, by)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Error(err)
-			return 0
-		}
-		resp.Body.Close()
-		return resp.StatusCode
-	}
-	// At the end of the answer, what its shell started may still run.
-	b.cfg.EndLeft = func(_ context.Context, live []int) error {
-		ended++
-		if a, b, c := list(""), list("guess"), list("gw"); a != http.StatusForbidden || b != http.StatusForbidden || c != http.StatusOK || len(live) != 0 {
-			t.Errorf("none %d, a guess %d, the gateway %d; live %v", a, b, c, live)
-		}
-		if got := sendAs(t, srv, "guess", "open/0198c0de-0000-7000-8000-00000000000f", `{"text":"hi"}`); got != http.StatusForbidden {
-			t.Errorf("another open message: %d", got)
-		}
-		if resp, err := http.Get(srv.URL + "/healthz"); err != nil || resp.StatusCode != http.StatusOK {
-			t.Errorf("health: %v %v", resp, err)
-		}
-		return nil
-	}
-	for range 2 {
-		if got := list(""); got != http.StatusOK {
-			t.Fatalf("an older gateway: %d", got)
-		}
-		sendAs(t, srv, "gw", "open/"+convID, `{"text":"hi"}`)
-	}
-	if ended != 2 {
-		t.Errorf("ended what was left %d times", ended)
-	}
-}
-
-// What the shell left running is ended before anyone sees the answer end.
-// When it cannot be, the answer did not finish, and only the gateway is
-// answered from then on.
-func TestAnAnswerWhoseShellMayStillRunDidNotFinish(t *testing.T) {
-	f := &fakePi{t: t, sessions: t.TempDir(), open: true, reply: recordedReply(t, "reply-with-tool.jsonl")}
-	fail := errors.New("still there")
-	b, srv := newBridge(t, f, nil)
-	b.cfg.EndLeft = func(context.Context, []int) error { return fail }
-	send := func() string {
-		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/open/"+convID+"/messages", strings.NewReader(`{"text":"hi"}`))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set(KeyHeader, "gw")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		return string(b)
-	}
-	if got := send(); strings.Index(got, `"type":"error"`) < 0 || strings.Index(got, `"type":"error"`) > strings.Index(got, `"type":"finish"`) {
-		t.Errorf("the answer: %s", got)
-	}
-	if got := sendAs(t, srv, "", "conversations/"+convID, `{"text":"hi"}`); got != http.StatusForbidden {
-		t.Errorf("without the key: %d", got)
-	}
-	fail = nil
-	if got := send(); strings.Contains(got, `"type":"error"`) {
-		t.Errorf("the next answer: %s", got)
-	}
-	if got := sendAs(t, srv, "", "conversations/"+convID, `{"text":"hi"}`); got != http.StatusOK {
-		t.Errorf("once ended, without the key: %d", got)
+	if slices.Contains(got, "/own.mjs") || slices.Contains(got, "/prompts") {
+		t.Errorf("started with the person's: %q", got)
 	}
 }

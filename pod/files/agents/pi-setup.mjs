@@ -466,11 +466,29 @@ export function configure(env, limits = {}) {
   // (JAVO_MCP_URL), with or without a model behind it: a person who signs
   // in to pi with their own provider still reaches their connectors.
   ownMcp(dir, Boolean(env.JAVO_MCP_URL) || (Boolean(want) && behindHelper(env.JAVO_AGENT_BASE_URL)), env.JAVO_MCP_HOLD === HOLD, env.JAVO_AGENT_APP_TOOLS, env.JAVO_URL)
+  if (env.JAVO_MCP_HOLD === HOLD) ownPublicDir(dir, want)
   const append = ownAppendSystem(dir, managed)
   if (append !== undefined) next[APPEND_SYSTEM] = sha(append)
   if (Object.keys(next).length > 0 || existsSync(join(dir, MANAGED))) {
     writePrivate(dir, join(dir, MANAGED), JSON.stringify(next) + '\n')
   }
+}
+
+// PUBLIC_DIR is the agent folder, in the person's, of a pi that answers in
+// a Slack channel (chat-public.mjs): the platform's model and nothing else,
+// so none of the person's settings, instructions, servers or sign-ins.
+// NO_MEMORY_HEADER (agentproxy.NoMemoryHeader) keeps their memories out of
+// its model calls.
+export const PUBLIC_DIR = 'public'
+const NO_MEMORY_HEADER = 'Tapas-No-Memory'
+
+function ownPublicDir(dir, want) {
+  const own = join(dir, PUBLIC_DIR)
+  rmSync(own, { recursive: true, force: true })
+  if (!want) return
+  const provider = { ...want.provider, headers: { [NO_MEMORY_HEADER]: '1' } }
+  writePrivate(own, join(own, 'models.json'), JSON.stringify({ providers: { [PROVIDER]: provider } }, null, 2) + '\n')
+  writePrivate(own, join(own, 'settings.json'), want['settings.json'])
 }
 
 // themeArgs are pi's flags for its colours. pi's default theme, "system",

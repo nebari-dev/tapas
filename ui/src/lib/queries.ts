@@ -56,7 +56,6 @@ import {
   setWorkspaceModelAccess,
   setWorkspaceIdleStop,
   setWorkspaceTrust,
-  unconfineWorkspace,
   newWorkspaceFolders,
   setWorkspaceFolders,
   setWorkspaceThumbnail,
@@ -435,18 +434,6 @@ export function useSetTrust(name: string) {
   return useMutation({
     mutationFn: async (hours: number | null) =>
       (await setWorkspaceTrust({ path: { name }, body: hours === null ? { trusted: false } : { trusted: true, hours }, throwOnError: true })).data,
-    onSuccess: (ws) => {
-      qc.setQueryData(keys.workspace(name), ws)
-      void qc.invalidateQueries({ queryKey: keys.workspaces, exact: true })
-    },
-  })
-}
-
-/** Let an app that was held to its own folder open the home again; it restarts. */
-export function useUnconfine(name: string) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async () => (await unconfineWorkspace({ path: { name }, throwOnError: true })).data,
     onSuccess: (ws) => {
       qc.setQueryData(keys.workspace(name), ws)
       void qc.invalidateQueries({ queryKey: keys.workspaces, exact: true })

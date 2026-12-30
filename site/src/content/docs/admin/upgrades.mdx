@@ -50,37 +50,6 @@ A person's chat sets its agent up when its pod starts, from the platform's files
   - The database's own files can hold remnants of the old text until a `VACUUM`. Tapas never shows them.
   - With Postgres, upgrade to 0.5.47 or later first if you run 0.5.46 or earlier. Otherwise a gateway of the old version that is still running can record a path after the upgrade has blanked the others.
 
-## Go back to the version before answers in Slack channels
-
-The version that answers mentions in the channel adds two tables (schema version 75). An older version never becomes ready on a database with a newer schema, so take them out first. Nothing else in the database changes.
-
-<Steps>
-
-1. Take a database backup. Then stop the platform (running apps keep running; where a tool such as Argo CD keeps the install in step, pause it first):
-
-   ```sh
-   # With SQLite:
-   kubectl -n javo-system scale deploy/javo --replicas=0
-   # With Postgres:
-   kubectl -n javo-system scale deploy/javo-gateway deploy/javo-controller --replicas=0
-   ```
-
-2. Run this on the database (`psql`, or `sqlite3` with the file). It is what the migration's own way back does:
-
-   ```sql
-   DROP TABLE chat_bridge_keys;
-   DROP TABLE chat_open_runs;
-   DELETE FROM goose_db_version WHERE version_id = 75;
-   ```
-
-3. Install the older version with `helm upgrade` and its image tag, as above. The chart brings the replicas back.
-
-</Steps>
-
-- **Chat apps need no restart.** One that is still on the newer version takes the older gateway's requests, and answers mentions in direct messages as before. Only while it is writing an answer in a channel does it refuse them, until that answer ended.
-- **Apps held to their own folder open the home again** from their next start, which the older version may bring about at once: it does not know the hold, and forgets it for an app it changes.
-- **After you upgrade again**, a thread that was answered before goes on in direct messages, as it is no longer known whether it held anything private.
-
 ## Going away in the next release
 
 - **`GET /api/admin/audit` is removed.** Use `GET /api/audit/events?scope=tapas`, which takes the same API tokens (a platform admin's `admin` token). A script has to change how it reads the answer: each item has `actor`, `via` and `object` as objects and `result` (`allowed` or `refused`) instead of `allowed`, with no `detail` or namespace; decided plans are `plan.applied`, `plan.rejected` and `plan.failed`; `limit` is at most 200 (default 50), and `next` is the `cursor` of the older events. The new route answers 404 while `config.audit.page.enabled` is false. See [Audit](/admin/audit/).

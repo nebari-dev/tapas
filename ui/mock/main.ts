@@ -418,10 +418,7 @@ const apps = [
   ws('gpu-run', 'GPU run', 'Stopped', stoppedByAdmin(), { kind: 'jupyterlab', template: 'jupyterlab', file: '' }),
   ws('restored', 'Restored dashboard', 'Pending', heldSteps(), { kind: 'panel', template: 'panel', file: 'dash/app.py' }),
   ws('orders-api', 'Orders API', 'Running', allReady(), { kind: 'custom', template: 'custom', file: '', command: './orders-api --port={{.Port}}', apiAccess: 'Read' }),
-  // Held to its own folder, because an agent worked on it in a channel.
   ws('clock', 'Server clock', 'Running', allReady(), {
-    confined: true,
-    filePath: '/home/user/clock/app.py',
     template: 'custom',
     kind: 'custom',
     file: 'clock/app.py',
@@ -2082,13 +2079,6 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const problem = grantProblem(w.folders.project, grants)
     if (problem) return reply(422, { title: 'Unprocessable Entity', errors: [{ location: 'body.folders', message: problem }] })
     w.folders = { ...w.folders, grants }
-    return reply(200, w)
-  }
-  const confined = url.pathname.match(/^\/api\/workspaces\/([^/]+)\/confined$/)
-  if (req.method === 'DELETE' && confined) {
-    const w = apps.find((a) => a.name === confined[1])
-    if (!w) return reply(404, { title: 'No app with that name.' })
-    w.confined = false
     return reply(200, w)
   }
   const trust = url.pathname.match(/^\/api\/workspaces\/([^/]+)\/trust$/)

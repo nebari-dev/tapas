@@ -33,8 +33,6 @@ var WorkloadTokenWrites = []string{
 	// A workflow run's own routes (token.RunRoute, its run token only):
 	// asking a person and its own state, neither a file nor what runs.
 	"askPerson", "tellPerson", "setRunState", "deleteRunState", "setRunResult",
-	// A chat app keeping its own answers from others (store.OpenRuns).
-	"chatUsesPrivate", "chatReaches",
 }
 
 // AgentDeployWrites are the operations a coding agent's token

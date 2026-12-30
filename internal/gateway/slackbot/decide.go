@@ -176,21 +176,10 @@ func effects(pl actions.Planned) string {
 // id, and a proof only the app can make, so a button someone else posts,
 // such as an agent acting in Slack as the person, decides nothing whatever
 // it is labelled. Not one copied from a card either: see Interactions.
-// In a channel, where others see it, channel is askerOf the one it is for.
 func stamp(key []byte, action, channel, id string) string {
 	m := hmac.New(sha256.New, key)
 	m.Write([]byte("tapas-slack-button\x00" + action + "\x00" + channel + "\x00" + id))
 	return id + "." + hex.EncodeToString(m.Sum(nil))
-}
-
-// askerOf is what a button in m's thread is stamped with: its channel, and
-// where others see it, the Slack user it is for, so that only they can
-// press it.
-func askerOf(m Message, user string) string {
-	if m.inRoom() {
-		return m.Channel + "/" + user
-	}
-	return m.Channel
 }
 
 func plain(s string) map[string]any {
@@ -208,8 +197,8 @@ func footnote(element map[string]any) map[string]any {
 	return map[string]any{"type": "context", "elements": []any{element}}
 }
 
-// planCard asks the person to decide p, with buttons stamped with key for
-// channel (askerOf).
+// planCard asks the person whose direct messages are channel to decide p,
+// with buttons stamped with key.
 func (h *Handler) planCard(p plans.Plan, channel string, key []byte) message {
 	text, whole := changesText(p.Planned)
 	title := titleOf(p.Planned)
@@ -282,21 +271,19 @@ func (h *Handler) waits(id string) string {
 }
 
 // propose posts the card of the plan id of the person in pctx in m's
-// thread, and returns it, without a TS when it could not. Where the plan
-// cannot be read, it links to it.
-func (h *Handler) propose(pctx context.Context, m Message, id string) card {
-	what := func(Message) message { return message{text: h.waits(id)} }
+// thread, and returns its ts, "" when it could not. Where the plan cannot
+// be read, it links to it.
+func (h *Handler) propose(pctx context.Context, m Message, id string) string {
 	keys, err := h.keys.load()
-	if err == nil && h.c.Plans != nil {
-		p, err := h.c.Plans.Plan(pctx, id)
-		if err != nil {
-			slog.Warn("slack.plan_unread", "person", m.Person, "err", err)
-		} else {
-			what = func(at Message) message { return h.planCard(p, askerOf(at, m.user), keys.signing) }
-		}
+	if err != nil || h.c.Plans == nil {
+		return h.reply(pctx, m, h.waits(id))
 	}
-	at, ts := h.postAt(pctx, m, what)
-	return card{Plan: id, TS: ts, Channel: at.Channel}
+	p, err := h.c.Plans.Plan(pctx, id)
+	if err != nil {
+		slog.Warn("slack.plan_unread", "person", m.Person, "err", err)
+		return h.reply(pctx, m, h.waits(id))
+	}
+	return h.post(pctx, m, h.planCard(p, m.Channel, keys.signing))
 }
 
 // proposeRest posts the cards of the changes the chat proposed since the
@@ -320,13 +307,8 @@ func (h *Handler) proposeRest(pctx context.Context, m Message) {
 		if !h.first(pctx, m, p.ID) {
 			continue
 		}
-		// It may be another conversation's: others get only a link to it,
-		// which opens for its person alone (waits).
-		posted := card{Plan: p.ID}
-		if at, ok := h.here(pctx, m); ok && !at.inRoom() {
-			posted = h.propose(pctx, m, p.ID)
-		}
-		h.keep(pctx, m, func(at *progress) { at.Cards = append(at.Cards, posted) })
+		m.at.Cards = append(m.at.Cards, card{p.ID, h.propose(pctx, m, p.ID)})
+		h.keep(pctx, m)
 	}
 }
 
@@ -342,22 +324,17 @@ func (h *Handler) first(ctx context.Context, m Message, plan string) bool {
 	return ok
 }
 
-// settle has the card c, in m's thread or, when m moved since, in the
-// channel's, say what became of its plan, and reports whether it was
-// decided.
-func (h *Handler) settle(pctx context.Context, m Message, c card) bool {
+// settle has the card ts of the plan id say what became of it, and reports
+// whether it was decided.
+func (h *Handler) settle(pctx context.Context, m Message, id, ts string) bool {
 	if h.c.Plans == nil {
 		return false
 	}
-	p, err := h.c.Plans.Plan(pctx, c.Plan)
+	p, err := h.c.Plans.Plan(pctx, id)
 	if err != nil || outcome(p) == "" {
 		return false
 	}
-	m = m.inThread()
-	if c.Channel != "" {
-		m.Channel = c.Channel
-	}
-	h.update(pctx, m, c.TS, message{text: outcome(p)})
+	h.update(pctx, m, ts, message{text: outcome(p)})
 	return true
 }
 
@@ -400,9 +377,7 @@ var planIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 // The card must be the app's own: its button carries the app's stamp for
 // this channel, and the message is not the person's, whose agent may post
 // as them and could copy a button (only they and the app write in their
-// direct messages with it). In a channel the message must be the app's, and
-// the stamp is for one person: any other's press does nothing and says
-// nothing. Slack is answered at once.
+// direct messages with it). Slack is answered at once.
 func (h *Handler) Interactions(w http.ResponseWriter, r *http.Request) {
 	body, ok := h.verified(w, r)
 	if !ok {
@@ -437,9 +412,7 @@ func (h *Handler) Interactions(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case in.Team.ID != h.c.TeamID, in.User.TeamID != "" && in.User.TeamID != h.c.TeamID:
 		return
-	case !userPattern.MatchString(in.User.ID), in.Message.TS == "":
-		return
-	case !channelPattern.MatchString(in.Channel.ID) && (toChannel || workflow || !roomPattern.MatchString(in.Channel.ID)):
+	case !userPattern.MatchString(in.User.ID), !channelPattern.MatchString(in.Channel.ID), in.Message.TS == "":
 		return
 	case in.Message.User == "", in.Message.User == in.User.ID:
 		slog.Warn("slack.button_refused", "channel", in.Channel.ID, "reason", "not a message of the app's")
@@ -456,22 +429,13 @@ func (h *Handler) Interactions(w http.ResponseWriter, r *http.Request) {
 	h.wg.Go(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), h.c.WorkTimeout)
 		defer cancel()
-		if m.inRoom() {
-			if self, err := h.api.self(ctx, keys.token); err != nil || in.Message.User != self {
-				slog.Warn("slack.button_refused", "channel", m.Channel, "reason", "not a message of the app's", "err", err)
-				return
-			}
-		}
 		if question {
 			h.answered(ctx, keys.signing, m, in.User.ID, in.Message.TS, a.ActionID, a.Value, in.State.Values)
 			return
 		}
 		// A card from before the signing secret changed has another stamp.
-		if !hmac.Equal([]byte(a.Value), []byte(stamp(keys.signing, a.ActionID, askerOf(m, in.User.ID), id))) {
+		if !hmac.Equal([]byte(a.Value), []byte(stamp(keys.signing, a.ActionID, m.Channel, id))) {
 			slog.Warn("slack.button_refused", "channel", m.Channel, "reason", "stamp")
-			if m.inRoom() {
-				return
-			}
 			h.reply(ctx, m, "That button does not work any more. "+link(strings.TrimRight(h.c.PublicURL, "/")+"/activity", "See what waits on you"))
 			return
 		}
@@ -522,7 +486,7 @@ func (h *Handler) decide(ctx context.Context, m Message, user, id, ts string, ap
 		h.update(ctx, m, ts, message{text: said})
 	case err != nil:
 		if keys, kerr := h.keys.load(); kerr == nil && p.State == plans.Pending {
-			h.update(ctx, m, ts, h.planCard(p, askerOf(m, user), keys.signing))
+			h.update(ctx, m, ts, h.planCard(p, m.Channel, keys.signing))
 		}
 		h.reply(ctx, m, escape(why(err)))
 	}

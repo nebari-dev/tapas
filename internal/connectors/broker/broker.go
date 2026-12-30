@@ -18,7 +18,6 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/connectors/client"
 	"github.com/nebari-dev/javo/internal/connectors/policy"
@@ -95,11 +94,6 @@ type Config struct {
 	JobPolicy policy.JobChecker
 	// Trace starts a span per call; nil traces nothing.
 	Trace CallTracer
-	// Private is told, before an app is answered by a connector, which one
-	// and what of it the app asked for, so that no answer the app gives in
-	// the open can hold it (store.OpenRuns). A call it fails is not made.
-	// nil when no app answers in the open.
-	Private func(ctx context.Context, app token.App, needs string) error
 }
 
 // Broker lists and calls connectors' tools for a caller.
@@ -153,8 +147,6 @@ type call struct {
 	proposer string
 	// hold is set when the call became a plan its caller waits on.
 	hold *hold
-	// private is set once Config.Private was told of the call.
-	private bool
 	// upstreamCalls is how many calls a narrowed call made to the
 	// connector (narrow.go); zero when it was not narrowed.
 	upstreamCalls int
@@ -202,13 +194,7 @@ func (b *Broker) Call(ctx context.Context, caller connectors.Caller, name string
 	c := &call{caller: caller, name: name, args: args, started: b.c.Now()}
 	ctx, end := b.startSpan(ctx, c)
 	defer func() { end(c.spanEnd()) }()
-	res := b.run(ctx, c)
-	// Also one that ended before the connector was asked: why it did is
-	// the person's to know.
-	if refused := b.private(ctx, c); refused != nil {
-		res = refused
-	}
-	res = b.record(ctx, c, res)
+	res := b.record(ctx, c, b.run(ctx, c))
 	if c.hold != nil {
 		defer b.holds.drop(c.plan)
 		if !res.IsError {
@@ -221,7 +207,7 @@ func (b *Broker) Call(ctx context.Context, caller connectors.Caller, name string
 // run passes c through the steps of its phase; the first that answers ends
 // it. Planning ends after the checks, with nil when they all passed.
 func (b *Broker) run(ctx context.Context, c *call) *sdk.CallToolResult {
-	steps := []func(context.Context, *call) *sdk.CallToolResult{b.identify, b.authorize, b.token, b.resolve, b.private, b.checkPolicy}
+	steps := []func(context.Context, *call) *sdk.CallToolResult{b.identify, b.authorize, b.token, b.resolve, b.checkPolicy}
 	switch {
 	case c.phase == phaseCall && c.caller.Job != nil:
 		// A job's call runs under its grant: never proposed, and counted

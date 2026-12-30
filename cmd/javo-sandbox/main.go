@@ -2,8 +2,7 @@
 // security module any unprivileged process can use to give up file access:
 //
 //	javo-sandbox [--no-links-under DIR]... [--rw DIR]... [--rw-make DIR]...
-//	  [--ro DIR]... [--no-unix-sockets] [--mark N] [--min-abi N]
-//	  -- COMMAND ARGS...
+//	  [--ro DIR]... [--min-abi N] -- COMMAND ARGS...
 //
 // The command, and everything it starts, may then read and write only under
 // the --rw folders and read and execute only under the --ro folders; any
@@ -11,11 +10,7 @@
 // --rw folder that is made when missing. Under a --no-links-under folder a
 // granted path that is, or is reached through, a symbolic link is refused:
 // a link there may have been made by a command locked before, to lead out
-// of what it was granted. Landlock does not keep a command from connecting to
-// a unix socket in a folder it may not open, such as an ssh-agent's:
-// --no-unix-sockets does. --mark N marks the command and everything it
-// starts, so that what it leaves running can be found and ended
-// (internal/leftover). The coding agent apps start
+// of what it was granted. The coding agent apps start
 // through it when the platform turns the lock on (config workloads.landlock),
 // so an agent, and every command it runs, sees its project and not the rest
 // of the owner's home (~/.ssh, other projects).

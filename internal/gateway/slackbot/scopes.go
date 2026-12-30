@@ -22,10 +22,9 @@ var BotScopes = []string{
 }
 
 // methodScopes are, for each Web API method the app calls, the scopes it
-// needs: any one of them, by the kind of conversation. auth.test and
-// chat.getPermalink need none.
+// needs: any one of them, by the kind of conversation. chat.getPermalink
+// needs none.
 var methodScopes = map[string][]string{
-	"auth.test":             {},
 	"chat.postMessage":      {"chat:write"},
 	"chat.update":           {"chat:write"},
 	"chat.delete":           {"chat:write"},

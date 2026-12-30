@@ -48,8 +48,6 @@ type pressed struct {
 	Question string `json:"q"`
 	Answer   string `json:"a,omitempty"`
 	Shown    string `json:"s,omitempty"`
-	// Mention is the ts of the mention it was asked for, in a channel.
-	Mention string `json:"m,omitempty"`
 }
 
 // value is p for a button action in channel, stamped with key.
@@ -227,11 +225,10 @@ func detailOf(q *chat.Asked, o chat.AskedOption) string {
 	return strings.Join(said, "\n")
 }
 
-// questionCard asks q, for the mention sent at mention when that was in a
-// channel, in the time zone you (nil when unknown), with buttons stamped
-// with key for channel (askerOf): one choice is answered with one press,
-// anything else is a form.
-func questionCard(q *chat.Asked, you *time.Location, mention, channel string, key []byte) message {
+// questionCard asks q of the person whose direct messages are channel, in the
+// time zone you (nil when unknown), with buttons stamped with key: one choice
+// is answered with one press, anything else is a form.
+func questionCard(q *chat.Asked, you *time.Location, channel string, key []byte) message {
 	question, _ := cut(strings.TrimSpace(q.Question), maxQuestion)
 	fields := q.Fields[:min(len(q.Fields), maxFields)]
 	text := escape(question)
@@ -242,7 +239,7 @@ func questionCard(q *chat.Asked, you *time.Location, mention, channel string, ke
 	}
 	blocks := []any{section(question)}
 	if f := fields[0]; len(fields) == 1 && f.Kind == chat.OneOf && !f.Optional && len(f.Options) <= maxButtons {
-		blocks = append(blocks, choiceBlocks(q, you, pressed{Question: question, Mention: mention}, f, channel, key)...)
+		blocks = append(blocks, choiceBlocks(q, you, question, f, channel, key)...)
 	} else {
 		for i, f := range fields {
 			blocks = append(blocks, inputBlock(i, f, you))
@@ -251,25 +248,20 @@ func questionCard(q *chat.Asked, you *time.Location, mention, channel string, ke
 			}
 		}
 		blocks = append(blocks, map[string]any{"type": "actions", "elements": []any{map[string]any{"type": "button", "style": "primary",
-			"text": plain("Send"), "action_id": SendAction, "value": pressed{Question: question, Mention: mention}.value(key, SendAction, channel)}}})
+			"text": plain("Send"), "action_id": SendAction, "value": pressed{Question: question}.value(key, SendAction, channel)}}})
 	}
-	or := "Or answer in your own words in this thread."
-	if mention != "" {
-		or = "Only the person who asked can answer: here, or by mentioning me in this thread."
-	}
-	return message{text: text, blocks: append(blocks, footnote(plain(or)))}
+	return message{text: text, blocks: append(blocks, footnote(plain("Or answer in your own words in this thread.")))}
 }
 
 // choiceBlocks are f's options as buttons: in a row when their words say
 // all, else each beside what helps to choose it.
-func choiceBlocks(q *chat.Asked, you *time.Location, asked pressed, f chat.AskedField, channel string, key []byte) []any {
+func choiceBlocks(q *chat.Asked, you *time.Location, question string, f chat.AskedField, channel string, key []byte) []any {
 	var row, rows []any
 	list := false
 	for i, o := range f.Options {
 		action := PickAction + strconv.Itoa(i)
-		asked.Answer, asked.Shown = answerOf(o), shownOf(o, you)
 		button := map[string]any{"type": "button", "action_id": action, "text": plain(answerOf(o)),
-			"value": asked.value(key, action, channel)}
+			"value": pressed{Question: question, Answer: answerOf(o), Shown: shownOf(o, you)}.value(key, action, channel)}
 		row = append(row, button)
 		detail := detailOf(q, o)
 		list = list || detail != "" || !o.Start.IsZero()
@@ -429,13 +421,7 @@ func (h *Handler) ask(ctx context.Context, m Message, q *chat.Asked) {
 	}) {
 		you = h.api.zone(ctx, keys.token, m.user)
 	}
-	h.postAt(ctx, m, func(at Message) message {
-		if !at.inRoom() {
-			return questionCard(q, you, "", at.Channel, keys.signing)
-		}
-		// Each reads a time in their own zone.
-		return questionCard(q, nil, m.from.ts, askerOf(at, m.user), keys.signing)
-	})
+	h.post(ctx, m, questionCard(q, you, m.Channel, keys.signing))
 }
 
 // answered takes a press of a question's button, on the message ts in m's
@@ -443,12 +429,9 @@ func (h *Handler) ask(ctx context.Context, m Message, q *chat.Asked) {
 // the thread, kept until it is answered as any other, and taken once. The
 // question then says what they answered.
 func (h *Handler) answered(ctx context.Context, key []byte, m Message, user, ts, action, value string, state map[string]map[string]filled) {
-	p, ok := readPressed(key, action, askerOf(m, user), value)
+	p, ok := readPressed(key, action, m.Channel, value)
 	if !ok {
 		slog.Warn("slack.button_refused", "channel", m.Channel, "reason", "stamp")
-		if m.inRoom() {
-			return
-		}
 		h.reply(ctx, m, "That button does not work any more. Answer in your own words in this thread.")
 		return
 	}
@@ -468,10 +451,6 @@ func (h *Handler) answered(ctx context.Context, key []byte, m Message, user, ts,
 	env := envelope{Type: "event_callback", TeamID: h.c.TeamID, EventID: "Ev" + hex.EncodeToString(sum[:16]), Event: event{
 		Type: "message", ChannelType: "im", Channel: m.Channel, User: user, Text: escape(answer), TS: m.ThreadTS, ThreadTS: m.ThreadTS,
 	}}
-	if m.inRoom() {
-		// The mention again, so it goes on in the same conversation.
-		env.Event.Type, env.Event.ChannelType, env.Event.TS = "app_mention", "", p.Mention
-	}
 	next, ok := h.message(env)
 	if !ok {
 		return

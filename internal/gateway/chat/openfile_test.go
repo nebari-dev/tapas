@@ -15,11 +15,8 @@ import (
 	"github.com/nebari-dev/javo/internal/files"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/chat"
-	"github.com/nebari-dev/javo/internal/gateway/confine"
-	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/gateway/namespaces"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
-	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/store/storetest"
 )
@@ -139,31 +136,5 @@ func TestOpenFileReadsTheCallersOwnHome(t *testing.T) {
 	events, err := a.DB.Audit().List(context.Background(), 10)
 	if err != nil || len(events) == 0 || events[0].Action != "file.read" || events[0].ObjectOwner != aliceID {
 		t.Errorf("audited %+v, %v", events, err)
-	}
-}
-
-// Others may be given what is in the conversation's uploads, in its own
-// folder and in that of an app held to it, and no other file: not one of the
-// agent's other chats, nor of an app that opens more of the home.
-func TestWhichFilesOthersMayBeGiven(t *testing.T) {
-	t.Parallel()
-	a, as := withHomes(t, homes{files: map[string]string{}})
-	a.Confine = confine.Apps{DB: a.DB, Lock: true}
-	alice, name := as("alice")
-	folder, videos, free := gatewaytest.App(name, "chat"), gatewaytest.App(name, "videos"), gatewaytest.App(name, "free")
-	folder.Template, folder.File = "chat", "work/project"
-	videos.File, videos.Confined, free.File = "videos/app.py", model.Confined, "free/app.py"
-	pi, tpl := gatewaytest.Template("chat", chat.Kind), gatewaytest.Template("t", "streamlit")
-	pi.Spec.Category, tpl.Spec.Category, tpl.Spec.PodFiles = model.CategoryAgents, "dashboards", true
-	gatewaytest.Seed(t, a.DB, []any{pi, tpl, folder, videos, free})
-	for p, want := range map[string]bool{
-		"chat-uploads/c1/clip.mp4": true, "chat-uploads/c2/pay.csv": false,
-		"work/project/channels/c1/a.svg": true, "work/project/channels/c2/a.svg": false, "work/project/out/a.svg": false,
-		"videos/out.csv": true, "videos-old/pay.csv": false, "videos/../pay.csv": false,
-		"free/out.csv": false, "pay.csv": false,
-	} {
-		if got, err := a.Within(alice, "c1", p); err != nil || got != want {
-			t.Errorf("%s: %v %v", p, got, err)
-		}
 	}
 }

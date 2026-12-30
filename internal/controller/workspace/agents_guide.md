@@ -64,10 +64,6 @@ wrong and `errors` names the field.
   `container` (it runs an image) do not. Any of these fails with
   `AgentLockUnavailable`. Only the owner, by changing what it runs in the
   browser, makes it their own.
-- An app whose view says `confined` opens the folder of its file and no
-  other file of the home (an agent worked on it where others read the
-  answer): keep all it reads and writes in that folder. Only the owner, on
-  the app's page, lets it open the rest of the home again.
 - Home files are yours to read and write here, in the folders you have
   access to. If you are locked in, that is your project folder (read and
   change) plus what the owner ticked, each either read only or read and
