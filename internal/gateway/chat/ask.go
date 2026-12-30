@@ -39,17 +39,7 @@ type Answer struct {
 	// Question is what the agent asks the person, the last when it asked
 	// more than once; nil when it asked nothing.
 	Question *Asked
-	// Private is set when the agent of a public question (Question.Public)
-	// handed it over: it takes the person's own access to answer.
-	Private bool
-	// Needs is what of the person's it takes, one of the tool's words
-	// (chat-public.mjs, NEEDS), as the agent gave it: not to be shown as it is.
-	Needs string
 }
-
-// PrivatelyTool is the tool of pi's that sets Answer.Private
-// (chat-public.mjs).
-const PrivatelyTool = "answer_privately"
 
 // SendFilesTool is the tool the agent gives the person files with, besides
 // its answer (chat-tell.mjs).
@@ -62,10 +52,11 @@ const SendFilesTool = "send_files"
 type Question struct {
 	Text          string
 	Files, Images []string
-	// Public has it answered by an agent that has nothing of the caller's
-	// (chatbridge.RouteSendPublic), so others may read the answer. It is
-	// asked in a new conversation, and has no files.
-	Public bool
+	// Open has others read the answer, until the agent asks for anything of
+	// the caller's: whoever shows the answer asks store.OpenRuns, each time,
+	// whether they still may. The conversation is one with nothing private in
+	// it. It is ErrNotOpen, with nothing asked, when that cannot be done.
+	Open bool
 }
 
 // Watch hears of a reply while it is written. Each may be nil.
@@ -83,6 +74,10 @@ type Step struct {
 	Doing   string
 	Waiting bool
 }
+
+// ErrNotOpen is a question with Open that the caller's chat app cannot
+// answer where others read it, such as one started by an older version.
+var ErrNotOpen = errors.New("chat: this chat app cannot answer in the open")
 
 // ErrReplyBroken is a reply whose stream ended before its finish.
 var ErrReplyBroken = errors.New("chat: the reply broke off")
@@ -107,14 +102,11 @@ func (a *API) Ask(ctx context.Context, id string, q Question, w Watch) (Answer, 
 	if err := checkImages(q.Files, q.Images); err != nil {
 		return Answer{}, err
 	}
-	if q.Public && len(q.Files) > 0 {
-		return Answer{}, problem.FieldError("files", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
-	}
 	var byPath bool
-	t, resp, err := a.deliver(ctx, id, chatbridge.SendBody{Text: text, Images: q.Images}, q.Public)
+	t, resp, err := a.deliver(ctx, id, chatbridge.SendBody{Text: text, Images: q.Images}, q.Open)
 	if len(q.Images) > 0 && imagesRefused(err) {
 		byPath = true
-		t, resp, err = a.deliver(ctx, id, chatbridge.SendBody{Text: text}, false)
+		t, resp, err = a.deliver(ctx, id, chatbridge.SendBody{Text: text}, q.Open)
 	}
 	if err != nil {
 		return Answer{}, err
@@ -228,13 +220,6 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 			}
 		case "tool-input-start", "tool-input-available":
 			flush()
-			if c.ToolName == PrivatelyTool {
-				out.Private = true
-				var in struct{ Needs string }
-				if json.Unmarshal(c.Input, &in) == nil && in.Needs != "" {
-					out.Needs = in.Needs
-				}
-			}
 			switch c.ToolName {
 			case AskTool:
 				questions[c.ToolCallID] = asked(c.Input)

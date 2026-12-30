@@ -7976,6 +7976,23 @@
         ],
         "type": "object"
       },
+      "PrivateInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "what": {
+            "description": "files: the home folder outside the project; tools: a tool the platform does not provide",
+            "enum": [
+              "files",
+              "tools"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "what"
+        ],
+        "type": "object"
+      },
       "Problem": {
         "additionalProperties": false,
         "properties": {
@@ -18126,6 +18143,41 @@
           }
         },
         "summary": "Upload a file for a conversation",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/chat/private": {
+      "post": {
+        "description": "For a chat app's own token. The answers it is writing in a Slack channel go on in the person's direct messages from here, for good. Once this is answered, the app may go ahead.",
+        "operationId": "chatUsesPrivate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrivateInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Say that the chat app is about to use something private",
         "tags": [
           "chat"
         ]

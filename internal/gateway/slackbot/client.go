@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -30,6 +31,26 @@ type client struct {
 	// wait is the first wait before a call that failed for a while is tried
 	// again; each next wait is twice the one before.
 	wait time.Duration
+	// me is the app's own user, once asked for.
+	me atomic.Value
+}
+
+// self is the Slack user the app posts as (auth.test).
+func (c *client) self(ctx context.Context, token string) (string, error) {
+	if id, ok := c.me.Load().(string); ok {
+		return id, nil
+	}
+	var out struct {
+		UserID string `json:"user_id"`
+	}
+	err := c.call(ctx, token, "auth.test", map[string]any{}, &out)
+	if err == nil && out.UserID == "" {
+		err = errors.New("auth.test: no user")
+	}
+	if err == nil {
+		c.me.Store(out.UserID)
+	}
+	return out.UserID, err
 }
 
 // post posts m in the thread thread of channel, or in channel itself when

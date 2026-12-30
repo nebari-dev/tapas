@@ -247,6 +247,22 @@ type AuditExportLease struct {
 	Refused int32
 }
 
+type ChatBridgeKey struct {
+	App       string
+	BridgeKey string
+}
+
+type ChatOpenRun struct {
+	Conversation string
+	App          string
+	OpenedAt     dbtime.Time
+	PrivateAt    dbtime.NullTime
+	Needs        string
+	EndedAt      dbtime.NullTime
+	Channel      string
+	Thread       string
+}
+
 type ClusterFact struct {
 	Key        string
 	Value      string

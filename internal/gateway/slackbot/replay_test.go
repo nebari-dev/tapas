@@ -139,12 +139,20 @@ func TestAMentionKeepsItsThreadAcrossARestart(t *testing.T) {
 func TestAnOpenAnswerSurvivesARestart(t *testing.T) {
 	t.Parallel()
 	f := inChannel(t)
-	left(f, true, `{"public":true,"note":"ts-7","question":"q1","begun":true}`, mentioned("U0001", "<@U0BOT> how?", nil))
-	f.late = chat.Answer{Text: "Like this."}
+	f.open, f.hold = true, make(chan struct{})
+	f.working = func(_ string, w chat.Watch) { w.Step(chat.Step{Doing: "Reading"}) }
+	stopping, stop := context.WithCancel(ctx)
+	ended := make(chan struct{})
+	go func() { defer close(ended); f.h.Run(stopping) }()
+	f.deliver(mentioned("U0001", "<@U0BOT> how?", nil), map[string]string{"wait": "no"})
+	f.eventually(func() bool { return len(f.openly) == 1 })
+	stop()
+	<-ended
+	f.late, f.h = chat.Answer{Text: "Like this."}, slackbot.New(f.config)
 	f.h.Resume(ctx)
 	f.h.Wait()
 	posts, ran := f.got()
-	if len(ran) != 0 || len(f.openly) != 0 || len(posts) != 1 || posts[0].Channel != "C0001" || !strings.HasPrefix(posts[0].Text, "Like this.") || !slices.Equal(f.deleted, []string{"ts-7"}) {
+	if len(ran) != 0 || len(f.openly) != 1 || len(posts) != 2 || posts[1].Channel != "C0001" || !strings.HasPrefix(posts[1].Text, "Like this.") || !slices.Equal(f.deleted, []string{"ts-1"}) {
 		t.Fatalf("ran %+v, posts %+v, took back %q", ran, posts, f.deleted)
 	}
 }

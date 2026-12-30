@@ -3320,6 +3320,13 @@ export type PreviewsView = {
     todo?: string;
 };
 
+export type PrivateInputBody = {
+    /**
+     * files: the home folder outside the project; tools: a tool the platform does not provide
+     */
+    what: 'files' | 'tools';
+};
+
 export type Problem = {
     blame: string;
     evidence: Array<string> | null;
@@ -8555,6 +8562,31 @@ export type UploadChatFileResponses = {
 };
 
 export type UploadChatFileResponse = UploadChatFileResponses[keyof UploadChatFileResponses];
+
+export type ChatUsesPrivateData = {
+    body: PrivateInputBody;
+    path?: never;
+    query?: never;
+    url: '/api/chat/private';
+};
+
+export type ChatUsesPrivateErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ChatUsesPrivateError = ChatUsesPrivateErrors[keyof ChatUsesPrivateErrors];
+
+export type ChatUsesPrivateResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type ChatUsesPrivateResponse = ChatUsesPrivateResponses[keyof ChatUsesPrivateResponses];
 
 export type GetChatStatusData = {
     body?: never;

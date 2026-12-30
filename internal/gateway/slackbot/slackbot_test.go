@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -61,15 +62,20 @@ type blocks struct {
 }
 
 type fixture struct {
-	t     *testing.T
-	db    *store.Store
-	h     *slackbot.Handler
-	conn  store.Connector
-	now   time.Time
+	t    *testing.T
+	db   *store.Store
+	h    *slackbot.Handler
+	conn store.Connector
+	now  time.Time
+	// later has two hours gone by (openWithPlan).
+	later atomic.Bool
 	mu    sync.Mutex
 	posts []post
 	// home are the files of the person's home, by path.
 	home map[string]string
+	// room is all that was sent to Slack for the channel C0001, whatever the
+	// method.
+	room []string
 	// raw are the posts as Slack got them, JSON, by index into posts.
 	raw []string
 	// shown are the posts' blocks, by index into posts.
@@ -124,9 +130,12 @@ type fixture struct {
 	// alice and bob are the people's names.
 	alice, bob string
 	// open answers a mention in the channel with openAnswer; without it the
-	// agent there hands every question over. openly are the questions it got,
-	// and openIDs their conversations.
+	// agent asked there reads a calendar first, and then answers as in a
+	// direct message. openly are the questions it got there, and openIDs
+	// their conversations; working, when set, is what it does first, in the
+	// conversation id.
 	open       bool
+	working    func(id string, w chat.Watch)
 	openAnswer chat.Answer
 	openErr    error
 	openly     []chat.Question
@@ -183,13 +192,31 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 	if !p.MemberOnly {
 		c.f.t.Errorf("asked as %s with admin roles", p.ID)
 	}
-	if q.Public {
+	if q.Open && errors.Is(c.f.openErr, chat.ErrNotOpen) {
 		defer c.f.mu.Unlock()
+		return chat.Answer{}, c.f.openErr
+	}
+	if q.Open {
 		c.f.openly, c.f.openIDs = append(c.f.openly, q), append(c.f.openIDs, id)
-		if !c.f.open {
-			return chat.Answer{Private: true, Needs: "calendar"}, nil
+		if err := c.f.db.OpenRuns().Open(ctx, id, chatApp, c.f.now); err != nil {
+			c.f.t.Error(err)
 		}
-		return c.f.openAnswer, c.f.openErr
+		if c.f.working != nil {
+			c.f.mu.Unlock()
+			c.f.working(id, w)
+			c.f.mu.Lock()
+		}
+		if c.f.open {
+			defer c.f.mu.Unlock()
+			if c.f.hold != nil {
+				c.f.mu.Unlock()
+				<-ctx.Done()
+				c.f.mu.Lock()
+				return chat.Answer{}, ctx.Err()
+			}
+			return c.f.openAnswer, c.f.openErr
+		}
+		c.f.calls("Google Calendar (list events)")
 	}
 	c.f.ran = append(c.f.ran, slackbot.Message{Person: p.ID, Text: q.Text})
 	c.f.questions = append(c.f.questions, q)
@@ -236,6 +263,22 @@ func (c fakeChat) Stop(_ context.Context, id string) error {
 		c.f.hold, c.f.plans, c.f.steps = nil, nil, nil
 	}
 	return nil
+}
+
+// chatApp is the chat app every answer in these tests comes from.
+const chatApp = "apps/chat"
+
+// calls has the agent ask for needs, which the gateway notes before it is
+// given it (store.OpenRuns.Private).
+func (f *fixture) calls(needs string) {
+	if err := f.db.OpenRuns().Private(ctx, chatApp, needs, f.now); err != nil {
+		f.t.Error(err)
+	}
+}
+
+// Within has only what is under shared/ given to others.
+func (c fakeChat) Within(_ context.Context, id, p string) (bool, error) {
+	return strings.HasPrefix(p, "shared/") || strings.HasPrefix(p, "chat-uploads/"+id+"/"), nil
 }
 
 // OpenFile opens a file of the person's home.
@@ -297,6 +340,14 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &in)
 		f.mu.Lock()
+		if r.URL.Path == "/auth.test" {
+			f.mu.Unlock()
+			io.WriteString(w, `{"ok":true,"user_id":"U0BOT"}`)
+			return
+		}
+		if in.Channel == "C0001" || strings.Contains(string(raw), `"channel_id":"C0001"`) {
+			f.room = append(f.room, string(raw))
+		}
 		if f.limited > 0 {
 			f.limited--
 			f.mu.Unlock()
@@ -1298,7 +1349,7 @@ func TestAMentionIsAnsweredPrivatelyWithItsThread(t *testing.T) {
 	if len(posts) != 6 || posts[0].Channel != "C0001" || !slices.Contains(f.deleted, "ts-1") {
 		t.Fatalf("posted %+v, deleted %v", posts, f.deleted)
 	}
-	if p := posts[2]; p.Channel != "C0001" || p.Thread != "1700000000.000010" || p.Text != "Replying in DM: needs connector access." {
+	if p := posts[2]; p.Channel != "C0001" || p.Thread != "1700000000.000010" || p.Text != "Replying in DM: needs Google Calendar (list events)." {
 		t.Errorf("told the channel %+v", p)
 	}
 	posts = slices.Delete(posts[1:], 1, 2)

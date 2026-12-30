@@ -69,6 +69,7 @@ func (h *Handler) toDirect(ctx context.Context, m Message, user string) (Message
 			slog.Warn("slack.mention_notice_failed", "channel", m.from.channel, "err", err)
 		}
 	}
+	m.stage = nil
 	m.Channel, err = h.api.open(ctx, keys.token, user)
 	if err != nil || !channelPattern.MatchString(m.Channel) {
 		slog.Warn("slack.mention_failed", "channel", m.from.channel, "err", err)
@@ -86,9 +87,9 @@ func (h *Handler) toDirect(ctx context.Context, m Message, user string) (Message
 	}
 	why := m.at.Why
 	if why == "" {
-		why = needs[""]
+		why = whyNotAnswer
 	}
-	tell("Replying in DM: " + why + ".")
+	tell("Replying in DM: " + reason(why) + ".")
 	return m, true
 }
 
@@ -101,6 +102,7 @@ func (h *Handler) withThread(ctx context.Context, m Message) (string, []found) {
 	text, files, err := h.threaded(ctx, m)
 	if err != nil {
 		slog.Warn("slack.thread_unread", "channel", m.from.channel, "err", err)
+		h.leave(ctx, m, whyNoThread)
 		h.reply(ctx, m, "I could not read that thread, so I am answering from your message alone. The Slack app may need to be invited to the channel or allowed to read it.")
 	}
 	return text, files

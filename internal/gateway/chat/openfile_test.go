@@ -15,8 +15,10 @@ import (
 	"github.com/nebari-dev/javo/internal/files"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/chat"
+	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/gateway/namespaces"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/store/storetest"
 )
@@ -136,5 +138,30 @@ func TestOpenFileReadsTheCallersOwnHome(t *testing.T) {
 	events, err := a.DB.Audit().List(context.Background(), 10)
 	if err != nil || len(events) == 0 || events[0].Action != "file.read" || events[0].ObjectOwner != aliceID {
 		t.Errorf("audited %+v, %v", events, err)
+	}
+}
+
+// Others may be given what is in the conversation's uploads and in the
+// folders of the person's own apps, and no other file.
+func TestWhichFilesOthersMayBeGiven(t *testing.T) {
+	t.Parallel()
+	h := homes{files: map[string]string{}}
+	a, as := withHomes(t, h)
+	alice, name := as("alice")
+	_, bob := as("bob")
+	h.files[name+" videos/app.py"] = "x"
+	folder, script, top, git, others := gatewaytest.App(name, "chat"), gatewaytest.App(name, "videos"), gatewaytest.App(name, "top"), gatewaytest.App(name, "git"), gatewaytest.App(bob, "bobs")
+	folder.File, script.File, top.File, others.File = "work/project", "videos/app.py", "top.ipynb", "taxes/app"
+	git.File, git.Source = "taxes/app", &model.Source{URL: "https://git.example.com/a/b"}
+	gatewaytest.Seed(t, a.DB, []any{gatewaytest.Template("t", "streamlit"), folder, script, top, git, others})
+	for p, want := range map[string]bool{
+		"chat-uploads/c1/clip.mp4": true, "chat-uploads/c2/pay.csv": false,
+		"work/project/out/a.svg": true, "work/pay.csv": false,
+		"videos/out.csv": true, "videos-old/pay.csv": false,
+		"pay.csv": false, "taxes/app/pay.csv": false,
+	} {
+		if got, err := a.Within(alice, "c1", p); err != nil || got != want {
+			t.Errorf("%s: %v %v", p, got, err)
+		}
 	}
 }

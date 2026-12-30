@@ -240,6 +240,7 @@ func newConnectorBroker(cfg Config) connectorBroker {
 		Connectors: conns, Forwarder: fwd, Tokens: tokens, Audit: cfg.Store.Audit(), Policy: cfg.ConnectorPolicy,
 		PublicURL: cfg.MCP.PublicURL, Now: cfg.Now, Plans: cfg.Plans,
 		Jobs: jobs.JobGrants(cfg.Store), JobPolicy: cfg.JobPolicy, Trace: cfg.CallTrace,
+		Private: openRunsOf(cfg).private,
 	})
 }
 

@@ -34,6 +34,9 @@ type Asker interface {
 	Rejoin(ctx context.Context, id, question string, w chat.Watch) (chat.Answer, error)
 	Upload(ctx context.Context, id, name string, size int64, body io.Reader) (chat.ChatUpload, error)
 	OpenFile(ctx context.Context, path string) (io.ReadCloser, int64, error)
+	// Within reports whether others may be given the file path, in an answer
+	// in the conversation id.
+	Within(ctx context.Context, id, path string) (bool, error)
 	Stop(ctx context.Context, id string) error
 }
 
@@ -52,7 +55,8 @@ const replyTimeout = 30 * time.Second
 
 // turn runs m, from the person m.Person whose connection to the Slack
 // connector c says who they are, in their own chat as them, and posts the
-// answer in m's thread. Nothing here decides a plan: a change the agent
+// answer in m's thread, or, for a mention answered in its channel, where
+// its stage has it then. Nothing here decides a plan: a change the agent
 // proposes waits for the person, on a card (decide.go) or in the browser.
 // m.at.Note is the note posted for m so far; turn posts one when there is
 // none, and the caller takes it back, unless turn has it stand for an answer
@@ -68,7 +72,18 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 		h.reply(ctx, m, nothingToRead)
 		return !left()
 	}
-	id := conversationID(m.Person, m)
+	id, err := h.chatOf(ctx, m)
+	if err != nil {
+		slog.Error("slack.open_run", "err", err)
+		h.reply(ctx, m, wentWrong)
+		return !left()
+	}
+	if m.stage == nil && m.at.Conversation != "" {
+		// What is written in this thread goes on in the same conversation.
+		if err := h.c.DB.OpenRuns().Moved(ctx, id, m.Channel, m.ThreadTS); err != nil {
+			slog.Error("slack.open_run", "err", err)
+		}
+	}
 	if m.at.Started.IsZero() {
 		m.at.Started = h.c.Now() // kept with the note, below
 	}
@@ -77,32 +92,31 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	if !m.goesOn {
 		doing.chat = chatLink
 	}
-	if first := doing.note(0, 0); m.at.Note == "" {
-		m.at.Note = h.post(ctx, m, first)
-		h.keep(ctx, m)
+	if first := doing.note(0, 0, false); m.at.note() == "" {
+		ts := h.post(ctx, m, first)
+		h.keep(ctx, m, func(p *progress) { p.Note = ts })
 	} else if !m.asked {
-		h.update(ctx, m, m.at.Note, first)
+		h.update(ctx, m.inThread(), m.at.note(), first)
 	}
-	stop := h.follow(m, m.at.Note, doing)
+	stop := h.follow(m, doing)
 	give := h.giveWay(pctx, m, id)
 	answer, err := h.answer(ctx, pctx, m, id, func() chat.Question { return h.question(ctx, pctx, m, id) }, chat.Watch{
 		Plan: func(plan string) {
 			give.add(plan)
+			m.stage.heard(nil)
 			if m.at.has(plan) {
 				return
 			}
 			// One with a card in another thread is named with the answer.
-			ts := ""
+			posted := card{Plan: plan}
 			if h.first(ctx, m, plans.StoredID(plan)) {
-				ts = h.propose(pctx, m, plan)
+				posted = h.propose(pctx, m, plan)
 			}
-			m.at.Cards = append(m.at.Cards, card{plan, ts})
-			h.keep(ctx, m)
+			h.keep(ctx, m, func(p *progress) { p.Cards = append(p.Cards, posted) })
 		},
 		Step: func(s chat.Step) {
-			if !m.at.Begun {
-				m.at.Begun = true
-				h.keep(ctx, m)
+			if !m.at.begun() {
+				h.keep(ctx, m, func(p *progress) { p.Begun = true })
 			}
 			doing.set(s)
 			give.waiting.Store(s.Waiting)
@@ -115,6 +129,10 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	}
 	// What follows is posted also when the work ran out of time.
 	ctx, pctx = context.WithoutCancel(ctx), context.WithoutCancel(pctx)
+	if err == nil && !gave {
+		h.keep(ctx, m, func(p *progress) { p.Answered = true })
+	}
+	h.holdFiles(pctx, m, id, answer.Files)
 	h.proposeRest(pctx, m)
 	var notes []string
 	if answer.ImagesByPath {
@@ -123,7 +141,7 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	for _, c := range m.at.Cards {
 		// A change decided in the browser meanwhile has no buttons any more;
 		// one whose card could not be posted is named with the answer.
-		if !h.settle(pctx, m, c.Plan, c.TS) && c.TS == "" {
+		if !h.settle(pctx, m, c) && c.TS == "" {
 			notes = append(notes, h.waits(c.Plan))
 		}
 	}
@@ -133,17 +151,29 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	}
 	rctx, cancel := context.WithTimeout(ctx, replyTimeout)
 	defer cancel()
-	say := func(what message, instead string) bool {
-		if h.post(rctx, m, what) == "" {
-			h.update(ctx, m, m.at.Note, message{text: instead})
-			m.at.Note = ""
+	// The chat is linked only where its person alone reads: no one else can
+	// open it. What the agent wrote names no one where others read.
+	say := func(what func(at Message) message, instead string) bool {
+		if _, ts := h.postAt(rctx, m, what); ts == "" {
+			at := m.inThread()
+			if at.inRoom() {
+				instead = "I have an answer but could not post it here."
+			}
+			h.update(ctx, at, m.at.note(), message{text: instead})
+			h.keep(ctx, m, func(p *progress) { p.Note = "" })
 			return false
 		}
 		return true
 	}
 	failed := func(why string) {
-		text := strings.Join(append([]string{escape(why) + " " + chatLink}, notes...), "\n\n")
-		say(message{text: text}, text)
+		text := func(at Message) string {
+			said := escape(why)
+			if !at.inRoom() {
+				said += " " + chatLink
+			}
+			return strings.Join(append([]string{said}, notes...), "\n\n")
+		}
+		say(func(at Message) message { return message{text: text(at)} }, text(Message{}))
 	}
 	var d *problem.Details
 	switch {
@@ -165,15 +195,21 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	// After the answer, which says what they are.
 	defer h.share(ctx, pctx, m, answer.Files)
 	// The chat is linked once in a thread, and where an answer is cut.
-	var links []string
-	if !m.goesOn || utf8.RuneCountInString(text) > maxAnswer {
-		links = []string{chatLink}
+	said := func(at Message) message {
+		if at.inRoom() {
+			return answerMessage(quiet(text), notes, nil)
+		}
+		var links []string
+		if !m.goesOn || utf8.RuneCountInString(text) > maxAnswer {
+			links = []string{chatLink}
+		}
+		return answerMessage(text, notes, links)
 	}
 	if answer.Question != nil {
 		if text != "" || len(notes) > 0 {
-			say(answerMessage(text, notes, links), "I have an answer but could not post it here. "+chatLink)
+			say(said, "I have an answer but could not post it here. "+chatLink)
 		}
-		if text == "" && len(notes) == 0 && !m.goesOn {
+		if at, ok := h.here(rctx, m); ok && !at.inRoom() && text == "" && len(notes) == 0 && !m.goesOn {
 			// Nothing else in the thread links to the chat.
 			h.reply(rctx, m, chatLink)
 		}
@@ -186,9 +222,9 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	if text == "" {
 		text = "(No text in the answer.)"
 	}
-	said := say(answerMessage(text, notes, links),
+	posted := say(said,
 		strings.Join(append([]string{"I have an answer but could not post it here. " + chatLink}, notes...), "\n\n"))
-	if said && err == nil && answer.Text != "" {
+	if posted && err == nil && answer.Text != "" {
 		h.offer(rctx, m, answer)
 	}
 	return true

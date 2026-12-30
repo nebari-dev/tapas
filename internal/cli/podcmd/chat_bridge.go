@@ -18,7 +18,6 @@ import (
 func NewChatBridge() *cobra.Command {
 	var listen, dir, sessions, pi string
 	var extensions, prompts []string
-	var public string
 	cmd := &cobra.Command{
 		Use:   "chat-bridge",
 		Short: "Serve chat with pi over HTTP (the chat app's server)",
@@ -41,13 +40,8 @@ func NewChatBridge() *cobra.Command {
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			c := chatbridge.Command{Path: pi, Dir: dir, Sessions: sessions, Extensions: extensions, PromptTemplates: prompts,
-				PublicExtension: public, PublicAgentDir: filepath.Join(home, ".pi", "agent", "public")}
-			cfg := chatbridge.Config{Start: c.Start, Sessions: sessions, Home: home}
-			if public != "" {
-				cfg.StartPublic = c.Public
-			}
-			return chatbridge.New(cfg).Run(ctx, listen)
+			c := chatbridge.Command{Path: pi, Dir: dir, Sessions: sessions, Extensions: extensions, PromptTemplates: prompts}
+			return chatbridge.New(chatbridge.Config{Start: c.Start, Sessions: sessions, Home: home}).Run(ctx, listen)
 		},
 	}
 	cmd.Flags().StringVar(&listen, "listen", "0.0.0.0:7681", "address to serve on")
@@ -55,7 +49,6 @@ func NewChatBridge() *cobra.Command {
 	cmd.Flags().StringVar(&sessions, "sessions", "", "folder pi keeps the conversations in (default: ~/.pi/agent/chat-sessions)")
 	cmd.Flags().StringVar(&pi, "pi", "pi", "the pi command")
 	cmd.Flags().StringArrayVar(&extensions, "pi-extension", nil, "a pi extension file pi loads for every conversation (repeatable)")
-	cmd.Flags().StringVar(&public, "pi-public-extension", "", "the one pi extension of a conversation whose answer others read (without it there are none)")
 	cmd.Flags().StringArrayVar(&prompts, "pi-prompt-template", nil, "a pi prompt template, or a folder of them, pi loads for every conversation (repeatable)")
 	return cmd
 }

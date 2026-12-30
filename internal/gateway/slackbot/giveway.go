@@ -83,7 +83,7 @@ func (h *Handler) giveWay(pctx context.Context, m Message, id string) *giving {
 // written reports whether the person wrote in m's thread since: their
 // message waits, on this gateway or another.
 func (h *Handler) written(ctx context.Context, m Message) bool {
-	ok, err := h.c.DB.SlackEvents().Waits(ctx, m.thread())
+	ok, err := h.c.DB.SlackEvents().Waits(ctx, m.inThread().thread())
 	if err != nil && ctx.Err() == nil {
 		slog.Warn("slack.event_record", "err", err)
 	}

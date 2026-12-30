@@ -25,10 +25,12 @@ type options struct {
 	// reached through, a symbolic link (--no-links-under).
 	noLinks []string
 	minABI  int
+	// noUnix refuses the command unix sockets (--no-unix-sockets).
+	noUnix  bool
 	command []string
 }
 
-const usage = "usage: javo-sandbox [--no-links-under DIR]... [--rw DIR]... [--rw-make DIR]... [--ro DIR]... [--min-abi N] -- COMMAND ARGS..."
+const usage = "usage: javo-sandbox [--no-links-under DIR]... [--rw DIR]... [--rw-make DIR]... [--ro DIR]... [--no-unix-sockets] [--min-abi N] -- COMMAND ARGS..."
 
 func parse(args []string) (options, error) {
 	// Version 3 is the first that can refuse truncating a file, so a
@@ -39,6 +41,11 @@ func parse(args []string) (options, error) {
 		if flag == "--" {
 			o.command = args[1:]
 			break
+		}
+		if flag == "--no-unix-sockets" {
+			o.noUnix = true
+			args = args[1:]
+			continue
 		}
 		if len(args) < 2 {
 			return o, fmt.Errorf("%s needs a value (%s)", flag, usage)
@@ -102,6 +109,11 @@ func run(args []string) error {
 	}
 	if err := restrict(handledRights(abi), o); err != nil {
 		return err
+	}
+	if o.noUnix {
+		if err := refuseUnixSockets(); err != nil {
+			return err
+		}
 	}
 	return syscall.Exec(path, o.command, os.Environ())
 }

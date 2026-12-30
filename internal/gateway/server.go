@@ -617,14 +617,16 @@ func NewServer(cfg Config) *Server {
 		p.NoMemory = func(ctx context.Context) bool { return !authn.ViaAgentModelToken(ctx) && authn.ViaAppModelToken(ctx) }
 	}
 	// A workflow run's prompts may hold other people's answers: its calls
-	// never touch its owner's memories either.
+	// never touch its owner's memories either. Nor do those of an app that
+	// answers where others read it (openRuns).
+	open := openRunsOf(cfg)
 	if p := cfg.AgentModel; p != nil {
 		others := p.NoMemory
 		p.NoMemory = func(ctx context.Context) bool {
-			return authn.ViaRunModelToken(ctx) || others != nil && others(ctx)
+			return authn.ViaRunModelToken(ctx) || others != nil && others(ctx) || open.any(ctx)
 		}
 	}
-	mux.Handle("/api/", noSniff(authn.SameOrigin(a.RequireUser(catalogFallback(apiMux)))))
+	mux.Handle("/api/", noSniff(authn.SameOrigin(a.RequireUser(open.guard(api.OpenAPI(), catalogFallback(apiMux))))))
 	// The clone steps of app pods read the repositories Tapas keeps with
 	// each app's clone token, not a person's sign-in.
 	mux.Handle(apps.RepoClonePath, noSniff(apps.RepoClone(cfg.Store)))

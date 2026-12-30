@@ -342,7 +342,7 @@ func TestAMessageWithNothingToReadIsAnswered(t *testing.T) {
 	}
 	f := inChannel(t)
 	f.deliver(mentioned("U0001", "<@U0BOT>", nil), nil)
-	if posts, ran := f.got(); len(ran) != 0 || f.count("Your message had no words or files I could read.") != 1 || posts[len(posts)-1].Channel != "D0001" {
+	if posts, ran := f.got(); len(ran) != 0 || f.count("Your message had no words or files I could read.") != 1 || posts[len(posts)-1].Channel != "C0001" {
 		t.Errorf("ran %+v, posted %+v", ran, posts)
 	}
 }

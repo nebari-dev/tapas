@@ -30,11 +30,40 @@ func sendable(p string) bool {
 		!slices.ContainsFunc(strings.Split(p, "/"), func(s string) bool { return s == "" || s[0] == '.' })
 }
 
+// shareable are those of paths that may be sent, each once.
+func shareable(paths []string) []string {
+	return slices.DeleteFunc(slices.Compact(slices.Clone(paths)), func(p string) bool { return !sendable(p) })
+}
+
+// holdFiles marks the run in the conversation id private when an answer
+// with the files paths would give others one from elsewhere in the home
+// than the agent may (chat.API.Within): it may have named one without
+// having read it.
+func (h *Handler) holdFiles(pctx context.Context, m Message, id string, paths []string) {
+	if at, ok := h.here(pctx, m); !ok || !at.inRoom() {
+		return
+	}
+	for _, p := range shareable(paths) {
+		in, err := h.c.Chat.Within(pctx, id, p)
+		if err != nil {
+			slog.Warn("slack.file_place", "person", m.Person, "err", err)
+		}
+		if in {
+			continue
+		}
+		if err := h.c.DB.OpenRuns().PrivateRun(pctx, id, "your files", h.c.Now()); err != nil {
+			slog.Error("slack.open_run", "err", err)
+			h.leave(pctx, m, whyNotAnswer)
+		}
+		return
+	}
+}
+
 // share posts the files at paths in the home of the person in pctx in m's
-// thread, which is in their direct messages, so only they get them. One
-// that cannot be posted is said; one that cannot be opened is logged.
+// thread, where the answer is. One that cannot be posted is said; one that
+// cannot be opened is logged.
 func (h *Handler) share(ctx, pctx context.Context, m Message, paths []string) {
-	paths = slices.DeleteFunc(slices.Compact(slices.Clone(paths)), func(p string) bool { return !sendable(p) })
+	paths = shareable(paths)
 	keys, err := h.keys.load()
 	if len(paths) == 0 || err != nil {
 		return
@@ -55,7 +84,12 @@ func (h *Handler) share(ctx, pctx context.Context, m Message, paths []string) {
 		case size > maxSharedBytes:
 			err, why = errors.New("file too large"), ": it is over 50 MiB. "
 		default:
-			err = h.api.upload(ctx, keys.token, m.Channel, m.ThreadTS, name, size, body)
+			at, ok := h.here(ctx, m)
+			if !ok {
+				body.Close()
+				return
+			}
+			err = h.api.upload(ctx, keys.token, at.Channel, at.ThreadTS, name, size, body)
 		}
 		body.Close()
 		if err == nil {

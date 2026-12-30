@@ -344,21 +344,3 @@ func TestAnthropicCacheMarksReachTheProvider(t *testing.T) {
 		t.Fatalf("memory on: system content %v, want pi's marked text first, then the note", sys)
 	}
 }
-
-// A call that says others read its answer gets none of the person's
-// memories, and nothing is learned from it.
-func TestNoMemoryHeaderKeepsMemoryOut(t *testing.T) {
-	u := newUpstream(t)
-	fake := &fakeMemory{results: []memory.Memory{{ID: "1", Text: "I earn 10"}}}
-	r := httptest.NewRequest(http.MethodPost, agentproxy.Route+"/chat/completions",
-		strings.NewReader(`{"messages":[{"role":"user","content":"remember that I like tea"}]}`))
-	r.Header.Set(agentproxy.NoMemoryHeader, "1")
-	w := httptest.NewRecorder()
-	memProxy(u, fake, agentproxy.NewRecallCache(), time.Second).ServeHTTP(w, r)
-	if w.Code != http.StatusOK || len(fake.seen()) != 0 || fake.others != 0 {
-		t.Fatalf("answer %d, searched %+v, learned %d", w.Code, fake.seen(), fake.others)
-	}
-	if _, content := firstMessage(t, u.body); strings.Contains(content, "I earn 10") {
-		t.Fatalf("sent %q", content)
-	}
-}

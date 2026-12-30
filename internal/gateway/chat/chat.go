@@ -109,6 +109,8 @@ type API struct {
 	// watching holds the chat apps (by id) asked at each flush whether a
 	// reply nobody follows is still running.
 	watching sync.Map
+	// keys are the chat apps' bridge keys by app, as sign read them.
+	keys sync.Map
 }
 
 // ChatStatus is whether the person may chat, and the state of their chat
@@ -363,6 +365,7 @@ func (a *API) Register(api huma.API) {
 		Errors: []int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests, http.StatusBadGateway},
 	}, a.commands)
 	a.registerUploads(api, tags)
+	a.registerPrivate(api, tags)
 }
 
 // chatProblem is a chat problem whose reason is its message code
@@ -516,6 +519,9 @@ func (a *API) call(ctx context.Context, t target, method, path string, body any)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if err := a.sign(req, t); err != nil {
+		return nil, err
+	}
 	resp, err := a.Client.Do(req)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -527,14 +533,17 @@ func (a *API) call(ctx context.Context, t target, method, path string, body any)
 		return resp, nil
 	}
 	defer resp.Body.Close()
+	var e chatbridge.Error
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e)
+	if e.Code == chatbridge.CodeNotOpen || strings.HasPrefix(path, openRoute) && e.Code == "" {
+		return nil, ErrNotOpen
+	}
 	// A chat app started before an update of Tapas runs the bridge it was
 	// started with, which has no route a newer gateway may call (deleting a
 	// conversation): a restart brings the new one.
 	if resp.StatusCode == http.StatusMethodNotAllowed {
 		return nil, chatProblem(http.StatusConflict, reasons.MsgChatAppOutdated)
 	}
-	var e chatbridge.Error
-	_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e)
 	switch e.Code {
 	case chatbridge.CodeNotFound:
 		return nil, chatProblem(http.StatusNotFound, reasons.MsgChatNotFound)
@@ -784,9 +793,8 @@ func checkText(text string) error {
 // deliver sends body, a checked message, to the conversation id of the
 // caller's own running chat app, and returns the app and the answer, whose
 // body the caller closes. A Frames command is refused where the app does
-// not reach Frames. public sends it to an agent with no access of the
-// caller's.
-func (a *API) deliver(ctx context.Context, id string, body chatbridge.SendBody, public bool) (target, *http.Response, error) {
+// not reach Frames. With open others read the answer (Question.Open).
+func (a *API) deliver(ctx context.Context, id string, body chatbridge.SendBody, open bool) (target, *http.Response, error) {
 	t, err := a.chatApp(ctx)
 	if err != nil {
 		return target{}, nil, err
@@ -796,8 +804,22 @@ func (a *API) deliver(ctx context.Context, id string, body chatbridge.SendBody, 
 	}
 	body.RequestCap = a.RequestCap
 	to := "/v1/conversations/"
-	if public {
-		to = "/v1/public/"
+	if open {
+		still, err := a.openRun(ctx, id, t)
+		if err != nil {
+			a.Log.Error("open run", "app", t.app.ID, "err", err)
+			return target{}, nil, ErrNotOpen
+		}
+		if still {
+			to = openRoute
+		}
+	}
+	if to != openRoute {
+		// What is said here is not for others, now or when the conversation
+		// goes on.
+		if err := a.DB.OpenRuns().PrivateRun(ctx, id, "", time.Now()); err != nil {
+			return target{}, nil, problem.Internal("marking a run private", err)
+		}
 	}
 	resp, err := a.call(ctx, t, http.MethodPost, to+id+"/messages", body)
 	return t, resp, err
