@@ -1,7 +1,7 @@
 import { Ban, CircleCheck, TriangleAlert } from 'lucide-react'
 import type { JobPlan } from '../../api'
 import { visibleText } from '../../lib/visibleText'
-import { cronText } from '../jobs/format'
+import { cronText, dateUtc } from '../jobs/format'
 
 /** One call a job may make: the full tool name, its mode, and the connector's name when the server gave it. */
 export interface GrantCall {
@@ -154,8 +154,9 @@ export function ConnectorGrant({ calls, rules, examples }: { calls: GrantCall[];
 
 /**
  * A job-connectors plan on its approval card: the schedule, the command, the
- * secrets, each call and rule with examples, and that the script file's
- * contents are not part of the approval. All words are Tapas's own.
+ * secrets, when the approval ends, each call and rule with examples, and
+ * that the script file's contents are not part of the approval. All words
+ * are Tapas's own.
  */
 export function JobConnectorsPlan({ job }: { job: JobPlan }) {
   const secrets = job.secrets ?? []
@@ -184,6 +185,10 @@ export function JobConnectorsPlan({ job }: { job: JobPlan }) {
                   </span>
                 ))}
           </dd>
+        </div>
+        <div>
+          <dt>Approval ends</dt>
+          <dd>{job.until ? dateUtc(job.until) : 'Never. You can remove access at any time.'}</dd>
         </div>
       </dl>
       <ConnectorGrant calls={job.calls ?? []} rules={job.rules ?? []} examples={job.examples ?? []} />

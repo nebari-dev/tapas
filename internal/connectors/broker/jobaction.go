@@ -147,6 +147,9 @@ func (a *JobAction) Apply(ctx context.Context, p actions.Proposal) error {
 	if r != nil {
 		return r
 	}
+	if r := a.untilAhead(prop); r != nil {
+		return r
+	}
 	ap, r := readApproval(p.Params)
 	if r != nil {
 		return r
@@ -176,6 +179,23 @@ func (a *JobAction) Apply(ctx context.Context, p actions.Proposal) error {
 	}
 	grant := jobGrant(caller, prop, planned, listed, rules, examples, ap, a.b.c.Now())
 	return a.jobs.ApplyJob(ctx, p.Target, prop.Job, ap.pin, grant)
+}
+
+// untilAhead refuses a proposal whose approval would end now or earlier.
+func (a *JobAction) untilAhead(prop jobProposal) *Refusal {
+	if prop.Until != nil && !prop.Until.After(a.b.c.Now()) {
+		return &Refusal{Kind: RefusedRejected, Message: reasons.Msg(reasons.MsgJobPlanUntilPassed)}
+	}
+	return nil
+}
+
+// utc is t in UTC, nil for none.
+func utc(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	u := t.UTC()
+	return &u
 }
 
 // jobApproval is what applying a plan reads of it: the job and the calls
@@ -251,6 +271,7 @@ func jobGrant(caller connectors.Caller, prop jobProposal, planned connectors.Job
 	g := model.JobConnectors{
 		Plan: ap.plan, ApprovedBy: caller.Principal.ID, ApprovedAt: now,
 		ProposedBy: ap.agent.Name, ProposedByName: ap.agent.App, OwnerEmail: planned.OwnerEmail, RunsDigest: planned.RunsDigest,
+		Until: utc(prop.Until),
 	}
 	for _, l := range listed {
 		g.Calls = append(g.Calls, model.JobConnectorCall{Tool: l.name, ConnectorID: l.conn.ID, ConnectorURL: l.conn.URL, Mode: string(l.mode)})
@@ -288,6 +309,8 @@ type jobProposal struct {
 	Job   json.RawMessage   `json:"job"`
 	Calls []string          `json:"calls"`
 	Rules []jobRuleProposal `json:"rules"`
+	// Until is when the approval ends, an RFC 3339 time; nil for none.
+	Until *time.Time `json:"until"`
 }
 
 type jobRuleProposal struct {
@@ -334,6 +357,9 @@ func (a *JobAction) Plan(ctx context.Context, p actions.Proposal) (actions.Plann
 	}
 	prop, r := readJobProposal(p.Params[jobParam])
 	if r != nil {
+		return actions.Planned{}, r
+	}
+	if r := a.untilAhead(prop); r != nil {
 		return actions.Planned{}, r
 	}
 	planned, err := a.jobs.PlanJob(ctx, p.Target, prop.Job)
@@ -415,8 +441,11 @@ func readJobProposal(raw string) (jobProposal, *Refusal) {
 // keep the one spelling every reader takes.
 func spelledAsDeclared(raw []byte) bool {
 	var top map[string]json.RawMessage
-	if !keysAmong(raw, &top, "job", "calls", "rules") {
+	if !keysAmong(raw, &top, "job", "calls", "rules", "until") {
 		return false
+	}
+	if until, ok := top["until"]; ok && !bytes.HasPrefix(bytes.TrimSpace(until), []byte(`"`)) {
+		return false // null would read as no end date
 	}
 	var rules []json.RawMessage
 	if json.Unmarshal(top["rules"], &rules) != nil && top["rules"] != nil {
@@ -699,7 +728,7 @@ func jobPlanned(caller connectors.Caller, p actions.Proposal, prop jobProposal, 
 		Job: &actions.JobPlan{
 			Creates: planned.Creates, RunsAs: caller.Principal.ID, Template: planned.Template,
 			Schedule: planned.Schedule, Command: planned.Command, Secrets: planned.Secrets,
-			Calls: calls, Rules: worded, Examples: shown,
+			Calls: calls, Rules: worded, Examples: shown, Until: utc(prop.Until),
 		},
 	}
 }

@@ -229,6 +229,9 @@ type JobConnectors struct {
 	ProposedByName string `json:"proposedByName,omitempty"`
 	OwnerEmail     string `json:"ownerEmail,omitempty"` // the owner's verified email at approval
 	RunsDigest     string `json:"runsDigest"`           // Job.RunsDigest() when approved
+	// Until is when the approval ends, nil for none: from then on every
+	// call of the job is refused until its owner approves a new plan.
+	Until *time.Time `json:"until,omitempty"`
 }
 
 type JobConnectorCall struct {
@@ -547,6 +550,9 @@ func (c *JobConnectors) Validate() error {
 	}
 	if len(c.Described) != len(c.Rules) {
 		v.add("connectors.described", "described must have one entry per rule use")
+	}
+	if c.Until != nil && !c.Until.After(c.ApprovedAt) {
+		v.add("connectors.until", "until must be after approvedAt")
 	}
 	set := []bool{c.Plan != "", c.ApprovedBy != "", !c.ApprovedAt.IsZero(), c.RunsDigest != ""}
 	if slices.Contains(set, true) && slices.Contains(set, false) {

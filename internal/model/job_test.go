@@ -91,6 +91,14 @@ func TestJobConnectorsValidate(t *testing.T) {
 		{name: "a plan with no approval time is refused", edit: func(c *model.JobConnectors) { c.ApprovedAt = time.Time{} }, field: "connectors.plan", subs: []string{"set together"}},
 		{name: "a plan with no digest is refused", edit: func(c *model.JobConnectors) { c.RunsDigest = "" }, field: "connectors.plan", subs: []string{"set together"}},
 		{name: "an approver with no plan is refused", edit: func(c *model.JobConnectors) { c.Plan = "" }, field: "connectors.plan", subs: []string{"set together"}},
+		{name: "an end date after the approval is allowed", edit: func(c *model.JobConnectors) {
+			end := c.ApprovedAt.Add(time.Hour)
+			c.Until = &end
+		}},
+		{name: "an end date at the approval is refused", edit: func(c *model.JobConnectors) {
+			end := c.ApprovedAt
+			c.Until = &end
+		}, field: "connectors.until", subs: []string{"after"}},
 		{name: "a call with no mode is refused", edit: func(c *model.JobConnectors) { c.Calls[0].Mode = "" }, field: "connectors.calls[0].mode", subs: []string{`""`, `"read"`, `"write"`}},
 		{name: "a call with mode Write is refused", edit: func(c *model.JobConnectors) { c.Calls[1].Mode = "Write" }, field: "connectors.calls[1].mode", subs: []string{`"Write"`, `"read"`, `"write"`}},
 		{name: "a rule use naming no listed call is refused", edit: func(c *model.JobConnectors) {

@@ -596,6 +596,7 @@ const (
 	MsgJobCallGrantJobChanged        MessageCode = "JobCallGrantJobChanged"
 	MsgJobCallGrantToolModeChanged   MessageCode = "JobCallGrantToolModeChanged"
 	MsgJobCallGrantOwnerEmailChanged MessageCode = "JobCallGrantOwnerEmailChanged"
+	MsgJobCallGrantEnded             MessageCode = "JobCallGrantEnded"      // args: the tool, when the approval ended
 	MsgJobCallDeniedByJobRule        MessageCode = "JobCallDeniedByJobRule" // args: the tool, the rules' descriptions, without a full stop
 	MsgJobCallDeniedByOrgRule        MessageCode = "JobCallDeniedByOrgRule" // args: the tool, the policy's reason, without a full stop
 	MsgJobCallNeedsApproval          MessageCode = "JobCallNeedsApproval"   // args: the tool, the policy's reason, without a full stop
@@ -617,9 +618,10 @@ const (
 	MsgJobPlanOwnerOnly           MessageCode = "JobPlanOwnerOnly"
 	MsgJobPlanBodyInvalid         MessageCode = "JobPlanBodyInvalid"
 	MsgJobPlanNoCalls             MessageCode = "JobPlanNoCalls"
-	MsgJobPlanTooManyCalls        MessageCode = "JobPlanTooManyCalls"        // arg: the most calls a job may list
-	MsgJobPlanTooManyRules        MessageCode = "JobPlanTooManyRules"        // arg: the most rules a job may have
-	MsgJobPlanCallTwice           MessageCode = "JobPlanCallTwice"           // arg: the tool
+	MsgJobPlanTooManyCalls        MessageCode = "JobPlanTooManyCalls" // arg: the most calls a job may list
+	MsgJobPlanTooManyRules        MessageCode = "JobPlanTooManyRules" // arg: the most rules a job may have
+	MsgJobPlanCallTwice           MessageCode = "JobPlanCallTwice"    // arg: the tool
+	MsgJobPlanUntilPassed         MessageCode = "JobPlanUntilPassed"
 	MsgJobPlanFramesTool          MessageCode = "JobPlanFramesTool"          // arg: the tool
 	MsgJobPlanCallRefused         MessageCode = "JobPlanCallRefused"         // args: the tool, why, a sentence with its full stop
 	MsgJobPlanRulesRefused        MessageCode = "JobPlanRulesRefused"        // arg: why, without a full stop
@@ -1253,6 +1255,7 @@ var messages = map[MessageCode]string{
 	MsgJobCallGrantJobChanged:         "The call to %s was not made: what the job runs or its schedule changed after its calls were approved. Approve a new plan for the job to make its calls again.",
 	MsgJobCallGrantToolModeChanged:    "The call to %s was not made: an admin changed the mode of a tool on this job's list, or removed or moved its connector, after its calls were approved. Approve a new plan for the job to make its calls again.",
 	MsgJobCallGrantOwnerEmailChanged:  "The call to %s was not made: the owner's email address changed after the job's calls were approved. Approve a new plan for the job to make its calls again.",
+	MsgJobCallGrantEnded:              "The call to %s was not made: the approval of this job's calls ended on %s. To let the job make them again, ask an agent to propose the job again, and approve it.",
 	MsgJobCallDeniedByJobRule:         "The call to %s was not made: the job's own rules do not allow it: %s.",
 	MsgJobCallDeniedByOrgRule:         "The call to %s was not made: the platform's policy does not allow it: %s.",
 	MsgJobCallNeedsApproval:           "The call to %s was not made: the platform's policy asks a person to approve it (%s), and nobody is there to approve a job's call.",
@@ -1270,11 +1273,12 @@ var messages = map[MessageCode]string{
 	MsgJobPlansOff:                        "Plans for jobs that call connectors are not turned on on this install (connectors.jobs.enabled in the platform config). Jobs whose calls were already approved keep running.",
 	MsgJobPlanTokenRefused:                "Only a person's own token, or their coding agent's, can propose a job that calls connectors. An app's or a job's own token cannot.",
 	MsgJobPlanOwnerOnly:                   "Only the job's owner can propose connector calls for it.",
-	MsgJobPlanBodyInvalid:                 "Give param job as one JSON object with exactly the fields job (the jobs form), calls (a list of connector__tool names) and rules (a list of objects with template and params), each named once. The platform makes the examples itself, so send none.",
+	MsgJobPlanBodyInvalid:                 "Give param job as one JSON object with exactly the fields job (the jobs form), calls (a list of connector__tool names) and rules (a list of objects with template and params), and optionally until (when the approval ends, an RFC 3339 time), each named once. The platform makes the examples itself, so send none.",
 	MsgJobPlanNoCalls:                     "List at least one connector call. A job that calls no connector is made on the jobs page or through the jobs API.",
 	MsgJobPlanTooManyCalls:                "A job may list at most %d connector calls.",
 	MsgJobPlanTooManyRules:                "A job may have at most %d job rules.",
 	MsgJobPlanCallTwice:                   "%s is on the call list more than once. List each tool once.",
+	MsgJobPlanUntilPassed:                 "The approval's end date (until) is not in the future. Give a later one, as an RFC 3339 time such as 2027-01-31T18:00:00Z, or leave it out.",
 	MsgJobPlanFramesTool:                  "%s is a Frames tool. Jobs cannot read or change Frames, so leave it off the call list.",
 	MsgJobPlanCallRefused:                 "%s cannot go on the job's call list: %s",
 	MsgJobPlanRulesRefused:                "The job's rules cannot be approved: %s.",

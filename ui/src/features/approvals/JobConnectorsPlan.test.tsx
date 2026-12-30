@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mockApi, renderApp } from '../../test/api'
@@ -37,6 +37,32 @@ describe('A job-connectors plan on its approval page', () => {
     const job = within(await screen.findByRole('article', { name: QUESTION })).getByRole('group', { name: 'The job' })
     expect(within(job).getByText('None')).toBeTruthy()
     expect(within(job).getByText('Run on demand')).toBeTruthy()
+  })
+
+  it('says when the approval ends, and that one without an end date lasts until access is removed', async () => {
+    open({ until: '2027-01-31T18:00:00Z' })
+    let job = within(await screen.findByRole('article', { name: QUESTION })).getByRole('group', { name: 'The job' })
+    expect(within(job).getByText('Approval ends')).toBeTruthy()
+    expect(within(job).getByText('Sun, 31 Jan 2027, 18:00 UTC')).toBeTruthy()
+    cleanup()
+    open()
+    job = within(await screen.findByRole('article', { name: QUESTION })).getByRole('group', { name: 'The job' })
+    expect(within(job).getByText('Never. You can remove access at any time.')).toBeTruthy()
+  })
+
+  it('shows each general limit as the rule words it', async () => {
+    const rule = {
+      template: 'argument-limits',
+      tool: 'fake__post',
+      title: 'Limits on fake__post',
+      description: 'Only to channel "C1" (channel). Values are compared exactly, letter case included.',
+    }
+    open({ rules: [rule] })
+    const card = await screen.findByRole('article', { name: QUESTION })
+    const rules = items(card, 'Rules enforced on these calls')
+    expect(rules[0].textContent).toContain('Limits on fake__post')
+    expect(rules[0].textContent).toContain('Only to channel "C1" (channel).')
+    expect(within(card).queryByText(/Its arguments are not checked/)).toBeNull()
   })
 
   it('lists each call with its connector and mode, and each rule in the words of Tapas', async () => {

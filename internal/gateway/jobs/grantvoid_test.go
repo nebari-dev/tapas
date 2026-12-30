@@ -157,7 +157,7 @@ func TestGrantVoidSaysWhyTheGrantNoLongerHolds(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := jobsapi.GrantVoid(context.Background(), g.db, &job)
+			got, err := jobsapi.GrantVoid(context.Background(), g.db, &job, time.Now())
 			if err != nil || got != tc.want {
 				t.Errorf("GrantVoid = %q, %v; want %q", got, err, tc.want)
 			}
@@ -191,7 +191,7 @@ func TestGrantVoidOfNoGrantOrAnOwnerWithNoRow(t *testing.T) {
 			t.Parallel()
 			g := newGranted(t)
 			job := tc.job(t, g)
-			if got, err := jobsapi.GrantVoid(context.Background(), g.db, &job); err != nil || got != tc.want {
+			if got, err := jobsapi.GrantVoid(context.Background(), g.db, &job, time.Now()); err != nil || got != tc.want {
 				t.Errorf("GrantVoid = %q, %v; want %q", got, err, tc.want)
 			}
 		})
@@ -217,9 +217,33 @@ func TestGrantVoidOfACallOnTheBuiltInFramesConnector(t *testing.T) {
 			c := *job.Connectors
 			c.Calls = []model.JobConnectorCall{tc.call}
 			job.Connectors = &c
-			if got, err := jobsapi.GrantVoid(context.Background(), g.db, &job); err != nil || got != connectors.VoidToolMode {
+			if got, err := jobsapi.GrantVoid(context.Background(), g.db, &job, time.Now()); err != nil || got != connectors.VoidToolMode {
 				t.Errorf("GrantVoid = %q, %v; want %q", got, err, connectors.VoidToolMode)
 			}
 		})
+	}
+}
+
+// A grant with an end date ends then: from that moment GrantVoid says so,
+// before it, and for a grant without one, it holds.
+func TestAGrantEndsOnItsEndDate(t *testing.T) {
+	t.Parallel()
+	g := newGranted(t)
+	end := time.Date(2027, 1, 31, 23, 59, 0, 0, time.UTC)
+	job := g.job
+	for _, tc := range []struct {
+		until *time.Time
+		now   time.Time
+		want  string
+	}{
+		{&end, end.Add(-time.Second), ""},
+		{&end, end, connectors.VoidEnded},
+		{&end, end.Add(24 * time.Hour), connectors.VoidEnded},
+		{nil, end.Add(24 * time.Hour), ""},
+	} {
+		job.Connectors.Until = tc.until
+		if got, err := jobsapi.GrantVoid(context.Background(), g.db, &job, tc.now); err != nil || got != tc.want {
+			t.Errorf("until %v at %v: %q, %v; want %q", tc.until, tc.now, got, err, tc.want)
+		}
 	}
 }

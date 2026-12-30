@@ -528,9 +528,8 @@ until they approve the plan.
    without a rule is refused with 422 and "The job's rules cannot be approved:
    <tool> is a write tool with no rule: give it one." Add the rule and propose
    again.
-3. Write the proposal to a file, for example `job.json`, with exactly these
-   three fields and no others. Tapas makes the examples the person sees, so
-   send none:
+3. Write the proposal to a file, for example `job.json`, with these fields
+   and no others. Tapas makes the examples the person sees, so send none:
 
    - `job`: the same body `POST /api/jobs` takes (name, template, engine,
      command, schedule). Its `displayName` decides the job's short name, which
@@ -539,6 +538,10 @@ until they approve the plan.
    - `calls`: the tools the job may call, each once, at most 16.
    - `rules`: the job rules that guard the calls, at most 16, each
      `{"template": "<id>", "params": {...}}`.
+   - `until` (optional): when the approval ends, as an RFC 3339 time such as
+     `"2027-01-31T18:00:00Z"`. It must be in the future. After it, every call
+     is refused until the person approves a new plan. Leave it out for an
+     approval that holds until the person removes it.
 
    Nightly at 3am, refresh a checklist from the person's GitHub reviews:
 
@@ -700,9 +703,9 @@ gets the job's usual failure notice:
 - `OwnerSignInNeeded`: the owner has not signed in to Tapas for too long (7
   days by default). They sign in, then run the job again.
 
-The approval stops holding when what the job runs or its schedule changes, when
-an admin changes the mode of a listed tool, or when the owner's email address
-changes. Until a new plan is approved the job makes no calls. The owner can
+The approval stops holding when its end date (`until`) passes, when what the
+job runs or its schedule changes, when an admin changes the mode of a listed
+tool, or when the owner's email address changes. Until a new plan is approved the job makes no calls. The owner can
 also remove the job's calls at any time on the job's page. You cannot.
 
 ## Report a gap
