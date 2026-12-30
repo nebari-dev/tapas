@@ -163,6 +163,21 @@ func TestSQLiteRefusesMoreThanOneReplica(t *testing.T) {
 	}
 }
 
+// A gateway that stops goes on answering until every node has stopped sending
+// it requests, so an upgrade fails none.
+func TestPostgresGatewayAnswersWhileItIsTakenOutOfTheService(t *testing.T) {
+	t.Parallel()
+	out, err := render(t, postgresArgs...)
+	if err != nil {
+		t.Fatalf("render: %v\n%s", err, out)
+	}
+	d := deploymentOf(t, out, "postgres", "gateway")
+	l := d.Spec.Template.Spec.Containers[0].Lifecycle
+	if l == nil || l.PreStop == nil || l.PreStop.Sleep == nil || l.PreStop.Sleep.Seconds < 5 {
+		t.Errorf("lifecycle %+v: want a sleep of 5 s or more before the gateway is told to stop", l)
+	}
+}
+
 // cnpgArgs is a Postgres install whose database the chart makes too.
 var cnpgArgs = []string{"--set", "database.engine=postgres", "--set", "database.postgres.cnpg.enabled=true"}
 
