@@ -682,6 +682,11 @@ func (m Message) turnOf(user string) store.SlackTurn {
 func (h *Handler) handle(ctx context.Context, m Message, user string, place *place, mayWait bool) bool {
 	if m.from.channel != "" && m.at.Thread == "" {
 		turn := mayWait || h.begin(ctx, m, place)
+		// One that does not mention the app may not be for it: nothing is said.
+		if turn && !m.unnamed && m.at.Note == "" && !h.begin(ctx, m, place) {
+			m.at.Public, m.at.Note = true, h.reply(ctx, m.open(), upNext)
+			h.keep(ctx, m)
+		}
 		if turn && !h.await(ctx, m, place) {
 			return false
 		}
@@ -809,16 +814,23 @@ func (h *Handler) reply(ctx context.Context, m Message, text string) string {
 }
 
 func (h *Handler) post(ctx context.Context, m Message, what message) string {
+	ts, _ := h.show(ctx, m, what)
+	return ts
+}
+
+// show is post that also says whether Slack took all of what, with its
+// blocks.
+func (h *Handler) show(ctx context.Context, m Message, what message) (ts string, whole bool) {
 	keys, err := h.keys.load()
 	if err != nil {
 		slog.Warn("slack.reply_skipped", "channel", m.Channel, "reason", "no bot token")
-		return ""
+		return "", false
 	}
-	ts, err := h.api.post(ctx, keys.token, m.Channel, m.ThreadTS, what)
+	ts, whole, err = h.api.post(ctx, keys.token, m.Channel, m.ThreadTS, what)
 	if err != nil {
 		slog.Warn("slack.reply_failed", "channel", m.Channel, "err", err)
 	}
-	return ts
+	return ts, whole
 }
 
 // update has the reply ts in m's channel show what instead, blocks and all.

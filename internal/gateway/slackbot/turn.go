@@ -45,7 +45,7 @@ type Asker interface {
 // waits for an earlier message's.
 const (
 	working = "Working on it."
-	upNext  = "Up next: I am still on your earlier messages."
+	upNext  = "Up next: I start on this as soon as I am free."
 	// wentWrong is said for an error of the gateway's own.
 	wentWrong = "Something went wrong. Try again in a minute."
 )
@@ -77,7 +77,7 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 		m.at.Started = h.c.Now() // kept with the note, below
 	}
 	chatLink := link(strings.TrimRight(h.c.PublicURL, "/")+"/chat/"+id, "Open in "+h.c.Product)
-	doing := &status{}
+	doing := &status{on: m.first()}
 	if !m.goesOn {
 		doing.chat = chatLink
 	}
@@ -89,7 +89,7 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	}
 	stop := h.follow(m, m.at.Note, doing)
 	give := h.giveWay(pctx, m, id)
-	answer, err := h.answer(ctx, pctx, m, id, func() chat.Question { return h.question(ctx, pctx, m, id) }, chat.Watch{
+	answer, err := h.answer(ctx, pctx, m, id, func() chat.Question { return h.question(ctx, pctx, m, id, doing) }, chat.Watch{
 		Plan: func(plan string) {
 			give.add(plan)
 			if m.at.has(plan) {
@@ -111,7 +111,8 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 			doing.set(s)
 			give.waiting.Store(s.Waiting)
 		},
-		Uses: func(connector, tool string) { h.uses(ctx, m, connector, tool) },
+		Stage: doing.stage,
+		Uses:  func(connector, tool string) { h.uses(ctx, m, connector, tool) },
 	})
 	gave := give.end()
 	stop()
@@ -138,13 +139,14 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	}
 	rctx, cancel := context.WithTimeout(ctx, replyTimeout)
 	defer cancel()
+	// say reports whether they were shown all of what.
 	say := func(what message, instead string) bool {
-		if h.post(rctx, m, what) == "" {
+		ts, whole := h.show(rctx, m, what)
+		if ts == "" {
 			h.update(ctx, m, m.at.Note, message{text: instead})
 			m.at.Note = ""
-			return false
 		}
-		return true
+		return whole
 	}
 	failed := func(why string) {
 		text := strings.Join(append([]string{escape(why) + " " + chatLink}, notes...), "\n\n")
@@ -182,15 +184,16 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 		links = []string{chatLink}
 	}
 	if answer.Question != nil {
+		said := true
 		if text != "" || len(notes) > 0 {
-			say(answerMessage(text, notes, links), "I have an answer but could not post it here. "+chatLink)
+			said = say(answerMessage(text, notes, links), "I have an answer but could not post it here. "+chatLink)
 		}
 		if text == "" && len(notes) == 0 && !m.goesOn {
 			// Nothing else in the thread links to the chat.
 			h.reply(rctx, m, chatLink)
 		}
-		h.ask(rctx, m, answer.Question)
-		after(true)
+		asked := h.ask(rctx, m, answer.Question)
+		after(said && asked)
 		return true
 	}
 	if text == "" {
@@ -215,18 +218,27 @@ const (
 // nothingToRead is said of a message with neither words nor files.
 const nothingToRead = "Your message had no words or files I could read. Tell me in words what you need."
 
+// passedOn ends what a mention asks the person's agent. Without it the agent
+// went to read the channel, took the app's own note there for an answer that
+// had failed, and said so in an answer that was then shared.
+const passedOn = ". The app passed it on to you, as you have my access. " +
+	"Its note there, \"Replying in DM\", announces the answer you give now; no answer failed. " +
+	"My question is whole as it is here: read that channel only if I ask about it. " +
+	"I see your answer first and may share it there as it is, so do not say in it how the question reached you."
+
 // question is what m asks the chat, in the conversation id of the person
 // whose context is pctx: its words, the thread it was asked in, the channel's
-// id (for what the agent is asked to do there, chat.PostTool), and every
+// id (for what the agent is asked to do there, chat.PostTool) and how it was
+// passed on, and every
 // file sent with it or shared in that thread, saved in their home as the
 // browser's uploads are. What Slack heard in the sender's own files, and
-// any file that could not be used, they are told.
-func (h *Handler) question(ctx, pctx context.Context, m Message, id string) chat.Question {
+// any file that could not be used, they are told. doing says what it waits on.
+func (h *Handler) question(ctx, pctx context.Context, m Message, id string, doing *status) chat.Question {
 	text, shared := h.withThread(ctx, m)
 	where, asked := m.Channel, ""
 	if m.from.channel != "" {
 		where = m.from.channel
-		asked = "\n\nI asked this in the Slack channel with the id " + where + "."
+		asked = "\n\nI asked this in the Slack channel with the id " + where + passedOn
 	}
 	var list []found
 	for _, f := range m.files {
@@ -242,7 +254,8 @@ func (h *Handler) question(ctx, pctx context.Context, m Message, id string) chat
 	// refuses the message once its files are saved; at most as much as a
 	// thread.
 	room := min(maxThread, chatbridge.MaxMessage-utf8.RuneCountInString(text+asked)-min(len(list), maxFiles)*fileRoom-utf8.RuneCountInString(filesIntro))
-	a := h.attach(ctx, pctx, keys.token, id, list, room)
+	doing.waitsOn(gettingFiles)
+	a := h.attach(ctx, pctx, keys.token, id, list, room, doing)
 	if len(a.heard) > 0 {
 		h.reply(ctx, m, strings.Join(a.heard, "\n"))
 	}

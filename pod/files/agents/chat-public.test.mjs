@@ -81,6 +81,27 @@ test('handing the question over ends the run', async () => {
   assert.match(event.systemPromptOptions.sections.channel, /Everyone in the channel reads your answer/)
 })
 
+// In whatever words: a refusal in the channel is what these are against.
+test('hands over what it cannot do or find, public or not, instead of saying so', () => {
+  const { t, on } = tools(asGitHub([]))
+  const event = { systemPromptOptions: { sections: {} } }
+  on.before_agent_start(event)
+  const rules = event.systemPromptOptions.sections.channel
+  for (const [what, re] of [
+    ["what is the organization's", /their organization/],
+    ['live public things', /issues and pull requests/],
+    ['to which of the two', /call work_here[^.]*nothing of theirs[^.]*answer_privately/i],
+    ['no refusal', /never say that you cannot do, see or find/i],
+    ['no sending them away', /never send them elsewhere/i],
+  ]) {
+    assert.match(rules, re, `the rules do not have ${what}`)
+  }
+  assert.doesNotMatch(rules, /if you do not know/i)
+  assert.match(t.answer_privately.description, /cannot do or find/)
+  assert.match(t.work_here.description, /internet/)
+  assert.match(t.public_repo.description, /not its issues or pull requests/i)
+})
+
 test('only a message that did not mention the app may be left alone', async () => {
   const { t, on } = tools(asGitHub([]))
   const rules = (f) => {

@@ -248,6 +248,11 @@ func TestGatewayCreatesOnlyFilePods(t *testing.T) {
 		return []metav1.OwnerReference{{APIVersion: "v1", Kind: "Pod", Name: name, UID: made.UID}}
 	}
 	pw := map[string][]byte{"password": []byte("x")}
+	// The Secrets have a policy of their own, which the API server may load
+	// after the pods'.
+	waitForPolicy(t, func() error {
+		return gw.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: nsName, Name: "javo-test-probe-" + strconv.FormatInt(time.Now().UnixNano(), 36)}, Data: pw})
+	})
 	for _, c := range []struct {
 		name string
 		sec  *corev1.Secret
