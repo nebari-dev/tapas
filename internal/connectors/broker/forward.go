@@ -17,23 +17,33 @@ type invalidator interface {
 	Invalidate(ctx context.Context, c connectors.Connector, subject, refused string) error
 }
 
-// withToken runs do with bearer. When the connector refuses it, a token
-// source that can replace it is asked to, and do runs once more with the
-// new one. It answers the bearer do last ran with and do's error, which is
-// still client.ErrUnauthorized when the token could not be replaced or the
-// new one was refused too; when replacing it failed, that error is joined
-// to it, so the answer can say why.
-func (b *Broker) withToken(ctx context.Context, caller connectors.Caller, conn connectors.Connector, bearer string, do func(bearer string) error) (string, error) {
+// withToken runs do with bearer, from the connection via names. When the
+// connector refuses it, a token source that can replace it is asked to, on
+// that connection, and do runs once more with the new one, only while the
+// caller's calls still use that connection. It answers the bearer do last
+// ran with and do's error, which is still client.ErrUnauthorized when the
+// token could not be replaced or the new one was refused too; when
+// replacing it failed, that error is joined to it, so the answer can say
+// why.
+func (b *Broker) withToken(ctx context.Context, caller connectors.Caller, conn connectors.Connector, bearer string, via connectors.Via, do func(bearer string) error) (string, error) {
 	err := do(bearer)
-	inv, ok := b.c.Tokens.(invalidator)
-	if !ok || !errors.Is(err, client.ErrUnauthorized) {
+	if !errors.Is(err, client.ErrUnauthorized) {
 		return bearer, err
 	}
-	if ierr := inv.Invalidate(ctx, conn, caller.Principal.ID, bearer); ierr != nil {
+	var ierr error
+	switch t := b.c.Tokens.(type) {
+	case ConnectionTokens:
+		ierr = t.InvalidateVia(ctx, conn, caller, via, bearer)
+	case invalidator:
+		ierr = t.Invalidate(ctx, conn, caller.Principal.ID, bearer)
+	default:
+		return bearer, err
+	}
+	if ierr != nil {
 		return bearer, errors.Join(err, ierr)
 	}
-	fresh, terr := b.bearer(ctx, caller, conn)
-	if terr != nil {
+	fresh, now, terr := b.bearer(ctx, caller, conn)
+	if terr != nil || now != via {
 		return bearer, err
 	}
 	return fresh, do(fresh)
@@ -46,8 +56,8 @@ func (b *Broker) withToken(ctx context.Context, caller connectors.Caller, conn c
 func (b *Broker) forward(ctx context.Context, c *call) *sdk.CallToolResult {
 	var res *sdk.CallToolResult
 	var err error
-	c.bearer, err = b.withToken(ctx, c.caller, c.conn, c.bearer, func(bearer string) error {
-		res, err = b.c.Forwarder.CallTool(ctx, client.Target{URL: c.conn.URL, Approved: c.phase == phaseApply, Declined: c.atOnce}, bearer, c.tool, c.args)
+	c.bearer, err = b.withToken(ctx, c.caller, c.conn, c.bearer, c.via, func(bearer string) error {
+		res, err = b.c.Forwarder.CallTool(ctx, client.Target{URL: c.conn.URL, Approved: c.phase == phaseApply, Declined: c.atOnce, Header: c.via.Header}, bearer, c.tool, c.args)
 		return err
 	})
 	if err != nil && (c.phase == phaseApply || c.atOnce != nil || c.job != nil && c.job.listed.Mode == string(connectors.ToolWrite)) {

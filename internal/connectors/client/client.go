@@ -38,6 +38,11 @@ type Target struct {
 	// Declined, when set, is made true once a form was declined: the
 	// connector then did nothing, for want of the confirmation.
 	Declined *atomic.Bool
+	// Header is the header the bearer is sent in, as its whole value (a
+	// shared connection's key, connectors.Via); "" sends it as
+	// Authorization: Bearer. connectors.CheckKeyHeader refused every header
+	// it may not be before it was stored.
+	Header string
 }
 
 // Forwarder lists and calls a connector's tools with the bearer given.
@@ -277,7 +282,7 @@ func (c *Client) session(ctx context.Context, t Target, bearer string, timeout t
 // open connects a session that carries bearer. An error is reduced to its
 // class.
 func (c *Client) open(ctx context.Context, t Target, bearer string) (*sdk.ClientSession, *callTransport, error) {
-	tr := &callTransport{bearer: connectors.Secret(bearer), next: http.DefaultTransport}
+	tr := &callTransport{bearer: connectors.Secret(bearer), header: t.Header, next: http.DefaultTransport}
 	if c.HTTP != nil && c.HTTP.Transport != nil {
 		tr.next = c.HTTP.Transport
 	}
@@ -323,6 +328,9 @@ type stateKey struct{}
 // request's context when it has one, else in its own.
 type callTransport struct {
 	bearer connectors.Secret
+	// header is where bearer goes, as its whole value; "" is Authorization:
+	// Bearer.
+	header string
 	next   http.RoundTripper
 	httpState
 }
@@ -333,7 +341,11 @@ func (t *callTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		st = own
 	}
 	r = r.Clone(r.Context())
-	r.Header.Set("Authorization", "Bearer "+t.bearer.Reveal())
+	if t.header != "" {
+		r.Header.Set(t.header, t.bearer.Reveal())
+	} else {
+		r.Header.Set("Authorization", "Bearer "+t.bearer.Reveal())
+	}
 	resp, err := t.next.RoundTrip(r)
 	if err != nil {
 		return nil, err
@@ -350,7 +362,7 @@ func (t *callTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if resp.StatusCode >= 400 {
 		reason := ""
 		if resp.StatusCode < 500 {
-			reason, resp.Body = answerText(resp.Body)
+			reason, resp.Body = answerText(resp.Body, t.bearer.Reveal())
 		}
 		st.failed.Store(int32(resp.StatusCode))
 		st.reason.Store(&reason)
@@ -374,9 +386,10 @@ var secret = regexp.MustCompile(`(?i)\bbearer\s+\S+|xox[a-z]-\S+`)
 
 // answerText is what a 4xx answer says, for the log: its JSON-RPC
 // error.message (at the top, as Slack's, or under "error"), its "error"
-// text, else the start of its body; tokens and bearers masked, printable
-// ASCII only, at most maxErrorText characters. body is given back whole.
-func answerText(body io.ReadCloser) (string, io.ReadCloser) {
+// text, else the start of its body; tokens and bearers masked, cred (the
+// credential the request carried) wherever it is repeated, printable ASCII
+// only, at most maxErrorText characters. body is given back whole.
+func answerText(body io.ReadCloser, cred string) (string, io.ReadCloser) {
 	head, _ := io.ReadAll(io.LimitReader(body, maxErrorBody))
 	rest := struct {
 		io.Reader
@@ -398,6 +411,9 @@ func answerText(body io.ReadCloser) (string, io.ReadCloser) {
 		case v.Message != "":
 			text = v.Message
 		}
+	}
+	if cred != "" {
+		text = strings.ReplaceAll(text, cred, "[masked]")
 	}
 	text = strings.Map(func(r rune) rune {
 		if r < '!' || r > '~' {

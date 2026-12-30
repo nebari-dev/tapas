@@ -67,6 +67,11 @@ type callDetail struct {
 	Policy         string   `json:"policy"`
 	PolicyRules    []string `json:"policyRules,omitempty"`
 	PolicyRevision string   `json:"policyRevision,omitempty"`
+	// Connection is "shared" when the call went through the connector's
+	// shared connection (as the caller, who is still Actor and
+	// ObjectOwner); absent for the caller's own, so a connector without a
+	// shared connection writes the detail it always did.
+	Connection string `json:"connection,omitempty"`
 	// UpstreamCalls is how many calls a narrowed call made to the
 	// connector; absent when it was not narrowed.
 	UpstreamCalls int   `json:"upstreamCalls,omitempty"`
@@ -188,13 +193,22 @@ func (b *Broker) appendRow(ctx context.Context, c *call) error {
 
 var errNoAudit = errors.New("broker: no audit log")
 
+// connectionOf is "shared" when c went through the connector's shared
+// connection, "" otherwise.
+func connectionOf(c *call) string {
+	if c.via.Shared {
+		return "shared"
+	}
+	return ""
+}
+
 // auditRow is c's audit row, at now.
 func auditRow(c *call, now time.Time) store.AuditEvent {
 	who, via := store.ActorStrings(model.Actor{Person: c.caller.Principal.ID, Token: c.caller.Token.ID})
 	d := callDetail{
 		Tool: c.tool, ToolOffered: c.listed != nil, Mode: string(c.mode), Outcome: c.outcome, Client: c.caller.Client, AtOnce: c.atOnce != nil,
 		Plan: c.plan, Policy: string(c.decision.Effect), PolicyRules: c.decision.Rules, PolicyRevision: c.decision.Revision,
-		UpstreamCalls: c.upstreamCalls, Ms: now.Sub(c.started).Milliseconds(),
+		UpstreamCalls: c.upstreamCalls, Ms: now.Sub(c.started).Milliseconds(), Connection: connectionOf(c),
 	}
 	if j := c.job; j != nil {
 		d.Job, d.Run = j.grant.Job.ID, j.grant.Run.ID

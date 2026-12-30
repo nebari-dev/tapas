@@ -438,9 +438,43 @@ func TestA4xxSaysWhatTheConnectorAnswered(t *testing.T) {
 		``:                   "HTTP 400",
 	} {
 		url := answering(t, false, "initialize", http.StatusBadRequest, func(json.RawMessage) string { return body })
-		_, err := newClient().ListTools(ctx, client.Target{URL: url}, "tok")
+		_, err := newClient().ListTools(ctx, client.Target{URL: url}, "tok-1")
 		if !errors.Is(err, client.ErrUpstream) || !strings.HasSuffix(err.Error(), want) {
 			t.Errorf("body %s: err %v, want it to end with %q", body, err, want)
 		}
+	}
+}
+
+// A target with a header sends the credential as that header's whole value
+// and no Authorization header: a service that takes an API key in its own
+// header.
+func TestATargetsHeaderCarriesTheCredential(t *testing.T) {
+	t.Parallel()
+	fake := connectorstest.NewConnector(t, "tok-alice")
+	fake.AcceptKey("X-Api-Key", "key-1")
+	c := newClient()
+	if _, err := c.CallTool(ctx, client.Target{URL: fake.URL, Header: "X-Api-Key"}, "key-1", "echo", json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.CallTool(ctx, client.Target{URL: fake.URL, Header: "X-Api-Key"}, "tok-alice", "echo", json.RawMessage(`{}`)); !errors.Is(err, client.ErrUnauthorized) {
+		t.Fatalf("a bearer sent in the key's header = %v, want unauthorized", err)
+	}
+	calls := fake.Calls()
+	if len(calls) != 1 || calls[0].Key != "key-1" || calls[0].Bearer != "" {
+		t.Fatalf("calls %+v", calls)
+	}
+}
+
+// The credential a call carried is masked wherever the connector's answer
+// repeats it, whatever it looks like, before the answer is cut short.
+func TestA4xxNeverRepeatsTheCredential(t *testing.T) {
+	t.Parallel()
+	key := "plain-key-" + strings.Repeat("z", 20)
+	url := answering(t, false, "initialize", http.StatusBadRequest, func(json.RawMessage) string {
+		return `{"message":"bad key ` + key + " " + strings.Repeat("a", 190) + " and " + key[:15] + `"}`
+	})
+	_, err := newClient().ListTools(ctx, client.Target{URL: url, Header: "X-Api-Key"}, key)
+	if err == nil || strings.Contains(err.Error(), "plain-key") || !strings.Contains(err.Error(), "bad key [masked]") {
+		t.Fatalf("err %v repeats the key", err)
 	}
 }

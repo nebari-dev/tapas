@@ -18,7 +18,7 @@ func TestConnectorMessagesAreInCatalogAndTakeTheirArguments(t *testing.T) {
 		MsgConnectorEndpointsPaired, MsgConnectorCatalogUnknown, MsgConnectorServerMoved, MsgConnectorClientRejected,
 		MsgConnectorArgumentsInvalid, MsgConnectorNoAnswer, MsgConnectorCallFailed, MsgConnectorRangeNotNarrowed,
 		MsgConnectorCheckTooSoon, MsgConnectorKeyHeaderNotAllowed, MsgConnectorKeyInvalid, MsgConnectorSharedNotFound,
-		MsgConnectorSharedNeedsOwn, MsgCalendarSessionOnly, MsgCalendarRange, MsgCalendarOff, MsgCalendarNone, MsgCalendarFailed,
+		MsgConnectorSharedNeedsOwn, MsgConnectorViaShared, MsgConnectorConnectionMoved, MsgCalendarSessionOnly, MsgCalendarRange, MsgCalendarOff, MsgCalendarNone, MsgCalendarFailed,
 		MsgFramesPageSessionOnly, MsgFramesPageOff, MsgFramesPageSignIn, MsgFramesPageDenied, MsgFramesPageFailed, MsgFrameName,
 	}
 	for _, c := range plain {

@@ -236,6 +236,11 @@ type JobConnectorCall struct {
 	ConnectorID  string `json:"connectorId"`  // pinned at approval
 	ConnectorURL string `json:"connectorUrl"` // pinned at approval
 	Mode         string `json:"mode"`         // the admin's mode at approval; a later change voids the grant
+	// Shared is true when the call was approved through the connector's
+	// shared connection: the owner's calls must still use it (and the owner
+	// may still), and a call approved through their own must still use
+	// their own.
+	Shared bool `json:"shared,omitempty"`
 }
 
 type JobRuleUse struct {

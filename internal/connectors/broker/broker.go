@@ -124,6 +124,9 @@ type call struct {
 	conn   connectors.Connector
 	mode   connectors.ToolMode
 	bearer string
+	// via is the connection bearer came from: the caller's own, or the
+	// connector's shared connection.
+	via connectors.Via
 	// outcome is how the call ended, and decision the policy's (its effect
 	// empty when it was not asked), for the audit row.
 	outcome  string
@@ -168,8 +171,13 @@ type call struct {
 	withheld, unasked []Window
 }
 
-// approvedConnector pins a plan to a connector by id and address.
-type approvedConnector struct{ ID, URL string }
+// approvedConnector pins a plan to a connector by id and address, and to
+// the connection it was asked through: the person's own, or the
+// connector's shared connection (Shared).
+type approvedConnector struct {
+	ID, URL string
+	Shared  bool
+}
 
 // phase is what a call's steps run for.
 type phase int

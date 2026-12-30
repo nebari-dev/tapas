@@ -175,11 +175,11 @@ func listedOnly(g connectors.JobGrant) keepFunc {
 // toolsOf are conn's tools as Tapas offers them to caller, those keep keeps
 // when it is set; none when caller is not connected or the list fails.
 func (b *Broker) toolsOf(ctx context.Context, caller connectors.Caller, conn connectors.Connector, keep keepFunc) []*sdk.Tool {
-	bearer, err := b.bearer(ctx, caller, conn)
+	bearer, via, err := b.bearer(ctx, caller, conn)
 	if err != nil {
 		return nil
 	}
-	tools, _, err := b.upstream(ctx, caller, conn, bearer)
+	tools, _, err := b.upstream(ctx, caller, conn, bearer, via)
 	if err != nil {
 		slog.Warn("a connector's tools could not be listed", "connector", conn.Slug, "err", err)
 		return nil
@@ -233,21 +233,24 @@ func offered(conn connectors.Connector, t *sdk.Tool, keep keepFunc) *sdk.Tool {
 	}
 }
 
-// upstream is conn's own tool list, from the cache when fresh, and the
-// bearer to use from now on: a refused one is replaced once (withToken).
+// upstream is conn's own tool list as the caller's connection via lists it,
+// from the cache when fresh, and the bearer to use from now on: a refused
+// one is replaced once (withToken). The cache is kept per person and per
+// connection, so a list is never given to anyone but the person whose call
+// listed it.
 // A list that failed is answered with its error for failedTTL, so a
 // connector that does not answer is not waited for on every request. A
 // refused token is not remembered (a 401 comes fast, and the person may
 // connect again at once), nor is a list the caller gave up on.
-func (b *Broker) upstream(ctx context.Context, caller connectors.Caller, conn connectors.Connector, bearer string) ([]*sdk.Tool, string, error) {
-	key := cacheKey{id: conn.ID, rev: conn.Rev, subject: caller.Principal.ID}
+func (b *Broker) upstream(ctx context.Context, caller connectors.Caller, conn connectors.Connector, bearer string, via connectors.Via) ([]*sdk.Tool, string, error) {
+	key := cacheKey{id: conn.ID, rev: conn.Rev, subject: caller.Principal.ID, shared: via.Shared}
 	if e, ok := b.cache.get(key); ok {
 		return e.tools, bearer, e.err
 	}
 	var tools []*sdk.Tool
-	bearer, err := b.withToken(ctx, caller, conn, bearer, func(bearer string) error {
+	bearer, err := b.withToken(ctx, caller, conn, bearer, via, func(bearer string) error {
 		var err error
-		tools, err = b.c.Forwarder.ListTools(ctx, client.Target{URL: conn.URL}, bearer)
+		tools, err = b.c.Forwarder.ListTools(ctx, client.Target{URL: conn.URL, Header: via.Header}, bearer)
 		return err
 	})
 	if err != nil {
@@ -270,7 +273,12 @@ const (
 	cacheBytes   = 32 << 20
 )
 
-type cacheKey struct{ id, rev, subject string }
+// cacheKey is a list's connector and revision, the person it was listed
+// for, and whether it was listed with the connector's shared connection.
+type cacheKey struct {
+	id, rev, subject string
+	shared           bool
+}
 
 type cacheEntry struct {
 	tools []*sdk.Tool
@@ -288,7 +296,8 @@ func (e cacheEntry) fresh(now time.Time) bool {
 	return now.Sub(e.at) < ttl
 }
 
-// cache keeps upstream tool lists per connector revision and subject for
+// cache keeps upstream tool lists per connector revision, subject and
+// connection for
 // cacheTTL, and failed lists for failedTTL, at most cacheEntries of them
 // and maxBytes in all (the oldest dropped first).
 type cache struct {
