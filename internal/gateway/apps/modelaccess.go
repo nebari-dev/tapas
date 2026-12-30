@@ -70,7 +70,7 @@ func (s *Workspaces) registerModelAccess(api huma.API) {
 // not even a trusted coding agent's) and no condition is missing
 // (modelAccessRefusal).
 func (s *Workspaces) mayTurnModelAccessOn(ctx context.Context, app *model.App) error {
-	if authn.ViaAppToken(ctx) || authn.User(ctx).ID != app.Owner {
+	if !ownerInPerson(ctx, app) {
 		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgModelAccessOwnerOnly))
 	}
 	t, err := s.db.Templates().Get(ctx, app.Template)
@@ -84,6 +84,12 @@ func (s *Workspaces) mayTurnModelAccessOn(ctx context.Context, app *model.App) e
 		return problem.FieldError("modelAccess", code)
 	}
 	return nil
+}
+
+// ownerInPerson reports whether the caller is app's owner in the browser or
+// with a personal token, the only one who turns its model access on.
+func ownerInPerson(ctx context.Context, app *model.App) bool {
+	return !authn.ViaAppToken(ctx) && authn.User(ctx).ID == app.Owner
 }
 
 // modelAccessRefusal is the first condition app, from template t (nil when
@@ -115,7 +121,7 @@ func (s *Workspaces) modelAccessRefusalText(ctx context.Context, app *model.App,
 		return ""
 	}
 	code := s.modelAccessRefusal(app, t)
-	if code == "" && !app.ModelAccess && (authn.ViaAppToken(ctx) || authn.User(ctx).ID != app.Owner) {
+	if code == "" && !app.ModelAccess && !ownerInPerson(ctx, app) {
 		code = reasons.MsgModelAccessOwnerOnly
 	}
 	if code == "" {
