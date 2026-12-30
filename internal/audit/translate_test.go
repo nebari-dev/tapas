@@ -172,7 +172,7 @@ func TestTranslateEveryOutcome(t *testing.T) {
 			"not_connected": "not_connected", "upstream_error": "upstream_error", "timeout": "timeout",
 			"connector_changed": "connector_changed", "proposed": "proposed",
 		}},
-		"app.agent_use": {"outcome", map[string]string{"ok": "ok", "no_answer": "no_answer"}},
+		"app.agent_use": {"outcome", map[string]string{"sent": "sent", "ok": "ok", "no_answer": "no_answer"}},
 		"connector.disconnect": {"revoke", map[string]string{
 			"ok": "revoked", "failed": "revoke_failed", "none": "revoke_unsupported", "skipped": "revoke_skipped",
 		}},

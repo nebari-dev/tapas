@@ -440,6 +440,7 @@ const (
 	MsgAgentAppStopped        MessageCode = "AgentAppStopped"
 	MsgAgentAppNoAnswer       MessageCode = "AgentAppNoAnswer"
 	MsgAgentAppNoUpgrade      MessageCode = "AgentAppNoUpgrade"
+	MsgAgentAppTooMany        MessageCode = "AgentAppTooMany"
 	MsgChatNotForAppTokens    MessageCode = "ChatNotForAppTokens"
 	MsgChatOff                MessageCode = "ChatOff"
 	MsgChatNoApp              MessageCode = "ChatNoApp"
@@ -1160,6 +1161,7 @@ var messages = map[MessageCode]string{
 	MsgAgentAppStopped:        "This app is stopped. Start it with POST /api/workspaces/NAME/start, wait until its phase is Running, then try again.",
 	MsgAgentAppNoAnswer:       "The app did not answer. Check its phase and its logs.",
 	MsgAgentAppNoUpgrade:      "Only plain HTTP requests reach an app through this address, not websockets.",
+	MsgAgentAppTooMany:        "Too many requests to apps, in a short time or at once. Wait as many seconds as the Retry-After header says, then try again.",
 	MsgChatNotForAppTokens:    "An app's or job's own API token cannot use chat. Chat is for the person, in the browser or with a personal API token.",
 	MsgChatOff:                "Chat is turned off on this platform.",
 	MsgChatNoApp:              "You have no chat app. Open Home to create one, then try again.",

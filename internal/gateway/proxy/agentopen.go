@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/model"
@@ -52,8 +53,9 @@ type AgentRequest struct {
 // whatever is shared with them and whatever roles they hold, and one that
 // runs what its visitor tells it (model.RunsForVisitor) or shows a pull
 // request is refused: the agent would get a shell without its own limits.
-// Each request that is sent to an app is an audit row, written before the
-// agent gets the answer; without the row it gets none.
+// Each request is an audit row before the app gets any of it, and a second
+// one for how it ended before the agent gets the answer: without the first
+// the app is not asked, without the second the agent gets no answer.
 func (p *proxy) ServeAgent(w http.ResponseWriter, r *http.Request, a AgentRequest) {
 	refuse := func(status int, code reasons.MessageCode) { problem.Write(w, status, reasons.Msg(code)) }
 	if !slices.Contains(agentMethods, r.Method) {
@@ -107,8 +109,15 @@ func (p *proxy) ServeAgent(w http.ResponseWriter, r *http.Request, a AgentReques
 	in.Header.Del("Proxy-Authorization")
 	in.Host = p.publicHost(app, r.Host)
 	in.URL.Path, in.URL.RawPath = backend.Prefix+at.Path, backend.Prefix+a.Path
+	use := agentUse{Request: uuid.NewString(), Method: r.Method, Path: at.Path}
 	record := func(status int, outcome string) error {
-		return p.recordAgentUse(r.Context(), app, a, r.Method, at.Path, status, outcome)
+		use.Status, use.Outcome = status, outcome
+		return p.recordAgentUse(r.Context(), app, a, use)
+	}
+	if err := record(0, "sent"); err != nil {
+		slog.Error("record an agent's use of an app", "app", app.ID, "err", err)
+		refuse(http.StatusInternalServerError, reasons.MsgServerError)
+		return
 	}
 	errNotRecorded := errors.New("the audit row was not written")
 	rp := &httputil.ReverseProxy{
@@ -179,13 +188,23 @@ func (p *proxy) publicHost(app *model.App, asked string) string {
 	return asked
 }
 
-// recordAgentUse writes the audit row of one request an agent sent to app.
-// It goes on when the agent hangs up. The path is without its query, which
-// may hold what is private.
-func (p *proxy) recordAgentUse(ctx context.Context, app *model.App, a AgentRequest, method, at string, status int, outcome string) error {
+// agentUse is the detail of an audit row about a request an agent sent to an
+// app. The rows of one request share Request. Path is without its query,
+// which may hold what is private; Status is the app's, once it answered.
+type agentUse struct {
+	Request string `json:"request"`
+	Method  string `json:"method"`
+	Path    string `json:"path"`
+	Status  int    `json:"status,omitempty"`
+	Outcome string `json:"outcome"`
+}
+
+// recordAgentUse writes an audit row of a request an agent sent to app. It
+// goes on when the agent hangs up.
+func (p *proxy) recordAgentUse(ctx context.Context, app *model.App, a AgentRequest, use agentUse) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recheckTimeout)
 	defer cancel()
-	detail, err := json.Marshal(map[string]any{"method": method, "path": at, "status": status, "outcome": outcome})
+	detail, err := json.Marshal(use)
 	if err != nil {
 		return err
 	}

@@ -670,7 +670,7 @@ func RunsForVisitor(t *Template) bool {
 	return t == nil || RunsAnyCode(t) || slices.Contains(privateOnlyKinds, t.Spec.Kind) ||
 		t.Spec.Category == CategoryAgents || t.Spec.Category == categoryNotebooks ||
 		t.Spec.ServesKernels || t.Spec.Activity == ActivityJupyter ||
-		t.Spec.AgentDeploy || t.Spec.AgentModel || t.Spec.AgentFrames
+		t.Spec.Agent != "" || t.Spec.AgentDeploy || t.Spec.AgentModel || t.Spec.AgentFrames
 }
 
 // MaxSharing is the most open level an app from t may be shared at, whatever

@@ -361,6 +361,8 @@ what the person asked for in it.
   or a preview of a pull request. Ask the person to open it.
 - 404 with `No app with that name`: it is not the person's own. An app someone
   shared with them is not reached this way.
+- 429: too many requests in a short time or at once. Wait the seconds
+  `Retry-After` names, then go on.
 - A redirect to a place outside the app comes without `Location`; the
   `Tapas-Redirect` header says where it led.
 - Websockets do not work here, so an app that does everything over one (such

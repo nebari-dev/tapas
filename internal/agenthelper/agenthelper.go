@@ -10,7 +10,8 @@
 // (under ModelPrefix), nothing else, so it is no open proxy. Under OpenRoute
 // the gateway passes a request on to an app. A job's helper
 // also names the run on MCPPath and RunRoute (RunHeader, AttemptHeader); the client can
-// never set those headers on any route. It logs each request's method and
+// never set those headers on any route. It refuses what a web page of another
+// site sends it. It logs each request's method and
 // path, never a header or a body.
 package agenthelper
 
@@ -24,6 +25,8 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -150,6 +153,11 @@ func Handler(c Config) http.Handler {
 		},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fromAnotherSite(r) {
+			c.Log.Warn("refused a request from another site", "method", r.Method, "path", r.URL.Path)
+			http.Error(w, "Requests from web pages of other sites are refused.", http.StatusForbidden)
+			return
+		}
 		rt, ok := c.routeOf(r.URL)
 		c.Log.Info("request", "method", r.Method, "path", r.URL.Path, "allowed", ok)
 		if !ok {
@@ -158,6 +166,30 @@ func Handler(c Config) http.Handler {
 		}
 		rp.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), routeKey{}, rt)))
 	})
+}
+
+// fromAnotherSite is whether a browser sent r for a page that is not at the
+// helper's own address, or by a name of someone else's that leads to it (DNS
+// rebinding). The agent's own clients send no Origin or Sec-Fetch-Site. No
+// browser opens a unix socket, so there any host is good: javo-api names one
+// of its own.
+func fromAnotherSite(r *http.Request) bool {
+	if s := r.Header.Get("Sec-Fetch-Site"); s != "" && s != "same-origin" && s != "none" {
+		return true
+	}
+	if o := r.Header.Get("Origin"); o != "" && !strings.EqualFold(o, "http://"+r.Host) {
+		return true
+	}
+	local, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	if _, ok := local.(*net.UnixAddr); ok {
+		return false
+	}
+	host, port, err := net.SplitHostPort(r.Host)
+	if err != nil || !slices.Contains([]string{"localhost", "127.0.0.1", "::1"}, strings.ToLower(host)) {
+		return true
+	}
+	at, ok := local.(*net.TCPAddr)
+	return ok && port != strconv.Itoa(at.Port)
 }
 
 // isRunHeader is whether k names RunHeader or AttemptHeader in any case,

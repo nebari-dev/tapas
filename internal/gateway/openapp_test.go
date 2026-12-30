@@ -7,10 +7,14 @@ import (
 	"io"
 	"log/slog"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -40,7 +44,7 @@ type openFixture struct {
 	gateway *httptest.Server
 	// app answers for the apps; asked counts what reached it.
 	app   http.HandlerFunc
-	asked int
+	asked atomic.Int32
 	chat  *model.App
 }
 
@@ -72,7 +76,7 @@ func newOpenFixture(t *testing.T, urls config.URLs, objs ...any) *openFixture {
 	}, objs...)...)
 	f.LoginAlice()
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		f.asked++
+		f.asked.Add(1)
 		f.app(w, r)
 	}))
 	t.Cleanup(backend.Close)
@@ -96,10 +100,11 @@ func (f *openFixture) helperWith(tok string) http.Handler {
 	return agenthelper.Handler(agenthelper.Config{API: api, Token: tok, Log: slog.New(slog.DiscardHandler)})
 }
 
-// ask is a request of the agent's, through its helper.
+// ask is a request of the agent's, through its helper's unix socket.
 func (f *openFixture) ask(method, target string, body io.Reader, headers ...string) *httptest.ResponseRecorder {
 	f.T.Helper()
 	r := httptest.NewRequest(method, "http://localhost"+target, body)
+	r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, net.Addr(&net.UnixAddr{Name: "api.sock", Net: "unix"})))
 	for i := 0; i < len(headers); i += 2 {
 		r.Header.Add(headers[i], headers[i+1])
 	}
@@ -111,6 +116,7 @@ func (f *openFixture) ask(method, target string, body io.Reader, headers ...stri
 type openRow struct {
 	Method, Path, Outcome string
 	Status                int
+	Request               string
 }
 
 // uses are the audit rows of the agent's use of apps, oldest first.
@@ -131,6 +137,20 @@ func (f *openFixture) uses() (rows []store.AuditEvent, details []openRow) {
 		rows, details = append(rows, all[i]), append(details, d)
 	}
 	return rows, details
+}
+
+// wantUse checks the rows of one request: one written before the app is
+// asked, and one for how it ended, which names the same request.
+func wantUse(t *testing.T, got []openRow, ended openRow) {
+	t.Helper()
+	if len(got) != 2 || got[0].Request == "" {
+		t.Fatalf("audit: %+v", got)
+	}
+	ended.Request = got[0].Request
+	sent := openRow{Method: ended.Method, Path: ended.Path, Outcome: "sent", Request: ended.Request}
+	if got[0] != sent || got[1] != ended {
+		t.Fatalf("audit: %+v, want %+v and %+v", got, sent, ended)
+	}
 }
 
 // The chat's agent uploads a file to an app of its person's. The app gets
@@ -187,9 +207,7 @@ func TestTheChatsAgentUploadsAFileToItsPersonsApp(t *testing.T) {
 				t.Errorf("the app got Authorization %q, Cookie %q", got.Get("Authorization"), got.Get("Cookie"))
 			}
 			rows, details := f.uses()
-			if len(rows) != 1 || details[0] != (openRow{"POST", "/upload", "ok", 201}) {
-				t.Fatalf("audit: %+v", details)
-			}
+			wantUse(t, details, openRow{Method: "POST", Path: "/upload", Outcome: "ok", Status: 201})
 			e := rows[0]
 			if e.Actor != apitest.LocalAlice() || e.ObjectName != "videos" || e.ObjectOwner != apitest.LocalAlice() || !e.Allowed || !strings.HasPrefix(e.Via, "token:") {
 				t.Errorf("audit row %+v", e)
@@ -225,8 +243,8 @@ func TestNoOtherCallerOpensAppsThroughTheAPI(t *testing.T) {
 	if w := f.Do("GET", "/api/open/videos/", "", nil); w.Code != http.StatusUnauthorized {
 		t.Errorf("nobody: %d", w.Code)
 	}
-	if f.asked != 0 {
-		t.Errorf("the app got %d requests", f.asked)
+	if f.asked.Load() != 0 {
+		t.Errorf("the app got %d requests", f.asked.Load())
 	}
 }
 
@@ -241,8 +259,8 @@ func TestTheChatsAgentReachesOnlyItsPersonsApps(t *testing.T) {
 			t.Errorf("%s: %d %s", p, w.Code, w.Body)
 		}
 	}
-	if f.asked != 0 {
-		t.Errorf("an app got %d requests", f.asked)
+	if f.asked.Load() != 0 {
+		t.Errorf("an app got %d requests", f.asked.Load())
 	}
 }
 
@@ -260,6 +278,7 @@ func TestTheChatsAgentReachesNoAppThatRunsWhatItIsTold(t *testing.T) {
 	}
 	add("own-agent", "custom", func(s *model.TemplateSpec) { s.Category = model.CategoryAgents })
 	add("own-editor", "custom", func(s *model.TemplateSpec) { s.Category = "notebooks" })
+	add("names-an-agent", "custom", func(s *model.TemplateSpec) { s.Agent = "pi" })
 	add("own-lab", "custom", func(s *model.TemplateSpec) { s.Activity = model.ActivityJupyter })
 	f := newOpenFixture(t, openURLs, objs...)
 	parent := f.GetWorkspace(apitest.LocalAlice(), "videos")
@@ -272,8 +291,8 @@ func TestTheChatsAgentReachesNoAppThatRunsWhatItIsTold(t *testing.T) {
 			t.Errorf("%s: %d %s", n, w.Code, w.Body)
 		}
 	}
-	if f.asked != 0 {
-		t.Errorf("an app got %d requests", f.asked)
+	if f.asked.Load() != 0 {
+		t.Errorf("an app got %d requests", f.asked.Load())
 	}
 }
 
@@ -368,9 +387,8 @@ func TestAStoppedOrSilentAppSaysSo(t *testing.T) {
 	if w := f.ask("POST", "/api/open/videos/", strings.NewReader("x")); w.Code != http.StatusBadGateway {
 		t.Errorf("silent: %d %s", w.Code, w.Body)
 	}
-	if _, d := f.uses(); len(d) != 1 || d[0] != (openRow{"POST", "/", "no_answer", 502}) {
-		t.Errorf("audit: %+v", d)
-	}
+	_, details := f.uses()
+	wantUse(t, details, openRow{Method: "POST", Path: "/", Outcome: "no_answer", Status: 502})
 }
 
 // Reading the API is all a chat whose owner lowered its access may do.
@@ -384,8 +402,8 @@ func TestAReadOnlyChatOpensNoApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.helper = f.helperWith(f.AppToken(app, token.ScopeRead))
-	if w := f.ask("GET", "/api/open/videos/", nil); w.Code != http.StatusForbidden || f.asked != 0 {
-		t.Errorf("%d %s, asked %d", w.Code, w.Body, f.asked)
+	if w := f.ask("GET", "/api/open/videos/", nil); w.Code != http.StatusForbidden || f.asked.Load() != 0 {
+		t.Errorf("%d %s, asked %d", w.Code, w.Body, f.asked.Load())
 	}
 }
 
@@ -431,5 +449,99 @@ func TestNoAnswerFromAnAppWithoutItsAuditRow(t *testing.T) {
 	w := f.ask("GET", "/api/open/videos/", nil)
 	if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), "what the app says") {
 		t.Errorf("%d %s", w.Code, w.Body)
+	}
+}
+
+// An app may act on the first bytes of a request that is still open: the
+// audit row is there before it gets any.
+func TestTheAuditRowIsThereBeforeTheAppActs(t *testing.T) {
+	f := newOpenFixture(t, openURLs)
+	acted := make(chan []openRow, 1)
+	f.app = func(_ http.ResponseWriter, r *http.Request) {
+		if _, err := io.ReadFull(r.Body, make([]byte, 5)); err != nil {
+			t.Error(err)
+		}
+		_, rows := f.uses()
+		acted <- rows
+		_, _ = io.Copy(io.Discard, r.Body)
+	}
+	body, send := io.Pipe()
+	done := make(chan struct{})
+	go func() { f.ask("POST", "/api/open/videos/act", body); _ = body.Close(); close(done) }()
+	_, _ = io.WriteString(send, "first")
+	select {
+	case rows := <-acted:
+		if len(rows) != 1 || rows[0].Outcome != "sent" || rows[0].Path != "/act" || rows[0].Status != 0 {
+			t.Errorf("rows while the request is open: %+v", rows)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the app got nothing")
+	}
+	_ = send.Close()
+	<-done
+}
+
+// A use that cannot be recorded does not happen.
+func TestNoRequestReachesAnAppWithoutItsAuditRow(t *testing.T) {
+	f := newOpenFixture(t, openURLs)
+	storetest.Exec(t, f.Db, "DROP TABLE audit_events")
+	w := f.ask("POST", "/api/open/videos/act", strings.NewReader("x"))
+	if w.Code != http.StatusInternalServerError || f.asked.Load() != 0 {
+		t.Errorf("%d %s, asked %d", w.Code, w.Body, f.asked.Load())
+	}
+}
+
+// An agent in a loop is told to wait, after far more requests than a page
+// with many files or an upload in parts makes at once.
+func TestTheChatsAgentIsLimitedInHowOftenItAsks(t *testing.T) {
+	f := newOpenFixture(t, openURLs)
+	for i := range 2000 {
+		w := f.ask("GET", "/api/open/nope/", nil)
+		if w.Code == http.StatusNotFound {
+			continue
+		}
+		if s, err := strconv.Atoi(w.Header().Get("Retry-After")); w.Code != http.StatusTooManyRequests || err != nil || s < 1 {
+			t.Fatalf("%d %s, Retry-After %q", w.Code, w.Body, w.Header().Get("Retry-After"))
+		}
+		if i < 300 {
+			t.Errorf("limited after %d requests", i)
+		}
+		return
+	}
+	t.Fatal("never limited")
+}
+
+// An agent holds only so many requests open, and gets a place back when one
+// ends.
+func TestTheChatsAgentHoldsOnlySoManyRequestsOpen(t *testing.T) {
+	f := newOpenFixture(t, openURLs)
+	open, end := make(chan struct{}, 100), make(chan struct{})
+	f.app = func(_ http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/hold" {
+			open <- struct{}{}
+			<-end
+		}
+	}
+	var wg sync.WaitGroup
+	held, limited := 0, false
+	for ; held < 100 && !limited; held++ {
+		full := make(chan int, 1)
+		wg.Go(func() { full <- f.ask("GET", "/api/open/videos/hold", nil).Code })
+		select {
+		case <-open:
+		case code := <-full:
+			limited = true
+			if code != http.StatusTooManyRequests {
+				t.Errorf("answer %d", code)
+			}
+		}
+	}
+	if !limited || held < 10 {
+		t.Errorf("limited %v after %d", limited, held)
+	}
+	close(end)
+	wg.Wait()
+	if w := f.ask("GET", "/api/open/videos/", nil); w.Code != http.StatusOK {
+		t.Errorf("after they ended: %d %s", w.Code, w.Body)
 	}
 }
