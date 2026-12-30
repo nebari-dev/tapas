@@ -134,3 +134,46 @@ func TestOldNoticesArePruned(t *testing.T) {
 		t.Fatalf("offered %+v after it was pruned", got)
 	}
 }
+// A question with a due date is reminded once, a day before it, through
+// the same outbox; never once it ended or its due date passed, and a
+// question without one is not reminded.
+func TestAQuestionIsRemindedOnceBeforeItIsDue(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	bob := personWith(t, db, "bob", "bob@example.com")
+	job := questionJob(t, db, false)
+	due := time.Now().Add(72 * time.Hour).Truncate(time.Millisecond)
+	q := ask(t, db, job, bob.Name, due)
+	answered := ask(t, db, job, bob.Name, due)
+	last := ask(t, db, job, bob.Name, time.Time{})
+	mail := db.Deliveries().ByEmail(mailGrace)
+	for _, n := range take(t, mail, last.CreatedAt.Add(mailGrace)) {
+		sent(t, mail, n)
+	}
+	if _, err := db.Questions().Close(ctx, model.Actor{Person: bob.Name}, answered.ID, bob.Name, model.QuestionDeclined, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := take(t, mail, due.Add(-24*time.Hour)); len(got) != 0 {
+		t.Fatalf("reminded before other channels had their turn: %+v", got)
+	}
+	got := take(t, mail, due.Add(-24*time.Hour+mailGrace))
+	want := deliver.Notice{Kind: deliver.Reminder, Item: "question/" + q.ID, Person: bob.Name, To: "bob@example.com", Words: q.Text, Link: "/questions/" + q.ID, DueAt: due}
+	if len(got) != 1 || got[0].Kind != want.Kind || got[0].Item != want.Item || !got[0].DueAt.Equal(due) {
+		t.Fatalf("reminded %+v, want %+v", got, want)
+	}
+	sent(t, mail, got[0])
+	if again := take(t, mail, due.Add(-time.Hour)); len(again) != 0 {
+		t.Fatalf("reminded twice: %+v", again)
+	}
+
+	// One not sent before its due date is dropped.
+	late := ask(t, db, job, bob.Name, due)
+	for _, n := range take(t, mail, late.CreatedAt.Add(mailGrace)) {
+		sent(t, mail, n)
+	}
+	if got := take(t, mail, due.Add(time.Second)); len(got) != 0 {
+		t.Fatalf("reminded after the due date: %+v", got)
+	}
+}
+

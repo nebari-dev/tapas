@@ -181,20 +181,21 @@ func askOf(t *testing.T, db *store.Store, person, text string, due time.Time) mo
 
 // A question reaches a person without Slack by email, once, at their
 // verified address only: its words as plain text that links nothing and
-// mentions nobody, and the link to answer it.
+// mentions nobody, its due date and the link to answer it.
 func TestAQuestionReachesItsPersonByEmail(t *testing.T) {
 	db := storetest.New(t)
 	smtp := newSMTP(t)
 	bob := signIn(t, db, "bob", "bob@example.com")
 	carol := signIn(t, db, "carol", "")
 	askOf(t, db, carol.Name, "Ready?", time.Time{})
-	q := askOf(t, db, bob.Name, "Approve <b>@here</b> at evil.example/x?", time.Time{})
+	due := time.Date(2099, 1, 2, 15, 4, 0, 0, time.UTC)
+	q := askOf(t, db, bob.Name, "Approve <b>@here</b> at evil.example/x?", due)
 	startMail(t, db, mailConfig(smtp))
 
 	got := smtp.wait(t)
 	if got.to != "bob@example.com" || !strings.HasPrefix(got.subject, "Waiting for you: ") ||
 		!strings.Contains(got.body, "Approve &lt;b&gt;@\u200bhere&lt;/b&gt; at evil[.]example/x?") ||
-		!strings.Contains(got.body, "https://hub.example.com/questions/"+q.ID) || !strings.Contains(got.body, "PowerShift") {
+		!strings.Contains(got.body, "Due 2 Jan 2099 15:04 UTC.") || !strings.Contains(got.body, "https://hub.example.com/questions/"+q.ID) || !strings.Contains(got.body, "PowerShift") {
 		t.Fatalf("mailed %+v", got)
 	}
 	time.Sleep(10 * interval)

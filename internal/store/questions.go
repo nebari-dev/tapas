@@ -91,9 +91,19 @@ func (qs *Questions) Ask(ctx context.Context, actor model.Actor, q model.Questio
 	return qs.Get(ctx, q.ID)
 }
 
-// addQuestionDeliveries tells q's person that it waits for them.
+// addQuestionDeliveries tells q's person that it waits for them, and, when
+// it has a due date, reminds them once before it (deliver.RemindAt).
 func addQuestionDeliveries(ctx context.Context, tx *sqlcgen.Queries, q model.Question) error {
-	return addDelivery(ctx, tx, deliver.Notice{Kind: deliver.Waiting, Item: QuestionItem(q.ID), Person: q.Person, Words: q.Text, Link: "/questions/" + q.ID, DueAt: q.DueAt}, q.CreatedAt)
+	n := deliver.Notice{Kind: deliver.Waiting, Item: QuestionItem(q.ID), Person: q.Person, Words: q.Text, Link: "/questions/" + q.ID, DueAt: q.DueAt}
+	if err := addDelivery(ctx, tx, n, q.CreatedAt); err != nil {
+		return err
+	}
+	at, ok := deliver.RemindAt(q.CreatedAt, q.DueAt)
+	if !ok {
+		return nil
+	}
+	n.Kind = deliver.Reminder
+	return addDelivery(ctx, tx, n, at)
 }
 
 // orLimit is err, or ErrLimit when there is none: a count at its cap.

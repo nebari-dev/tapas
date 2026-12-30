@@ -125,7 +125,12 @@ func (c notices) Send(ctx context.Context, n deliver.Notice) error {
 	}
 	id, question := store.ItemQuestion(n.Item)
 	if !question || n.Kind != deliver.Waiting {
-		return fmt.Errorf("slackbot: no message for a %s notice of %s", n.Kind, n.Item)
+		channel, err := h.directMessages(ctx, c.keys.token, n.To)
+		if err != nil {
+			return err
+		}
+		_, err = h.api.post(ctx, c.keys.token, channel, "", h.noticeMessage(n))
+		return err
 	}
 	view, err := h.c.Questions.Question(pctx, id)
 	if err != nil || view.State != model.QuestionOpen {
@@ -140,6 +145,26 @@ func (c notices) Send(ctx context.Context, n deliver.Notice) error {
 		return err
 	}
 	return h.c.DB.SlackQuestions().Posted(ctx, store.SlackCard{Question: id, Channel: channel, TS: ts})
+}
+
+// noticeMessage is n as a message: what kind of notice, its words as plain
+// text, its due date and a link to it.
+func (h *Handler) noticeMessage(n deliver.Notice) message {
+	head := n.Words
+	if lead := deliver.Lead(n.Kind); lead != "" {
+		head = lead + ": " + n.Words
+	}
+	small := link(strings.TrimRight(h.c.PublicURL, "/")+n.Link, "Open it in "+h.c.Product)
+	if !n.DueAt.IsZero() {
+		small = slackDate("Due", n.DueAt) + " · " + small
+	}
+	return message{text: escape(head), blocks: []any{section(head), footnote(mrkdwn(small))}}
+}
+
+// slackDate is what, then t as Slack shows a date in the reader's own time
+// zone, falling back to UTC.
+func slackDate(what string, t time.Time) string {
+	return fmt.Sprintf("%s <!date^%d^{date_long} {time}|%s>", what, t.Unix(), t.UTC().Format("2 Jan 2006 15:04 UTC"))
 }
 
 // directMessages is the channel of user's direct messages with the app.
@@ -208,7 +233,7 @@ func (h *Handler) workflowCard(q workflowrun.PersonQuestion, channel string, key
 	}
 	small := link(h.questionURL(q.ID), more)
 	if q.DueAt != nil {
-		small = fmt.Sprintf("Answer by <!date^%d^{date_long} {time}|%s> · ", q.DueAt.Unix(), q.DueAt.UTC().Format("2 Jan 2006 15:04 UTC")) + small
+		small = slackDate("Answer by", *q.DueAt) + " · " + small
 	}
 	return message{text: escape(head + " " + q.Question), blocks: append(blocks, footnote(mrkdwn(small)))}
 }
