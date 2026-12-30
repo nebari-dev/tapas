@@ -24,19 +24,24 @@ const (
 var headerPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]{0,63}$`)
 
 // reservedHeaders are headers a key may never be sent in, canonical: the
-// ones that carry sign-in or cookies, name the host or where the request
-// came from, belong to the connection between two hops (RFC 9110 section
-// 7.6.1), or describe the body the MCP client sends and takes.
+// ones that carry sign-in or cookies, or the user a sign-in proxy vouches
+// for; name the host, the address or where the request came from; change
+// its method or address; belong to the connection between two hops (RFC
+// 9110 section 7.6.1); or describe the body the MCP client sends and takes.
 var reservedHeaders = []string{
 	"Authorization", "Proxy-Authorization", "Proxy-Authenticate", "Www-Authenticate", "Cookie", "Set-Cookie",
-	"Host", "Forwarded", "Via", "X-Real-Ip", "Origin", "Referer", "Max-Forwards",
-	"Connection", "Keep-Alive", "Proxy-Connection", "Te", "Trailer", "Transfer-Encoding", "Upgrade",
-	"Content-Length", "Content-Type", "Content-Encoding", "Accept", "Accept-Encoding", "Expect", "Range", "Last-Event-Id",
+	"Remote-User", "X-Remote-User", "X-Webauth-User", "X-Authenticated-User",
+	"Host", "X-Host", "X-Original-Host", "Forwarded", "Via", "X-Real-Ip", "X-Client-Ip", "True-Client-Ip", "Cf-Connecting-Ip",
+	"Origin", "Referer", "Max-Forwards",
+	"X-Http-Method", "X-Http-Method-Override", "X-Method-Override", "X-Original-Url", "X-Rewrite-Url",
+	"Connection", "Keep-Alive", "Proxy-Connection", "Te", "Trailer", "Transfer-Encoding", "Upgrade", "Http2-Settings",
+	"Content-Length", "Content-Type", "Content-Encoding", "Content-Range", "Accept", "Accept-Encoding", "Expect", "Range", "Last-Event-Id",
 }
 
 // reservedPrefixes start the names of headers a key may never be sent in:
-// the MCP protocol's own, proxies', forwarding's and the browser's.
-var reservedPrefixes = []string{"Mcp-", "Proxy-", "X-Forwarded-", "Sec-"}
+// the MCP protocol's own, proxies', forwarding's, the browser's, and those
+// sign-in proxies name the user in.
+var reservedPrefixes = []string{"Mcp-", "Proxy-", "X-Forwarded-", "Sec-", "X-Auth-Request-", "X-Ms-Client-Principal"}
 
 // CheckKeyHeader refuses a header a shared connection's key may not be sent
 // in, as a *FieldError on "header": one that is not a plain name of up to

@@ -2,6 +2,7 @@ package broker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -67,11 +68,37 @@ func (b *Broker) forward(ctx context.Context, c *call) *sdk.CallToolResult {
 		return b.failed(c, err)
 	}
 	if narrowable(c) && restricted(res) {
-		return b.narrowed(ctx, c, res)
+		return masked(c, b.narrowed(ctx, c, res))
 	}
 	c.outcome = outcomeOK
 	if res.IsError {
 		c.outcome = outcomeToolError
+	}
+	return masked(c, res)
+}
+
+// masked is res with the credential of the connector's shared connection
+// masked (client.Mask) when c went through it: the connector may repeat it
+// in an answer, and the answer goes to people the credential is not theirs.
+// Any other answer is returned as it is.
+func masked(c *call, res *sdk.CallToolResult) *sdk.CallToolResult {
+	if !c.via.Shared || res == nil {
+		return res
+	}
+	for _, content := range res.Content {
+		if t, ok := content.(*sdk.TextContent); ok {
+			t.Text = client.Mask(t.Text, c.bearer)
+		}
+	}
+	if res.StructuredContent != nil {
+		raw, err := json.Marshal(res.StructuredContent)
+		if text := client.Mask(string(raw), c.bearer); err != nil || text != string(raw) {
+			var v any
+			if err != nil || json.Unmarshal([]byte(text), &v) != nil {
+				v = nil // what cannot be masked is not passed on
+			}
+			res.StructuredContent = v
+		}
 	}
 	return res
 }

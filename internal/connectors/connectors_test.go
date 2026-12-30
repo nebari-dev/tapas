@@ -200,6 +200,10 @@ func TestCheckKeyHeader(t *testing.T) {
 		"Mcp-Session-Id": false, "MCP-Protocol-Version": false, "Mcp-Method": false, "Origin": false,
 		"X Api Key": false, "X-Api-Key:": false, "X-Api-Key\r\nHost": false, "-X": false, strings.Repeat("a", 65): false,
 		"Sec-Fetch-Site": false, "Proxy-Anything": false,
+		"Remote-User": false, "X-Remote-User": false, "X-Auth-Request-User": false, "X-Auth-Request-Email": false, "X-Webauth-User": false,
+		"X-Authenticated-User": false, "X-Ms-Client-Principal-Name": false, "X-Http-Method-Override": false, "X-Original-Url": false,
+		"X-Rewrite-Url": false, "X-Host": false, "X-Original-Host": false, "True-Client-Ip": false, "Cf-Connecting-Ip": false,
+		"X-Client-Ip": false, "Http2-Settings": false, "Content-Range": false,
 	} {
 		err := connectors.CheckKeyHeader(name)
 		if (err == nil) != ok {

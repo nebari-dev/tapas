@@ -29,6 +29,10 @@ func (b *Broker) token(ctx context.Context, c *call) *sdk.CallToolResult {
 	}
 	c.bearer, c.via = bearer, via
 	switch {
+	case c.phase == phasePage && via.Shared:
+		// A page shows the person their own data as theirs: never a shared
+		// account's.
+		return b.notConnected(c)
 	case c.job != nil && c.job.listed.Shared != via.Shared:
 		return errorResult(c, outcomeDeniedGrant, reasons.Msg(reasons.MsgJobCallConnectionChanged, c.name))
 	case c.phase == phaseApply && c.approved.Shared != via.Shared:

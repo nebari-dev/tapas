@@ -478,3 +478,17 @@ func TestA4xxNeverRepeatsTheCredential(t *testing.T) {
 		t.Fatalf("err %v repeats the key", err)
 	}
 }
+
+// The credential is masked in a 4xx answer also when the answer escapes
+// it as JSON does.
+func TestA4xxNeverRepeatsAnEscapedCredential(t *testing.T) {
+	t.Parallel()
+	key := "abc/def+ghi-" + strings.Repeat("z", 20)
+	url := answering(t, false, "initialize", http.StatusBadRequest, func(json.RawMessage) string {
+		return `{"errors":[{"detail":"invalid key ` + strings.ReplaceAll(key, "/", `\/`) + `"}]}`
+	})
+	_, err := newClient().ListTools(ctx, client.Target{URL: url, Header: "X-Api-Key"}, key)
+	if err == nil || strings.Contains(err.Error(), "def+ghi") {
+		t.Fatalf("err %v repeats the key", err)
+	}
+}

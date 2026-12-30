@@ -412,9 +412,7 @@ func answerText(body io.ReadCloser, cred string) (string, io.ReadCloser) {
 			text = v.Message
 		}
 	}
-	if cred != "" {
-		text = strings.ReplaceAll(text, cred, "[masked]")
-	}
+	text = Mask(text, cred)
 	text = strings.Map(func(r rune) rune {
 		if r < '!' || r > '~' {
 			return ' '
@@ -423,6 +421,62 @@ func answerText(body io.ReadCloser, cred string) (string, io.ReadCloser) {
 	}, secret.ReplaceAllString(text, "[masked]"))
 	text = strings.Join(strings.Fields(text), " ")
 	return text[:min(len(text), maxErrorText)], rest
+}
+
+// Mask is text with cred replaced by [masked]: as it is, as JSON escapes
+// it, and, when text is JSON, in every string it holds however they are
+// escaped. A text without cred is returned as it is; so is any text when
+// cred is "".
+func Mask(text, cred string) string {
+	if cred == "" {
+		return text
+	}
+	const masked = "[masked]"
+	escaped, _ := json.Marshal(cred) // a string: cannot fail
+	forms := []string{cred, string(escaped[1 : len(escaped)-1]), strings.ReplaceAll(string(escaped[1:len(escaped)-1]), "/", `\/`)}
+	for _, f := range forms {
+		text = strings.ReplaceAll(text, f, masked)
+	}
+	var v any
+	dec := json.NewDecoder(strings.NewReader(text))
+	dec.UseNumber()
+	if dec.Decode(&v) != nil || dec.More() {
+		return text
+	}
+	if v, changed := maskJSON(v, cred, masked); changed {
+		if b, err := json.Marshal(v); err == nil {
+			return string(b)
+		}
+	}
+	return text
+}
+
+// maskJSON is v with cred replaced by masked in every string, keys
+// included, and whether any was.
+func maskJSON(v any, cred, masked string) (any, bool) {
+	switch x := v.(type) {
+	case string:
+		return strings.ReplaceAll(x, cred, masked), strings.Contains(x, cred)
+	case []any:
+		changed := false
+		for i, e := range x {
+			var c bool
+			x[i], c = maskJSON(e, cred, masked)
+			changed = changed || c
+		}
+		return x, changed
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		changed := false
+		for k, e := range x {
+			mk, ck := maskJSON(k, cred, masked)
+			me, ce := maskJSON(e, cred, masked)
+			out[mk.(string)] = me
+			changed = changed || ck || ce
+		}
+		return out, changed
+	}
+	return v, false
 }
 
 // retryAfter reads a Retry-After header, seconds or a date, as a wait of

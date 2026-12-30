@@ -348,3 +348,28 @@ func TestAJobUsesTheConnectionItWasGranted(t *testing.T) {
 		t.Fatalf("own grant on the shared connection: %+v, calls %d", res, len(f.fake.Calls()))
 	}
 }
+
+// A shared key the connector repeats in its answer never reaches the
+// people of the group: it is masked in the result, as text and as JSON.
+func TestTheSharedKeyIsMaskedInAnswers(t *testing.T) {
+	t.Parallel()
+	f := shared(t)
+	f.fake.AddAnswer("echo", `{"whoami":"key `+teamKey+`","escaped":"`+strings.ReplaceAll(teamKey, "-", `\u002d`)+`"}`)
+	res := call(t, f, person("bob", "sales", "team"), "fake__echo", `{}`)
+	got := text(t, res)
+	if res.IsError || strings.Contains(got, teamKey) || strings.Contains(got, `team\u002dkey`) || !strings.Contains(got, "[masked]") {
+		t.Fatalf("answer %q", got)
+	}
+}
+
+// A page's read shows the person's own data as theirs, so it never goes
+// through the shared account: without their own, it is not connected.
+func TestAPagesReadNeverUsesTheSharedAccount(t *testing.T) {
+	t.Parallel()
+	f := shared(t)
+	bob := person("bob", "sales", "team")
+	bob.Token, bob.Client = token.Token{}, ""
+	if r := f.b.Read(ctx, bob, "fake__echo", json.RawMessage(`{}`)); r.Outcome != broker.ReadNotConnected || len(f.fake.Calls()) != 0 {
+		t.Fatalf("read %v, calls %d", r.Outcome, len(f.fake.Calls()))
+	}
+}

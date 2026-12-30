@@ -49,11 +49,11 @@ A connector can have one shared account next to people's own: an account you con
 In **Admin, Connectors**, click **Edit** on the connector. Under **Shared account**:
 
 1. In **Groups that share it**, list the groups, separated by commas. Only members who may also use the connector (its allowed groups) can use it; `*` means everyone the connector is open to.
-2. Either click **Connect shared account** and sign in at the service as the shared account, with the same sign-in people use, or paste a **Key** and click **Save shared account**. A key goes as a bearer token, or in the **Header** you name, such as `X-Api-Key`. Headers that carry sign-in, cookies, the host or the connection itself are refused. The key is stored encrypted and never shown again.
+2. Either click **Connect shared account** and sign in at the service as the shared account, with the same sign-in people use, or paste a **Key** and click **Save shared account**. A key goes as a bearer token, or in the **Header** you name, such as `X-Api-Key`. Headers that carry sign-in, cookies, the host or the connection itself are refused. The key is stored encrypted and never shown again, and if the service repeats it in an answer, Tapas masks it before anyone sees the answer.
 
 To replace the credential, connect again or paste a new key: calls go on with the new one. Changing only the groups needs no key. **Remove shared account** revokes a signed-in account at the service and deletes the credential; calls through it stop at once.
 
-Group membership is checked on every call, so someone who leaves the group loses the shared account at their next call. Everything else is as for a person's own account: your organisation's rules, the tools' modes and approvals apply, the audit log names the person who called and says the shared account was used, and a job uses the shared account only if its owner still may when it runs. Only a platform admin, signed in in the browser, connects, changes or removes it, never with an API token.
+Group membership is checked on every call, so someone who leaves the group loses the shared account at their next call. Everything else is as for a person's own account: your organisation's rules, the tools' modes and approvals apply, the audit log names the person who called and says the shared account was used, and a job uses the shared account only if its owner still may when it runs. Pages that show a person their own data, such as the calendar on Home, use only their own account. Only a platform admin, signed in in the browser, connects, changes or removes it, never with an API token.
 
 Not yet done: groups managing their own shared account without an admin, and a spending limit per group.
 
