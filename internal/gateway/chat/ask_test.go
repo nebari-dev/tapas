@@ -2,6 +2,7 @@ package chat
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -98,7 +99,11 @@ func TestCollectTakesWhatTheAgentTells(t *testing.T) {
 		`{"type":"tool-input-available","toolCallId":"c3","toolName":"send_files","input":{"paths":["none.svg"]}}`,
 		`{"type":"tool-output-error","toolCallId":"c3","errorText":"no such file"}`,
 		`{"type":"tool-input-available","toolCallId":"c4","toolName":"send_files","title":"Sending it","input":{"paths":["out/a.svg"]}}`,
-		`{"type":"tool-output-available","toolCallId":"c4","output":{}}`, `{"type":"finish"}`, "[DONE]")),
+		`{"type":"tool-output-available","toolCallId":"c4","output":{}}`,
+		`{"type":"tool-input-available","toolCallId":"c5","toolName":"post_in_channel","input":{"text":"","place":"channel"}}`,
+		`{"type":"tool-output-error","toolCallId":"c5","errorText":"no text"}`,
+		`{"type":"tool-input-available","toolCallId":"c6","toolName":"post_in_channel","input":{"text":"The video","files":["a.mp4"],"place":"channel"}}`,
+		`{"type":"tool-output-available","toolCallId":"c6","output":{}}`, `{"type":"finish"}`, "[DONE]")),
 		Watch{Step: func(s Step) {
 			if s != (Step{}) {
 				steps = append(steps, s)
@@ -109,6 +114,9 @@ func TestCollectTakesWhatTheAgentTells(t *testing.T) {
 	}
 	if got.Text != "Here it is." || !slices.Equal(got.Files, []string{"out/a.svg"}) {
 		t.Errorf("answer %q with %q", got.Text, got.Files)
+	}
+	if want := []Post{{Text: "The video", Files: []string{"a.mp4"}, Place: PlaceChannel}}; !reflect.DeepEqual(got.Posts, want) {
+		t.Errorf("posts %+v, want %+v", got.Posts, want)
 	}
 	// A reply that says nothing after its last step is not empty.
 	got, _ = collect(strings.NewReader(sse(`{"type":"text-delta","id":"t1","delta":"Stopping it."}`,

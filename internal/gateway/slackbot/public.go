@@ -9,21 +9,30 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/chat"
+	"github.com/nebari-dev/javo/internal/store"
 )
 
-// ShareAction is the button under a private answer to a mention that posts
-// it in the channel's thread. Its value is where, and the question's
-// digest, with the app's stamp: "<channel>_<seconds>-<micros>_<digest>_
-// <the answer's>"; a button of an earlier version has not the last.
-const ShareAction = "answer_share"
+// The buttons under a private answer to a mention that post it for the
+// channel: ShareAction in the thread it was asked in, ShareChannelAction as
+// a new message. Their value is where that is, the question's digest, the
+// answer's, and for each of its files the SHA-256 of what the person was
+// sent, "x" for one they were not, with the app's stamp: "<channel>_
+// <seconds>-<micros>_<digest>_<the answer's>_<a file's>..."; a button of an
+// earlier version ends before the files, or before the answer's.
+const (
+	ShareAction        = "answer_share"
+	ShareChannelAction = "answer_share_channel"
+)
 
-var sharePattern = regexp.MustCompile(`^([CG][A-Z0-9]{2,30})_([0-9]{1,20})-([0-9]{1,10})_([0-9a-f]{64})(?:_([0-9a-f]{32}))?$`)
+var sharePattern = regexp.MustCompile(`^([CG][A-Z0-9]{2,30})_([0-9]{1,20})-([0-9]{1,10})_([0-9a-f]{64})(?:_([0-9a-f]{32}))?((?:_(?:x|[0-9a-f]{64})){0,5})$`)
 
 // aboutAction stamps the id of the block that starts the thread a mention
 // is answered in: where in the channel it was asked, for what is said later
@@ -54,9 +63,15 @@ func (h *Handler) source(ctx context.Context, keys secrets, m Message) string {
 	if !m.goesOn {
 		return ""
 	}
-	ids, err := h.api.firstBlocks(ctx, keys.token, m.Channel, m.ThreadTS)
+	by, ids, err := h.api.firstBlocks(ctx, keys.token, m.Channel, m.ThreadTS)
 	if err != nil {
 		slog.Warn("slack.thread_start_unread", "channel", m.Channel, "err", err)
+		return ""
+	}
+	// Only the app and the person write in their direct messages. A copy of
+	// the app's block in a message of theirs, which a tool of their agent can
+	// send, says nothing.
+	if by == "" || m.user == "" || by == m.user {
 		return ""
 	}
 	for _, id := range ids {
@@ -68,30 +83,35 @@ func (h *Handler) source(ctx context.Context, keys secrets, m Message) string {
 	return ""
 }
 
-// firstBlocks are the ids of the blocks of the message that starts the
-// thread ts of channel (conversations.replies).
-func (c *client) firstBlocks(ctx context.Context, token, channel, ts string) ([]string, error) {
+// firstBlocks are who wrote the message that starts the thread ts of
+// channel, and the ids of its blocks (conversations.replies).
+func (c *client) firstBlocks(ctx context.Context, token, channel, ts string) (by string, ids []string, err error) {
 	var out struct {
 		Messages []struct {
+			User   string `json:"user"`
 			Blocks []struct {
 				ID string `json:"block_id"`
 			} `json:"blocks"`
 		} `json:"messages"`
 	}
-	err := c.call(ctx, token, "conversations.replies", url.Values{"channel": {channel}, "ts": {ts}, "limit": {"1"}}, &out)
+	err = c.call(ctx, token, "conversations.replies", url.Values{"channel": {channel}, "ts": {ts}, "limit": {"1"}}, &out)
 	if err != nil || len(out.Messages) == 0 {
-		return nil, err
+		return "", nil, err
 	}
-	var ids []string
 	for _, b := range out.Messages[0].Blocks {
 		ids = append(ids, b.ID)
 	}
-	return ids, nil
+	return out.Messages[0].User, ids, nil
 }
 
-// printOf tells a's text and question from another answer's to the same words.
-func printOf(a chat.Answer) string {
-	b, _ := json.Marshal([]any{a.Text, a.Question})
+// printOf tells a's text and question, and the paths of the files shared
+// with them, from another answer's to the same words.
+func printOf(a chat.Answer, paths []string) string {
+	parts := []any{a.Text, a.Question}
+	if len(paths) > 0 {
+		parts = append(parts, paths)
+	}
+	b, _ := json.Marshal(parts)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:16])
 }
@@ -256,70 +276,152 @@ func quiet(s string) string {
 }
 
 // offer asks, under the private answer to m, whether to share it in the
-// channel, when m's thread began with a mention there. Slack asks once more
-// before it is.
-func (h *Handler) offer(ctx context.Context, m Message, answer chat.Answer) {
+// channel, when m's thread began with a mention there. They see what is
+// posted before it is (shareAnswer). sums are the SHA-256 of the files the
+// person was sent with it, by path: those go with it.
+func (h *Handler) offer(ctx context.Context, m Message, answer chat.Answer, sums map[string]string) {
+	ctx, cancel := context.WithTimeout(ctx, replyTimeout)
+	defer cancel()
 	keys, err := h.keys.load()
 	if err != nil {
 		return
 	}
+	paths, names, files := sharedPaths(answer), []string(nil), ""
+	for _, p := range paths {
+		if sums[p] == "" {
+			files += "_x"
+			continue
+		}
+		files += "_" + sums[p]
+		names = append(names, nameOf(p))
+	}
+	if len(names) == 0 {
+		paths, files = nil, ""
+	}
 	from := h.source(ctx, keys, m)
-	id := from + "_" + m.at.Question + "_" + printOf(answer)
+	id := from + "_" + m.at.Question + "_" + printOf(answer, paths) + files
 	if !sharePattern.MatchString(id) {
 		return
 	}
 	channel, _, _ := strings.Cut(from, "_")
-	where := "<#" + channel + ">"
-	h.post(ctx, m, message{text: "Only you see this answer. Share it in " + where + "?", blocks: []any{
-		footnote(mrkdwn("Only you see this answer. Sharing posts all of it in " + where + ", where everyone can read it.")),
-		map[string]any{"type": "actions", "elements": []any{map[string]any{
-			"type": "button", "action_id": ShareAction, "text": plain("Share in channel"), "value": stamp(keys.signing, ShareAction, m.Channel, id),
-			"confirm": map[string]any{
-				"title": plain("Share this answer?"), "text": mrkdwn("Everyone in " + where + " will read the whole answer above. Check it for anything private first."),
-				"confirm": plain("Share"), "deny": plain("Cancel"),
-			},
-		}}},
-	}})
+	if concealed(answer) {
+		h.reply(ctx, m, "This answer has characters that do not show, so I do not offer to share it in <#"+channel+">.")
+		return
+	}
+	h.post(ctx, m, offerCard(channel, id, names, m.Channel, keys.signing))
 }
 
-// shareAnswer posts the answer named by id in the channel's thread, for
-// the person whose Slack account user pressed ShareAction on the message
-// ts. The answer is read from their own chat, as they were shown it; its
-// files are not shared.
-func (h *Handler) shareAnswer(ctx context.Context, m Message, user, id, ts string) {
+// concealed reports whether a, what it asks or a file of it has characters
+// or blank space that do not show (hides, padded).
+func concealed(a chat.Answer) bool {
+	unseen := func(s string) bool { return hides(s) || padded(s) }
+	if unseen(a.Text) || slices.ContainsFunc(sharedPaths(a), func(p string) bool { return unseen(path.Base(p)) }) {
+		return true
+	}
+	return a.Question != nil && (unseen(a.Question.Question) || slices.ContainsFunc(a.Question.Fields, func(f chat.AskedField) bool {
+		return slices.ContainsFunc(f.Options, func(o chat.AskedOption) bool { return unseen(o.Label) })
+	}))
+}
+
+// sharedPaths are the files of a that share posts, which may go with it.
+func sharedPaths(a chat.Answer) []string {
+	paths := sendables(a.Files)
+	return paths[:min(len(paths), maxShared)]
+}
+
+// offerCard offers to share the answer id with the files called names in
+// channel, with buttons stamped with key for the direct messages direct.
+func offerCard(channel, id string, names []string, direct string, key []byte) message {
+	where := "<#" + channel + ">"
+	all := "all of it"
+	if len(names) > 0 {
+		all += ", with " + escape(strings.Join(names, ", ")) + ","
+	}
+	button := func(action, label string) map[string]any {
+		return map[string]any{"type": "button", "action_id": action, "text": plain(label), "value": stamp(key, action, direct, id)}
+	}
+	return message{text: "Only you see this answer. Share it in " + where + "?", blocks: []any{
+		footnote(mrkdwn("Only you see this answer. Sharing posts " + all + " in " + where + ", where everyone can read it. You see what is posted first.")),
+		map[string]any{"type": "actions", "elements": []any{
+			button(ShareAction, "Share in thread"),
+			button(ShareChannelAction, "Share in channel"),
+		}},
+	}}
+}
+
+// shareAnswer has the message ts, whose button the person with the Slack
+// account user pressed, show what sharing the answer named by id posts in the
+// channel, as a new message (anew) or in the thread it was asked in, for them
+// to press Post (post.go). The answer is read from their own
+// chat, as they were shown it, and its files are those they were sent.
+func (h *Handler) shareAnswer(ctx context.Context, m Message, user, id, ts string, anew bool) {
 	c, person, ok := h.known(ctx, m, user)
 	if !ok {
 		return
 	}
-	m.Person = person
+	m.Person, m.user = person, user
 	pctx, ok := h.as(ctx, c, m)
 	if !ok {
 		return
 	}
 	p := sharePattern.FindStringSubmatch(id)
-	there := Message{Channel: p[1], ThreadTS: p[2] + "." + p[3]}
-	where := "<#" + there.Channel + ">"
 	answer, err := h.c.Chat.Rejoin(pctx, conversationID(person, m), p[4], chat.Watch{})
 	if err != nil || answer.Text == "" && answer.Question == nil {
 		slog.Warn("slack.share_unread", "person", person, "err", err)
 		h.reply(ctx, m, "I could not read that answer from your chat, so I shared nothing. Try again in a minute.")
 		return
 	}
-	if p[5] != "" && p[5] != printOf(answer) {
+	var paths, sums []string
+	if p[6] != "" {
+		paths, sums = sharedPaths(answer), strings.Split(p[6][1:], "_")
+	}
+	if p[5] != "" && p[5] != printOf(answer, paths) || len(paths) != len(sums) {
 		h.reply(ctx, m, "You asked the same words again since, and I can only read the later answer. Share that one, or copy this one.")
 		return
 	}
-	if h.post(ctx, there, sharedMessage(quiet(answer.Text), answer.Question, user)) == "" {
-		h.reply(ctx, m, "I could not post in "+where+". The app may need to be invited there.")
+	out := outgoing{Text: answer.Text, Question: answer.Question, Channel: p[1], User: user, Offer: id}
+	if !anew {
+		out.Thread = p[2] + "." + p[3]
+	}
+	for i, sum := range sums {
+		if sum != "x" {
+			out.Files = append(out.Files, homeFile{paths[i], sum})
+		}
+	}
+	if concealed(answer) {
+		h.reply(ctx, m, "I cannot share that answer: its text has characters that do not show.")
 		return
 	}
-	h.update(ctx, m, ts, message{text: "Shared in " + where + "."})
+	// The same for the same button, so that the card shows what is posted.
+	row, err := h.addPost(ctx, postID(m.Channel, ts, id, out.Thread), person, out)
+	keys, kerr := h.keys.load()
+	switch {
+	case err != nil || kerr != nil:
+		slog.Error("slack.post_record", "err", errors.Join(err, kerr))
+		h.reply(ctx, m, wentWrong)
+	case row.State == store.SlackPostEnded:
+		h.reply(ctx, m, "That was posted or canceled already.")
+	case row.State == store.SlackPostWaiting:
+		out, err := kept(row)
+		if err != nil {
+			slog.Error("slack.post_unread", "post", row.ID, "err", err)
+			h.reply(ctx, m, wentWrong)
+			return
+		}
+		if err := h.api.update(ctx, keys.token, m.Channel, ts, postCard(out, row.ID, m.Channel, keys.signing)); err != nil {
+			slog.Warn("slack.update_failed", "channel", m.Channel, "err", err)
+			h.reply(ctx, m, "I could not show you what would be posted, so I shared nothing. Try again in a minute.")
+		}
+	}
 }
+
+// sharedBy says who had the app post something in a channel.
+func sharedBy(user string) string { return "Shared by <@" + user + ">" }
 
 // sharedMessage is an answer, Markdown, and what it asks, if anything, for
 // everyone in a channel: a time shows in the zone of whoever reads it.
 func sharedMessage(markdown string, q *chat.Asked, user string) message {
-	by := "Shared by <@" + user + ">"
+	by := sharedBy(user)
 	if q == nil {
 		return answerMessage(markdown, nil, []string{by})
 	}
@@ -327,10 +429,19 @@ func sharedMessage(markdown string, q *chat.Asked, user string) message {
 	if markdown != "" {
 		out = answerMessage(markdown, nil, nil)
 	}
+	lines := askedLines(q)
+	out.text = strings.TrimSpace(out.text + "\n\n" + lines + "\n\n" + by)
+	out.blocks = append(out.blocks, map[string]any{"type": "section", "expand": true, "text": mrkdwn(lines)}, footnote(mrkdwn(by)))
+	return out
+}
+
+// askedLines is q and its choices, a line each, in Slack's markup.
+func askedLines(q *chat.Asked) string {
 	question, _ := cut(strings.TrimSpace(q.Question), maxQuestion)
 	lines := escape(quiet(question))
 	for _, f := range q.Fields[:min(len(q.Fields), maxFields)] {
 		for _, o := range f.Options[:min(len(f.Options), maxOptions)] {
+			o.Label = quiet(o.Label)
 			line := "\n• " + shownOf(o, nil)
 			if utf8.RuneCountInString(lines+line) > maxSection-10 {
 				break
@@ -338,7 +449,5 @@ func sharedMessage(markdown string, q *chat.Asked, user string) message {
 			lines += line
 		}
 	}
-	out.text = strings.TrimSpace(out.text + "\n\n" + lines + "\n\n" + by)
-	out.blocks = append(out.blocks, map[string]any{"type": "section", "expand": true, "text": mrkdwn(lines)}, footnote(mrkdwn(by)))
-	return out
+	return lines
 }

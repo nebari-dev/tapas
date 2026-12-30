@@ -34,7 +34,7 @@ test('runs the bridge from the environment with the arguments given', () => {
 test('in a channel pi has only the extensions of a channel', () => {
   assert.equal(
     start(temp(), ['--listen=0.0.0.0:7681'], {}, 'channel-start.sh'),
-    '[chat-bridge][--pi-extension=/opt/javo/agents/chat-channel.mjs][--pi-extension=/opt/javo/agents/chat-tell.mjs][--pi-extension=/opt/javo/agents/chat-doing.mjs][--listen=0.0.0.0:7681]',
+    '[chat-bridge][--pi-extension=/opt/javo/agents/chat-channel.mjs][--pi-extension=/opt/javo/agents/chat-doing.mjs][--listen=0.0.0.0:7681]',
   )
 })
 

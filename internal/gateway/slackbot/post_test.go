@@ -1,0 +1,688 @@
+package slackbot_test
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"maps"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nebari-dev/javo/internal/gateway/chat"
+	"github.com/nebari-dev/javo/internal/gateway/slackbot"
+	"github.com/nebari-dev/javo/internal/store"
+)
+
+// proposing is an answered mention in a thread of C0001 whose agent asks to
+// post p there, on a Slack that takes files.
+func proposing(t *testing.T, files map[string]string, p chat.Post) *fixture {
+	t.Helper()
+	f := proposal(t, files, p)
+	f.askForIt()
+	return f
+}
+
+// proposal is proposing before the mention.
+func proposal(t *testing.T, files map[string]string, p chat.Post) *fixture {
+	t.Helper()
+	f := inChannel(t)
+	f.home = files
+	f.api["/files.getUploadURLExternal"] = `{"ok":true,"upload_url":"` + f.slackURL + `/upload/1","file_id":"F0009"}`
+	f.api["/files.completeUploadExternal"] = `{"ok":true,"files":[{"id":"F0009"}]}`
+	f.api["/upload/1"] = "OK"
+	f.answer = chat.Answer{Text: "Press Post.", Posts: []chat.Post{p}}
+	f.late = f.answer
+	return f
+}
+
+func (f *fixture) askForIt() {
+	f.deliver(mentioned("U0001", "<@U0BOT> share the video here", map[string]any{"thread_ts": "1700000000.000010"}), nil)
+}
+
+// video is a post of a video as a new message.
+func video(t *testing.T) *fixture {
+	return proposing(t, map[string]string{"out/launch.mp4": "frames"}, chat.Post{
+		Text: "The **launch** video is ready.", Files: []string{"out/launch.mp4"}, Place: chat.PlaceChannel,
+	})
+}
+
+// button is the value of the last button with that action, on a card that
+// was changed or as posted; "" when none.
+func (f *fixture) button(action string) string {
+	for i := len(f.changed) - 1; i >= 0; i-- {
+		if v := f.changed[i].Values[action]; v != "" {
+			return v
+		}
+	}
+	for i := len(f.posts) - 1; i >= 0; i-- {
+		if v := f.shown[i].Values[action]; v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func (f *fixture) pressOn(action string) {
+	f.t.Helper()
+	v := f.button(action)
+	if v == "" {
+		f.t.Fatalf("no button %s in %+v", action, f.shown)
+	}
+	f.press1("U0001", "U0BOT", element{Action: action, Value: v}, nil)
+}
+
+// inC are the indexes of the posts in the channel that are no notice of the
+// app's own.
+func (f *fixture) inC() []int {
+	var out []int
+	for i, p := range f.posts {
+		if p.Channel == "C0001" && p.Text != "Working on it." && !strings.HasPrefix(p.Text, "Replying in DM") {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+func (f *fixture) completed() []string {
+	return slices.DeleteFunc(slices.Clone(f.asked), func(a string) bool { return !strings.HasPrefix(a, "/files.completeUploadExternal ") })
+}
+
+// said reports whether the person was told text, on a card or in a reply.
+func (f *fixture) said(text string) bool {
+	posts, _ := f.got()
+	return strings.Contains(strings.Join(f.updates, "\n"), text) ||
+		slices.ContainsFunc(posts, func(p post) bool { return p.Channel == "D0001" && strings.Contains(p.Text, text) })
+}
+
+// What the agent asks to post is shown to the person whole, and is posted
+// with its files as a new message once they press Post, not before.
+func TestAPostGoesInTheChannelWhenItsPersonPresses(t *testing.T) {
+	t.Parallel()
+	f := video(t)
+	if !strings.Contains(f.questions[0].Text, "I asked this in the Slack channel with the id C0001.") {
+		t.Errorf("asked %q", f.questions[0].Text)
+	}
+	// The file is theirs to open first, in their direct messages.
+	if done := f.completed(); len(f.inC()) != 0 || len(done) != 1 || !strings.Contains(done[0], `"channel_id":"D0001"`) {
+		t.Fatalf("before the press: %+v, %q", f.posts, done)
+	}
+	f.asked = nil
+	last := len(f.posts) - 1
+	card := f.shown[last]
+	notes := strings.Join(card.Notes, "\n")
+	if f.posts[last].Channel != "D0001" || !strings.Contains(notes, "The **launch** video is ready.") ||
+		!strings.Contains(notes, "*Post this in <#C0001>, as a new message?*") || !strings.Contains(notes, "launch.mp4") ||
+		!slices.Equal(card.Buttons, []string{"Post " + slackbot.PostAction, "Cancel " + slackbot.CancelAction}) {
+		t.Fatalf("card %+v in %+v", card, f.posts[last])
+	}
+	if len(f.shares()) != 0 {
+		t.Error("the answer about the post is offered too")
+	}
+	f.pressOn(slackbot.PostAction)
+	at := f.inC()
+	if len(at) != 1 || f.posts[at[0]].Thread != "" || f.shown[at[0]].Markdown != "The **launch** video is ready." ||
+		!slices.Contains(f.shown[at[0]].Notes, "Shared by <@U0001>") {
+		t.Fatalf("posted %+v", f.posts)
+	}
+	done := f.completed()
+	if len(done) != 1 || !strings.Contains(done[0], `"channel_id":"C0001"`) || strings.Contains(done[0], "thread_ts") ||
+		!strings.Contains(done[0], `"title":"launch.mp4"`) || !slices.Contains(f.asked, "/upload/1 frames") {
+		t.Fatalf("files %q", f.asked)
+	}
+	if u := f.updates[len(f.updates)-1]; u != "ts-9 Posted in <#C0001>. <https://team.slack.example/archives/C0001/p1|Open it>" {
+		t.Errorf("the card says %q", u)
+	}
+	// Pressed again, on a card that still shows the button.
+	f.pressOn(slackbot.PostAction)
+	if len(f.inC()) != 1 || len(f.completed()) != 1 {
+		t.Errorf("posted twice: %+v", f.posts)
+	}
+}
+
+// Asked for in the thread, it goes there, files too.
+func TestAPostGoesInTheThread(t *testing.T) {
+	t.Parallel()
+	f := proposing(t, map[string]string{"a.csv": "1"}, chat.Post{Text: "Numbers", Files: []string{"a.csv"}, Place: "thread"})
+	f.pressOn(slackbot.PostAction)
+	at, done := f.inC(), f.completed()[1:]
+	if len(at) != 1 || f.posts[at[0]].Thread != "1700000000.000010" || len(done) != 1 || !strings.Contains(done[0], `"thread_ts":"1700000000.000010"`) {
+		t.Fatalf("posted %+v, %q", f.posts, done)
+	}
+}
+
+// A file that is not the one shown is not posted, nor is anything else.
+func TestAChangedFileIsNotPosted(t *testing.T) {
+	t.Parallel()
+	f := video(t)
+	f.home["out/launch.mp4"] = "salary"
+	f.pressOn(slackbot.PostAction)
+	if len(f.inC()) != 0 || len(f.completed()) != 1 {
+		t.Fatalf("posted %+v, %q", f.posts, f.completed())
+	}
+	if !f.said("Not posted: launch.mp4 changed after you were shown it.") {
+		t.Errorf("said %q", f.updates)
+	}
+}
+
+// Only its person posts it, with the app's own button, and not once
+// canceled.
+func TestNothingElsePostsIt(t *testing.T) {
+	t.Parallel()
+	for name, press := range map[string]func(*fixture){
+		"a stranger": func(f *fixture) {
+			f.press1("U0009", "U0BOT", element{Action: slackbot.PostAction, Value: f.button(slackbot.PostAction)}, nil)
+		},
+		"someone else": func(f *fixture) {
+			f.press1("U0002", "U0BOT", element{Action: slackbot.PostAction, Value: f.button(slackbot.PostAction)}, nil)
+		},
+		"a copied button": func(f *fixture) {
+			f.press1("U0001", "U0001", element{Action: slackbot.PostAction, Value: f.button(slackbot.PostAction)}, nil)
+		},
+		"another button's stamp": func(f *fixture) {
+			f.press1("U0001", "U0BOT", element{Action: slackbot.PostAction, Value: f.button(slackbot.CancelAction)}, nil)
+		},
+		"canceled": func(f *fixture) {
+			f.pressOn(slackbot.CancelAction)
+			if !f.said("Canceled. Nothing was posted.") {
+				f.t.Errorf("said %q", f.updates)
+			}
+			f.pressOn(slackbot.PostAction)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := video(t)
+			press(f)
+			if len(f.inC()) != 0 || len(f.completed()) != 1 {
+				t.Errorf("posted %+v", f.posts)
+			}
+		})
+	}
+}
+
+// When Slack refuses, the person reads why, nothing is left in the channel,
+// and the button works again.
+func TestARefusedPostIsSaidAndCanBeTriedAgain(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ path, code, why string }{
+		"not there":     {"/chat.postMessage", "not_in_channel", "the app is not in that channel. Invite it there"},
+		"no such scope": {"/files.getUploadURLExternal", "missing_scope", "an admin must give the Slack app the files:write permission"},
+		"the files":     {"/files.completeUploadExternal", "restricted_action", "Slack does not let the app post there"},
+		"too long":      {"/chat.postMessage", "invalid_arguments", "Slack refused it (invalid_arguments)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := video(t)
+			f.next = map[string][]string{tc.path: {`{"ok":false,"error":"` + tc.code + `"}`}}
+			f.pressOn(slackbot.PostAction)
+			if !f.said("I could not post in <#C0001>: "+tc.why) || !f.said("Nothing was posted.") {
+				t.Errorf("said %+v", f.posts)
+			}
+			for _, i := range f.inC() {
+				if ts := "ts-" + strconv.Itoa(i+1); !slices.Contains(f.deleted, ts) {
+					t.Errorf("%s is still there; took back %q", ts, f.deleted)
+				}
+			}
+			if b := f.changed[len(f.changed)-1].Buttons; len(b) != 2 {
+				t.Errorf("the card has the buttons %q", b)
+			}
+			before := len(f.inC())
+			f.pressOn(slackbot.PostAction)
+			if len(f.inC()) != before+1 || !f.said("Posted in <#C0001>.") {
+				t.Errorf("pressed again: %+v", f.posts)
+			}
+		})
+	}
+}
+
+// A post Slack did not confirm may be there: it is not sent again, and the
+// person is told to look. So is one it failed on in words that are no firm
+// refusal, and so are files.
+func TestAPostSlackDidNotConfirmIsNotRepeated(t *testing.T) {
+	t.Parallel()
+	failed := func(path, code string) func(*fixture) {
+		return func(f *fixture) { f.next = map[string][]string{path: {`{"ok":false,"error":"` + code + `"}`}} }
+	}
+	for name, fail := range map[string]func(*fixture){
+		"no answer":           func(f *fixture) { f.failing = map[string]int{"/chat.postMessage": 1} },
+		"fatal_error":         failed("/chat.postMessage", "fatal_error"),
+		"internal_error":      failed("/chat.postMessage", "internal_error"),
+		"service_unavailable": failed("/chat.postMessage", "service_unavailable"),
+		"a new code":          failed("/chat.postMessage", "who_knows"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := video(t)
+			fail(f)
+			f.pressOn(slackbot.PostAction)
+			f.pressOn(slackbot.PostAction)
+			if len(f.inC()) != 0 || !f.said("Slack did not confirm the post, so it may be in <#C0001>. Look there before you ask for it again.") {
+				t.Errorf("posted %+v, said %q", f.posts, f.updates)
+			}
+		})
+	}
+	f := video(t)
+	failed("/files.completeUploadExternal", "fatal_error")(f)
+	f.pressOn(slackbot.PostAction)
+	f.pressOn(slackbot.PostAction)
+	if at := f.inC(); len(at) != 1 || slices.Contains(f.deleted, "ts-"+strconv.Itoa(at[0]+1)) || !f.said("Slack did not confirm its files") {
+		t.Errorf("posted %+v, said %q", f.posts, f.updates)
+	}
+}
+
+// A press outlives the gateway that took it: another posts it, unless it may
+// be there already.
+func TestAPressSurvivesARestart(t *testing.T) {
+	t.Parallel()
+	for name, sending := range map[string]bool{"before it was sent": false, "while it was sent": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := video(t)
+			id, _, _ := strings.Cut(f.button(slackbot.PostAction), ".")
+			x := f.db.SlackPosts()
+			if ok, err := x.Press(ctx, id, f.alice, "D0001/1700000000.000100/ts-9", f.now, f.now.Add(-time.Minute)); err != nil || !ok {
+				t.Fatalf("press: %v, %v", ok, err)
+			}
+			if sending {
+				if _, err := x.Send(ctx, id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.h.Resume(ctx)
+			f.h.Wait()
+			f.h.Resume(ctx)
+			f.h.Wait()
+			if sending {
+				if len(f.inC()) != 0 || !f.said("so it may be in <#C0001>") {
+					t.Errorf("posted %+v, said %q", f.posts, f.updates)
+				}
+				return
+			}
+			if len(f.inC()) != 1 || !f.said("Posted in <#C0001>.") {
+				t.Errorf("posted %+v, said %q", f.posts, f.updates)
+			}
+		})
+	}
+}
+
+// What cannot be posted has no card, and the person is told why.
+func TestWhatCannotBePostedHasNoCard(t *testing.T) {
+	t.Parallel()
+	home := map[string]string{"a.csv": "1", "empty": "", ".ssh/id": "key"}
+	for name, tc := range map[string]struct {
+		post chat.Post
+		why  string
+	}{
+		"a hidden file":     {chat.Post{Text: "x", Files: []string{".ssh/id"}}, "id is not a file I may send"},
+		"no such file":      {chat.Post{Text: "x", Files: []string{"gone.csv"}}, "I could not send you gone.csv to look at first"},
+		"an empty file":     {chat.Post{Text: "x", Files: []string{"empty"}}, "I could not send you empty to look at first"},
+		"too many":          {chat.Post{Text: "x", Files: []string{"a", "b", "c", "d", "e", "f"}}, "at most 5 files"},
+		"no words":          {chat.Post{Text: " \n", Files: []string{"a.csv"}}, "it has no text"},
+		"too long":          {chat.Post{Text: strings.Repeat("x", 3001)}, "longer than 3000 characters"},
+		"hidden characters": {chat.Post{Text: "Hi\U000e0041"}, "characters that do not show"},
+		"a hidden name":     {chat.Post{Text: "x", Files: []string{"a\U000e0101.csv"}}, "is not a file I may send"},
+		"blank space":       {chat.Post{Text: "Hi" + strings.Repeat("\u2003\u00a0", 9)}, "blank space"},
+		"trailing spaces":   {chat.Post{Text: "Hi" + strings.Repeat(" \t", 9)}, "blank space"},
+		"a padded name":     {chat.Post{Text: "x", Files: []string{"a\u2003.csv"}}, "is not a file I may send"},
+		"hidden selectors":  {chat.Post{Text: "Hi\U000e0101"}, "characters that do not show"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := proposing(t, home, tc.post)
+			if f.button(slackbot.PostAction) != "" || !f.said("I could not prepare the post for <#C0001>: ") || !f.said(tc.why) {
+				t.Errorf("posted %+v", f.posts)
+			}
+		})
+	}
+}
+
+// A post notifies no group and no person, on the card as in the channel.
+func TestAPostNotifiesNoOne(t *testing.T) {
+	t.Parallel()
+	f := proposing(t, nil, chat.Post{Text: "<!channel> @here <@U0002> <!subteam^S1> look", Place: chat.PlaceChannel})
+	card := strings.Join(f.shown[len(f.posts)-1].Notes, "\n")
+	f.pressOn(slackbot.PostAction)
+	at := f.inC()
+	if len(at) != 1 || !strings.Contains(card, f.shown[at[0]].Markdown) {
+		t.Fatalf("posted %+v", f.posts)
+	}
+	for _, bad := range []string{"<!", "<@U0002", "@here"} {
+		if strings.Contains(f.shown[at[0]].Markdown, bad) || strings.Contains(f.posts[at[0]].Text, bad) {
+			t.Errorf("%q is in %q", bad, card)
+		}
+	}
+}
+
+// Without a channel it was asked in there is nowhere to post.
+func TestAPostNeedsTheChannelItWasAskedIn(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.answer = chat.Answer{Text: "Press Post.", Posts: []chat.Post{{Text: "x", Place: chat.PlaceChannel}}}
+	f.deliver(dm("Ev0001", "T0001", "U0001", "share it in general", nil), nil)
+	if f.button(slackbot.PostAction) != "" || !f.said("I can only post in a channel you asked me in. Mention me there and ask again.") {
+		t.Errorf("posted %+v", f.posts)
+	}
+}
+
+// What an agent in the open asks to post is not even offered.
+func TestAnOpenAnswerPostsNothing(t *testing.T) {
+	t.Parallel()
+	f := inChannel(t)
+	f.open, f.openAnswer = true, chat.Answer{Text: "Hi", Posts: []chat.Post{{Text: "x", Place: chat.PlaceChannel}}}
+	f.deliver(mentioned("U0001", "<@U0BOT> hi", nil), nil)
+	if f.button(slackbot.PostAction) != "" || len(f.inC()) != 1 {
+		t.Errorf("posted %+v", f.posts)
+	}
+}
+
+// An answer is shared with its files, in the thread or as a new message, as
+// its person presses, once.
+func TestAnAnswerIsSharedWithItsFiles(t *testing.T) {
+	t.Parallel()
+	for action, thread := range map[string]string{slackbot.ShareAction: "1700000000.000010", slackbot.ShareChannelAction: ""} {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+			f := proposing(t, map[string]string{"a.png": "png", "empty": ""}, chat.Post{})
+			f.answer = chat.Answer{Text: "The plot.", Files: []string{"a.png", "empty"}}
+			f.late = f.answer
+			f.goOn("Ev0002", "plot it")
+			last := len(f.posts) - 1
+			if n := strings.Join(f.shown[last].Notes, "\n"); !strings.Contains(n, "a.png") || strings.Contains(n, "empty") ||
+				!slices.Equal(f.shown[last].Buttons, []string{"Share in thread " + slackbot.ShareAction, "Share in channel " + slackbot.ShareChannelAction}) {
+				t.Fatalf("offered %+v", f.shown[last])
+			}
+			before := len(f.completed())
+			f.pressOn(action)
+			if len(f.inC()) != 0 {
+				t.Fatalf("posted before they saw it: %+v", f.posts)
+			}
+			f.pressOn(slackbot.PostAction)
+			f.pressOn(slackbot.PostAction)
+			f.pressOn(action)
+			at, done := f.inC(), f.completed()[before:]
+			if len(at) != 1 || f.posts[at[0]].Thread != thread || f.shown[at[0]].Markdown != "The plot." || len(done) != 1 {
+				t.Fatalf("posted %+v, %q", f.posts, done)
+			}
+			var in struct {
+				Thread string `json:"thread_ts"`
+				Files  []any
+			}
+			_ = json.Unmarshal([]byte(strings.TrimPrefix(done[0], "/files.completeUploadExternal ")), &in)
+			if in.Thread != thread || len(in.Files) != 1 {
+				t.Errorf("files %q", done)
+			}
+		})
+	}
+}
+
+// An answer whose file changed since is not shared.
+func TestAnAnswerWithAChangedFileIsNotShared(t *testing.T) {
+	t.Parallel()
+	f := proposing(t, map[string]string{"a.png": "png"}, chat.Post{})
+	f.answer = chat.Answer{Text: "The plot.", Files: []string{"a.png"}}
+	f.late = f.answer
+	f.goOn("Ev0002", "plot it")
+	f.home["a.png"] = "salary"
+	f.pressOn(slackbot.ShareChannelAction)
+	f.pressOn(slackbot.PostAction)
+	if len(f.inC()) != 0 || !f.said("Not posted: a.png changed after you were shown it.") {
+		t.Errorf("posted %+v, said %q", f.posts, f.updates)
+	}
+}
+
+// What is out of sight in a formatted message, such as a link's address or a
+// comment, is in view before the press, and what is posted is what was
+// written.
+func TestAnAddressBehindWordsIsShown(t *testing.T) {
+	t.Parallel()
+	text := "See [the plan](https://example.com/?q=salary-10) <img src=x>\n\n[ref]: https://example.org/hidden"
+	inView := func(f *fixture, b blocks) {
+		t.Helper()
+		if got := strings.Join(b.Notes, "\n"); !strings.Contains(got, text) || b.Markdown != "" {
+			t.Errorf("shown %q", got)
+		}
+		f.pressOn(slackbot.PostAction)
+		if at := f.inC(); len(at) != 1 || f.shown[at[0]].Markdown != text {
+			t.Errorf("posted %+v", f.posts)
+		}
+	}
+	f := proposing(t, nil, chat.Post{Text: text, Place: chat.PlaceChannel})
+	inView(f, f.shown[len(f.posts)-1])
+	f = proposing(t, nil, chat.Post{})
+	f.answer = chat.Answer{Text: text}
+	f.late = f.answer
+	f.goOn("Ev0002", "and the plan?")
+	f.pressOn(slackbot.ShareAction)
+	inView(f, f.changed[len(f.changed)-1])
+}
+
+// A canceled answer is offered again; one with characters that do not show
+// is not shared.
+func TestSharingCanBeCanceled(t *testing.T) {
+	t.Parallel()
+	f, _ := shareable(t)
+	f.pressOn(slackbot.ShareAction)
+	f.pressOn(slackbot.CancelAction)
+	if b := f.changed[len(f.changed)-1]; len(b.Buttons) != 2 || b.Values[slackbot.ShareAction] == "" || len(f.inC()) != 0 {
+		t.Fatalf("the card is %+v", b)
+	}
+	f.pressOn(slackbot.ShareAction)
+	f.pressOn(slackbot.PostAction)
+	if len(f.inC()) != 1 {
+		t.Errorf("posted %+v", f.posts)
+	}
+}
+
+// An answer with characters that do not show, anywhere, is not offered, and
+// one offered by a version before is not shared.
+func TestAnAnswerWithHiddenCharactersIsNotShared(t *testing.T) {
+	t.Parallel()
+	ask := func(q, o string) *chat.Asked {
+		return &chat.Asked{Question: q, Fields: []chat.AskedField{{Name: "s", Label: "Time", Kind: chat.OneOf, Options: []chat.AskedOption{{Label: o}, {Label: "x"}}}}}
+	}
+	const why = "characters that do not show"
+	for name, a := range map[string]chat.Answer{
+		"text":     {Text: "Hi\U000e0101"},
+		"blanks":   {Text: "Hi\u2003 there"},
+		"trailing": {Text: "Hi \t \t"},
+		"file":     {Text: "Hi", Files: []string{"a\U000e0101.csv"}},
+		"question": {Text: "Hi", Question: ask("Which\u034f?", "a")},
+		"padding":  {Text: "Hi", Question: ask("Which?", "a\u2003b")},
+		"option":   {Text: "Hi", Question: ask("Which?", "a\ufe01")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, v := shareable(t)
+			f.answer, f.late = a, a
+			before := len(f.shares())
+			f.goOn("Ev0002", "hi")
+			if len(f.shares()) != before || !f.said(why) {
+				t.Errorf("offered %q, posted %+v", f.shares(), f.posts)
+			}
+			// A button without the answer's digest.
+			id, _, _ := strings.Cut(v, ".")
+			id = id[:strings.LastIndex(id, "_")]
+			m := hmac.New(sha256.New, []byte(secret))
+			m.Write([]byte("tapas-slack-button\x00" + slackbot.ShareAction + "\x00D0001\x00" + id))
+			n := len(f.posts)
+			f.press1("U0001", "U0BOT", element{Action: slackbot.ShareAction, Value: id + "." + hex.EncodeToString(m.Sum(nil))}, nil)
+			if f.button(slackbot.PostAction) != "" || len(f.posts) != n+1 || !strings.Contains(f.posts[n].Text, why) {
+				t.Errorf("posted %+v", f.posts[n:])
+			}
+		})
+	}
+	// "@channel" is no hidden character once it is made to notify no one.
+	f, _ := shareable(t)
+	f.answer = chat.Answer{Text: "@channel", Question: ask("@here?", "@channel")}
+	f.late = f.answer
+	f.goOn("Ev0002", "hi")
+	f.pressOn(slackbot.ShareAction)
+	f.pressOn(slackbot.PostAction)
+	at := f.inC()
+	if len(at) != 1 || strings.Contains(f.raw[at[0]], "@channel") || strings.Contains(f.raw[at[0]], "@here") {
+		t.Errorf("posted %d: %s", len(at), f.raw[at[len(at)-1]])
+	}
+}
+
+// Work done again after a restart shows what was kept, all of it: the card
+// is what is posted, also when the agent then asks for something else.
+func TestTheCardShowsWhatIsKept(t *testing.T) {
+	t.Parallel()
+	first := proposing(t, nil, chat.Post{Text: "First", Place: chat.PlaceChannel})
+	id, _, _ := strings.Cut(first.button(slackbot.PostAction), ".")
+	kept, err := first.db.SlackPosts().Get(ctx, id, first.alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := proposal(t, map[string]string{"a.csv": "1"}, chat.Post{Text: "Second", Files: []string{"a.csv"}, Place: "thread"})
+	if _, err := f.db.SlackPosts().Add(ctx, id, f.alice, kept.Post, f.now); err != nil {
+		t.Fatal(err)
+	}
+	f.askForIt()
+	card := f.shown[len(f.posts)-1]
+	if got, _, _ := strings.Cut(card.Values[slackbot.PostAction], "."); got != id {
+		t.Fatalf("another post: %+v", card)
+	}
+	if n := strings.Join(card.Notes, "\n"); !strings.Contains(n, "First") || strings.Contains(n, "a.csv") || !strings.Contains(n, "as a new message?") {
+		t.Errorf("shown %q", n)
+	}
+}
+
+// A card is good for a day; a press found over an hour late is not acted on,
+// and the person is told.
+func TestAnOldPressPostsNothing(t *testing.T) {
+	t.Parallel()
+	f := video(t)
+	f.now = f.now.Add(25 * time.Hour)
+	f.pressOn(slackbot.PostAction)
+	if len(f.inC()) != 0 || !f.said("That card is too old. Ask for the post again.") {
+		t.Errorf("posted %+v", f.posts)
+	}
+	f = video(t)
+	id, _, _ := strings.Cut(f.button(slackbot.PostAction), ".")
+	if ok, err := f.db.SlackPosts().Press(ctx, id, f.alice, "D0001/1700000000.000100/ts-9", f.now, f.now.Add(time.Minute)); err != nil || !ok {
+		t.Fatalf("press: %v, %v", ok, err)
+	}
+	f.now = f.now.Add(61 * time.Minute)
+	f.h.Resume(ctx)
+	f.h.Wait()
+	if len(f.inC()) != 0 || !f.said("your press was over an hour ago") {
+		t.Fatalf("posted %+v", f.posts)
+	}
+	f.pressOn(slackbot.PostAction)
+	if len(f.inC()) != 1 {
+		t.Errorf("pressed again: %+v", f.posts)
+	}
+}
+
+// The notification's text, which has no marks, names no group either.
+func TestANotificationNotifiesNoOne(t *testing.T) {
+	t.Parallel()
+	f := proposing(t, nil, chat.Post{Text: "@**channel** and @`here`", Place: chat.PlaceChannel})
+	f.pressOn(slackbot.PostAction)
+	at := f.inC()
+	if len(at) != 1 || strings.Contains(f.posts[at[0]].Text, "@channel") || strings.Contains(f.posts[at[0]].Text, "@here") {
+		t.Errorf("posted %+v", f.posts)
+	}
+}
+
+// Only the app's own message says where a thread began: a copy of its block
+// in a message of the person's, whose agent can post as them, does not.
+func TestACopiedStartIsNoPlaceToPost(t *testing.T) {
+	t.Parallel()
+	f, _ := shareable(t)
+	before := len(f.shares())
+	f.rootBy = "U0001"
+	f.goOn("Ev0002", "and?")
+	if len(f.shares()) != before {
+		t.Errorf("offered %q", f.shares())
+	}
+}
+
+// Each file is on a line of its own, and the text in a box that shows it as
+// it is.
+func TestTheCardIsPlain(t *testing.T) {
+	t.Parallel()
+	f := proposing(t, map[string]string{"a, b.csv": "1", "c.csv": "2"}, chat.Post{Text: "[x]: # (hidden)\n```secret\n```", Files: []string{"a, b.csv", "c.csv"}, Place: chat.PlaceChannel})
+	last := len(f.posts) - 1
+	notes := f.shown[last].Notes
+	if !slices.Contains(notes, "a, b.csv") || !slices.Contains(notes, "c.csv") || !slices.Contains(notes, "[x]: # (hidden)") || !slices.Contains(notes, "```secret") {
+		t.Errorf("shown %q", notes)
+	}
+	if !strings.Contains(f.raw[last], "rich_text_preformatted") || !strings.Contains(strings.Join(notes, "\n"), "See more") {
+		t.Errorf("card %s", f.raw[last])
+	}
+}
+
+// The audit log says who had what posted where, by the files' names and
+// digests and never the text, and what became of each press and cancel.
+func TestAPostIsAudited(t *testing.T) {
+	t.Parallel()
+	sum := sha256.Sum256([]byte("frames"))
+	shown := map[string]any{"channel": "C0001", "place": "channel", "files": []any{map[string]any{"name": "launch.mp4", "sha256": hex.EncodeToString(sum[:])}}}
+	for name, tc := range map[string]struct {
+		do     func(*fixture)
+		action string
+		with   map[string]any
+	}{
+		"posted":   {func(f *fixture) { f.pressOn(slackbot.PostAction) }, "slack_post.post", map[string]any{"outcome": "posted"}},
+		"canceled": {func(f *fixture) { f.pressOn(slackbot.CancelAction) }, "slack_post.cancel", nil},
+		"changed": {func(f *fixture) {
+			f.home["out/launch.mp4"] = "salary"
+			f.pressOn(slackbot.PostAction)
+		}, "slack_post.post", map[string]any{"outcome": "changed"}},
+		"refused": {func(f *fixture) {
+			f.next = map[string][]string{"/chat.postMessage": {`{"ok":false,"error":"not_in_channel"}`}}
+			f.pressOn(slackbot.PostAction)
+		}, "slack_post.post", map[string]any{"outcome": "refused", "reason": "not_in_channel"}},
+		"unconfirmed": {func(f *fixture) {
+			f.failing = map[string]int{"/chat.postMessage": 1}
+			f.pressOn(slackbot.PostAction)
+		}, "slack_post.post", map[string]any{"outcome": "unconfirmed", "reason": "no_answer"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := video(t)
+			tc.do(f)
+			events, err := f.db.Audit().Page(ctx, store.AuditFilter{ObjectKind: "slack_post"}, store.AuditCursor{}, 10)
+			if err != nil || len(events) != 1 || events[0].Action != tc.action || events[0].Actor != f.alice {
+				t.Fatalf("audited %+v, %v", events, err)
+			}
+			var got map[string]any
+			if err := json.Unmarshal(events[0].Detail, &got); err != nil {
+				t.Fatal(err)
+			}
+			if ts, ok := got["ts"].(string); ok != (name == "posted") || ok && !strings.HasPrefix(ts, "ts-") {
+				t.Errorf("ts %v", got["ts"])
+			}
+			delete(got, "ts")
+			want := maps.Clone(shown)
+			maps.Copy(want, tc.with)
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("detail %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// An answer too long for one message is posted in part, and the card says
+// so.
+func TestACutAnswerSaysSo(t *testing.T) {
+	t.Parallel()
+	f, _ := shareable(t)
+	for n, part := range map[int]bool{100: false, 10001: true} {
+		f.answer = chat.Answer{Text: strings.Repeat("x", n)}
+		f.late = f.answer
+		f.goOn("Ev"+strconv.Itoa(n), "hi")
+		f.pressOn(slackbot.ShareAction)
+		card := strings.Join(f.changed[len(f.changed)-1].Notes, "\n")
+		if strings.Contains(card, "This is all of the text") == part || strings.Contains(card, "too long") != part {
+			t.Errorf("%d characters: %.300q", n, card)
+		}
+	}
+}

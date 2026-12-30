@@ -103,6 +103,7 @@ func (h *Handler) answer(ctx, pctx context.Context, m Message, id string, ask fu
 			a.Text = before.Text
 		}
 		a.Files = append(slices.Clone(before.Files), a.Files...)
+		a.Posts = append(slices.Clone(before.Posts), a.Posts...)
 		a.ImagesByPath = a.ImagesByPath || before.ImagesByPath
 		return a
 	}

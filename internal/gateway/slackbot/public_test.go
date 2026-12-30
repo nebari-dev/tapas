@@ -188,7 +188,7 @@ func shareable(t *testing.T) (*fixture, string) {
 	f.deliver(mentioned("U0001", "<@U0BOT> what did we agree?", map[string]any{"thread_ts": "1700000000.000010"}), nil)
 	for i := range f.posts {
 		if v := f.shown[i].Values[slackbot.ShareAction]; v != "" {
-			if f.posts[i].Channel != "D0001" || !f.shown[i].Confirms {
+			if f.posts[i].Channel != "D0001" {
 				t.Fatalf("offered %+v", f.posts[i])
 			}
 			return f, v
@@ -205,12 +205,16 @@ func TestAPrivateAnswerIsSharedByItsPerson(t *testing.T) {
 	f, v := shareable(t)
 	before := len(f.posts)
 	f.press1("U0001", "U0BOT", element{Action: slackbot.ShareAction, Value: v}, nil)
+	if len(f.posts) != before {
+		t.Fatalf("posted before they saw it: %+v", f.posts[before:])
+	}
+	f.pressOn(slackbot.PostAction)
 	posts, _ := f.got()
 	if len(posts) != before+1 || posts[before].Channel != "C0001" || posts[before].Thread != "1700000000.000010" ||
 		f.shown[before].Markdown != "You agreed on Monday." || !slices.Contains(f.shown[before].Notes, "Shared by <@U0001>") {
 		t.Fatalf("posted %+v %+v", posts[before:], f.shown[before])
 	}
-	if !strings.Contains(strings.Join(f.updates, "\n"), "Shared in <#C0001>.") {
+	if !strings.Contains(strings.Join(f.updates, "\n"), "Posted in <#C0001>.") {
 		t.Errorf("updates %q", f.updates)
 	}
 }
@@ -264,7 +268,11 @@ func (f *fixture) goOn(event, text string) {
 	if root.Blocks == nil {
 		root.Blocks = json.RawMessage("[]")
 	}
-	f.api["/conversations.replies"] = `{"ok":true,"messages":[{"user":"U0BOT","ts":"1700000000.000200","text":"About","blocks":` + string(root.Blocks) + `}]}`
+	by := f.rootBy
+	if by == "" {
+		by = "U0BOT"
+	}
+	f.api["/conversations.replies"] = `{"ok":true,"messages":[{"user":"` + by + `","ts":"1700000000.000200","text":"About","blocks":` + string(root.Blocks) + `}]}`
 	f.deliver(dm(event, "T0001", "U0001", text, map[string]any{"thread_ts": "1700000000.000200", "ts": "1700000000.000300"}), nil)
 }
 
@@ -292,6 +300,7 @@ func TestALaterAnswerIsSharedToo(t *testing.T) {
 	}
 	before := len(f.posts)
 	f.press1("U0001", "U0BOT", element{Action: slackbot.ShareAction, Value: all[1]}, nil)
+	f.pressOn(slackbot.PostAction)
 	if posts, _ := f.got(); len(posts) != before+1 || posts[before].Channel != "C0001" || posts[before].Thread != "1700000000.000010" || f.shown[before].Markdown != "It is on Tuesday." {
 		t.Fatalf("posted %+v", posts[before:])
 	}
@@ -314,6 +323,10 @@ func TestAQuestionIsSharedWithItsChoices(t *testing.T) {
 	}
 	before := len(f.posts)
 	f.press1("U0001", "U0BOT", element{Action: slackbot.ShareAction, Value: all[0]}, nil)
+	if card := strings.Join(f.changed[len(f.changed)-1].Notes, "\n"); !strings.Contains(card, "Both are free:") || !strings.Contains(card, "Which time?\n• ") {
+		t.Errorf("shown %q", card)
+	}
+	f.pressOn(slackbot.PostAction)
 	posts, _ := f.got()
 	if len(posts) != before+1 || posts[before].Channel != "C0001" || f.shown[before].Markdown != "Both are free:" ||
 		!strings.Contains(strings.Join(f.shown[before].Notes, "\n"), "Which time?\n• *<!date^1767621600^{date_long}|") {

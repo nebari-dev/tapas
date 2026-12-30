@@ -69,6 +69,8 @@ func TestWorkForAChannelIsAnsweredThere(t *testing.T) {
 	t.Parallel()
 	f := workingHere(t)
 	f.here.answer.Files = []string{"work/plot.png"}
+	// It has no post of its own to ask for: one it asks for all the same is nobody's.
+	f.here.answer.Posts = []chat.Post{{Text: "Launch day.", Place: "channel"}}
 	f.here.files, f.home = map[string]string{"work/plot.png": "the channel's"}, map[string]string{"work/plot.png": "the person's"}
 	f.api["/files.getUploadURLExternal"] = `{"ok":true,"upload_url":"` + f.slackURL + `/upload/1","file_id":"F0009"}`
 	f.api["/files.completeUploadExternal"] = `{"ok":true,"files":[{"id":"F0009"}]}`

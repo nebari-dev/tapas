@@ -1,10 +1,11 @@
 // A pi extension of the pi that works for a Slack channel (channel-start.sh).
 // Its pod has a volume of the channel's and nothing of the person's who
 // asks, so it has all of pi's tools, and what it says and makes may be read
-// by everyone there. This tells it so, and gives it the tool that hands a
-// question over to the person's own agent.
+// by everyone there. This tells it so, and gives it send_files and the tool
+// that hands a question over to the person's own agent.
 import { answerPrivately } from './chat-public.mjs'
 import { identity, productName } from './chat-style.mjs'
+import { sendFiles } from './chat-tell.mjs'
 
 export const RULES = `You are working for a Slack channel, on what someone asked there. Everyone in the channel reads your answer.
 - This computer is the channel's own: its files are what you made here before, for this channel. You may write and run code, install packages from the internet and make files.
@@ -22,4 +23,5 @@ export default function (pi, get = fetch) {
     if (sections) sections.channel = `${RULES}\n${identity(product)}`
   })
   pi.registerTool(answerPrivately)
+  pi.registerTool(sendFiles)
 }
