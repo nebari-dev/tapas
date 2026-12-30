@@ -636,6 +636,81 @@ func TestAPressedShareSurvivesARestart(t *testing.T) {
 	}
 }
 
+// While a refused press puts the buttons back, no other press is taken: what
+// that one says on the card would be gone.
+func TestTheButtonsAreBackBeforeAnotherPressIsTaken(t *testing.T) {
+	t.Parallel()
+	f, _ := shareable(t)
+	f.next = map[string][]string{"/chat.postMessage": {`{"ok":false,"error":"not_in_channel"}`}}
+	drawn := 0
+	f.onUpdate = func(b blocks) {
+		if len(b.Buttons) == 0 {
+			return
+		}
+		drawn++
+		if held, err := f.db.SlackPosts().Claim(ctx, f.now.Add(time.Hour), f.now.Add(2*time.Hour), 10); err != nil || len(held) != 1 {
+			t.Errorf("another press would be taken: %+v, %v", held, err)
+		}
+	}
+	f.pressOn(slackbot.ShareAction)
+	if drawn != 1 {
+		t.Errorf("drawn %d times", drawn)
+	}
+}
+
+// An old offer pressed again once its answer was shared does not get its
+// buttons back.
+func TestAnOldOfferIsNotMadeAnewOnceShared(t *testing.T) {
+	t.Parallel()
+	f, v := shareable(t)
+	f.pressOn(slackbot.ShareAction)
+	n := len(f.updates)
+	f.press1("U0001", "U0BOT", element{Action: slackbot.ShareAction, Value: stamped(slackbot.ShareAction, oldOffer(v))}, nil)
+	if len(f.updates) != n {
+		t.Errorf("the card became %q", f.updates[n:])
+	}
+}
+
+// Only someone in the channel posts there, as Slack says when they press;
+// when it cannot say, nothing is posted. The buttons work again.
+func TestOnlySomeoneInTheChannelPostsThere(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		fail func(*fixture)
+		why  string
+	}{
+		"left": {func(f *fixture) {
+			f.next = map[string][]string{"/chat.postEphemeral": {`{"ok":false,"error":"user_not_in_channel"}`}}
+		}, "you are not in that channel. Join it first"},
+		"no answer": {func(f *fixture) { f.failing = map[string]int{"/chat.postEphemeral": 1} }, "Slack did not answer"},
+	} {
+		for kind, action := range map[string]string{"an answer": slackbot.ShareAction, "a post": slackbot.PostAction} {
+			t.Run(name+", "+kind, func(t *testing.T) {
+				t.Parallel()
+				var f *fixture
+				if action == slackbot.PostAction {
+					f = video(t)
+				} else {
+					f, _ = shareable(t)
+				}
+				files := len(f.asked)
+				tc.fail(f)
+				f.pressOn(action)
+				if len(f.inC()) != 0 || !f.said("I could not post in <#C0001>: "+tc.why+". Nothing was posted.") || len(f.changed[len(f.changed)-1].Buttons) != 2 ||
+					slices.ContainsFunc(f.asked[files:], func(a string) bool { return strings.HasPrefix(a, "/files.") }) {
+					t.Fatalf("posted %+v, asked %q", f.posts, f.asked[files:])
+				}
+				f.pressOn(action)
+				if len(f.inC()) != 1 || !slices.ContainsFunc(f.asked, func(a string) bool {
+					return strings.HasPrefix(a, "/chat.postEphemeral ") && strings.Contains(a, `"channel":"C0001"`) && strings.Contains(a, `"user":"U0001"`)
+				}) {
+					t.Errorf("pressed again: %+v", f.posts)
+				}
+			})
+		}
+	}
+}
+
 // Both buttons pressed at once post one answer.
 func TestPressesAtOnceShareOnce(t *testing.T) {
 	t.Parallel()

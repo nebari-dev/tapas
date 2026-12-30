@@ -18,6 +18,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/chat"
+	"github.com/nebari-dev/javo/internal/store"
 )
 
 // The buttons under a private answer to a mention that post it for the
@@ -455,14 +456,15 @@ func (h *Handler) shareAnswer(ctx context.Context, m Message, user, id, ts strin
 			out.Files = append(out.Files, homeFile{paths[i], sum})
 		}
 	}
+	// The same for both buttons: one of them posts it.
+	post := postID(m.Channel, ts, offer)
 	if !now {
-		if keys, err := h.keys.load(); err == nil {
+		keys, err := h.keys.load()
+		if _, there := h.c.DB.SlackPosts().Get(ctx, post, person); err == nil && errors.Is(there, store.ErrNotFound) {
 			h.update(ctx, m, ts, offerCard(out, m.Channel, keys.signing))
 		}
 		return
 	}
-	// The same for both buttons: one of them posts it.
-	post := postID(m.Channel, ts, offer)
 	b, err := json.Marshal(out)
 	first := false
 	if err == nil {

@@ -116,6 +116,8 @@ type fixture struct {
 	pages int
 	// updates are the posts changed, as "<ts> <text>".
 	updates []string
+	// onUpdate, when set, is called with the blocks of a post as it changes.
+	onUpdate func(blocks)
 	// changed are the blocks of each of updates.
 	changed []blocks
 	// ran is what reached the chat: as whom, and the text.
@@ -450,6 +452,9 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 			f.changed = append(f.changed, b)
 			f.updates = append(f.updates, in.TS+" "+in.Text)
 			f.mu.Unlock()
+			if f.onUpdate != nil {
+				f.onUpdate(b)
+			}
 			io.WriteString(w, `{"ok":true}`)
 			return
 		}

@@ -35,7 +35,7 @@ const maxPost = maxPlain
 
 // postHold is how long a gateway has a pressed post for itself: longer than
 // posting it can take.
-const postHold = shareTimeout + 4*replyTimeout
+const postHold = shareTimeout + 7*replyTimeout
 
 // outgoing is what is posted in a channel once its person pressed, as kept
 // until then.
@@ -384,18 +384,28 @@ func (h *Handler) endPost(ctx context.Context, row store.SlackPost, from int64, 
 // press on its card ts, or offers its answer again; why says, for the audit
 // log, what stopped it.
 func (h *Handler) reopen(ctx context.Context, m Message, ts, id string, out outgoing, why string) {
+	// The card first: once another press can be taken, it is that one's.
+	if keys, err := h.keys.load(); err == nil {
+		card := postCard(out, id, m.Channel, keys.signing)
+		if out.Offer != "" {
+			card = offerCard(out, m.Channel, keys.signing)
+		}
+		h.update(ctx, m, ts, card)
+	}
 	if err := h.c.DB.SlackPosts().Reopen(ctx, id, m.Person, out.Offer != "", out.audited("refused", why)); err != nil {
 		slog.Error("slack.post_record", "err", err)
 	}
-	keys, err := h.keys.load()
-	if err != nil {
-		return
+}
+
+// admitted asks Slack whether out's person is in its channel, by a line there
+// that only they see: Slack refuses it for someone who is not. To ask for the
+// channel's members would take a scope more, so every app installed again.
+func (c *client) admitted(ctx context.Context, token string, out outgoing) error {
+	args := map[string]any{"channel": out.Channel, "user": out.User, "text": "Posting here, as you asked."}
+	if out.Thread != "" {
+		args["thread_ts"] = out.Thread
 	}
-	card := postCard(out, id, m.Channel, keys.signing)
-	if out.Offer != "" {
-		card = offerCard(out, m.Channel, keys.signing)
-	}
-	h.update(ctx, m, ts, card)
+	return c.call(ctx, token, "chat.postEphemeral", args, nil)
 }
 
 // publish posts row, pressed on the card ts by the person in pctx, whom m
@@ -424,6 +434,16 @@ func (h *Handler) publish(ctx, pctx context.Context, m Message, ts string, row s
 		return
 	}
 	h.update(ctx, m, ts, message{text: "Posting in " + where + "."})
+	bounded := func(do func(context.Context) error) error {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyTimeout)
+		defer cancel()
+		return do(ctx)
+	}
+	if err := bounded(func(ctx context.Context) error { return h.api.admitted(ctx, keys.token, out) }); err != nil {
+		slog.Warn("slack.post_not_admitted", "person", m.Person, "channel", out.Channel, "err", err)
+		failed(whyNot(err), codeOf(err))
+		return
+	}
 	files, err := h.stage(pctx, keys.token, out.Files)
 	if err != nil {
 		slog.Warn("slack.post_not_sent", "person", m.Person, "err", err)
@@ -449,11 +469,6 @@ func (h *Handler) publish(ctx, pctx context.Context, m Message, ts string, row s
 		return
 	} else if !ok {
 		return
-	}
-	bounded := func(do func(context.Context) error) error {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyTimeout)
-		defer cancel()
-		return do(ctx)
 	}
 	var posted string
 	err = bounded(func(ctx context.Context) (err error) {
@@ -585,6 +600,8 @@ func whyNot(err error) string {
 	switch e.code {
 	case "not_in_channel", "channel_not_found":
 		return "the app is not in that channel. Invite it there first"
+	case "user_not_in_channel":
+		return "you are not in that channel. Join it first"
 	case "is_archived":
 		return "the channel is archived"
 	case "missing_scope":
