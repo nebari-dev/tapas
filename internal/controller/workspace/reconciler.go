@@ -443,7 +443,7 @@ func (r *Reconciler) run(ctx context.Context, p *pass) (verdict, error) {
 		return verdict{}, err
 	}
 	access, hasToken := model.APIAccessOf(app, tpl), false
-	if scope := token.ScopeFor(access); scope != "" {
+	if scope := token.ScopeOf(app, tpl); scope != "" {
 		if _, err := r.ensureAPIToken(ctx, app, scope); err != nil {
 			return verdict{}, err
 		}

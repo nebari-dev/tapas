@@ -204,6 +204,7 @@ const (
 	MsgTokenReadOnly           MessageCode = "TokenReadOnly"
 	MsgTokenSignInAgain        MessageCode = "TokenSignInAgain"
 	MsgTokenConnectorsOnly     MessageCode = "TokenConnectorsOnly"
+	MsgTokenChannelOnly        MessageCode = "TokenChannelOnly"
 	MsgTokenCannotManageTokens MessageCode = "TokenCannotManageTokens"
 	MsgTokenNotFound           MessageCode = "TokenNotFound"
 	MsgTokenNameInvalid        MessageCode = "TokenNameInvalid"
@@ -922,6 +923,7 @@ var messages = map[MessageCode]string{
 	MsgTokenInvalid:            "This API token is not valid. It may have been revoked or have expired.",
 	MsgTokenReadOnly:           "This API token can only read. Use a token that can read and write to make changes.",
 	MsgTokenSignInAgain:        "Your API tokens are paused because you have not signed in for a long time. Sign in again to use them.",
+	MsgTokenChannelOnly:        "You work for a Slack channel, so you have nothing of the person's here: only the apps you made in this channel. For anything else, call answer_privately.",
 	MsgTokenConnectorsOnly:     "This token is a job's run token. It can only make the connector calls approved for its job, through the MCP endpoint, and use its run's own routes under /api/run.",
 	MsgTokenCannotManageTokens: "API tokens cannot create, list or revoke tokens. Use Settings in the browser.",
 	MsgTokenNotFound:           "No token with that id.",

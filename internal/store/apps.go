@@ -50,6 +50,8 @@ type appSpec struct {
 	ModelAccess bool `json:"modelAccess,omitempty"`
 	// EditorsPublish: see model.App; the editors are app_shares rows.
 	EditorsPublish bool `json:"editorsPublish,omitempty"`
+	// Channel: see model.App.
+	Channel string `json:"channel,omitempty"`
 }
 
 // Apps is the apps and app_shares tables. The gateway writes spec columns
@@ -148,6 +150,9 @@ func (a *Apps) create(ctx context.Context, actor model.Actor, in *model.App, als
 		return model.App{}, err
 	}
 	appKind.madeBy(actor, &app, nil)
+	if actor.Channel != "" {
+		app.Channel = actor.Channel
+	}
 	spec, err := marshal(specOf(app), "{}")
 	if err != nil {
 		return model.App{}, err
@@ -205,7 +210,10 @@ var appKind = rowKind[model.App]{
 	validate: func(next, old *model.App) error { return next.ValidateUpdate(old) },
 	madeBy:   appMadeBy,
 	// Starting a stopped app (not a preview) counts against RunningApps.
-	guard: func(ctx context.Context, s *Store, q *sqlcgen.Queries, next, old *model.App) error {
+	guard: func(ctx context.Context, s *Store, q *sqlcgen.Queries, actor model.Actor, next, old *model.App) error {
+		if err := closeChannel(ctx, q, actor, next, old); err != nil {
+			return err
+		}
 		if !old.Paused || next.Paused || next.ParentID != "" {
 			return nil
 		}
@@ -301,7 +309,7 @@ func resourcesOf(cpuMillis, memoryBytes int64) *model.AppResources {
 func specOf(a model.App) appSpec {
 	return appSpec{DisplayName: a.DisplayName, File: a.File, Sample: a.Sample, Command: a.Command, Image: a.Image, Port: a.Port, APIAccess: a.APIAccess, AgentPrompt: a.AgentPrompt, Env: a.Env, Folders: a.Folders, MadeBy: a.MadeBy,
 		StoppedIdleAfter: a.StoppedIdleAfter, Source: a.Source, StoppedByAdmin: a.StoppedByAdmin, Environment: a.Environment, ModelAccess: a.ModelAccess,
-		EditorsPublish: a.EditorsPublish}
+		EditorsPublish: a.EditorsPublish, Channel: a.Channel}
 }
 
 // writeShares replaces the app's rows in app_shares: the people and groups
@@ -591,7 +599,7 @@ func appOf(r sqlcgen.App, shares []sqlcgen.AppShare) (model.App, error) {
 		RestartRequestedAt: timeOf(r.RestartRequestedAt), TokenRevoked: r.TokenRevoked, TrustedUntil: timeOf(r.TrustedUntil), Version: r.Version, CreatedAt: r.CreatedAt.Time(),
 		DeletedAt: timeOf(r.DeletedAt), IdleStopMinutes: r.IdleStopMinutes, StoppedIdleAfter: spec.StoppedIdleAfter, StoppedByAdmin: spec.StoppedByAdmin,
 		LastActiveAt: timeOf(r.LastActiveAt), RestoreHold: r.RestoreHold, ReleaseAt: timeOf(r.RestoreReleaseAt),
-		ModelAccess: spec.ModelAccess, EditorsPublish: spec.EditorsPublish,
+		ModelAccess: spec.ModelAccess, EditorsPublish: spec.EditorsPublish, Channel: spec.Channel,
 	}
 	for _, s := range shares {
 		switch s.Kind {
