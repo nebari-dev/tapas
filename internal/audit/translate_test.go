@@ -115,7 +115,7 @@ func TestTranslateEveryAction(t *testing.T) {
 		"gap_report.create", "gap_report.delete", "gap_report.delete_all", "gap_report.list_all", "gap_report.read",
 		"home.adopt", "home.delete", "home.restore",
 		"home_layout.reset", "home_layout.set",
-		"job.cancel", "job.connectors.remove", "job.create", "job.delete", "job.purge",
+		"job.cancel", "job.connectors.remove", "job.create", "job.delete", "job.event", "job.purge",
 		"job.notice.tell", "job.question.answer", "job.question.ask", "job.question.decline", "job.question.overdue",
 		"job.review", "job.run", "job.set_env", "job.update",
 		"job.workflow_version",

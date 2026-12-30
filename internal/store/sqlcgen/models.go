@@ -450,6 +450,9 @@ type JobRun struct {
 	NotifiedAt      dbtime.NullTime
 	Slot            dbtime.NullTime
 	Result          string
+	EventSource     string
+	EventID         string
+	EventAt         dbtime.NullTime
 }
 
 type JobRunCall struct {
@@ -696,6 +699,14 @@ type Workflow struct {
 	SourceKind  string
 	SourceUrl   string
 	SourcePath  string
+}
+
+type WorkflowEventHook struct {
+	JobID     string
+	HookID    string
+	Secret    string
+	Approved  int64
+	CreatedAt dbtime.Time
 }
 
 type WorkflowNotice struct {

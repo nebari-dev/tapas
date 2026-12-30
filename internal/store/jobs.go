@@ -772,13 +772,17 @@ func insertRun(ctx context.Context, q *sqlcgen.Queries, r model.Run) error {
 	if err != nil {
 		return err
 	}
-	n, err := q.InsertRun(ctx, sqlcgen.InsertRunParams{
+	p := sqlcgen.InsertRunParams{
 		ID: r.ID, JobID: r.JobID, Handle: r.Handle, Trigger: r.Trigger, CreatedAt: dbtime.From(now()),
 		RequestedAt: nullTime(r.RequestedAt), ScheduledAt: nullTime(r.ScheduledTime),
 		StartedAt: nullTime(r.StartTime), FinishedAt: nullTime(r.FinishTime), Outcome: r.Outcome,
 		Reason: r.Reason, Message: r.Message, OutputPath: r.OutputPath, Outputs: outputs, Parameters: params,
 		CancelRequested: r.CancelRequested, NotifiedAt: nullTime(r.NotifiedAt), Slot: nullTime(r.Slot),
-	})
+	}
+	if e := r.Event; e != nil {
+		p.EventSource, p.EventID, p.EventAt = e.Source, e.ID, nullTime(e.At)
+	}
+	n, err := q.InsertRun(ctx, p)
 	if err == nil && n == 0 {
 		err = ErrExists
 	}
@@ -842,6 +846,9 @@ func runOf(r sqlcgen.JobRun) (model.Run, error) {
 		ScheduledTime: timeOf(r.ScheduledAt), StartTime: timeOf(r.StartedAt), FinishTime: timeOf(r.FinishedAt),
 		Outcome: r.Outcome, Reason: r.Reason, Message: r.Message, OutputPath: r.OutputPath,
 		NotifiedAt: timeOf(r.NotifiedAt), CancelRequested: r.CancelRequested, Slot: timeOf(r.Slot), Result: r.Result,
+	}
+	if r.EventID != "" {
+		run.Event = &model.RunEvent{Source: r.EventSource, ID: r.EventID, At: timeOf(r.EventAt)}
 	}
 	if err := unmarshal(r.Outputs, &run.Outputs); err != nil {
 		return model.Run{}, err

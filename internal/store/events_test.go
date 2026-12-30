@@ -1,0 +1,168 @@
+package store_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/store"
+	"github.com/nebari-dev/javo/internal/store/storetest"
+)
+
+// eventJob stores alice's installed copy triage, whose version takes events
+// filling title when onEvent.
+func eventJob(t *testing.T, db *store.Store, onEvent bool) model.Job {
+	t.Helper()
+	inst := &model.JobInstalled{Workflow: "w-1", Version: 1}
+	if onEvent {
+		inst.OnEvent, inst.EventInputs = true, []string{"title"}
+	}
+	job, err := db.Jobs().CreateWith(context.Background(), model.Actor{Person: "alice"}, &model.Job{
+		Namespace: "javo-apps", Name: "triage", Owner: "alice",
+		Spec: model.JobSpec{DisplayName: "Triage", Template: "lab", Engine: model.EngineWorkflow, Source: model.JobSource{Path: "Workflows/triage/v1"}, Command: []string{"run"},
+			Parameters: []model.JobParameter{{Name: "title", Type: "string"}, {Name: "team", Type: "string", Default: "core"}}},
+	}, store.JobExtras{Installed: inst})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return job
+}
+
+func event(id, body string) model.WorkflowEvent {
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal([]byte(body), &fields)
+	return model.WorkflowEvent{Source: model.EventSourceAddress, ID: id, At: time.Unix(1700000000, 0), Fields: fields}
+}
+
+var roomy = store.EventLimit{Runs: 100, Per: time.Hour}
+
+// An event requests one run of the copy, started by its trigger, with the
+// inputs it fills and the event recorded on the run; the same event again
+// starts nothing and names the same run.
+func TestAnEventRequestsOneRunOfACopy(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	job := eventJob(t, db, true)
+	ev := event("ev-1", `{"title": "Disk full", "team": "intruders"}`)
+	got, err := db.Events().Deliver(ctx, job.ID, ev, roomy)
+	if err != nil || got.Duplicate || got.Run == "" {
+		t.Fatalf("Deliver = %+v, %v", got, err)
+	}
+	again, err := db.Events().Deliver(ctx, job.ID, ev, roomy)
+	if err != nil || !again.Duplicate || again.Run != got.Run {
+		t.Fatalf("the same event again = %+v, %v; want the same run, marked a duplicate", again, err)
+	}
+	runs, err := db.Jobs().Runs(ctx, job.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs %+v, %v", runs, err)
+	}
+	r := runs[0]
+	if r.ID != got.Run || r.Trigger != store.TriggerEvent || r.RequestedAt.IsZero() {
+		t.Errorf("run %+v", r)
+	}
+	if len(r.Parameters) != 1 || r.Parameters["title"] != "Disk full" {
+		t.Errorf("parameters %v, want title only: team is the installer's", r.Parameters)
+	}
+	if r.Event == nil || r.Event.Source != model.EventSourceAddress || r.Event.ID != "ev-1" || !r.Event.At.Equal(ev.At) {
+		t.Errorf("event on the run %+v", r.Event)
+	}
+	events, err := db.Audit().List(ctx, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, e := range events {
+		if e.Action == "job.event" && e.ObjectID == job.ID {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("job.event audited %d times, want once", n)
+	}
+}
+
+// Another copy may get an event of the same id: the id is the sender's,
+// one per copy.
+func TestAnEventIDIsPerCopy(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	a := eventJob(t, db, true)
+	b, err := db.Jobs().CreateWith(ctx, model.Actor{Person: "bob"}, &model.Job{
+		Namespace: "javo-apps", Name: "triage", Owner: "bob",
+		Spec: a.Spec,
+	}, store.JobExtras{Installed: a.Installed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{a.ID, b.ID} {
+		if got, err := db.Events().Deliver(ctx, id, event("ev-1", `{}`), roomy); err != nil || got.Duplicate {
+			t.Errorf("Deliver to %s = %+v, %v", id, got, err)
+		}
+	}
+}
+
+func TestAnEventReachesOnlyALiveCopyWithTheEventTrigger(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	off := eventJob(t, db, false)
+	if _, err := db.Events().Deliver(ctx, off.ID, event("ev-1", `{}`), roomy); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a copy without the trigger: %v, want ErrNotFound", err)
+	}
+	if _, err := db.Events().Deliver(ctx, "no-such-job", event("ev-1", `{}`), roomy); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("no job: %v, want ErrNotFound", err)
+	}
+	db2 := storetest.New(t)
+	gone := eventJob(t, db2, true)
+	if err := db2.Jobs().MarkDeleted(ctx, model.Actor{Person: "alice"}, gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db2.Events().Deliver(ctx, gone.ID, event("ev-1", `{}`), roomy); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a deleted copy: %v, want ErrNotFound", err)
+	}
+}
+
+// An event with a bad id or value starts nothing.
+func TestABadEventStartsNothing(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	job := eventJob(t, db, true)
+	for _, ev := range []model.WorkflowEvent{event("", `{}`), event("ev-1", `{"title": {"nested": true}}`)} {
+		var invalid *model.ValidationError
+		if _, err := db.Events().Deliver(ctx, job.ID, ev, roomy); !errors.As(err, &invalid) {
+			t.Errorf("Deliver(%+v) = %v, want a validation error", ev, err)
+		}
+	}
+	if runs, _ := db.Jobs().Runs(ctx, job.ID); len(runs) != 0 {
+		t.Errorf("runs %+v", runs)
+	}
+}
+
+// A copy starts at most limit.Runs runs from events in limit.Per; a
+// duplicate is still answered with its run.
+func TestEventsAreRateLimitedPerCopy(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	job := eventJob(t, db, true)
+	limit := store.EventLimit{Runs: 2, Per: time.Hour}
+	first, err := db.Events().Deliver(ctx, job.ID, event("ev-1", `{}`), limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Events().Deliver(ctx, job.ID, event("ev-2", `{}`), limit); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Events().Deliver(ctx, job.ID, event("ev-3", `{}`), limit); !errors.Is(err, store.ErrLimit) {
+		t.Errorf("a third event in the hour: %v, want ErrLimit", err)
+	}
+	if got, err := db.Events().Deliver(ctx, job.ID, event("ev-1", `{}`), limit); err != nil || got.Run != first.Run {
+		t.Errorf("a duplicate at the limit = %+v, %v; want its run", got, err)
+	}
+}

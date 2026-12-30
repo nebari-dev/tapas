@@ -3,8 +3,8 @@
 -- name: InsertRun :execrows
 INSERT INTO job_runs (id, job_id, handle, trigger, created_at, requested_at, scheduled_at,
                       started_at, finished_at, outcome, reason, message, output_path, outputs,
-                      parameters, cancel_requested, notified_at, slot)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+                      parameters, cancel_requested, notified_at, slot, event_source, event_id, event_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
 ON CONFLICT DO NOTHING;
 
 -- name: GetRun :one
@@ -12,6 +12,13 @@ SELECT * FROM job_runs WHERE id = $1;
 
 -- name: GetRunByHandle :one
 SELECT * FROM job_runs WHERE job_id = $1 AND handle = $2;
+
+-- name: GetRunByEvent :one
+SELECT * FROM job_runs WHERE job_id = $1 AND event_source = $2 AND event_id = $3 AND event_id <> '';
+
+-- The runs events started of a job since a time, for its event rate limit.
+-- name: CountEventRunsSince :one
+SELECT COUNT(*) FROM job_runs WHERE job_id = $1 AND event_id <> '' AND created_at >= $2;
 
 -- name: GetRunBySlot :one
 SELECT * FROM job_runs WHERE job_id = $1 AND slot = $2;

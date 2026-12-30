@@ -349,6 +349,17 @@ type Run struct {
 	// Result is the one line the run set for people to see as its line
 	// (a workflow run's set_result); "" until it sets one.
 	Result string
+	// Event is the event that started the run (trigger event); nil for
+	// any other run.
+	Event *RunEvent
+}
+
+// RunEvent names the event that started a run: its source, the sender's id
+// for it (untrusted text) and when the sender says it happened.
+type RunEvent struct {
+	Source string
+	ID     string
+	At     time.Time
 }
 
 var (

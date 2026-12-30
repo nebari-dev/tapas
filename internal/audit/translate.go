@@ -150,6 +150,7 @@ var actions = map[string]mapping{
 	"job.connectors.remove": {},
 	"job.create":            {},
 	"job.delete":            {},
+	"job.event":             {}, // an event started a run of an installed copy: its detail holds the sender's id, nothing exported
 	"job.prune_runs":        {count: "removed"},
 	"job.purge":             {},
 	// A workflow run's question to a person, and how it ended. Their
