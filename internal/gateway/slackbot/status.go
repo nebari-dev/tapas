@@ -32,7 +32,7 @@ var hourglass = [2]string{":hourglass_flowing_sand:", ":hourglass:"}
 const maxDone = 3
 
 // status is what the note of a running answer says: how long it has taken
-// and what the agent says it is doing (chat.ProgressTool), the last things
+// and what the agent says it is doing (chat.Step), the last things
 // it said before that, and whether it waits for the person.
 type status struct {
 	mu      sync.Mutex
@@ -64,15 +64,25 @@ func (s *status) set(step chat.Step) {
 	s.doing = doing
 }
 
+// noteHead is the note's first line at its nth change: how long the answer
+// has taken.
+func noteHead(n int, took time.Duration) string {
+	head, sep := hourglass[n%2]+" *Working on it*", " · "
+	m, sec := int(took/time.Minute), int(took%time.Minute/time.Second)
+	if m > 0 {
+		head, sep = head+sep+strconv.Itoa(m)+" min", " "
+	}
+	if sec > 0 {
+		head += sep + strconv.Itoa(sec) + " s"
+	}
+	return head
+}
+
 // note is what the note shows at its nth change, after took.
 func (s *status) note(n int, took time.Duration) message {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	head := hourglass[n%2] + " *Working on it*"
-	if m := int(took.Minutes()); m > 0 {
-		head += " · " + strconv.Itoa(m) + " min"
-	}
-	blocks := []any{map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": head}}}
+	blocks := []any{map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": noteHead(n, took)}}}
 	// A line each: Slack shows a line break in one as a space.
 	for _, d := range s.done {
 		blocks = append(blocks, footnote(plain("• "+d)))
