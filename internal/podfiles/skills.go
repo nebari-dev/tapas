@@ -48,7 +48,7 @@ func WriteSkills(encoded, to string) error {
 		return fmt.Errorf("%s: %w", SkillsEnv, err)
 	}
 	for name, skill := range skills {
-		if !filepath.IsLocal(name) {
+		if clean := filepath.Clean(name); clean == "." || !filepath.IsLocal(name) {
 			return fmt.Errorf("%s: %q is not a skill's name", SkillsEnv, name)
 		}
 		dir := filepath.Join(to, "skills", name)

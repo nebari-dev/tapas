@@ -1,6 +1,8 @@
 package podfiles
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,5 +69,29 @@ func TestNoSkillsOfTheOperatorChangeNothing(t *testing.T) {
 	}
 	if err := WriteSkills("%", t.TempDir()); err == nil || !strings.Contains(err.Error(), SkillsEnv) {
 		t.Errorf("a broken value: %v, want an error that names %s", err, SkillsEnv)
+	}
+}
+
+// A name that is the skills folder itself, or outside it, removes nothing.
+func TestAnOperatorsSkillNeedsAName(t *testing.T) {
+	to := t.TempDir()
+	shipped := filepath.Join(to, "skills", "film", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(shipped), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shipped, []byte("shipped"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"", ".", "./", "film/..", "..", "../film"} {
+		text, err := json.Marshal(map[string]string{name: ""})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := WriteSkills(base64.StdEncoding.EncodeToString(text), to); err == nil {
+			t.Errorf("%q was taken as a skill's name", name)
+		}
+		if _, err := os.Stat(shipped); err != nil {
+			t.Fatalf("%q removed the shipped skills: %v", name, err)
+		}
 	}
 }
