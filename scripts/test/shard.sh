@@ -39,6 +39,16 @@ while [ $# -gt 0 ] && [ "$1" != "--" ]; do
   shift
 done
 [ "${1:-}" = "--" ] && shift
+# The build tags among the go test arguments, for go list and go vet too.
+tags=""
+prev=""
+for a in "$@"; do
+  case "$a" in
+    -tags=*) tags=$a ;;
+    *) [ "$prev" = -tags ] && tags="-tags=$a" ;;
+  esac
+  prev=$a
+done
 
 timings=test/timings/${JAVO_TEST_DB:-sqlite}.txt
 [ -f "$timings" ] || timings=/dev/null
@@ -47,7 +57,7 @@ timings=test/timings/${JAVO_TEST_DB:-sqlite}.txt
 # test binary is the package "<import path>.test"), and "<import path> vet"
 # for each without, when vetting.
 # shellcheck disable=SC2086
-listed=$(go list -test -f '{{.ImportPath}} {{len .Deps}} {{len .TestGoFiles}} {{len .XTestGoFiles}}' $pkgs)
+listed=$(go list $tags -test -f '{{.ImportPath}} {{len .Deps}} {{len .TestGoFiles}} {{len .XTestGoFiles}}' $pkgs)
 linked=$(printf '%s\n' "$listed" | awk '$1 ~ /\.test$/ { sub(/\.test$/, "", $1); print $1, $2 }' | sort)
 tested=$(printf '%s\n' "$linked" | awk 'NF { print $1 }')
 untested=""
@@ -160,7 +170,7 @@ status=0
 if $vet; then
   vet_pkgs=$(printf '%s\n' "$mine" | awk 'NF == 2 || NF == 3 || (NF == 4 && $4 ~ /^\^\(Test\$\|/) { print $2 }')
   # shellcheck disable=SC2086
-  go vet $vet_pkgs || status=1
+  go vet $tags $vet_pkgs || status=1
 fi
 
 # go test -json, shown as plain output as each package finishes: the whole

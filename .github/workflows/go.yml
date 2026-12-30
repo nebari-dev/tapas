@@ -154,9 +154,7 @@ jobs:
       - run: go build -tags local ./...
       - run: go vet -tags local ./...
       - name: Test with the tag local
-        env:
-          GOFLAGS: -tags=local
-        run: scripts/test/shard.sh 1 1 $(make -s local-packages) -- -vet=off
+        run: scripts/test/shard.sh 1 1 $(make -s local-packages) -- -tags local -vet=off
       - *trim-finish
       - *save
 
