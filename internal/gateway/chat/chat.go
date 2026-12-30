@@ -753,7 +753,7 @@ func (a *API) send(ctx context.Context, in *sendInput) (*huma.StreamResponse, er
 		return nil, problem.FieldError("text", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
 	}
 	t, resp, err := a.deliver(ctx, in.ID,
-		chatbridge.SendBody{Text: text, Model: in.Body.Model, ConnectorsOff: in.Body.ConnectorsOff, Images: in.Body.Images})
+		chatbridge.SendBody{Text: text, Model: in.Body.Model, ConnectorsOff: in.Body.ConnectorsOff, Images: in.Body.Images}, false)
 	if err != nil {
 		return nil, err
 	}
@@ -775,8 +775,9 @@ func checkText(text string) error {
 // deliver sends body, a checked message, to the conversation id of the
 // caller's own running chat app, and returns the app and the answer, whose
 // body the caller closes. A Frames command is refused where the app does
-// not reach Frames.
-func (a *API) deliver(ctx context.Context, id string, body chatbridge.SendBody) (target, *http.Response, error) {
+// not reach Frames. public sends it to an agent with no access of the
+// caller's.
+func (a *API) deliver(ctx context.Context, id string, body chatbridge.SendBody, public bool) (target, *http.Response, error) {
 	t, err := a.chatApp(ctx)
 	if err != nil {
 		return target{}, nil, err
@@ -785,7 +786,11 @@ func (a *API) deliver(ctx context.Context, id string, body chatbridge.SendBody) 
 		return target{}, nil, problem.FieldError("text", reasons.MsgChatFramesOff)
 	}
 	body.RequestCap = a.RequestCap
-	resp, err := a.call(ctx, t, http.MethodPost, "/v1/conversations/"+id+"/messages", body)
+	to := "/v1/conversations/"
+	if public {
+		to = "/v1/public/"
+	}
+	resp, err := a.call(ctx, t, http.MethodPost, to+id+"/messages", body)
 	return t, resp, err
 }
 

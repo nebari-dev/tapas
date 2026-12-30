@@ -16,10 +16,15 @@ import (
 
 // left is alice's message, taken by a gateway that crashed an hour ago;
 // asked when its question went to the chat, with progress kept.
-func left(f *fixture, asked bool, progress string) {
+// event is another event than her direct message.
+func left(f *fixture, asked bool, progress string, event ...string) {
 	f.t.Helper()
 	ev := f.db.SlackEvents()
-	holder, _, err := ev.Take(ctx, "Ev0001", []byte(dm("Ev0001", "T0001", "U0001", "stop sales", nil)), f.now.Add(-time.Hour), time.Minute)
+	body := dm("Ev0001", "T0001", "U0001", "stop sales", nil)
+	if len(event) > 0 {
+		body = event[0]
+	}
+	holder, _, err := ev.Take(ctx, "Ev0001", []byte(body), f.now.Add(-time.Hour), time.Minute)
 	if err == nil && asked {
 		err = ev.Asked(ctx, "Ev0001", holder, f.now.Add(-time.Hour))
 	}
@@ -121,9 +126,39 @@ func TestAMentionKeepsItsThreadAcrossARestart(t *testing.T) {
 	next.Resume(ctx)
 	next.Wait()
 	posts, _ := f.got()
-	last := posts[len(posts)-1]
-	if f.count("About ") != 1 || !strings.Contains(last.Text, "Sales is stopped.") || last.Thread != posts[1].Thread || last.Thread == "" {
+	// In the channel only the note, taken back; the offer to share comes last.
+	last := posts[len(posts)-2]
+	if f.count("About ") != 1 || !strings.Contains(last.Text, "Sales is stopped.") || last.Thread != posts[2].Thread || last.Thread == "" || len(f.openly) != 1 {
 		t.Fatalf("posts %+v", posts)
+	}
+}
+
+// A gateway stopped while a mention is answered in the open leaves it to
+// the next one, which posts the answer in the channel, asked once.
+func TestAnOpenAnswerSurvivesARestart(t *testing.T) {
+	t.Parallel()
+	f := inChannel(t)
+	left(f, true, `{"public":true,"note":"ts-7","question":"q1","begun":true}`, mentioned("U0001", "<@U0BOT> how?", nil))
+	f.late = chat.Answer{Text: "Like this."}
+	f.h.Resume(ctx)
+	f.h.Wait()
+	posts, ran := f.got()
+	if len(ran) != 0 || len(f.openly) != 0 || len(posts) != 1 || posts[0].Channel != "C0001" || !strings.HasPrefix(posts[0].Text, "Like this.") || !slices.Equal(f.deleted, []string{"ts-7"}) {
+		t.Fatalf("ran %+v, posts %+v, took back %q", ran, posts, f.deleted)
+	}
+}
+
+// One stopped after the question was handed over, before it was asked in
+// private, asks it there.
+func TestAQuestionHandedOverSurvivesARestart(t *testing.T) {
+	t.Parallel()
+	f := inChannel(t)
+	left(f, true, `{"public":true,"channel":"D0001","thread":"ts-8"}`, mentioned("U0001", "<@U0BOT> how?", nil))
+	f.h.Resume(ctx)
+	f.h.Wait()
+	posts, ran := f.got()
+	if len(ran) != 1 || len(f.openly) != 0 || len(posts) == 0 || posts[0].Channel != "D0001" || posts[0].Thread != "ts-8" {
+		t.Fatalf("ran %+v, openly %+v, posts %+v", ran, f.openly, posts)
 	}
 }
 

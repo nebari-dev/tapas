@@ -146,9 +146,14 @@ func (p *Proxy) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+Route+"/models", p.models)
 }
 
-// memoryFor reports whether the call in ctx uses Memory.
-func (p *Proxy) memoryFor(ctx context.Context) bool {
-	return p.Memory != nil && (p.NoMemory == nil || !p.NoMemory(ctx))
+// NoMemoryHeader, set to anything on a request, keeps Memory out of that
+// call, as NoMemory does: pi sends it when others read its answer (a Slack
+// channel; pi-setup.mjs, PUBLIC_DIR).
+const NoMemoryHeader = "Tapas-No-Memory"
+
+// memoryFor reports whether the call r uses Memory.
+func (p *Proxy) memoryFor(r *http.Request) bool {
+	return p.Memory != nil && r.Header.Get(NoMemoryHeader) == "" && (p.NoMemory == nil || !p.NoMemory(r.Context()))
 }
 
 // fail answers in the OpenAI error shape, which agents show as it is.
@@ -281,7 +286,7 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 	// text, typed and skipLearning are for learning from the exchange; recall
 	// below changes body only when it adds the note.
 	text, typed, skipLearning := "", false, false
-	if p.memoryFor(r.Context()) {
+	if p.memoryFor(r) {
 		var msgs []json.RawMessage
 		if json.Unmarshal(body["messages"], &msgs) == nil && msgs != nil {
 			text, typed = lastUserText(msgs)
@@ -300,7 +305,7 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	// ans collects the answer text only when the exchange may be learned.
 	var ans *answer
-	if p.memoryFor(r.Context()) && typed && !skipLearning && text != "" {
+	if p.memoryFor(r) && typed && !skipLearning && text != "" {
 		ans = &answer{}
 	}
 	out, _ := json.Marshal(body)

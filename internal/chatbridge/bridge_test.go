@@ -1290,3 +1290,81 @@ func TestBadConnectorsOffIsRefused(t *testing.T) {
 		t.Error("pi was started for a refused message")
 	}
 }
+
+// A public conversation is answered by the pi that has nothing of the
+// person's, never by the other one; it takes one message, in a
+// conversation that has not begun.
+func TestAPublicConversationHasItsOwnPi(t *testing.T) {
+	own := &fakePi{t: t, sessions: t.TempDir(), reply: recordedReply(t, "reply-with-tool.jsonl")}
+	bare := &fakePi{t: t, sessions: own.sessions, reply: recordedReply(t, "reply-with-tool.jsonl")}
+	b := New(Config{Start: own.start, StartPublic: bare.start, Sessions: own.sessions, Wait: 5 * time.Second, Log: slog.New(slog.DiscardHandler)})
+	srv := httptest.NewServer(b.Handler())
+	t.Cleanup(func() { srv.Close(); b.Close() })
+	send := func(route, id, body string) int {
+		resp := post(t, srv.URL+"/v1/"+route+"/"+id+"/messages", body)
+		defer resp.Body.Close()
+		_, _ = io.Copy(io.Discard, resp.Body)
+		return resp.StatusCode
+	}
+	if got := send("public", convID, `{"text":"hi"}`); got != http.StatusOK || bare.startCount() != 1 || own.startCount() != 0 {
+		t.Fatalf("status %d, bare %d, own %d", got, bare.startCount(), own.startCount())
+	}
+	if got := send("public", convID, `{"text":"again"}`); got != http.StatusConflict {
+		t.Errorf("a second message: %d", got)
+	}
+	const other = "aaaaaaaa-0000-4000-8000-000000000001"
+	if got := send("conversations", other, `{"text":"hi"}`); got != http.StatusOK || own.startCount() != 1 {
+		t.Fatalf("status %d, own %d", got, own.startCount())
+	}
+	if got := send("public", other, `{"text":"hi"}`); got != http.StatusConflict {
+		t.Errorf("in a conversation of the person's: %d", got)
+	}
+	for _, body := range []string{`{"text":"/compact"}`, `{"text":"hi","images":["a.png"]}`, `{"text":"hi","model":"m"}`} {
+		if got := send("public", "aaaaaaaa-0000-4000-8000-000000000002", body); got != http.StatusBadRequest {
+			t.Errorf("%s: %d", body, got)
+		}
+	}
+	if bare.startCount() != 1 || own.startCount() != 1 {
+		t.Errorf("bare %d, own %d", bare.startCount(), own.startCount())
+	}
+}
+
+// Without its own pi there are no public conversations.
+func TestNoPublicConversationWithoutItsPi(t *testing.T) {
+	f := &fakePi{t: t, sessions: t.TempDir()}
+	_, srv := newBridge(t, f, nil)
+	resp := post(t, srv.URL+"/v1/public/"+convID+"/messages", `{"text":"hi"}`)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest || f.startCount() != 0 {
+		t.Fatalf("status %d, started %d", resp.StatusCode, f.startCount())
+	}
+}
+
+// What a public pi is started with leaves it no tool, file or setting of
+// the person's.
+func TestAPublicPiIsStartedBare(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "pi")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho \"$PI_CODING_AGENT_DIR\"; for a; do echo \"$a\"; done\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c := Command{Path: script, Dir: dir, Sessions: "/s", Extensions: []string{"/own.mjs"}, PromptTemplates: []string{"/prompts"}, PublicExtension: "/public.mjs", PublicAgentDir: "/agent/public"}
+	p, err := c.Public(context.Background(), "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := io.ReadAll(p.Stdout())
+	_ = p.Wait()
+	got := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if got[0] != "/agent/public" {
+		t.Errorf("agent folder %q", got[0])
+	}
+	for _, want := range []string{"--no-builtin-tools", "--no-mcp", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-approve", "--system-prompt", "--append-system-prompt", "/public.mjs"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("no %s in %q", want, got)
+		}
+	}
+	if slices.Contains(got, "/own.mjs") || slices.Contains(got, "/prompts") {
+		t.Errorf("started with the person's: %q", got)
+	}
+}

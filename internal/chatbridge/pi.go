@@ -36,6 +36,9 @@ type Command struct {
 	Path, Dir, Sessions string
 	Extensions          []string
 	PromptTemplates     []string
+	// PublicExtension is the one extension of a public conversation's pi
+	// (Public), and PublicAgentDir its agent folder.
+	PublicExtension, PublicAgentDir string
 }
 
 // args are pi's arguments for the conversation id.
@@ -53,9 +56,36 @@ func (c Command) args(id string) []string {
 // Start starts pi --mode rpc for the conversation id. --session-id opens
 // the session saved under id, or creates it.
 func (c Command) Start(_ context.Context, id string) (Process, error) {
+	return c.run(c.args(id), nil)
+}
+
+// publicPrompt replaces pi's own system prompt, and publicAppend any file
+// that would be added to it; the extension says the rest.
+const (
+	publicPrompt = "You are an assistant that answers questions."
+	publicAppend = "Answer in the language of the question."
+)
+
+// publicArgs are pi's arguments for the public conversation id: every
+// source of tools, instructions and settings is off but PublicExtension.
+func (c Command) publicArgs(id string) []string {
+	return []string{"--mode", "rpc", "--session-dir", c.Sessions, "--session-id", id,
+		"--no-builtin-tools", "--no-mcp", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-approve",
+		"--system-prompt", publicPrompt, "--append-system-prompt", publicAppend, "--extension", c.PublicExtension}
+}
+
+// Public starts pi for a public conversation: one whose answer others
+// read. It has PublicExtension's tools alone, and nothing of the person's.
+func (c Command) Public(_ context.Context, id string) (Process, error) {
+	return c.run(c.publicArgs(id), []string{"PI_CODING_AGENT_DIR=" + c.PublicAgentDir})
+}
+
+// run starts pi with args, and env added to its environment.
+func (c Command) run(args, env []string) (Process, error) {
 	// Not the request's context: pi outlives the request that started it.
-	cmd := exec.Command(c.Path, c.args(id)...)
+	cmd := exec.Command(c.Path, args...)
 	cmd.Dir = c.Dir
+	cmd.Env = append(cmd.Environ(), env...)
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
