@@ -19,6 +19,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/slackbot"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store"
+	"github.com/nebari-dev/javo/internal/store/storetest"
 )
 
 const inThread = "1700000000.000010"
@@ -444,5 +445,82 @@ func TestALeftReplyIsLeftAfterARestart(t *testing.T) {
 	f.h.Wait()
 	if posts, ran := f.got(); len(ran) != 0 || len(f.openly) != 0 || len(posts) != 0 || !slices.Equal(f.deleted, []string{"ts-7"}) {
 		t.Errorf("ran %+v, posts %+v, took back %q", ran, posts, f.deleted)
+	}
+}
+
+// Slack has an answer in time whatever the event, also when the database is
+// slow: a 5xx, and it sends the event again.
+func TestASlowDatabaseIsNotWaitedFor(t *testing.T) {
+	t.Parallel()
+	for name, body := range map[string]string{
+		"a direct message": dm("Ev0002", "T0001", "U0001", "and now?", nil),
+		"a mention":        strings.Replace(mentioned("U0001", "<@U0BOT> and now?", map[string]any{"ts": "1700000000.000900"}), "Ev0001", "Ev0002", 1),
+		"a reply":          spoken("Ev0002", "U0001", "and now?", nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := begun(t)
+			free := locked(t, f.db)
+			began := time.Now()
+			w := f.deliver(body, map[string]string{"wait": "no"})
+			if took := time.Since(began); w.Code != http.StatusServiceUnavailable || took > 2900*time.Millisecond {
+				t.Errorf("answered %d after %s", w.Code, took)
+			}
+			free()
+			f.h.Wait()
+			for range 2 {
+				if w := f.deliver(body, nil); w.Code != http.StatusOK {
+					t.Errorf("sent again: %d", w.Code)
+				}
+			}
+			f.now = f.now.Add(time.Minute)
+			f.h.Resume(ctx)
+			f.h.Wait()
+			if _, ran := f.got(); len(ran) != 2 {
+				t.Errorf("ran %d, want it once", len(ran)-1)
+			}
+		})
+	}
+}
+
+// locked keeps every other writer of s waiting until the func it returns is
+// called.
+func locked(t *testing.T, s *store.Store) func() {
+	t.Helper()
+	cfg := storetest.ConfigOf(t, s)
+	db, err := store.OpenDB(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err == nil && cfg.Engine == store.EnginePostgres {
+		_, err = tx.ExecContext(ctx, "LOCK TABLE slack_events, slack_threads IN ACCESS EXCLUSIVE MODE")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func() { _ = tx.Rollback(); _ = db.Close() }
+}
+
+// An event whose record was written though its gateway never heard so, and
+// answered Slack 503, is answered once: Slack's retry finds it, and it is
+// taken up when nobody works on it.
+func TestARetryAfterARecordedEventIsAnsweredOnce(t *testing.T) {
+	t.Parallel()
+	f := begun(t)
+	body := spoken("Ev0002", "U0001", "and now?", nil)
+	if _, _, err := f.db.SlackEvents().Take(ctx, "Ev0002", []byte(body), store.SlackTurn{Conversation: "C0001/1700000000.000900", Sender: "U0001", Message: "C0001/1700000000.000900"}, f.now, 30*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if w := f.deliver(body, nil); w.Code != http.StatusOK {
+			t.Fatalf("answered %d", w.Code)
+		}
+		f.now = f.now.Add(time.Minute)
+		f.h.Resume(ctx)
+		f.h.Wait()
+	}
+	if _, ran := f.got(); len(ran) != 2 {
+		t.Errorf("ran %d, want it once", len(ran)-1)
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -12,20 +11,15 @@ import (
 	"time"
 
 	"github.com/nebari-dev/javo/internal/gateway/authn"
-	"github.com/nebari-dev/javo/internal/gateway/problem"
-	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
 )
 
 // Slack delivers every message of the channels the app is in
 // (message.channels, message.groups). Whether one is for the app is looked
-// up at most maxLookups at a time, each for lookupFor, waiting included, so
-// that a busy channel leaves the database to the rest and Slack has its
-// answer within its three seconds. That a lookup failed is logged once a
-// lookupLogEvery.
+// up at most maxLookups at a time, so that a busy channel leaves the database
+// to the rest. That a lookup failed is logged once a lookupLogEvery.
 const (
 	maxLookups     = 4
-	lookupFor      = 2 * time.Second
 	lookupLogEvery = time.Minute
 )
 
@@ -61,12 +55,11 @@ func (h *Handler) at(m Message, user string) store.SlackThread {
 }
 
 // addressed reports whether m is for the app: every message but an unnamed
-// one of a sender who did not mention it in that thread. Else w is answered,
-// and nothing of m is kept or logged. The thread of one in a channel is
-// recorded as its sender's.
-func (h *Handler) addressed(ctx context.Context, w http.ResponseWriter, m Message, user string) bool {
+// one of a sender who did not mention it in that thread, of which nothing is
+// kept or logged. The thread of one in a channel is recorded as its sender's.
+func (h *Handler) addressed(ctx context.Context, m Message, user string) (bool, error) {
 	if m.from.channel == "" {
-		return true
+		return true, nil
 	}
 	t := h.at(m, user)
 	if m.unnamed {
@@ -76,26 +69,19 @@ func (h *Handler) addressed(ctx context.Context, w http.ResponseWriter, m Messag
 			if last := h.replies.logged.Load(); now-last > int64(lookupLogEvery) && h.replies.logged.CompareAndSwap(last, now) {
 				slog.Error("slack.thread_lookup", "err", err)
 			}
-			// It may be for the app: Slack sends it again.
-			problem.Write(w, http.StatusServiceUnavailable, reasons.Msg(reasons.MsgServerError))
-			return false
 		}
-		if !known {
-			w.WriteHeader(http.StatusOK)
-			return false
+		if err != nil || !known {
+			return false, err
 		}
 	}
-	if err := h.c.DB.SlackThreads().Use(ctx, t, h.c.Now()); err != nil {
+	err := h.c.DB.SlackThreads().Use(ctx, t, h.c.Now())
+	if err != nil {
 		slog.Error("slack.thread_record", "err", err)
-		problem.Write(w, http.StatusInternalServerError, reasons.Msg(reasons.MsgServerError))
-		return false
 	}
-	return true
+	return err == nil, err
 }
 
 func (h *Handler) lookUp(ctx context.Context, t store.SlackThread) (bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, lookupFor)
-	defer cancel()
 	select {
 	case h.replies.slots <- struct{}{}:
 	case <-ctx.Done():

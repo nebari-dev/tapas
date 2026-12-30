@@ -68,6 +68,10 @@ const Route = "/slack/events"
 // advice), so a captured request cannot be sent again later.
 const MaxAge = 5 * time.Minute
 
+// recordFor is how long the database may take to record an event: Slack
+// waits three seconds for its answer, and then counts the delivery as failed.
+const recordFor = 2500 * time.Millisecond
+
 // maxBody is the largest request read. Slack's events are a few KiB.
 const maxBody = 1 << 20
 
@@ -276,30 +280,56 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	if !h.addressed(r.Context(), w, m, env.Event.User) {
+	// Not waited for longer than Slack waits: SQLite's driver, for one, does
+	// not stop at the context's end. What is taken after that is still worked
+	// on here; Slack sends the event again, which is then not the first.
+	ctx, cancel := context.WithTimeout(r.Context(), recordFor)
+	defer cancel()
+	answer := make(chan int, 1)
+	h.wg.Go(func() {
+		holder, first, err := h.take(ctx, m, env)
+		switch {
+		case err != nil:
+			// Slack retries a 5xx: the event is taken then. One recorded all
+			// the same is not taken again, and Resume finds it.
+			answer <- http.StatusServiceUnavailable
+		case !first:
+			answer <- http.StatusOK
+		default:
+			m.event, m.holder = env.EventID, holder
+			h.start(m, env.Event.User, func() { answer <- http.StatusOK })
+		}
+	})
+	status := http.StatusServiceUnavailable
+	select {
+	case status = <-answer:
+	case <-ctx.Done():
+	}
+	if status != http.StatusOK {
+		problem.Write(w, status, reasons.Msg(reasons.MsgServerError))
 		return
 	}
-	// The event is kept until it is answered, so a gateway that stops
-	// before then leaves it to the next pass (Resume). Only what is read of
-	// it is kept: not Slack's verification token or its authorizations.
+	w.WriteHeader(status)
+}
+
+// take records env, which carries m, for this gateway to work on, and
+// reports whether it is the first to: not when m is not for the app
+// (addressed). The event is kept until it is answered, so a gateway that
+// stops before then leaves it to the next pass (Resume). Only what is read of
+// it is kept: not Slack's verification token or its authorizations.
+func (h *Handler) take(ctx context.Context, m Message, env envelope) (holder string, first bool, err error) {
+	if ok, err := h.addressed(ctx, m, env.Event.User); err != nil || !ok {
+		return "", false, err
+	}
 	kept, err := json.Marshal(env)
 	if err != nil {
-		w.WriteHeader(http.StatusOK)
-		return
+		return "", false, err
 	}
-	holder, first, err := h.c.DB.SlackEvents().Take(r.Context(), env.EventID, kept, m.turnOf(env.Event.User), h.c.Now(), holdFor)
+	holder, first, err = h.c.DB.SlackEvents().Take(ctx, env.EventID, kept, m.turnOf(env.Event.User), h.c.Now(), holdFor)
 	if err != nil {
 		slog.Error("slack.event_record", "err", err)
-		// Slack retries a 5xx: the event is taken then.
-		problem.Write(w, http.StatusInternalServerError, reasons.Msg(reasons.MsgServerError))
-		return
 	}
-	if !first {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	m.event, m.holder = env.EventID, holder
-	h.start(m, env.Event.User, func() { w.WriteHeader(http.StatusOK) })
+	return holder, first, err
 }
 
 // How the events taken are kept: each is held for holdFor at a time while
