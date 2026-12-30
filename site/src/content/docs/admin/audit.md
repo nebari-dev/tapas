@@ -53,7 +53,7 @@ Events come from the places in Tapas that change something or use a right. The m
 |---|---|
 | Sign-in | `session.create` |
 | People, groups and local accounts | `person.create`, `group.create`, `account.put` |
-| Apps | `app.create`, `app.delete`, `app.admin_open` (an admin opening another person's app) |
+| Apps | `app.create`, `app.delete`, `app.admin_open` (an admin opening another person's app), `app.start_on_open` (a person opening a shared app that stopped when idle, which starts it) |
 | Jobs | `job.create`, `job.update`, `job.run`, `job.cancel`, `job.delete` |
 | Templates | `template.put` |
 | Connectors | `connector.call`, `connector.disconnect`, `connector.refresh_failed` |
