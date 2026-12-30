@@ -62,7 +62,7 @@ Events come from the places in Tapas that change something or use a right. The m
 | AI settings | `ai.settings.update`, `ai.models.update` |
 | Files in a home folder | `file.read`, `file.save`, `file.upload` |
 | Homes and backups | `home.resize`, `backup.run` |
-| Posts in a Slack channel, by a person's agent | `slack_post.post` (what became of a press of **Post**), `slack_post.cancel` |
+| Posts in a Slack channel, by a person's agent, and answers they share | `slack_post.post` (what became of a press of **Post** or of a share button), `slack_post.cancel` |
 
 The list is not complete, and the Action filter below takes any action. Most actions are a kind and a verb, such as `app.create`. A plan that someone approves, rejects or that fails is listed as `plan.applied`, `plan.rejected` or `plan.failed` on the object it was about. A change the person's own coding agent [made without asking](/using/chat/#what-pi-does-without-asking) is listed the same way, with `decided_by` `at_once` in its detail.
 

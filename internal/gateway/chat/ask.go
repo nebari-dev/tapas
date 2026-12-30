@@ -112,7 +112,48 @@ type Watch struct {
 	// Uses hears of each call of a connector's tool, by the connector's slug
 	// and the tool's name as the agent gave them: not to be shown as they are.
 	Uses func(connector, tool string)
+	// Stage hears of what the reply waits on now, as that changes; the same
+	// may come more than once.
+	Stage func(Stage)
 }
+
+func (w Watch) stage(s Stage) {
+	if w.Stage != nil {
+		w.Stage(s)
+	}
+}
+
+// away says that the chat app is not there, when that is what err is.
+func (w Watch) away(err error) {
+	switch {
+	case errors.Is(err, errStarting):
+		w.stage(StageStarting)
+	case errors.Is(err, ErrAway):
+		w.stage(StageAway)
+	}
+}
+
+// Stage is what a reply waits on, as the gateway and the chat app know it.
+type Stage int
+
+const (
+	// StagePassing is the question on its way to the chat app.
+	StagePassing Stage = iota + 1
+	// StageStarting is the chat app's pod being started.
+	StageStarting
+	// StageAway is a chat app that does not answer and is not known to start.
+	StageAway
+	// StageReading is the model given the question, with nothing back yet:
+	// the conversation has it.
+	StageReading
+	// StageThinking is the model writing.
+	StageThinking
+	// StageTool is a tool running, of which the agent did not say what for.
+	StageTool
+	// StageResult is the model given what its tools found, with nothing back
+	// yet.
+	StageResult
+)
 
 // Step is what is known of the agent's work now: what it said it is doing
 // (Doing: a call's title, chatbridge.StepField), that it waits for the person to decide a change
@@ -148,6 +189,7 @@ func (a *API) Ask(ctx context.Context, id string, q Question, w Watch) (Answer, 
 	if q.Public && len(q.Files) > 0 {
 		return Answer{}, problem.FieldError("files", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)
 	}
+	w.stage(StagePassing)
 	var byPath bool
 	t, resp, err := a.deliver(ctx, id, chatbridge.SendBody{Text: text, Images: q.Images, Unnamed: q.Public && q.Unnamed}, q.Public)
 	if len(q.Images) > 0 && imagesRefused(err) {
@@ -155,6 +197,7 @@ func (a *API) Ask(ctx context.Context, id string, q Question, w Watch) (Answer, 
 		t, resp, err = a.deliver(ctx, id, chatbridge.SendBody{Text: text}, false)
 	}
 	if err != nil {
+		w.away(err)
 		return Answer{}, err
 	}
 	defer resp.Body.Close()
@@ -226,6 +269,9 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 			w.Step(s)
 		}
 	}
+	w.stage(StageReading)
+	// used is set once a tool gave the model something.
+	used := false
 	running := map[string]bool{}
 	questions := map[string]*Asked{}
 	files := map[string][]string{}
@@ -258,15 +304,21 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 			continue
 		}
 		switch c.Type {
+		case "start-step":
+			if used {
+				w.stage(StageResult)
+			}
 		case "text-start":
 			flush()
 			if len(running) == 0 {
+				w.stage(StageThinking)
 				step(Step{})
 			}
 		case "text-delta":
 			size += add(&text, c.Delta, maxText-size)
 		case "reasoning-start":
 			if len(running) == 0 {
+				w.stage(StageThinking)
 				step(Step{})
 			}
 		case "tool-input-start", "tool-input-available":
@@ -275,6 +327,12 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 				// No step to show: the message is left.
 				out.NotForMe = true
 				break
+			}
+			switch {
+			case c.Type == "tool-input-start" && len(running) == 0:
+				w.stage(StageThinking)
+			case c.Type == "tool-input-available" && c.Title == "":
+				w.stage(StageTool)
 			}
 			if c.ToolName == HereTool {
 				out.Here = true
@@ -329,6 +387,7 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 				step(Step{Waiting: true})
 				break
 			}
+			used = true
 			if running[c.ToolCallID] {
 				delete(running, c.ToolCallID)
 				step(Step{})

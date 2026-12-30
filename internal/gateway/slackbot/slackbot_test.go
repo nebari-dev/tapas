@@ -82,6 +82,9 @@ type fixture struct {
 	slow map[string]time.Duration
 	// noBlocks has Slack refuse every post with blocks.
 	noBlocks bool
+	// refuseBlocks, when set, has Slack refuse the blocks of the post that
+	// follows that many.
+	refuseBlocks int
 	// deleted are the posts taken back, as "ts-<n>" for the nth post.
 	deleted []string
 	// api are canned answers of Slack's by path; asked is what was asked of
@@ -115,6 +118,8 @@ type fixture struct {
 	pages int
 	// updates are the posts changed, as "<ts> <text>".
 	updates []string
+	// onUpdate, when set, is called with the blocks of a post as it changes.
+	onUpdate func(blocks)
 	// changed are the blocks of each of updates.
 	changed []blocks
 	// ran is what reached the chat: as whom, and the text.
@@ -127,6 +132,10 @@ type fixture struct {
 	plans  []string
 	// steps are what the agent does before it answers.
 	steps []chat.Step
+	// stages are what the answer waits on before those.
+	stages []chat.Stage
+	// stuck keeps Slack's answers on a path back until it is closed.
+	stuck map[string]chan struct{}
 	// uses are the connectors' tools it calls after those.
 	uses [][2]string
 	// alice and bob are the people's names.
@@ -221,6 +230,11 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 	c.f.mu.Unlock()
 	for _, plan := range plans {
 		w.Plan(plan)
+	}
+	for _, s := range c.f.stages {
+		if w.Stage != nil {
+			w.Stage(s)
+		}
 	}
 	for _, s := range c.f.steps {
 		w.Step(s)
@@ -331,6 +345,11 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &in)
 		f.mu.Lock()
+		if c := f.stuck[r.URL.Path]; c != nil {
+			f.mu.Unlock()
+			<-c
+			f.mu.Lock()
+		}
 		if f.limited > 0 {
 			f.limited--
 			f.mu.Unlock()
@@ -452,10 +471,13 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 			f.changed = append(f.changed, b)
 			f.updates = append(f.updates, in.TS+" "+in.Text)
 			f.mu.Unlock()
+			if f.onUpdate != nil {
+				f.onUpdate(b)
+			}
 			io.WriteString(w, `{"ok":true}`)
 			return
 		}
-		if f.noBlocks && len(in.Blocks) > 0 {
+		if (f.noBlocks || f.refuseBlocks > 0 && f.refuseBlocks == len(f.posts)) && len(in.Blocks) > 0 {
 			f.mu.Unlock()
 			io.WriteString(w, `{"ok":false,"error":"invalid_blocks"}`)
 			return
@@ -1322,8 +1344,12 @@ func inDM(ts string) string {
 	return "<https://team.slack.example/archives/C0001/p1?thread_ts=" + ts + "&amp;cid=D0001|Replying in DM>: "
 }
 
-// askedIn is what the agent is told of where a mention was sent.
-const askedIn = "\n\nI asked this in the Slack channel with the id C0001."
+// askedIn is what the person's agent is told of a mention: where it was sent
+// and how it came to the agent, whose answer the channel may read.
+const askedIn = "\n\nI asked this in the Slack channel with the id C0001. The app passed it on to you, as you have my access. " +
+	"Its note there, \"Replying in DM\", announces the answer you give now; no answer failed. " +
+	"My question is whole as it is here: read that channel only if I ask about it. " +
+	"I see your answer first and may share it there as it is, so do not say in it how the question reached you."
 
 func mentioned(user, text string, extra map[string]any) string {
 	ev := map[string]any{"type": "app_mention", "channel": "C0001", "channel_type": ""}

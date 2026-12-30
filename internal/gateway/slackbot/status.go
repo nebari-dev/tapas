@@ -31,17 +31,76 @@ var hourglass = [2]string{":hourglass_flowing_sand:", ":hourglass:"}
 const maxDone = 3
 
 // status is what the note of a running answer says: what the agent says it is doing
-// (chat.Step), the last things it said before that, and whether it waits
-// for the person.
+// (chat.Step) or what the answer waits on, the last things the agent said before
+// that, and whether it waits for the person.
 type status struct {
-	mu      sync.Mutex
-	doing   string
-	waiting bool
-	done    []string
-	// chat links to the chat, shown once the agent has begun: until then
-	// there may be no chat to open.
+	mu sync.Mutex
+	// doing is what the agent says it is doing, and on what the answer waits
+	// on, in our words. One of them is "": the later of the two shows.
+	doing, on string
+	waiting   bool
+	done      []string
+	// chat links to the chat, shown once the conversation exists: until then
+	// there is no chat to open.
 	chat  string
 	begun bool
+}
+
+// What an answer waits on before its question goes to the chat.
+const (
+	gettingFiles  = "Getting the files"
+	readingThread = "Reading the thread"
+	goingOn       = "Going on with the answer"
+)
+
+// stages are the words for what an answer waits on after that.
+var stages = map[chat.Stage]string{
+	chat.StagePassing:  "Passing the message to the agent",
+	chat.StageStarting: "Starting the agent",
+	chat.StageAway:     "Waiting for the agent, which is not answering",
+	chat.StageReading:  "Reading the message",
+	chat.StageThinking: "Thinking",
+	chat.StageTool:     "Using a tool",
+	chat.StageResult:   "Reading the result",
+}
+
+// first is what the answer to m waits on first.
+func (m Message) first() string {
+	switch {
+	case m.asked:
+		return goingOn
+	case m.from.thread != "":
+		return readingThread
+	case len(m.files) > 0:
+		return gettingFiles
+	}
+	return stages[chat.StagePassing]
+}
+
+// waitsOn has the note say on, in our words, as what the answer waits on.
+func (s *status) waitsOn(on string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.over()
+	s.waiting = false
+	s.on = brief(on, maxDoing)
+}
+
+// stage is chat.Watch.Stage.
+func (s *status) stage(at chat.Stage) {
+	s.waitsOn(stages[at])
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.begun = s.begun || at >= chat.StageReading
+}
+
+// over counts what the agent was doing among what it did; s is locked.
+func (s *status) over() {
+	if s.doing != "" {
+		s.done = append(s.done, s.doing)
+		s.done = s.done[max(0, len(s.done)-maxDone):]
+	}
+	s.doing = ""
 }
 
 // maxDoing is the most shown of what the agent says it is doing, in
@@ -56,11 +115,12 @@ func (s *status) set(step chat.Step) {
 	if doing == "" || doing == s.doing {
 		return
 	}
-	if s.doing != "" {
-		s.done = append(s.done, s.doing)
-		s.done = s.done[max(0, len(s.done)-maxDone):]
+	s.over()
+	if n := len(s.done); n > 0 && s.done[n-1] == doing {
+		// It goes on with the same.
+		s.done = s.done[:n-1]
 	}
-	s.doing = doing
+	s.doing, s.on = doing, ""
 }
 
 // noteHead is the note's first line at its nth change.
@@ -78,8 +138,8 @@ func (s *status) note(n int) message {
 	switch {
 	case s.waiting:
 		blocks = append(blocks, footnote(plain("Now: Waiting for you to approve or deny the change")))
-	case s.doing != "":
-		blocks = append(blocks, footnote(plain("Now: "+s.doing)))
+	case s.doing+s.on != "":
+		blocks = append(blocks, footnote(plain("Now: "+s.doing+s.on)))
 	}
 	if s.begun && s.chat != "" {
 		blocks = append(blocks, footnote(map[string]any{"type": "mrkdwn", "text": s.chat}))

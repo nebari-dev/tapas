@@ -187,7 +187,8 @@ func (h *Handler) threaded(ctx context.Context, m Message) (string, []found, err
 	size := 0
 	for i := len(msgs) - 1; i >= 0; i-- {
 		t := msgs[i]
-		if t.TS == m.from.ts || strings.TrimSpace(t.Text) == "" && len(t.Files) == 0 {
+		// The app's own note on m is not part of what was said.
+		if t.TS == m.from.ts || t.TS == m.at.Note || strings.TrimSpace(t.Text) == "" && len(t.Files) == 0 {
 			continue
 		}
 		who, sharer := "an app", store.SlackFileOfApp
