@@ -138,6 +138,8 @@ type Broker struct {
 	cache    cache
 	// leaseFor is LeaseFor; a test shortens it.
 	leaseFor time.Duration
+	// leaseWait is LeaseWait; a test shortens it.
+	leaseWait time.Duration
 	// rotate is rows.Rotate; a test makes it block.
 	rotate func(ctx context.Context, person, rev, sealed string) (string, error)
 	// takeLease is rows.Lease; a test makes it slow.
@@ -161,14 +163,15 @@ func New(c Config) (*Broker, error) {
 		return nil, fmt.Errorf("agenttoken: MaxAge %v is not positive", c.MaxAge)
 	}
 	b := &Broker{
-		services: make(map[string]Service, len(c.Services)),
-		rows:     c.Rows,
-		vault:    vault{key: c.Key},
-		minter:   c.Minter,
-		maxAge:   c.MaxAge,
-		people:   c.People,
-		now:      c.Now,
-		leaseFor: LeaseFor,
+		services:  make(map[string]Service, len(c.Services)),
+		rows:      c.Rows,
+		vault:     vault{key: c.Key},
+		minter:    c.Minter,
+		maxAge:    c.MaxAge,
+		people:    c.People,
+		now:       c.Now,
+		leaseFor:  LeaseFor,
+		leaseWait: LeaseWait,
 	}
 	b.rotate = b.rows.Rotate
 	b.takeLease = b.rows.Lease
@@ -597,7 +600,7 @@ func (b *Broker) lease(ctx context.Context, row store.OfflineToken) (changed boo
 	}
 	tick := time.NewTicker(LeaseRecheck)
 	defer tick.Stop()
-	wait := time.NewTimer(LeaseWait)
+	wait := time.NewTimer(b.leaseWait)
 	defer wait.Stop()
 	for {
 		select {
