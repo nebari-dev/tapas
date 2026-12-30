@@ -284,6 +284,11 @@ func (a *Authenticator) RequireUser(next http.Handler) http.Handler {
 				}
 				ctx = context.WithValue(ctx, agentKey{}, capsOf(caps, tok))
 			}
+			if isChannelToken(tok) && AgentCapsOf(ctx).Channel == "" {
+				// Without its channel nothing would keep what it asks for to it.
+				problem.Write(w, http.StatusForbidden, reasons.Msg(reasons.MsgTokenChannelOnly))
+				return
+			}
 			if isRunToken(tok) && a.RunModels != nil {
 				ok, err := a.RunModels(ctx, tok.Job)
 				if err != nil {
@@ -663,6 +668,10 @@ func ViaModelJobToken(ctx context.Context) bool {
 }
 
 type runModelKey struct{}
+
+// isChannelToken reports whether tok is the token of an agent that works for
+// a Slack channel.
+func isChannelToken(tok token.Token) bool { return tok.Scope == token.ScopeChannel }
 
 // isRunToken is whether tok is a job's run token (token.ScopeConnectors),
 // which RunModels admits to a model and JobModels never does.

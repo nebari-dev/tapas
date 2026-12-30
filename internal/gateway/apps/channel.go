@@ -27,7 +27,7 @@ func (s *Workspaces) StartChannel(ctx context.Context, place string) (model.Chan
 		return model.Channel{}, nil, problem.Internal("list templates", err)
 	}
 	kinds := map[string]string{}
-	req := appRequest{}
+	req := appRequest{answersChannel: true}
 	for i := range tpls {
 		t := &tpls[i]
 		kinds[t.Name] = t.Spec.Kind

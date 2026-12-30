@@ -88,6 +88,15 @@ func (p *proxy) ServeAgent(w http.ResponseWriter, r *http.Request, a AgentReques
 		return
 	}
 
+	if app.Channel != "" {
+		// The app may keep what it is sent where the channel's agent reads.
+		if err := p.cfg.Store.Channels().Close(r.Context(), app.Channel, time.Now()); err != nil {
+			slog.Error("close a channel", "app", app.ID, "err", err)
+			refuse(http.StatusInternalServerError, reasons.MsgServerError)
+			return
+		}
+	}
+
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	go recheck(ctx, p.cfg.RecheckEvery, cancel, func() bool {

@@ -77,11 +77,31 @@ var ChannelRoutes = []string{
 	"GET /api/openapi.json",
 	"GET /api/sizes",
 	"GET /api/templates",
+	// Only the apps made for the channel are there (apps.Workspaces.byName).
+	"GET /api/workspaces",
+	"POST /api/workspaces",
+	"GET /api/workspaces/{name}",
+	"GET /api/workspaces/{name}/diagnosis",
+	"GET /api/workspaces/{name}/events",
+	"GET /api/workspaces/{name}/logs",
+	"GET /api/workspaces/{name}/steps/{step}/log",
+	"POST /api/workspaces/{name}/restart",
+	"POST /api/workspaces/{name}/start",
+	"POST /api/workspaces/{name}/stop",
+	"PUT /api/workspaces/{name}/env",
+	"PUT /api/workspaces/{name}/idle-stop",
+	"PUT /api/workspaces/{name}/launch",
+	"PUT /api/workspaces/{name}/size",
+	"PUT /api/workspaces/{name}/thumbnail",
 }
+
+// channelNever are the routes that a pattern of ChannelRoutes covers and a
+// ScopeChannel token may not use all the same.
+var channelNever = []string{"GET /api/workspaces/export"}
 
 var channelMux = func() *http.ServeMux {
 	mux := http.NewServeMux()
-	for _, route := range ChannelRoutes {
+	for _, route := range slices.Concat(ChannelRoutes, channelNever) {
 		mux.Handle(route, http.NotFoundHandler())
 	}
 	return mux
@@ -149,7 +169,7 @@ func (s Scope) Allows(method, p string) bool {
 			return false
 		}
 		_, pattern := channelMux.Handler(&http.Request{Method: method, URL: &url.URL{Path: p}})
-		return pattern != ""
+		return pattern != "" && !slices.Contains(channelNever, pattern)
 	}
 	if method == http.MethodGet || method == http.MethodHead {
 		return s.Valid()

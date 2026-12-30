@@ -545,3 +545,27 @@ func TestTheChatsAgentHoldsOnlySoManyRequestsOpen(t *testing.T) {
 		t.Errorf("after they ended: %d %s", w.Code, w.Body)
 	}
 }
+
+// What a private chat sends to an app made for a Slack channel can end up on
+// the volume the channel's agent reads: from then on nothing of that channel
+// is shown there. It is so before the app is asked anything.
+func TestAskingAnAppOfAChannelInPrivateClosesTheChannel(t *testing.T) {
+	t.Parallel()
+	f := newOpenFixture(t, openURLs)
+	ctx := t.Context()
+	c, err := f.Db.Channels().Ensure(ctx, gatewaytest.Namespace, apitest.LocalAlice(), "T1/C1", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Db.Apps().Create(ctx, model.Actor{Person: apitest.LocalAlice(), Agent: "work", Channel: c.ID}, appOf(apitest.LocalAlice(), "votes", "web")); err != nil {
+		t.Fatal(err)
+	}
+	closed := false
+	f.app = func(w http.ResponseWriter, _ *http.Request) {
+		now, err := f.Db.Channels().Get(ctx, c.ID)
+		closed = err == nil && now.Closed()
+	}
+	if w := f.ask("GET", "/api/open/votes/?note=private", nil); w.Code != http.StatusOK || !closed {
+		t.Errorf("%d %s, closed by then: %t", w.Code, w.Body, closed)
+	}
+}
