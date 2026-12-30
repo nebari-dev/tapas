@@ -81,9 +81,6 @@ if [ "$digest" = - ]; then
   step "wait for $repository:$tag"
   digest=$(scripts/build/wait-image.sh "$repository" "$tag")
 fi
-# Tapas's image too, while the node is still getting ready to run pods.
-docker exec "$cluster-control-plane" crictl pull "$repository@$digest" >"$tmp/javo-pull.log" 2>&1 &
-javo_pull=$!
 
 step "Tapas on SQLite"
 {
@@ -103,7 +100,6 @@ sign_in "$tmp/before"
 alice=$(who "$tmp/before")
 kubectl -n cnpg-system rollout status deploy/cnpg-controller-manager --timeout=2m
 
-wait "$javo_pull" || { cat "$tmp/javo-pull.log" >&2; exit 1; }
 wait "$pg_pull" || { cat "$tmp/pg-pull.log" >&2; exit 1; }
 
 export VALUES=$tmp/postgres.yaml WAIT=3m
