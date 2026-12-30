@@ -1,6 +1,10 @@
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef } from 'react'
 import {
+  agreeAppCalls,
+  getAppCallAsk,
+  listAppCallConsents,
+  withdrawAppCalls,
   authOptions,
   checkConnection,
   completeConnectorSignIn,
@@ -138,6 +142,8 @@ export const keys = {
   tokens: ['tokens'] as const,
   secrets: ['secrets'] as const,
   myConnectors: ['connectors'] as const,
+  appCallAsk: (id: string) => ['app-calls', 'apps', id] as const,
+  appCallConsents: ['app-calls', 'consents'] as const,
   memories: ['memories'] as const,
   frames: ['frames'] as const,
   frame: (name: string) => ['frames', name] as const,
@@ -953,6 +959,51 @@ export function useDisconnectAccount() {
       await disconnectConnector({ path: { id }, throwOnError: true })
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: keys.myConnectors }),
+  })
+}
+
+/** What app id asks to call as the person: the app, its owner, its calls and limits, and whether they agreed. */
+export function useAppCallAsk(id: string) {
+  return useQuery({
+    queryKey: keys.appCallAsk(id),
+    enabled: id !== '',
+    retry: false,
+    queryFn: async () => (await getAppCallAsk({ path: { id }, throwOnError: true })).data,
+  })
+}
+
+/** The apps the person let call as them; 404 while app calls are off. */
+export function useAppCallConsents() {
+  return useQuery({
+    queryKey: keys.appCallConsents,
+    retry: false,
+    queryFn: async () => (await listAppCallConsents({ throwOnError: true })).data ?? [],
+  })
+}
+
+/** Say yes to the calls in plan, the list the person read. */
+export function useAgreeAppCalls() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, plan }: { id: string; plan: string }) => (await agreeAppCalls({ path: { id }, body: { plan }, throwOnError: true })).data,
+    onSettled: (_d, _e, { id }) => {
+      void qc.invalidateQueries({ queryKey: keys.appCallAsk(id) })
+      void qc.invalidateQueries({ queryKey: keys.appCallConsents })
+    },
+  })
+}
+
+/** Take back the person's yes to app id's calls. */
+export function useWithdrawAppCalls() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await withdrawAppCalls({ path: { id }, throwOnError: true })
+    },
+    onSettled: (_d, _e, id) => {
+      void qc.invalidateQueries({ queryKey: keys.appCallAsk(id) })
+      void qc.invalidateQueries({ queryKey: keys.appCallConsents })
+    },
   })
 }
 

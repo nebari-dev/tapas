@@ -1,5 +1,6 @@
 import { Link2, RefreshCw, Unlink } from 'lucide-react'
 import { useState } from 'react'
+import { useSearchParams } from 'react-router'
 import type { MyConnector } from '../../api'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
@@ -9,6 +10,7 @@ import { InlineConfirm, useAsking } from '../../components/InlineConfirm'
 import { ConnectorLogo } from '../../components/KindLogo'
 import { ApiError, problemText } from '../../lib/http'
 import { useCheckConnection, useConnectAccount, useDisconnectAccount, useMyConnectors } from '../../lib/queries'
+import { AppAsk, AppConsents } from './AppAccess'
 import { SettingsPage } from './SettingsPage'
 import { brand, shortName } from '../../lib/brand'
 
@@ -139,12 +141,25 @@ export function Connections() {
   const q = useMyConnectors()
   const [error, setError] = useState('')
   const list = q.data ?? []
+  const [params, setParams] = useSearchParams()
+  const app = params.get('app') ?? ''
   return (
     <SettingsPage
       label="Connected accounts"
       intro={`Connect your accounts at other services so your agents can use them as you, through ${shortName(brand().name)}. Agents never see your password or token, and anything that changes something waits for you to approve it.`}
     >
       {error && <Banner tone="err" title={error} />}
+      {app && (
+        <AppAsk
+          id={app}
+          onDone={() =>
+            setParams((p) => {
+              p.delete('app')
+              return p
+            })
+          }
+        />
+      )}
       {isOff(q.error) ? (
         <EmptyState title="Connectors are not turned on" body="An admin turns them on for this platform. Then the services you may use show here to connect." />
       ) : q.isError ? (
@@ -162,6 +177,7 @@ export function Connections() {
           </ul>
         </Card>
       )}
+      <AppConsents />
     </SettingsPage>
   )
 }

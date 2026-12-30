@@ -2,7 +2,7 @@
 // looked at without a cluster (pnpm mock). Not part of the production build,
 // which starts from ui/index.html.
 import catalogJSON from '../../internal/connectors/catalog/catalog.json?raw'
-import type { ApprovalRequest, CatalogEntry } from '../src/api'
+import type { ApprovalRequest, Ask, CatalogEntry } from '../src/api'
 import { FakeXHR } from '../src/test/xhr'
 import {
   allReady,
@@ -935,6 +935,19 @@ const connectors: MockConnector[] = [
     redirectUri: connectorRedirect + 'notion', updatedAt: at(-86400 * 8),
   },
 ]
+// An app shared with you that asks to call GitHub as you.
+let appAsk: Ask = {
+  app: { id: 'a-board', name: 'board', displayName: 'Team board', owner: 'bob-1f2e3d4c', ownerName: 'Bob' },
+  plan: 'mock-plan-1',
+  calls: [
+    { tool: 'github__list_issues', connector: 'github', connectorName: 'GitHub', mode: 'read' },
+    { tool: 'github__create_issue', connector: 'github', connectorName: 'GitHub', mode: 'write' },
+    { tool: 'github__merge_pull_request', connector: 'github', connectorName: 'GitHub', mode: 'write' },
+  ],
+  rules: [{ tool: 'github__merge_pull_request', title: 'Limits on merge_pull_request', description: 'Only to repository "docs".' }],
+  until: at(86400 * 30),
+  agreed: params.get('appCalls') === 'agreed',
+}
 // Who connected what. A sign-in leaves the page for the vendor and comes back with a fresh
 // mock, so this is kept in the tab's session storage. Keyed by connector id.
 // ?connections=none starts with nothing connected.
@@ -1971,6 +1984,21 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const f = mockFrames.find((x) => x.name === name)
       if (!f) return reply(404, { status: 404, title: `There is no Frame named ${name} that you can read.` })
       return reply(200, { state, name, markdown: f.markdown })
+    }
+  }
+  if (url.pathname.startsWith('/api/app-calls/')) {
+    // An app another person made, asking to call as you (open /settings/connections?app=a-board).
+    const m = url.pathname.match(/^\/api\/app-calls\/apps\/([^/]+)(\/consent)?$/)
+    if (key === 'GET /api/app-calls/consents') return reply(200, appAsk.agreed ? [appAsk] : [])
+    if (!m || m[1] !== appAsk.app.id) return reply(404, { status: 404, title: 'App not found.' })
+    if (req.method === 'GET' && !m[2]) return reply(200, appAsk)
+    if (req.method === 'PUT' && m[2]) {
+      appAsk = { ...appAsk, agreed: true, agreedAt: new Date().toISOString() }
+      return reply(200, appAsk)
+    }
+    if (req.method === 'DELETE' && m[2]) {
+      appAsk = { ...appAsk, agreed: false, agreedAt: undefined }
+      return new Response(null, { status: 204 })
     }
   }
   if (url.pathname.startsWith('/api/connectors')) {
