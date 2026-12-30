@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,78 +23,18 @@ const (
 	shareTimeout   = 2 * time.Minute
 )
 
-// homeDir is where a person's home is in their apps, as the agent sees it.
-const homeDir = "/home/user/"
-
-// markdownLink is a link or an image in Markdown: what is before its
-// address, the address, and its end.
-var markdownLink = regexp.MustCompile(`(\[[^\]\n]*\]\()<?([^)\s>]+)>?(\))`)
-
-// homeFile is the path in the home of the file that target, a link the
-// agent wrote, stands for, "" when it stands for none. The agent does not
-// always know the page a file has, so a path in the home will do, and so
-// will one under /files/.
-func homeFile(target, base string) string {
-	u, err := url.Parse(strings.TrimPrefix(target, base))
-	if err != nil || u.Scheme != "" || u.Host != "" {
-		return ""
-	}
-	p := u.Path
-	switch {
-	case p == "/files/view":
-		p = u.Query().Get("path")
-	case strings.HasPrefix(p, "/files/"):
-		p = strings.TrimPrefix(p, "/files/")
-	case strings.HasPrefix(p, homeDir):
-		p = strings.TrimPrefix(p, homeDir)
-	case strings.HasPrefix(p, "/"):
-		return ""
-	}
-	p = strings.TrimPrefix(p, "./")
-	// A folder is no file to send, and what is hidden may hold keys.
-	if path.Clean(p) != p || path.Ext(p) == "" ||
-		slices.ContainsFunc(strings.Split(p, "/"), func(s string) bool { return s == "" || s[0] == '.' }) {
-		return ""
-	}
-	return p
-}
-
-// withLinks is markdown, an answer, with its links to the platform's own
-// pages made whole, so they open from Slack, and the files of the home it
-// links to, each once. Code blocks are left as they are.
-func (h *Handler) withLinks(markdown string) (string, []string) {
-	base := strings.TrimRight(h.c.PublicURL, "/")
-	var files []string
-	code := false
-	lines := strings.Split(markdown, "\n")
-	for i, l := range lines {
-		if strings.HasPrefix(strings.TrimSpace(l), "```") {
-			code = !code
-		}
-		if code {
-			continue
-		}
-		lines[i] = markdownLink.ReplaceAllStringFunc(l, func(s string) string {
-			m := markdownLink.FindStringSubmatch(s)
-			if p := homeFile(m[2], base); p != "" {
-				if !slices.Contains(files, p) {
-					files = append(files, p)
-				}
-				return m[1] + base + "/files/view?path=" + url.QueryEscape(p) + m[3]
-			}
-			if strings.HasPrefix(m[2], "/") && !strings.HasPrefix(m[2], "//") {
-				return m[1] + base + m[2] + m[3]
-			}
-			return s
-		})
-	}
-	return strings.Join(lines, "\n"), files
+// sendable reports whether p is a path in a home that may be sent: a plain
+// one, with no hidden part, which may hold keys.
+func sendable(p string) bool {
+	return path.Clean(p) == p &&
+		!slices.ContainsFunc(strings.Split(p, "/"), func(s string) bool { return s == "" || s[0] == '.' })
 }
 
 // share posts the files at paths in the home of the person in pctx in m's
 // thread, which is in their direct messages, so only they get them. One
 // that cannot be posted is said; one that cannot be opened is logged.
 func (h *Handler) share(ctx, pctx context.Context, m Message, paths []string) {
+	paths = slices.DeleteFunc(slices.Compact(slices.Clone(paths)), func(p string) bool { return !sendable(p) })
 	keys, err := h.keys.load()
 	if len(paths) == 0 || err != nil {
 		return
@@ -127,10 +66,10 @@ func (h *Handler) share(ctx, pctx context.Context, m Message, paths []string) {
 		if errors.As(err, &refused) && refused.code == "missing_scope" {
 			why = ": an admin must give the Slack app the files:write permission. "
 		}
-		h.reply(ctx, m, escape("I could not post "+name+" here"+why+"Its link opens it in "+h.c.Product+"."))
+		h.reply(ctx, m, escape("I could not post "+name+" here"+why+"It is in your files in "+h.c.Product+"."))
 	}
 	if n := len(paths) - maxShared; n > 0 {
-		h.reply(ctx, m, fmt.Sprintf("I posted the first %d files. The answer links to the rest.", maxShared))
+		h.reply(ctx, m, fmt.Sprintf("I posted the first %d files. The rest are in your files in %s.", maxShared, h.c.Product))
 	}
 }
 

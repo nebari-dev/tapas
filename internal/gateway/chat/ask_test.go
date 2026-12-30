@@ -80,32 +80,39 @@ func TestCollectTellsAReplyThatDidNotFinish(t *testing.T) {
 	}
 }
 
-// While a reply is written, who watches hears what the agent does; what it
-// says of its next step is not part of the answer.
-func TestCollectTellsTheStepsApartFromTheAnswer(t *testing.T) {
-	long := strings.Repeat("A finding worth keeping. ", 10)
+// While a reply is written, who watches hears what the agent says it is
+// doing. The answer is what it says after its last step, with the files it
+// sent; its reasoning and its commands are nobody's to read.
+func TestCollectTakesWhatTheAgentTells(t *testing.T) {
 	var steps []Step
 	got, err := collect(strings.NewReader(sse(
-		`{"type":"start"}`, `{"type":"reasoning-start","id":"r1"}`,
-		`{"type":"reasoning-delta","id":"r1","delta":"**Finding the"}`, `{"type":"reasoning-delta","id":"r1","delta":" file**\n\nIt is **here**."}`,
+		`{"type":"start"}`, `{"type":"reasoning-start","id":"r1"}`, `{"type":"reasoning-delta","id":"r1","delta":"**Finding the file**\n"}`,
 		`{"type":"text-start","id":"t1"}`, `{"type":"text-delta","id":"t1","delta":"Let me look."}`,
-		`{"type":"tool-input-start","toolCallId":"c1","toolName":"write"}`,
-		`{"type":"tool-input-available","toolCallId":"c1","toolName":"write","input":{"path":"out/a.html","content":"x"}}`,
+		`{"type":"tool-input-start","toolCallId":"c0","toolName":"report_progress"}`,
+		`{"type":"tool-input-available","toolCallId":"c0","toolName":"report_progress","input":{"message":"Drawing the plot"}}`,
+		`{"type":"tool-input-available","toolCallId":"c1","toolName":"bash","input":{"command":"pip install x"}}`,
+		`{"type":"tool-output-available","toolCallId":"c0","output":{}}`,
 		`{"type":"tool-output-available","toolCallId":"c1","output":{}}`,
-		`{"type":"text-start","id":"t2"}`, `{"type":"text-delta","id":"t2","delta":"`+long+`"}`,
 		`{"type":"tool-input-available","toolCallId":"c2","toolName":"stop","input":{}}`,
 		`{"type":"tool-output-available","toolCallId":"c2","preliminary":true,"toolMetadata":{"tapas":{"kind":"approval","planId":"p1"}}}`,
 		`{"type":"tool-output-available","toolCallId":"c2","output":{}}`,
-		`{"type":"text-start","id":"t3"}`, `{"type":"text-delta","id":"t3","delta":"Done."}`, `{"type":"finish"}`, "[DONE]")),
-		Watch{Step: func(s Step) { steps = append(steps, s) }})
-	want := []Step{{}, {Topic: "Finding the file"}, {Answering: true}, {Said: "Let me look."}, {Tool: "write"}, {Tool: "write", File: "out/a.html"}, {}, {Answering: true}, {Tool: "stop"}, {Waiting: true}, {}, {Answering: true}}
-	if err != nil || !slices.Equal(steps, want) {
+		`{"type":"text-start","id":"t3"}`, `{"type":"text-delta","id":"t3","delta":"Here it is."}`,
+		`{"type":"tool-input-available","toolCallId":"c3","toolName":"send_files","input":{"paths":["none.svg"]}}`,
+		`{"type":"tool-output-error","toolCallId":"c3","errorText":"no such file"}`,
+		`{"type":"tool-input-available","toolCallId":"c4","toolName":"send_files","input":{"paths":["out/a.svg"]}}`,
+		`{"type":"tool-output-available","toolCallId":"c4","output":{}}`, `{"type":"finish"}`, "[DONE]")),
+		Watch{Step: func(s Step) {
+			if s != (Step{}) {
+				steps = append(steps, s)
+			}
+		}})
+	if want := []Step{{Doing: "Drawing the plot"}, {Waiting: true}}; err != nil || !slices.Equal(steps, want) {
 		t.Errorf("steps %+v, %v", steps, err)
 	}
-	if got.Text != strings.TrimSpace(long)+"\n\nDone." {
-		t.Errorf("answer %q", got.Text)
+	if got.Text != "Here it is." || !slices.Equal(got.Files, []string{"out/a.svg"}) {
+		t.Errorf("answer %q with %q", got.Text, got.Files)
 	}
-	// A reply that says nothing else is not empty.
+	// A reply that says nothing after its last step is not empty.
 	got, _ = collect(strings.NewReader(sse(`{"type":"text-delta","id":"t1","delta":"Stopping it."}`,
 		`{"type":"tool-input-available","toolCallId":"c1","toolName":"stop","input":{}}`, `{"type":"finish"}`, "[DONE]")), Watch{})
 	if got.Text != "Stopping it." {

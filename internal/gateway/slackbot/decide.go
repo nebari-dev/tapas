@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/plans"
 )
@@ -36,6 +37,8 @@ const (
 type Plans interface {
 	Plan(ctx context.Context, id string) (plans.Plan, error)
 	DecidePlan(ctx context.Context, id string, approve bool, from string) (plans.Plan, error)
+	// PendingPlans are the ones that wait, by their stored ids.
+	PendingPlans(ctx context.Context) ([]plans.Plan, error)
 }
 
 // cardActions are the changes a card can show whole, by what they change
@@ -274,6 +277,32 @@ func (h *Handler) propose(pctx context.Context, m Message, id string) string {
 		return h.reply(pctx, m, h.waits(id))
 	}
 	return h.post(pctx, m, h.planCard(p, m.Channel, keys.signing))
+}
+
+// proposeRest posts the cards of the changes the chat proposed since the
+// work on m began that no thread has a card of: one asked for with a
+// command, not a tool, is not in the reply (chat.Answer.Plans). Of two
+// answers made at once, the first to end shows it.
+func (h *Handler) proposeRest(pctx context.Context, m Message) {
+	if h.c.Plans == nil {
+		return
+	}
+	pending, err := h.c.Plans.PendingPlans(pctx)
+	if err != nil {
+		slog.Warn("slack.plans_unread", "person", m.Person, "err", err)
+		return
+	}
+	for _, p := range pending {
+		if p.RequestedBy.AppKind != chat.Kind || p.CreatedAt.Before(m.at.Started) ||
+			slices.ContainsFunc(m.at.Cards, func(c card) bool { return c.Plan == p.ID || plans.StoredID(c.Plan) == p.ID }) {
+			continue
+		}
+		if _, shown := h.carded.LoadOrStore(p.ID, true); shown {
+			continue
+		}
+		m.at.Cards = append(m.at.Cards, card{p.ID, h.propose(pctx, m, p.ID)})
+		h.keep(pctx, m)
+	}
 }
 
 // settle has the card ts of the plan id say what became of it, and reports

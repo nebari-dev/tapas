@@ -160,7 +160,9 @@ type Handler struct {
 	api  *client
 	keys *secretFiles
 	wg   sync.WaitGroup
-	line line
+	// carded are the stored ids of the plans that have a card.
+	carded sync.Map
+	line   line
 	// notes is how many notes are kept up to date now (follow).
 	notes atomic.Int64
 	// working ends, by stop, when the gateway stops: the work under way is

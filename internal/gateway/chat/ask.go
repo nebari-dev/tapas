@@ -21,8 +21,12 @@ import (
 
 // Answer is a reply read to its end.
 type Answer struct {
-	// Text is the reply's text, each text part a paragraph.
+	// Text is what the reply says after its last step, each text part a
+	// paragraph, or, when it says nothing there, what it said last.
 	Text string
+	// Files are the paths in the home of the files the agent sent with it
+	// (SendFilesTool), as it gave them.
+	Files []string
 	// Plans are the plans the reply's tool calls wait on, in the order
 	// seen: changes the person approves in the browser.
 	Plans []string
@@ -47,6 +51,13 @@ type Answer struct {
 // (chat-public.mjs).
 const PrivatelyTool = "answer_privately"
 
+// The tools the agent tells the person something with besides its answer
+// (chat-tell.mjs): what it is doing, and files.
+const (
+	ProgressTool  = "report_progress"
+	SendFilesTool = "send_files"
+)
+
 // Question is what Ask sends: a message's text and the files of the
 // caller's home that go with it, as a message sent in the browser has them.
 // Files are listed after the text, and Images, some of Files, are shown to
@@ -68,31 +79,13 @@ type Watch struct {
 	Step func(Step)
 }
 
-// Step is what the agent does now: it says what it is about (Said), waits
-// for the person to decide a change (Waiting), uses Tool, with the file or
-// the command it is given once known, writes its answer (Answering), or
-// else thinks, about Topic when the model names one.
+// Step is what is known of the agent's work now: what it said it is doing
+// (Doing, ProgressTool), that it waits for the person to decide a change
+// (Waiting), or else only that it works.
 type Step struct {
-	Said          string
-	Topic         string
-	Waiting       bool
-	Answering     bool
-	Tool          string
-	File, Command string
+	Doing   string
+	Waiting bool
 }
-
-// maxSaid is the longest text, in characters, that counts as the agent
-// saying what it does next when a tool call follows; a longer one is part
-// of the answer.
-const maxSaid = 200
-
-// topicLine is a heading in the agent's reasoning, a line that is only
-// **bold**, as the browser reads it (thinkingTopic in steps.ts).
-var topicLine = regexp.MustCompile(`(?m)^[ \t]*\*\*([^*\n]+)\*\*[ \t]*$`)
-
-// maxThought is the most of the end of the reasoning kept to find a topic
-// in, in bytes.
-const maxThought = 4 << 10
 
 // ErrReplyBroken is a reply whose stream ended before its finish.
 var ErrReplyBroken = errors.New("chat: the reply broke off")
@@ -101,7 +94,7 @@ var ErrReplyBroken = errors.New("chat: the reply broke off")
 // sending a message in the browser does (the same checks, the same app,
 // the caller's own), and reads the reply to its end. Images the
 // conversation's model cannot be shown go by path alone (ImagesByPath).
-// What the agent says of its next step goes to w and not into the answer.
+// What the agent says it is doing goes to w and not into the answer.
 // ctx bounds the whole reply.
 func (a *API) Ask(ctx context.Context, id string, q Question, w Watch) (Answer, error) {
 	text := withFiles(q.Text, q.Files)
@@ -161,6 +154,7 @@ func imagesRefused(err error) bool {
 const (
 	maxText  = 64 << 10
 	maxPlans = 20
+	maxFiles = 20
 )
 
 // planID is a plan id a reply may name: the chat app is not trusted to
@@ -170,9 +164,9 @@ var planID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 // collect reads a reply's stream from r to its end.
 func collect(r io.Reader, w Watch) (Answer, error) {
 	var out Answer
-	// texts are the reply's text parts; the last of them may turn out to be
-	// what the agent said of its next step (said).
-	var texts, said []string
+	// texts are the reply's text parts since its last step, and before
+	// those until the step before it.
+	var texts, before []string
 	var text strings.Builder
 	size := 0
 	flush := func() {
@@ -184,7 +178,7 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 	written := func() string {
 		flush()
 		if len(texts) == 0 {
-			texts = said
+			texts = before
 		}
 		return strings.Join(texts, "\n\n")
 	}
@@ -193,10 +187,9 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 			w.Step(s)
 		}
 	}
-	// thought is the end of the reasoning written now, and topic its last.
-	var thought, topic string
 	running := map[string]bool{}
 	questions := map[string]*Asked{}
+	files := map[string][]string{}
 	br := bufio.NewReaderSize(r, 64<<10)
 	for {
 		data, err := readEvent(br)
@@ -227,24 +220,11 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 		case "text-start":
 			flush()
 			if len(running) == 0 {
-				step(Step{Answering: true})
+				step(Step{})
 			}
 		case "text-delta":
 			size += add(&text, c.Delta, maxText-size)
-		case "reasoning-delta":
-			thought += c.Delta
-			thought = thought[max(0, len(thought)-maxThought):]
-			// A heading is whole once its line has ended.
-			end := strings.LastIndexByte(thought, '\n')
-			if end < 0 || len(running) > 0 {
-				break
-			}
-			if all := topicLine.FindAllStringSubmatch(thought[:end], -1); len(all) > 0 && all[len(all)-1][1] != topic {
-				topic = all[len(all)-1][1]
-				step(Step{Topic: strings.TrimSpace(topic)})
-			}
 		case "reasoning-start":
-			thought, topic = "", ""
 			if len(running) == 0 {
 				step(Step{})
 			}
@@ -257,21 +237,32 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 					out.Needs = in.Needs
 				}
 			}
-			if c.ToolName == AskTool {
+			switch c.ToolName {
+			case AskTool:
 				questions[c.ToolCallID] = asked(c.Input)
-				break
+			case SendFilesTool:
+				var in struct{ Paths []string }
+				_ = json.Unmarshal(c.Input, &in)
+				files[c.ToolCallID] = in.Paths
+			case ProgressTool:
+				var in struct{ Message string }
+				if json.Unmarshal(c.Input, &in) == nil && in.Message != "" {
+					step(Step{Doing: in.Message})
+				}
+			default:
+				if len(texts) > 0 {
+					before, texts = texts, nil
+				}
+				running[c.ToolCallID] = true
+				step(Step{})
 			}
-			if n := len(texts); n > 0 && utf8.RuneCountInString(texts[n-1]) <= maxSaid {
-				step(Step{Said: texts[n-1]})
-				said, texts = append(said, texts[n-1]), texts[:n-1]
-			}
-			var in struct{ Path, Command string }
-			_ = json.Unmarshal(c.Input, &in)
-			running[c.ToolCallID] = true
-			step(Step{Tool: c.ToolName, File: in.Path, Command: in.Command})
 		case "tool-output-available", "tool-output-error":
 			if q := questions[c.ToolCallID]; q != nil && c.Type == "tool-output-available" {
 				out.Question = q
+			}
+			if c.Type == "tool-output-available" {
+				out.Files = append(out.Files, files[c.ToolCallID]...)
+				out.Files = out.Files[:min(len(out.Files), maxFiles)]
 			}
 			m := c.ToolMetadata.Tapas
 			if m.Kind == chatbridge.MarkApproval && len(out.Plans) < maxPlans && planID.MatchString(m.PlanID) && !slices.Contains(out.Plans, m.PlanID) {
@@ -284,7 +275,8 @@ func collect(r io.Reader, w Watch) (Answer, error) {
 				step(Step{Waiting: true})
 				break
 			}
-			if delete(running, c.ToolCallID); len(running) == 0 {
+			if running[c.ToolCallID] {
+				delete(running, c.ToolCallID)
 				step(Step{})
 			}
 		case "error":

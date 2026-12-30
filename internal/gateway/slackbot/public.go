@@ -190,16 +190,14 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 			m.at.Begun = true
 			h.keep(ctx, m)
 		}
-		doing.set(s, h.words(ctx, s))
+		doing.set(s)
 	}})
 	stop()
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return stay("")
 	}
 	if err == nil && !answer.Private && answer.Question == nil && len(answer.Plans) == 0 && answer.Text != "" {
-		// Links to the platform's pages are made whole; no file is opened.
-		shown, _ := h.withLinks(answer.Text)
-		if h.post(context.WithoutCancel(ctx), there, answerMessage(quiet(shown), nil, nil)) != "" {
+		if h.post(context.WithoutCancel(ctx), there, answerMessage(quiet(answer.Text), nil, nil)) != "" {
 			h.unpost(ctx, there, m.at.Note)
 			return true, true
 		}
@@ -295,8 +293,7 @@ func (h *Handler) shareAnswer(ctx context.Context, m Message, user, id, ts strin
 		h.reply(ctx, m, "You asked the same words again since, and I can only read the later answer. Share that one, or copy this one.")
 		return
 	}
-	text, _ := h.withLinks(answer.Text)
-	if h.post(ctx, there, sharedMessage(quiet(text), answer.Question, user)) == "" {
+	if h.post(ctx, there, sharedMessage(quiet(answer.Text), answer.Question, user)) == "" {
 		h.reply(ctx, m, "I could not post in "+where+". The app may need to be invited there.")
 		return
 	}

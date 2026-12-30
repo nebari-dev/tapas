@@ -17,6 +17,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/plans"
 	"github.com/nebari-dev/javo/internal/store"
 )
 
@@ -67,6 +68,9 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 		return !left()
 	}
 	id := conversationID(m.Person, m)
+	if m.at.Started.IsZero() {
+		m.at.Started = h.c.Now() // kept with the note, below
+	}
 	chatLink := link(strings.TrimRight(h.c.PublicURL, "/")+"/chat/"+id, "Open in "+h.c.Product)
 	doing := &status{}
 	if !m.goesOn {
@@ -84,6 +88,7 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 			if m.at.has(plan) {
 				return
 			}
+			h.carded.Store(plans.StoredID(plan), true)
 			m.at.Cards = append(m.at.Cards, card{plan, h.propose(pctx, m, plan)})
 			h.keep(ctx, m)
 		},
@@ -92,7 +97,7 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 				m.at.Begun = true
 				h.keep(ctx, m)
 			}
-			doing.set(s, h.words(ctx, s))
+			doing.set(s)
 		},
 	})
 	stop()
@@ -101,6 +106,7 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	}
 	// What follows is posted also when the work ran out of time.
 	ctx, pctx = context.WithoutCancel(ctx), context.WithoutCancel(pctx)
+	h.proposeRest(pctx, m)
 	var notes []string
 	if answer.ImagesByPath {
 		notes = append(notes, "The model cannot see images, so it opened them as files.")
@@ -142,9 +148,9 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 		slog.Warn("slack.turn_failed", "person", m.Person, "err", err)
 		notes = append(notes, "The answer did not finish.")
 	}
-	text, files := h.withLinks(answer.Text)
+	text := answer.Text
 	// After the answer, which says what they are.
-	defer h.share(ctx, pctx, m, files)
+	defer h.share(ctx, pctx, m, answer.Files)
 	// The chat is linked once in a thread, and where an answer is cut.
 	var links []string
 	if !m.goesOn || utf8.RuneCountInString(text) > maxAnswer {

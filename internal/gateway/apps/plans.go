@@ -198,6 +198,12 @@ func (s *Workspaces) Plan(ctx context.Context, id string) (plans.Plan, error) {
 	return p, nil
 }
 
+// PendingPlans are the plans of the person in ctx that wait for them, for
+// the Slack app's cards.
+func (s *Workspaces) PendingPlans(ctx context.Context) ([]plans.Plan, error) {
+	return s.plans.plans.Pending(ctx, authn.User(ctx).ID)
+}
+
 // DecidePlan decides the plan id of the person in ctx as the plans routes
 // do, for a decision made in from, such as slack. The plan it answers with
 // an error is the plan as it is now, when there is one.

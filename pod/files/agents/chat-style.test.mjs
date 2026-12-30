@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import extension, { ASKING, ISSUES, SECTION, STYLE, identity, productName } from './chat-style.mjs'
+import extension, { ASKING, ISSUES, SECTION, STYLE, identity, links, productName } from './chat-style.mjs'
 
 // pi's extension API, as far as the extension uses it: the handlers it
 // registers, by event.
@@ -55,11 +55,18 @@ test('asks for no narration, a short answer that leads with the result, and the 
     ['a link that opens the file they asked for', /\/files\/view\?path=/],
     ['a limit on the length', /at most three sentences/i],
     ['no recap', /recap/i],
+    ['its progress', /report_progress/],
+    ['the files they asked for', /send_files/],
     ['that a Slack thread is this conversation', /thread with the platform's Slack app is one conversation/i],
     ['the truth about a failure', /do not say it worked when it did not/i],
   ]) {
     assert.match(STYLE, re, `the instructions do not ask for ${what}`)
   }
+})
+
+test('links are whole, since Slack opens no others', () => {
+  assert.match(links('https://hub.example.com/'), /https:\/\/hub\.example\.com\/files\/view\?path=/)
+  assert.equal(links(undefined), '')
 })
 
 test('the section is a plain tag name, since pi wraps it in a tag of that name', () => {

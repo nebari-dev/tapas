@@ -106,7 +106,7 @@ func Messages(pi []json.RawMessage) []Message {
 			}
 			// A Tapas tool's saved result keeps its mark only in its details
 			// (chat-results.mjs).
-			if meta := toolMetadata(m.ToolName, m.IsError, m.Details, nil, content); meta != nil {
+			if meta := toolMetadata(m.ToolName, m.IsError, m.Details, nil); meta != nil {
 				p["toolMetadata"] = meta
 			}
 		}
