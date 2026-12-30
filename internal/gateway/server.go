@@ -573,7 +573,7 @@ func NewServer(cfg Config) *Server {
 	jobsAPI.Register(api)
 	questions := &workflowrun.API{DB: cfg.Store, People: cfg.Store.People(store.IDRange{}), Limiter: ratelimit.NewBuckets(), Now: cfg.Now}
 	questions.Register(api)
-	appCallConsents(cfg, cb).Register(api)
+	registerAppCallConsents(api, cfg, cb)
 	if cfg.Approvals != nil {
 		(&approvalsapi.API{Service: cfg.Approvals, Apps: cfg.Store.Apps()}).Register(api)
 	}

@@ -69,7 +69,7 @@ func (b *Broker) appPin(_ context.Context, c *call) *sdk.CallToolResult {
 // require_approval makes the call a plan.
 func (b *Broker) checkApp(ctx context.Context, c *call) *sdk.CallToolResult {
 	rules := c.caller.App.Grant.Rules
-	ruled := slices.ContainsFunc(rules, func(u model.JobRuleUse) bool { return RuleTool(u) == c.name })
+	ruled := slices.ContainsFunc(rules, func(u model.JobRuleUse) bool { return u.Tool() == c.name })
 	write := c.app.listed.Mode != string(connectors.ToolRead)
 	if write && !ruled {
 		c.mode = connectors.ToolWrite
@@ -100,16 +100,6 @@ func (b *Broker) appPropose(ctx context.Context, c *call) *sdk.CallToolResult {
 		return nil
 	}
 	return b.propose(ctx, c)
-}
-
-// RuleTool is the call a rule use guards: every template names it as its
-// tool parameter.
-func RuleTool(u model.JobRuleUse) string {
-	var p struct {
-		Tool string `json:"tool"`
-	}
-	_ = json.Unmarshal(u.Params, &p) // a use that does not read names no tool
-	return p.Tool
 }
 
 // appOf is the app a call is made through, for the org rules and the

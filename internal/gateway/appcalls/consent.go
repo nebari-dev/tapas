@@ -11,7 +11,6 @@ import (
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/connectors"
-	"github.com/nebari-dev/javo/internal/connectors/broker"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/reasons"
@@ -229,7 +228,7 @@ func (a *ConsentAPI) ask(ctx context.Context, id string) (Ask, error) {
 		}
 	}
 	for i, r := range g.Rules {
-		out.Rules[i] = AskRule{Tool: broker.RuleTool(r)}
+		out.Rules[i] = AskRule{Tool: r.Tool()}
 		if i < len(g.Described) {
 			out.Rules[i].Title, out.Rules[i].Description = g.Described[i].Title, g.Described[i].Description
 		}

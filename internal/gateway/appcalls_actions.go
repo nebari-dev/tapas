@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
+
 	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/config"
@@ -72,9 +74,9 @@ func appCallsHandler(cfg Config, b connectorBroker) http.Handler {
 	return h
 }
 
-// appCallConsents is the consent routes: on only with connectors and app
-// calls on.
-func appCallConsents(cfg Config, b connectorBroker) *appcalls.ConsentAPI {
+// registerAppCallConsents adds the consent routes to api: on only with
+// connectors and app calls on.
+func registerAppCallConsents(api huma.API, cfg Config, b connectorBroker) {
 	a := &appcalls.ConsentAPI{
 		Enabled: cfg.AppCalls && b != nil && cfg.AppCallTokens != nil, DB: cfg.Store, Roles: cfg.Roles,
 		Origin: appCallOrigin(cfg), Now: cfg.Now,
@@ -82,7 +84,7 @@ func appCallConsents(cfg Config, b connectorBroker) *appcalls.ConsentAPI {
 	if cfg.Connectors != nil {
 		a.Connectors = cfg.Connectors
 	}
-	return a
+	a.Register(api)
 }
 
 // appCallOrigin is where apps are served, for app calls; with no exposure

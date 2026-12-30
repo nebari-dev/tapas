@@ -59,10 +59,13 @@ func appActions(connectorBroker, config.Roles, *store.Store, bool, *ratelimit.Bu
 
 // appCallsHandler refuses every app's call: they need the broker, which a
 // binary built with the tag local leaves out.
-func appCallsHandler(Config, connectorBroker) http.Handler { return &appcalls.Handler{} }
+func appCallsHandler(Config, connectorBroker) http.Handler { return http.NotFoundHandler() }
 
-// appCallConsents answers that app calls are off.
-func appCallConsents(Config, connectorBroker) *appcalls.ConsentAPI { return &appcalls.ConsentAPI{} }
+// registerAppCallConsents adds the consent routes switched off, so the API
+// document is the same in every build: each answers that app calls are off.
+func registerAppCallConsents(api huma.API, _ Config, _ connectorBroker) {
+	(&appcalls.ConsentAPI{}).Register(api)
+}
 
 // runsOnKubernetes is false: a binary built with the tag local runs no job
 // on Kubernetes.
