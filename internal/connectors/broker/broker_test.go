@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -215,6 +216,43 @@ func TestAWriteBecomesAPlan(t *testing.T) {
 	}
 	if planned.Target != "fake__post" || planned.Params["arguments"] != `{"text":"hello"}` || len(f.fake.Calls()) != 0 {
 		t.Fatalf("planned %+v, calls %v", planned, f.fake.Calls())
+	}
+}
+
+// The agent is asked to say what a write does for the person approving it;
+// its words go to the plan, and neither the policy nor the connector gets
+// them. What it leaves out is left out of nothing else.
+func TestAWriteIsPutInWordsByItsAgent(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, options{})
+	tools := names(f.b.Tools(ctx, alice()))
+	asks := func(name string) bool {
+		raw, _ := json.Marshal(tools[name].InputSchema)
+		var s struct {
+			Properties map[string]any
+			Required   []string
+		}
+		_ = json.Unmarshal(raw, &s)
+		return s.Properties["approval_text"] != nil && slices.Contains(s.Required, "approval_text")
+	}
+	if !asks("fake__post") || asks("fake__echo") {
+		t.Fatalf("post asks %v, echo asks %v", asks("fake__post"), asks("fake__echo"))
+	}
+	for args, want := range map[string][2]string{
+		`{"text": "a <b>", "approval_text": "Post \"a\" to all", "n": 12345678901234567890}`: {`{"text":"a <b>","n":12345678901234567890}`, `Post "a" to all`},
+		`{"text":"a"}`:          {`{"text":"a"}`, ""},
+		`{"approval_text":"x"}`: {`{}`, "x"},
+	} {
+		var got actions.Proposal
+		c := writer()
+		c.Propose = func(ctx context.Context, p actions.Proposal) (connectors.Proposed, error) {
+			pl, err := as(f, c).Plan(ctx, p)
+			got = pl.Proposal
+			return connectors.Proposed{ID: "h-1"}, err
+		}
+		if res := call(t, f, c, "fake__post", args); res.IsError || got.Params["arguments"] != want[0] || got.Params[actions.WordsParam] != want[1] {
+			t.Errorf("%s became %+v", args, got.Params)
+		}
 	}
 }
 

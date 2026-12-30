@@ -86,6 +86,9 @@ type Message struct {
 	Channel, ThreadTS string
 	// Text is the message as the person wrote it, Slack's escapes undone.
 	Text string
+	// goesOn is set for a reply in a thread of the direct messages, which
+	// already links to its chat.
+	goesOn bool
 	// from is where in a channel it was sent; Channel and ThreadTS are then
 	// the person's direct messages with the app (mention.go).
 	from mention
@@ -590,7 +593,7 @@ func (h *Handler) message(env envelope) (Message, bool) {
 	if strings.TrimSpace(text) == "" {
 		text = ""
 	}
-	return Message{Channel: e.Channel, ThreadTS: thread, Text: text, files: e.Files}, true
+	return Message{Channel: e.Channel, ThreadTS: thread, Text: text, files: e.Files, goesOn: e.ThreadTS != ""}, true
 }
 
 // unescape undoes the three escapes Slack puts in a message's text.

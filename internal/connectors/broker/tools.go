@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,78 @@ import (
 // proposeNote ends a write tool's description, as on Tapas's own propose
 // tools.
 const proposeNote = " Proposes the change only: it waits for you to approve it in the browser at the approveUrl returned."
+
+// wordsField is the argument Tapas adds to a tool an agent proposes with:
+// what the call does, in the agent's own words, for the person who approves
+// it. It is taken out again before the call is checked (takeWords), so the
+// policy and the connector never see it.
+const wordsField = "approval_text"
+
+const wordsNote = "What this call does, for the person who approves it: they decide from this text, in Slack for example. " +
+	"Write it for someone who does not code, in short lines: no JSON, no field names, no ids. Say everything that matters and is sent or changed: " +
+	"who it goes to, where, and the whole text of a message, mail or comment. Give times in the person's own time zone, by name. " +
+	"For example: Invite Bob (bob@example.com) to \"Weekly sync\", Thursday 7 January, 12:00 to 12:30 PM GMT, with a Google Meet link."
+
+// withWords is schema with wordsField, which must be given; schema itself
+// when it is not an object's, or has a field of that name.
+func withWords(schema any) any {
+	raw, err := json.Marshal(schema)
+	var s map[string]any
+	if err != nil || json.Unmarshal(raw, &s) != nil || s == nil {
+		return schema
+	}
+	fields, ok := s["properties"].(map[string]any)
+	if _, taken := fields[wordsField]; taken || !ok && s["properties"] != nil {
+		return schema
+	}
+	if fields == nil {
+		fields = map[string]any{}
+	}
+	fields[wordsField] = map[string]any{"type": "string", "description": wordsNote}
+	required, _ := s["required"].([]any)
+	s["properties"], s["required"] = fields, append(required, wordsField)
+	return s
+}
+
+// takeWords takes wordsField out of args, a JSON object that names no field
+// twice; the rest is kept byte for byte, in its order. Not when the
+// connector's own tool has that field.
+func takeWords(t *sdk.Tool, args json.RawMessage) (rest json.RawMessage, words string) {
+	if t.InputSchema != nil {
+		raw, _ := json.Marshal(t.InputSchema)
+		var own struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+		}
+		_ = json.Unmarshal(raw, &own)
+		if _, ok := own.Properties[wordsField]; ok {
+			return args, ""
+		}
+	}
+	dec := json.NewDecoder(bytes.NewReader(args))
+	_, _ = dec.Token() // the opening brace: checked by resolve
+	out, found := []byte("{"), false
+	for dec.More() {
+		k, _ := dec.Token()
+		var v json.RawMessage
+		if dec.Decode(&v) != nil {
+			return args, ""
+		}
+		if k == wordsField {
+			found = true
+			_ = json.Unmarshal(v, &words)
+			continue
+		}
+		if len(out) > 1 {
+			out = append(out, ',')
+		}
+		name, _ := json.Marshal(k)
+		out = append(append(append(out, name...), ':'), v...)
+	}
+	if !found {
+		return args, ""
+	}
+	return append(out, '}'), words
+}
 
 // toolNotes end the descriptions of tools whose server leaves out what an
 // agent must know to use them, by catalog entry and then tool name. Slack
@@ -142,6 +215,9 @@ func offered(conn connectors.Connector, t *sdk.Tool, keep keepFunc) *sdk.Tool {
 	schema := t.InputSchema
 	if schema == nil {
 		schema = map[string]any{"type": "object"}
+	}
+	if mode == connectors.ToolWrite && keep == nil {
+		schema = withWords(schema)
 	}
 	return &sdk.Tool{
 		Name: name, Title: t.Title, Description: desc, InputSchema: schema,

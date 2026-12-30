@@ -80,7 +80,7 @@ func (h *Handler) toDirect(ctx context.Context, m Message, user string) (Message
 		where = link(url, "your message")
 	}
 	m.ThreadTS = ""
-	m.ThreadTS = h.reply(ctx, m, "About "+where+" in <#"+m.from.channel+">:")
+	m.ThreadTS = h.post(ctx, m, aboutMessage(keys.signing, m, "About "+where+" in <#"+m.from.channel+">:"))
 	if m.ThreadTS == "" {
 		return m, false
 	}
@@ -88,7 +88,7 @@ func (h *Handler) toDirect(ctx context.Context, m Message, user string) (Message
 	if why == "" {
 		why = needs[""]
 	}
-	tell("I am answering " + who + " in a direct message, because " + why + ".")
+	tell("Replying in DM: " + why + ".")
 	return m, true
 }
 

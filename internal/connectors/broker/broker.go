@@ -119,6 +119,7 @@ type call struct {
 	name   string // as the agent gave it: slug__tool
 	tool   string // the connector's own name for it
 	args   json.RawMessage
+	words  string // what it does, in the agent's words (takeWords)
 	conn   connectors.Connector
 	mode   connectors.ToolMode
 	bearer string

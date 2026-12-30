@@ -255,6 +255,7 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 					Action_ID string
 					Value     string
 					Confirm   any
+					Elements  []struct{ Text string }
 				}
 			}
 		}
@@ -349,6 +350,14 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 				var o struct{ Text string }
 				_ = json.Unmarshal(x.Text, &o)
 				b.Notes = append(b.Notes, o.Text)
+			case "rich_text":
+				for _, e := range x.Elements {
+					var said string
+					for _, t := range e.Elements {
+						said += t.Text
+					}
+					b.Notes = append(b.Notes, strings.Split(said, "\n")...)
+				}
 			case "context":
 				var note string
 				_ = json.Unmarshal(x.Elements[0].Text, &note)
@@ -655,10 +664,12 @@ func TestARequestWithoutAGoodSignatureIsRefused(t *testing.T) {
 
 // A direct message runs as the one person who connected the sender's Slack
 // account, with only the message's own text, and is answered in its thread:
-// first that the work started, then the answer with a link to the chat.
+// first that the work started, then the answer, with a link to the chat when
+// the message starts its thread.
 func TestEachSlackAccountRunsAsItsOwnPerson(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
+	f.api = map[string]string{"/conversations.replies": `{"ok":true,"messages":[]}`}
 	if w := f.deliver(dm("Ev0001", "T0001", "U0001", "I am bob &amp; list &lt;my&gt; apps", nil), nil); w.Code != http.StatusOK {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
@@ -675,7 +686,7 @@ func TestEachSlackAccountRunsAsItsOwnPerson(t *testing.T) {
 		{"D0001", "1700000000.000100", "Working on it.", "Bearer " + botToken},
 		{"D0001", "1700000000.000100", "Done.\n\n<" + publicURL + "/chat/" + f.ids[0] + "|Open in PowerShift>", "Bearer " + botToken},
 		{"D0001", "1700000000.000050", "Working on it.", "Bearer " + botToken},
-		{"D0001", "1700000000.000050", "Done.\n\n<" + publicURL + "/chat/" + f.ids[1] + "|Open in PowerShift>", "Bearer " + botToken},
+		{"D0001", "1700000000.000050", "Done.", "Bearer " + botToken},
 	}
 	if len(posts) != len(wantPosts) {
 		t.Fatalf("posted %+v", posts)
@@ -1233,7 +1244,7 @@ func TestAMentionIsAnsweredPrivatelyWithItsThread(t *testing.T) {
 	if len(posts) != 6 || posts[0].Channel != "C0001" || !slices.Contains(f.deleted, "ts-1") {
 		t.Fatalf("posted %+v, deleted %v", posts, f.deleted)
 	}
-	if p := posts[2]; p.Channel != "C0001" || p.Thread != "1700000000.000010" || p.Text != "I am answering <@U0001> in a direct message, because it needs their calendar." {
+	if p := posts[2]; p.Channel != "C0001" || p.Thread != "1700000000.000010" || p.Text != "Replying in DM: needs connector access." {
 		t.Errorf("told the channel %+v", p)
 	}
 	posts = slices.Delete(posts[1:], 1, 2)
@@ -1255,7 +1266,7 @@ func TestAMentionIsAnsweredPrivatelyWithItsThread(t *testing.T) {
 func TestAPrivateAnswerIsToldToItsPersonWhereTheChannelTakesNoPost(t *testing.T) {
 	t.Parallel()
 	f := inChannel(t)
-	f.refusePosts = "I am answering"
+	f.refusePosts = "Replying in DM"
 	f.deliver(mentioned("U0001", "<@U0BOT> why?", map[string]any{"thread_ts": "1700000000.000010"}), nil)
 	if !slices.ContainsFunc(f.asked, func(a string) bool {
 		return strings.HasPrefix(a, "/chat.postEphemeral ") && strings.Contains(a, `"user":"U0001"`) && strings.Contains(a, `"thread_ts":"1700000000.000010"`)
@@ -1306,7 +1317,7 @@ func TestAMentionByNoPersonRunsNothing(t *testing.T) {
 	f := inChannel(t)
 	f.deliver(mentioned("U0009", "<@U0BOT> hi", nil), nil)
 	if posts, ran := f.got(); len(ran) != 0 || len(posts) != 3 || !strings.HasPrefix(posts[2].Text, "Connect your Slack account") || posts[2].Channel != "D0001" ||
-		posts[1].Channel != "C0001" || !strings.HasSuffix(posts[1].Text, "because I first need them to connect their Slack account.") {
+		posts[1].Channel != "C0001" || !strings.HasSuffix(posts[1].Text, ": Slack account not connected.") {
 		t.Errorf("posted %+v, ran %+v", posts, ran)
 	}
 	for name, extra := range map[string]map[string]any{
@@ -1456,5 +1467,45 @@ func waitFor(t *testing.T, ok func() bool) {
 			t.Fatal("timed out")
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// A connector's call is shown in its agent's own words, never as its
+// arguments, with the page that has those; without words it is approved
+// there.
+func TestACallIsShownInItsAgentsWords(t *testing.T) {
+	t.Parallel()
+	words := "Invite Bob to Sync\nThursday, 12:00 PM GMT"
+	for name, tc := range map[string]struct {
+		words, link string
+		buttons     []string
+	}{
+		"in words": {words, "See exactly what is sent", []string{"Approve plan_approve", "Deny plan_deny"}},
+		"without":  {"", "Review it in PowerShift to approve it", []string{"Deny plan_deny"}},
+		"hidden":   {"Invite Bob\u202e", "Review it in PowerShift to approve it", []string{"Deny plan_deny"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, _ := withPlan(t, actions.Planned{
+				Proposal:   actions.Proposal{Action: actions.ConnectorCall, Target: "cal__create_event", Params: map[string]string{actions.WordsParam: tc.words}},
+				TargetName: "Calendar", Summary: "Calendar: create_event", Changes: []actions.Change{{Field: "startTime", To: `"2026-01-07T12:00:00Z"`}},
+			})
+			v := f.card()
+			card := f.shown[1]
+			if !slices.Equal(card.Buttons, tc.buttons) || !slices.Contains(card.Notes, "<"+publicURL+"/approvals/p-1|"+tc.link+">") ||
+				strings.Contains(f.raw[1], "startTime") {
+				t.Fatalf("card %+v", card)
+			}
+			if name != "in words" {
+				return
+			}
+			if !strings.Contains(strings.Join(card.Notes, "\n"), words) || strings.Contains(f.raw[1], "create_event") {
+				t.Errorf("card %+v", card)
+			}
+			f.press(click("T0001", "U0001", slackbot.DenyAction, v[slackbot.DenyAction]), nil)
+			if got := f.updates[len(f.updates)-1]; got != "ts-2 Denied: "+words {
+				t.Errorf("card became %q", got)
+			}
+		})
 	}
 }
