@@ -373,8 +373,8 @@ func (n *narrowing) ask(ctx context.Context, ws []window) []windowResult {
 	return out
 }
 
-// caught, deferred, logs a panic of a goroutine of the broker's own and gives
-// it to then as an error: nothing above it would catch it.
+// caught, deferred, logs a panic and gives it to then as an error. Out of a
+// goroutine of the broker's own nothing else would catch it.
 func caught(what string, then func(error)) {
 	if p := recover(); p != nil {
 		slog.Error("panic in the broker", "doing", what, "panic", p, "stack", string(debug.Stack()))
