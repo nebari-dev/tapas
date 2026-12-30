@@ -5855,6 +5855,10 @@
       "JobPlanCall": {
         "additionalProperties": false,
         "properties": {
+          "address": {
+            "description": "Where the connector is",
+            "type": "string"
+          },
           "connector": {
             "type": "string"
           },

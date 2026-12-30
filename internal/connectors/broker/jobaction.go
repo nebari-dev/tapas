@@ -701,7 +701,7 @@ func hadOf(had *model.JobConnectors, listed []listedTool) *actions.JobPlanHad {
 	}
 	for _, c := range had.Calls {
 		slug, _, _ := connectors.SplitTool(c.Tool)
-		call := actions.JobPlanCall{Connector: slug, ConnectorName: slug, Tool: c.Tool, Mode: c.Mode}
+		call := actions.JobPlanCall{Connector: slug, ConnectorName: slug, Address: c.ConnectorURL, Tool: c.Tool, Mode: c.Mode}
 		if i := slices.IndexFunc(listed, func(l listedTool) bool { return l.conn.ID == c.ConnectorID }); i >= 0 {
 			call.ConnectorName = listed[i].conn.Name
 		}
@@ -719,7 +719,7 @@ func jobPlanned(caller connectors.Caller, p actions.Proposal, prop jobProposal, 
 	calls := make([]actions.JobPlanCall, len(listed))
 	for i, l := range listed {
 		pins[i] = model.JobConnectorCall{Tool: l.name, ConnectorID: l.conn.ID, ConnectorURL: l.conn.URL, Mode: string(l.mode)}
-		calls[i] = actions.JobPlanCall{Connector: l.conn.Slug, ConnectorName: l.conn.Name, Tool: l.name, Mode: string(l.mode)}
+		calls[i] = actions.JobPlanCall{Connector: l.conn.Slug, ConnectorName: l.conn.Name, Address: l.conn.URL, Tool: l.name, Mode: string(l.mode)}
 	}
 	worded := make([]actions.JobPlanRule, len(rules))
 	for i, r := range rules {

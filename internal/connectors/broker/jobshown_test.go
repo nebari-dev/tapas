@@ -33,7 +33,7 @@ func TestAJobPlanCarriesAllOfTheJob(t *testing.T) {
 	planned.Settings = []actions.Change{{Field: "Schedule", From: "Every day at 05:00 (UTC)", To: "Every day at 06:00 (UTC)"}}
 	planned.Unshown = []string{"its schedule"}
 	planned.Had = &model.JobConnectors{
-		Calls:     []model.JobConnectorCall{{Tool: "github__create_branch", ConnectorID: ghConn.ID, Mode: "write"}, {Tool: "gone__post", ConnectorID: "conn-gone", Mode: "write"}},
+		Calls:     []model.JobConnectorCall{{Tool: "github__create_branch", ConnectorID: ghConn.ID, ConnectorURL: "https://old.example.com/mcp", Mode: "write"}, {Tool: "gone__post", ConnectorID: "conn-gone", ConnectorURL: "https://gone.example.com/mcp", Mode: "write"}},
 		Rules:     []model.JobRuleUse{{Template: "repo-in-orgs", Params: []byte(`{"tool":"github__create_branch","orgs":["other-org"]}`)}},
 		Described: []model.JobRule{{Template: "repo-in-orgs", Title: "github__create_branch only in other-org", Description: "d"}},
 	}
@@ -41,13 +41,16 @@ func TestAJobPlanCarriesAllOfTheJob(t *testing.T) {
 	if job.DisplayName != "Nightly" || !slices.Equal(job.Settings, planned.Settings) || !slices.Equal(job.Unshown, planned.Unshown) {
 		t.Errorf("job %+v", job)
 	}
+	if job.Calls[0].Address != ghConn.URL {
+		t.Errorf("call %+v does not say where it goes", job.Calls[0])
+	}
 	if job.Calls[0].Unchecked || !job.Calls[1].Unchecked {
 		t.Errorf("calls %+v, want only the merge unchecked", job.Calls)
 	}
 	want := &actions.JobPlanHad{
 		Calls: []actions.JobPlanCall{
-			{Connector: "github", ConnectorName: "GitHub", Tool: "github__create_branch", Mode: "write"},
-			{Connector: "gone", ConnectorName: "gone", Tool: "gone__post", Mode: "write", Unchecked: true},
+			{Connector: "github", ConnectorName: "GitHub", Address: "https://old.example.com/mcp", Tool: "github__create_branch", Mode: "write"},
+			{Connector: "gone", ConnectorName: "gone", Address: "https://gone.example.com/mcp", Tool: "gone__post", Mode: "write", Unchecked: true},
 		},
 		Rules: []actions.JobPlanRule{{Template: "repo-in-orgs", Tool: "github__create_branch", Title: "github__create_branch only in other-org", Description: "d"}},
 	}

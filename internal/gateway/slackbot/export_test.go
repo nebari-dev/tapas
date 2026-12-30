@@ -4,6 +4,7 @@ package slackbot
 var (
 	Every    = everyTick
 	NoteHead = noteHead
+	JobTitle = jobTitle
 	JobText  = jobText
 	// ChangesText is what a card shows of any change.
 	ChangesText = changesText

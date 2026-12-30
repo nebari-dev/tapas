@@ -25,7 +25,7 @@ var shownOfJob = map[reflect.Type][]string{
 		"Examples",
 	},
 	reflect.TypeFor[actions.JobPlanHad]():     {"Calls", "Rules"},
-	reflect.TypeFor[actions.JobPlanCall]():    {"Connector", "ConnectorName", "Tool", "Mode", "Unchecked"},
+	reflect.TypeFor[actions.JobPlanCall]():    {"Connector", "ConnectorName", "Address", "Tool", "Mode", "Unchecked"},
 	reflect.TypeFor[actions.JobPlanRule]():    {"Template", "Tool", "Title", "Description"},
 	reflect.TypeFor[actions.Change]():         {"Field", "From", "To"},
 	reflect.TypeFor[actions.JobPlanExample](): nil,
@@ -38,9 +38,10 @@ func jobTitle(pl actions.Planned) string {
 		return ""
 	}
 	var services []string
+	names := callNamesOf(pl.Job)
 	for _, c := range pl.Job.Calls {
-		if !slices.Contains(services, c.ConnectorName) {
-			services = append(services, c.ConnectorName)
+		if n := names.connector(c); !slices.Contains(services, n) {
+			services = append(services, n)
 		}
 	}
 	do := "Change"
@@ -68,21 +69,68 @@ func jobWords(pl actions.Planned) string {
 	return words
 }
 
+// callNames names the calls on a job's card, those it may make now and those
+// it could before: two that would read the same but are not each say more.
+type callNames []actions.JobPlanCall
+
+func callNamesOf(j *actions.JobPlan) callNames {
+	if j.Had == nil {
+		return j.Calls
+	}
+	return slices.Concat(j.Calls, j.Had.Calls)
+}
+
+// alike reports whether a and b read the same: letter case and spaces aside.
+func alike(a, b string) bool {
+	return strings.EqualFold(strings.Join(strings.Fields(a), " "), strings.Join(strings.Fields(b), " "))
+}
+
+// connector is what c's connector is called, with its short name beside it
+// when another has the same name, or its address when that is the same too.
+func (n callNames) connector(c actions.JobPlanCall) string {
+	more := ""
+	for _, o := range n {
+		if !alike(o.ConnectorName, c.ConnectorName) {
+			continue
+		}
+		if o.Connector != c.Connector && more == "" {
+			more = c.Connector
+		}
+		if o.Connector == c.Connector && o.Address != c.Address {
+			more = c.Address
+		}
+	}
+	if more == "" {
+		return c.ConnectorName
+	}
+	return c.ConnectorName + " (" + more + ")"
+}
+
+// tool is c's tool in words, or its own name when another of the connector's
+// has the same words.
+func (n callNames) tool(c actions.JobPlanCall) string {
+	own := func(c actions.JobPlanCall) string { return strings.TrimPrefix(c.Tool, c.Connector+"__") }
+	words := func(c actions.JobPlanCall) string { return strings.ReplaceAll(own(c), "_", " ") }
+	if slices.ContainsFunc(n, func(o actions.JobPlanCall) bool {
+		return o.Connector == c.Connector && o.Tool != c.Tool && alike(words(o), words(c))
+	}) {
+		return own(c)
+	}
+	return words(c)
+}
+
 // callsText is what a job may call, a line each with its rules under it.
-func callsText(calls []actions.JobPlanCall, rules []actions.JobPlanRule) string {
+func callsText(names callNames, calls []actions.JobPlanCall, rules []actions.JobPlanRule) string {
 	var lines []string
 	under := make([]bool, len(rules))
-	// A rule names its tool in full, with the connector's short name.
-	name := func(tool, connector string) string {
-		return strings.ReplaceAll(strings.TrimPrefix(tool, connector+"__"), "_", " ")
-	}
 	for _, c := range calls {
 		does := "writes"
 		if c.Mode == "read" {
 			does = "reads"
 		}
-		tool := name(c.Tool, c.Connector)
-		lines = append(lines, "• "+c.ConnectorName+": "+tool+" ("+does+")")
+		// A rule names its tool in full, with the connector's short name.
+		tool := names.tool(c)
+		lines = append(lines, "• "+names.connector(c)+": "+tool+" ("+does+")")
 		for i, r := range rules {
 			if r.Tool == c.Tool {
 				under[i] = true
@@ -124,16 +172,20 @@ func jobText(pl actions.Planned) (text, why string) {
 		runsAs = j.RunsAs
 	}
 	lines = append(lines, changeText(actions.Change{Field: "Runs as", To: runsAs}))
-	calls := callsText(j.Calls, j.Rules)
+	names := callNamesOf(j)
+	calls := callsText(names, j.Calls, j.Rules)
 	lines = append(lines, "", "Its runs make the calls below without asking you again. Any other call is refused.", calls)
+	given = append(given, calls)
 	if !j.Creates {
 		switch {
 		case j.Had == nil:
 			lines = append(lines, "", "Before this change it may make no calls.")
-		case callsText(j.Had.Calls, j.Had.Rules) == calls:
+		case slices.Equal(j.Had.Calls, j.Calls) && slices.Equal(j.Had.Rules, j.Rules):
 			lines = append(lines, "", "It may make the same calls already.")
 		default:
-			lines = append(lines, "", "Before this change it may make these calls:", callsText(j.Had.Calls, j.Had.Rules))
+			had := callsText(names, j.Had.Calls, j.Had.Rules)
+			lines = append(lines, "", "Before this change it may make these calls:", had)
+			given = append(given, had)
 		}
 	}
 	text = strings.Join(lines, "\n")
@@ -147,7 +199,7 @@ func jobText(pl actions.Planned) (text, why string) {
 		why = "The agent did not say what the job does."
 	case utf8.RuneCountInString(text)+utf8.RuneCountInString(words) > maxSection, utf8.RuneCountInString(title) > maxSection/2:
 		why = "The job is too long for a card."
-	case hides(text), slices.ContainsFunc(given, hides), slices.ContainsFunc(given, padded), padded(calls), strings.ContainsAny(title, "\n\t"):
+	case hides(text), slices.ContainsFunc(given, hides), slices.ContainsFunc(given, padded), strings.ContainsAny(title, "\n\t"):
 		why = "The job has characters or blank space that a card does not show."
 	}
 	text, _ = cut(text, maxSection-10)

@@ -781,8 +781,8 @@ func TestPlanningAJobShowsTheJobItsCallsRulesAndExamples(t *testing.T) {
 				t.Errorf("job %+v", job)
 			}
 			wantCalls := []actions.JobPlanCall{
-				{Connector: "github", ConnectorName: "GitHub", Tool: "github__create_branch", Mode: "write"},
-				{Connector: "github", ConnectorName: "GitHub", Tool: "github__get_file_contents", Mode: "read"},
+				{Connector: "github", ConnectorName: "GitHub", Address: ghConn.URL, Tool: "github__create_branch", Mode: "write"},
+				{Connector: "github", ConnectorName: "GitHub", Address: ghConn.URL, Tool: "github__get_file_contents", Mode: "read"},
 			}
 			if !reflect.DeepEqual(job.Calls, wantCalls) {
 				t.Errorf("calls %+v", job.Calls)

@@ -2425,6 +2425,10 @@ export type JobPlan = {
 };
 
 export type JobPlanCall = {
+    /**
+     * Where the connector is
+     */
+    address?: string;
     connector: string;
     connectorName: string;
     mode: string;

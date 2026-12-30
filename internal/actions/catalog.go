@@ -73,8 +73,10 @@ type JobPlanHad struct {
 type JobPlanCall struct {
 	Connector     string `json:"connector"`
 	ConnectorName string `json:"connectorName"`
-	Tool          string `json:"tool"`
-	Mode          string `json:"mode"`
+	// Address is the connector's: two may have one name, and one may move.
+	Address string `json:"address,omitempty" doc:"Where the connector is"`
+	Tool    string `json:"tool"`
+	Mode    string `json:"mode"`
 	// Unchecked is true for a write whose only rule is how often it is
 	// called: the job may send it anything.
 	Unchecked bool `json:"unchecked,omitempty" doc:"No rule checks what the job sends"`

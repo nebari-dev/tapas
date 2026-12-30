@@ -304,3 +304,77 @@ func TestAValueCannotPoseAsAChange(t *testing.T) {
 		t.Errorf("a change reads %q", text)
 	}
 }
+
+// Calls that would read the same but are not say what tells them apart: the
+// connector's short name, its address, or the tool's own name.
+func TestCallsThatReadTheSameAreToldApart(t *testing.T) {
+	t.Parallel()
+	call := func(slug, name, address, tool string) actions.JobPlanCall {
+		return actions.JobPlanCall{Connector: slug, ConnectorName: name, Address: address, Tool: slug + "__" + tool, Mode: "read"}
+	}
+	a := call("hiring", "Hiring", "https://a.example.com/mcp", "list_all")
+	for name, tc := range map[string]struct {
+		calls, had  []actions.JobPlanCall
+		title       string
+		want, never []string
+	}{
+		"two connectors of one name": {
+			calls: []actions.JobPlanCall{a, call("hiring2", "hiring ", "https://b.example.com/mcp", "list_all")},
+			title: "Hiring (hiring) and hiring  (hiring2)",
+			want:  []string{"• Hiring (hiring): list all (reads)", "• hiring  (hiring2): list all (reads)"},
+		},
+		"two tools": {
+			calls: []actions.JobPlanCall{a, call("hiring", "Hiring", a.Address, "list all"), call("hiring", "Hiring", a.Address, "show_one")},
+			title: "Hiring",
+			want:  []string{"• Hiring: list_all (reads)", "• Hiring: list all (reads)", "• Hiring: show one (reads)"},
+		},
+		"another address than before": {
+			calls: []actions.JobPlanCall{a}, had: []actions.JobPlanCall{call("hiring", "Hiring", "https://b.example.com/mcp", "list_all")},
+			title: "Hiring (https://a.example.com/mcp)",
+			want: []string{"• Hiring (https://a.example.com/mcp): list all (reads)", "Before this change it may make these calls:",
+				"• Hiring (https://b.example.com/mcp): list all (reads)"},
+			never: []string{"the same calls"},
+		},
+		"another tool than before": {
+			calls: []actions.JobPlanCall{a}, had: []actions.JobPlanCall{call("hiring", "Hiring", a.Address, "list all")},
+			title: "Hiring",
+			want:  []string{"• Hiring: list_all (reads)", "• Hiring: list all (reads)"},
+			never: []string{"the same calls"},
+		},
+		"nothing alike": {
+			calls: []actions.JobPlanCall{a}, had: []actions.JobPlanCall{a}, title: "Hiring",
+			want: []string{"• Hiring: list all (reads)", "It may make the same calls already."},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			pl := weeklyJob()
+			pl.Job.Calls, pl.Job.Rules = tc.calls, nil
+			if tc.had != nil {
+				pl.Job.Creates, pl.Job.Had = false, &actions.JobPlanHad{Calls: tc.had}
+			}
+			text, _ := slackbot.JobText(pl)
+			lines := strings.Split(text, "\n")
+			for _, w := range tc.want {
+				if !slices.Contains(lines, w) {
+					t.Errorf("no line %q in\n%s", w, text)
+				}
+			}
+			for _, n := range tc.never {
+				if strings.Contains(text, n) {
+					t.Errorf("%q in\n%s", n, text)
+				}
+			}
+			if got := slackbot.JobTitle(pl); !strings.HasSuffix(got, "and let it call "+tc.title) {
+				t.Errorf("title %q, want it to call %q", got, tc.title)
+			}
+		})
+	}
+	// A rule that changed under the same title is not the same.
+	pl := movedJob()
+	pl.Job.Had.Calls, pl.Job.Had.Rules = pl.Job.Calls, slices.Clone(pl.Job.Rules)
+	pl.Job.Had.Rules[0].Description = "another"
+	if text, _ := slackbot.JobText(pl); strings.Contains(text, "the same calls") {
+		t.Errorf("a changed rule reads as the same:\n%s", text)
+	}
+}

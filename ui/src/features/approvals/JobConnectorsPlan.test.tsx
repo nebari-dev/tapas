@@ -96,6 +96,19 @@ describe('A job-connectors plan on its approval page', () => {
     expect(rules[0].textContent).toContain("Each run of the job may call fake__post at most 3 times, over all its attempts; later calls are refused. The call's arguments are not checked.")
   })
 
+  it('tells two connectors of one name apart, in the question and in the calls', async () => {
+    open({
+      calls: [
+        { connector: 'fake', connectorName: 'Fake', tool: 'fake__echo', mode: 'read' },
+        { connector: 'fake2', connectorName: 'fake', tool: 'fake2__echo', mode: 'read' },
+      ],
+    })
+    const card = await screen.findByRole('article', { name: 'Create the job nightly-sync and let it call Fake (fake) and fake (fake2)?' })
+    const calls = items(card, 'Calls it may make')
+    expect(calls[0].textContent).toContain('in Fake (fake)')
+    expect(calls[1].textContent).toContain('in fake (fake2)')
+  })
+
   it('warns that a write call covered only by a call limit has unchecked arguments', async () => {
     open()
     const calls = items(await screen.findByRole('article', { name: QUESTION }), 'Calls it may make')
