@@ -665,9 +665,9 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .jc .values{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 18px;font-size:var(--fs-xs);background:var(--subtle);border-radius:var(--radius-md);padding:12px 16px}
 .jc .values>div{display:contents}
 .jc .values dt{color:var(--text-2)}
-.jc .values dd{margin:0;overflow-wrap:anywhere}
+.jc .values dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
 .jc .values .jc-when{display:inline-block;min-width:6ch;margin-right:8px;color:var(--text-2)}
-.jc .values code{white-space:pre-wrap;overflow-wrap:anywhere}
+.jc .values code{white-space:inherit;overflow-wrap:anywhere}
 .jc-part{display:grid;gap:8px;min-width:0}
 .jc-part h3{margin:0;font-size:var(--fs-sm);font-weight:600}
 .jc-part p{margin:0;font-size:var(--fs-xs)}

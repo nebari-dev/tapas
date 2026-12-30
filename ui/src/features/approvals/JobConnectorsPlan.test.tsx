@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mockApi, renderApp } from '../../test/api'
@@ -37,6 +37,15 @@ describe('A job-connectors plan on its approval page', () => {
     const job = within(await screen.findByRole('article', { name: QUESTION })).getByRole('group', { name: 'The job' })
     expect(within(job).getByText('None')).toBeTruthy()
     expect(within(job).getByText('Run on demand')).toBeTruthy()
+  })
+
+  it('says that it does not show everything of a plan stored without the settings', async () => {
+    open({ settings: undefined })
+    const card = await screen.findByRole('article', { name: QUESTION })
+    expect(within(card).getByText(/does not show everything the job is set to/)).toBeTruthy()
+    cleanup()
+    open({ settings: [{ field: 'Command', from: '', to: 'python sync.py' }] })
+    expect(within(await screen.findByRole('article', { name: QUESTION })).queryByText(/does not show/)).toBeNull()
   })
 
   it('shows what the job does in the words of its agent, and each setting, from what to what', async () => {

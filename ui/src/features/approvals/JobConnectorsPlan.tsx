@@ -206,6 +206,9 @@ export function JobConnectorsPlan({ job, words }: { job: JobPlan; words?: string
           </div>
         ))}
       </dl>
+      {!job.settings?.length && (
+        <p className="jc-note">This page does not show everything the job is set to: the plan was made before that was kept. Ask the agent to propose it again to see it all.</p>
+      )}
       {unshown.length > 0 && <p className="jc-note">This page does not show {unshown.join(' and ')}. Ask the agent about it before you approve.</p>}
       <ConnectorGrant calls={job.calls ?? []} rules={job.rules ?? []} examples={job.examples ?? []} />
       <p className="jc-note">
