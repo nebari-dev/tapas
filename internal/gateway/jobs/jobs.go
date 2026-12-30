@@ -1294,6 +1294,9 @@ func (s *API) preview(_ context.Context, in *previewInput) (*previewOutput, erro
 		return nil, problem.FieldError("timeZone", reasons.MsgTimeZoneRequired)
 	}
 	p, err := schedule.Next(b.Cron, b.TimeZone, time.Now(), previewRuns)
+	if err == nil {
+		err = schedule.Validate(b.Cron, b.TimeZone)
+	}
 	switch {
 	case errors.Is(err, schedule.ErrTimeZoneInvalid):
 		return nil, problem.FieldError("timeZone", reasons.MsgTimeZoneInvalid, b.TimeZone)

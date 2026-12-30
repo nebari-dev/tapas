@@ -739,3 +739,39 @@ func TestUpgradeRemovesTheCronJobOfAJobWithNoScheduleAnyMore(t *testing.T) {
 		t.Fatal("the CronJob is still there")
 	}
 }
+
+// A stored schedule that never runs starts nothing and holds nothing up: the
+// controller is done with the job at once.
+func TestAStoredScheduleThatNeverRunsStartsNothing(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.stop()
+	h.template(nil)
+	c := &timed{h: h, now: time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)}
+	c.job = h.definition("nightly", func(j *model.Job) {
+		j.Spec.Schedule = &model.JobSchedule{Cron: "0 9 * * *", TimeZone: "Europe/London", Concurrency: "Allow"}
+	})
+	storetest.Exec(t, h.db, "UPDATE jobs SET spec = REPLACE(spec, ?, ?) WHERE id = ?", "0 9 * * *", "0 9 31 2 *", c.job.ID)
+	if j, err := h.db.Jobs().Get(bg, c.job.ID); err != nil || j.Spec.Schedule.Cron != "0 9 31 2 *" {
+		t.Fatalf("job %+v, %v", j.Spec.Schedule, err)
+	}
+	c.r = h.direct()
+	c.r.Now = func() time.Time { return c.now }
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 2 {
+			if _, err := c.r.Reconcile(bg, c.job.ID); err != nil {
+				t.Errorf("reconcile: %v", err)
+			}
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the controller hangs on the schedule")
+	}
+	if got := c.slots(); len(got) != 0 {
+		t.Errorf("runs %+v", got)
+	}
+}
