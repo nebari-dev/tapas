@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sync/atomic"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/chatbridge"
@@ -15,9 +16,41 @@ import (
 	"github.com/nebari-dev/javo/internal/reasons"
 )
 
-// channelKey is the context key of the model.Channel, by id, whose app is
+// channelKey is the context key of the channel (inChannel) whose app is
 // asked in place of the caller's chat app (Channel).
 type channelKey struct{}
+
+// inChannel is the model.Channel id, and left how many more bytes its pod may
+// send for this question, over every call: what answers there may be a
+// program the channel's agent wrote.
+type inChannel struct {
+	id   string
+	left *atomic.Int64
+}
+
+// channelMost is inChannel.left at first: more than a long reply, read again
+// a few times, takes. Files the pod gives are bounded by their own size.
+const channelMost = 64 << 20
+
+// lookWait bounds one look at who a channel's pod is (worksFor).
+const lookWait = 5 * time.Second
+
+// errChannelMost ends what a channel's pod sends past channelMost.
+var errChannelMost = errors.New("chat: the channel's app sent too much")
+
+// bounded is body, counted against c.left.
+type bounded struct {
+	io.ReadCloser
+	c inChannel
+}
+
+func (b bounded) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if b.c.left.Add(-int64(n)) < 0 {
+		return 0, errChannelMost
+	}
+	return n, err
+}
 
 // channelWait is how long Channel waits for the app to start: the first
 // time its volume is made and its environment installed.
@@ -39,7 +72,7 @@ func (a *API) Channel(ctx context.Context, place string, starting func()) (conte
 	for waited := false; ; waited = true {
 		ch, app, err := a.StartChannel(wait, place)
 		if err == nil && app != nil {
-			in := context.WithValue(ctx, channelKey{}, ch.ID)
+			in := context.WithValue(ctx, channelKey{}, newInChannel(ch.ID))
 			if _, err = a.chatApp(in); err == nil {
 				return in, a.DB.Channels().Use(ctx, ch.ID, time.Now())
 			}
@@ -57,6 +90,12 @@ func (a *API) Channel(ctx context.Context, place string, starting func()) (conte
 		case <-time.After(rejoinEvery):
 		}
 	}
+}
+
+func newInChannel(id string) inChannel {
+	c := inChannel{id: id, left: new(atomic.Int64)}
+	c.left.Store(channelMost)
+	return c
 }
 
 // channelApp is findApp for the channel in ctx: the caller's app that
@@ -86,8 +125,8 @@ func (a *API) channelApp(ctx context.Context) (*model.App, *model.Template, erro
 // openChannel is the channel in ctx, the caller's; an error once it is
 // closed.
 func (a *API) openChannel(ctx context.Context) (model.Channel, error) {
-	id, _ := ctx.Value(channelKey{}).(string)
-	ch, err := a.DB.Channels().Get(ctx, id)
+	in, _ := ctx.Value(channelKey{}).(inChannel)
+	ch, err := a.DB.Channels().Get(ctx, in.id)
 	if err != nil {
 		return ch, problem.Internal("reading a channel", err)
 	}
@@ -110,29 +149,37 @@ func (a *API) stillOpen(ctx context.Context, answer Answer, err error) (Answer, 
 }
 
 // worksFor reports whether the pod at base says it was built for the
-// channel id: one that does not may have the person's home.
+// channel id: one that does not may have the person's home. Only its own
+// whole answer counts, not where it sends the gateway.
 func (a *API) worksFor(ctx context.Context, base, id string) bool {
+	ctx, cancel := context.WithTimeout(ctx, lookWait)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/healthz", nil)
 	if err != nil {
 		return false
 	}
-	resp, err := a.Client.Do(req)
+	resp, err := a.do(req)
 	if err != nil {
 		return false
 	}
 	resp.Body.Close()
-	return resp.Header.Get(chatbridge.ChannelHeader) == id
+	return resp.StatusCode == http.StatusOK && resp.Header.Get(chatbridge.ChannelHeader) == id
 }
 
-// openChannelFile is OpenFile from the volume of the channel in ctx.
+// openChannelFile is OpenFile from the volume of the channel in ctx. A file
+// whose size the pod does not say is refused: it could go on without an end.
 func (a *API) openChannelFile(ctx context.Context, rel string) (io.ReadCloser, int64, error) {
 	t, err := a.chatApp(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
-	resp, err := a.call(ctx, t, http.MethodGet, (&url.URL{Path: "/v1/files/" + rel}).EscapedPath(), nil)
+	resp, err := a.request(ctx, t, http.MethodGet, (&url.URL{Path: "/v1/files/" + rel}).EscapedPath(), nil)
 	if err != nil {
 		return nil, 0, err
+	}
+	if resp.StatusCode != http.StatusOK || resp.ContentLength < 0 {
+		resp.Body.Close()
+		return nil, 0, chatProblem(http.StatusBadGateway, reasons.MsgChatUnavailable)
 	}
 	return resp.Body, resp.ContentLength, nil
 }

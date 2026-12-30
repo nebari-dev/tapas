@@ -184,3 +184,19 @@ func TestWorkForAChannelIsTakenUp(t *testing.T) {
 		t.Errorf("posted %+v, deleted %v", posts, f.deleted)
 	}
 }
+
+// Files are posted in a channel only from the channel's own agent: the one
+// that answers in the open has none, so what it names is not opened.
+func TestAPlainAnswerPostsNoFiles(t *testing.T) {
+	t.Parallel()
+	f := workingHere(t)
+	f.home = map[string]string{"work/plot.png": "the person's"}
+	f.openAnswer = chat.Answer{Text: "It runs apps.", Files: []string{"work/plot.png"}}
+	f.deliver(mentioned("U0001", "<@U0BOT> how does it work?", nil), nil)
+	if got := f.left(); len(got) != 1 {
+		t.Fatalf("posted %q", got)
+	}
+	if asked := strings.Join(f.asked, "\n"); strings.Contains(asked, "/upload/") || strings.Contains(asked, "files.getUploadURLExternal") {
+		t.Errorf("asked %s", asked)
+	}
+}

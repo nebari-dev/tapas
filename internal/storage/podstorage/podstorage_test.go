@@ -169,3 +169,14 @@ func TestTmpHasTheScratchLimitUnlessItHasItsOwn(t *testing.T) {
 		t.Fatalf("tmp limit = %v, want 2Gi", tmp)
 	}
 }
+
+// A channel's pod never has the person's home, not even when nobody wrote
+// down yet what the channel's claim is called.
+func TestAChannelsLayoutNeverFallsBackToTheHome(t *testing.T) {
+	c := model.Channel{ID: "c-1", Owner: owner}
+	home := c.Home()
+	l := podstorage.Build(owner, podstorage.Input{Home: &home})
+	if got := l.Volumes[0].Source; got != naming.ChannelClaimName("c-1") {
+		t.Errorf("its home is %q", got)
+	}
+}

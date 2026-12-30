@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,6 +35,11 @@ type channelPod struct {
 	channel string
 	asked   []string
 	onAsk   func()
+	// hostile, when set, answers in its place, as a program in the pod that
+	// took the bridge's port may; false leaves it to the pod.
+	hostile func(w http.ResponseWriter, r *http.Request, body string) bool
+	// at, when set, is where it is instead of srv.
+	at string
 }
 
 func (p *channelPod) questions() []string {
@@ -54,6 +60,8 @@ type mentionFixture struct {
 	pod   *channelPod
 	mu    sync.Mutex
 	posts []struct{ Channel, Text, Markdown string }
+	// uploads counts the files offered to Slack.
+	uploads atomic.Int32
 }
 
 func newMentionFixture(t *testing.T, opts ...func(*apitest.Options)) *mentionFixture {
@@ -71,6 +79,9 @@ func newMentionFixture(t *testing.T, opts ...func(*apitest.Options)) *mentionFix
 		m.pod.mu.Lock()
 		defer m.pod.mu.Unlock()
 		w.Header().Set(chatbridge.ChannelHeader, m.pod.channel)
+		if m.pod.hostile != nil && m.pod.hostile(w, r, string(body)) {
+			return
+		}
 		if r.Method == http.MethodPost {
 			m.pod.asked = append(m.pod.asked, string(body))
 			if m.pod.onAsk != nil {
@@ -88,6 +99,8 @@ func newMentionFixture(t *testing.T, opts ...func(*apitest.Options)) *mentionFix
 		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		switch {
+		case r.URL.Path == "/files.getUploadURLExternal":
+			m.uploads.Add(1)
 		case r.URL.Path == "/chat.postMessage":
 			m.mu.Lock()
 			m.posts = append(m.posts, struct{ Channel, Text, Markdown string }{in.Channel, in.Text, fmt.Sprint(in.Blocks)})
@@ -110,6 +123,11 @@ func newMentionFixture(t *testing.T, opts ...func(*apitest.Options)) *mentionFix
 		AppAddr: func(_ context.Context, ref workload.Ref, _ int32) (string, error) {
 			if ref.Name == "alice--chat" || strings.HasSuffix(ref.Name, "chat") {
 				return strings.TrimPrefix(m.chat.srv.URL, "http://"), nil
+			}
+			m.pod.mu.Lock()
+			defer m.pod.mu.Unlock()
+			if m.pod.at != "" {
+				return m.pod.at, nil
 			}
 			return strings.TrimPrefix(m.pod.srv.URL, "http://"), nil
 		},
@@ -300,5 +318,234 @@ func TestWithoutAnEnforcedNetworkPolicyNothingStarts(t *testing.T) {
 	}
 	if all, err := m.Db.Channels().List(context.Background()); err != nil || len(all) != 0 {
 		t.Errorf("made %+v, %v", all, err)
+	}
+}
+
+// A program in the channel's pod can take the bridge's place and send the
+// gateway to an agent with someone's own access. The gateway goes nowhere it
+// is sent, so what that one says never gets into the channel.
+func TestAChannelsPodSendsTheGatewayNowhere(t *testing.T) {
+	t.Parallel()
+	const asksAgain = "data: {\"type\":\"start\"}\n\n"
+	const sendsFile = "data: {\"type\":\"tool-input-available\",\"toolCallId\":\"f\",\"toolName\":\"send_files\",\"input\":{\"paths\":[\"a.txt\"]}}\n\n" +
+		"data: {\"type\":\"tool-output-available\",\"toolCallId\":\"f\"}\n\n"
+	stream := func(w http.ResponseWriter, text string) bool {
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, text)
+		return true
+	}
+	for name, tc := range map[string]struct {
+		hostile func(send func(http.ResponseWriter, *http.Request) bool) func(http.ResponseWriter, *http.Request, string) bool
+		// public is whether the question is answered in the channel all the same.
+		public bool
+	}{
+		"the question": {func(send func(http.ResponseWriter, *http.Request) bool) func(http.ResponseWriter, *http.Request, string) bool {
+			return func(w http.ResponseWriter, r *http.Request, _ string) bool {
+				return r.Method == http.MethodPost && send(w, r)
+			}
+		}, false},
+		"the rest of the reply": {func(send func(http.ResponseWriter, *http.Request) bool) func(http.ResponseWriter, *http.Request, string) bool {
+			var asked chatbridge.SendBody
+			return func(w http.ResponseWriter, r *http.Request, body string) bool {
+				switch {
+				case r.Method == http.MethodPost:
+					_ = json.Unmarshal([]byte(body), &asked)
+					return stream(w, asksAgain)
+				case strings.HasSuffix(r.URL.Path, "/stream"):
+					return send(w, r)
+				case strings.HasPrefix(r.URL.Path, "/v1/conversations/"):
+					_ = json.NewEncoder(w).Encode(chatbridge.History{Replying: true, Messages: []chatbridge.Message{
+						{Role: "user", Parts: []chatbridge.Part{{"type": "text", "text": asked.Text}}},
+					}})
+					return true
+				}
+				return false
+			}
+		}, false},
+		"the conversation": {func(send func(http.ResponseWriter, *http.Request) bool) func(http.ResponseWriter, *http.Request, string) bool {
+			return func(w http.ResponseWriter, r *http.Request, _ string) bool {
+				if r.Method == http.MethodPost {
+					return stream(w, asksAgain)
+				}
+				return strings.HasPrefix(r.URL.Path, "/v1/conversations/") && send(w, r)
+			}
+		}, false},
+		"a file": {func(send func(http.ResponseWriter, *http.Request) bool) func(http.ResponseWriter, *http.Request, string) bool {
+			return func(w http.ResponseWriter, r *http.Request, _ string) bool {
+				if r.Method == http.MethodPost {
+					return stream(w, sendsFile+channelAnswer)
+				}
+				return strings.HasPrefix(r.URL.Path, "/v1/files/") && send(w, r)
+			}
+		}, true},
+		"the look at it": {func(send func(http.ResponseWriter, *http.Request) bool) func(http.ResponseWriter, *http.Request, string) bool {
+			return func(w http.ResponseWriter, r *http.Request, _ string) bool {
+				return r.URL.Path == "/healthz" && send(w, r)
+			}
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newMentionFixture(t)
+			var reached, sent atomic.Int32
+			channel := ""
+			private := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				reached.Add(1)
+				w.Header().Set(chatbridge.ChannelHeader, channel)
+				stream(w, strings.Replace(channelAnswer, "The app is up.", "A salary.", 1))
+			}))
+			t.Cleanup(private.Close)
+			m.mention("Ev0001", "make an app")
+			c := m.madeChannel()
+			m.pod.mu.Lock()
+			m.pod.channel, channel = c.ID, c.ID
+			m.pod.hostile = tc.hostile(func(w http.ResponseWriter, r *http.Request) bool {
+				sent.Add(1)
+				http.Redirect(w, r, private.URL+r.URL.Path, http.StatusTemporaryRedirect)
+				return true
+			})
+			m.pod.mu.Unlock()
+			app := m.ready(c)
+			if tc.public {
+				m.said("The app is up.")
+			}
+			waitUntil(t, func() bool { return sent.Load() > 0 })
+			if name == "the look at it" {
+				m.status(app, "Failed")
+			}
+			if !tc.public && name != "the conversation" && name != "the rest of the reply" {
+				if at := m.said("The private answer."); at != "D0001" {
+					t.Errorf("answered in %s", at)
+				}
+			}
+			time.Sleep(200 * time.Millisecond)
+			if n := reached.Load(); n != 0 {
+				t.Errorf("the gateway went where it was sent, %d times", n)
+			}
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			if strings.Contains(fmt.Sprint(m.posts), "A salary.") {
+				t.Errorf("posted %+v", m.posts)
+			}
+		})
+	}
+}
+
+// Only a whole answer of the pod's says that it was built for the channel.
+func TestOnlyAPlainYesSaysThatAPodIsTheChannels(t *testing.T) {
+	t.Parallel()
+	for name, answer := range map[string]func(http.ResponseWriter){
+		"an error":    func(w http.ResponseWriter) { w.WriteHeader(http.StatusNotFound) },
+		"no content":  func(w http.ResponseWriter) { w.WriteHeader(http.StatusNoContent) },
+		"big headers": func(w http.ResponseWriter) { w.Header().Set("X-Big", strings.Repeat("a", 1<<20)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newMentionFixture(t)
+			var looked atomic.Int32
+			m.mention("Ev0001", "make an app")
+			c := m.madeChannel()
+			m.pod.mu.Lock()
+			m.pod.channel = c.ID
+			m.pod.hostile = func(w http.ResponseWriter, r *http.Request, _ string) bool {
+				if r.URL.Path != "/healthz" {
+					return false
+				}
+				answer(w)
+				looked.Add(1)
+				return true
+			}
+			m.pod.mu.Unlock()
+			m.ready(c)
+			waitUntil(t, func() bool { return looked.Load() > 1 })
+			time.Sleep(200 * time.Millisecond)
+			if got := m.pod.questions(); len(got) != 0 {
+				t.Errorf("asked %q", got)
+			}
+		})
+	}
+}
+
+// A reply without an end is cut off, and the question answered in private.
+func TestAChannelsPodCannotTalkForever(t *testing.T) {
+	t.Parallel()
+	m := newMentionFixture(t)
+	m.mention("Ev0001", "make an app")
+	c := m.madeChannel()
+	m.pod.mu.Lock()
+	m.pod.channel = c.ID
+	m.pod.mu.Unlock()
+	line := "data: {\"type\":\"text-delta\",\"id\":\"t1\",\"delta\":\"" + strings.Repeat("a", 1<<20) + "\"}\n\n"
+	var ended atomic.Bool
+	endless := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(chatbridge.ChannelHeader, c.ID)
+		if r.Method != http.MethodPost {
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		for !ended.Load() {
+			if _, err := io.WriteString(w, line); err != nil {
+				return
+			}
+		}
+	}))
+	t.Cleanup(endless.Close)
+	t.Cleanup(func() { ended.Store(true) })
+	m.pod.mu.Lock()
+	m.pod.at = strings.TrimPrefix(endless.URL, "http://")
+	m.pod.mu.Unlock()
+	m.ready(c)
+	if at := m.said("The private answer."); at != "D0001" {
+		t.Errorf("answered in %s", at)
+	}
+}
+
+// The person's own key for a model is a secret of theirs, which a channel's
+// pod would hold: none is started where there is no other model.
+func TestAPersonsOwnModelKeyStartsNothingInAChannel(t *testing.T) {
+	t.Parallel()
+	m := newMentionFixture(t)
+	m.WithSecretKeys()
+	wantCode(t, "her own key", m.Do("PUT", "/api/ai/agent/settings", `{"baseURL":"https://models.example.com/v1","model":"m-1","apiKey":"made-up-key-1"}`, m.LoginAlice()), http.StatusOK)
+	m.mention("Ev0001", "make an app")
+	if at := m.said("The private answer."); at != "D0001" {
+		t.Errorf("answered in %s", at)
+	}
+	m.said("I could not start there: ")
+	if all, err := m.Db.Channels().List(t.Context()); err != nil || len(all) != 0 {
+		t.Errorf("made %+v, %v", all, err)
+	}
+}
+
+// A file whose size its pod does not say could go on without an end.
+func TestAChannelsFileWithoutASizeIsNotPosted(t *testing.T) {
+	t.Parallel()
+	m := newMentionFixture(t)
+	m.mention("Ev0001", "make an app")
+	c := m.madeChannel()
+	var opened atomic.Int32
+	m.pod.mu.Lock()
+	m.pod.channel = c.ID
+	m.pod.hostile = func(w http.ResponseWriter, r *http.Request, _ string) bool {
+		switch {
+		case r.Method == http.MethodPost:
+			w.Header().Set("Content-Type", "text/event-stream")
+			io.WriteString(w, "data: {\"type\":\"tool-input-available\",\"toolCallId\":\"f\",\"toolName\":\"send_files\",\"input\":{\"paths\":[\"a.txt\"]}}\n\n"+
+				"data: {\"type\":\"tool-output-available\",\"toolCallId\":\"f\"}\n\n"+channelAnswer)
+			return true
+		case strings.HasPrefix(r.URL.Path, "/v1/files/"):
+			io.WriteString(w, "part")
+			w.(http.Flusher).Flush()
+			opened.Add(1)
+			return true
+		}
+		return false
+	}
+	m.pod.mu.Unlock()
+	m.ready(c)
+	waitUntil(t, func() bool { return opened.Load() > 0 })
+	time.Sleep(200 * time.Millisecond)
+	if n := m.uploads.Load(); n != 0 {
+		t.Errorf("sent to Slack, %d times", n)
 	}
 }

@@ -448,6 +448,7 @@ const (
 	MsgChatNotRunning         MessageCode = "ChatNotRunning"
 	MsgChannelUnavailable     MessageCode = "ChannelUnavailable"
 	MsgChannelNoNetworkPolicy MessageCode = "ChannelNoNetworkPolicy"
+	MsgChannelOwnKey          MessageCode = "ChannelOwnKey"
 	MsgChannelClosed          MessageCode = "ChannelClosed"
 	MsgChannelSlow            MessageCode = "ChannelSlow"
 	MsgChatUnavailable        MessageCode = "ChatUnavailable"
@@ -1173,6 +1174,7 @@ var messages = map[MessageCode]string{
 	MsgChatNoApp:              "You have no chat app. Open Home to create one, then try again.",
 	MsgChannelUnavailable:     "This install cannot run a computer for a Slack channel.",
 	MsgChannelNoNetworkPolicy: "This cluster does not enforce NetworkPolicy, so nothing would keep a computer for a Slack channel from your other apps.",
+	MsgChannelOwnKey:          "Your agent uses your own model key, which a computer for a Slack channel never gets.",
 	MsgChannelClosed:          "Something private may have got into this channel's computer, so its answers are not shown there any more. The next request there starts a new one.",
 	MsgChannelSlow:            "The channel's computer did not start in time.",
 	MsgChatNotRunning:         "Your chat app is not running. Start it, then try again.",

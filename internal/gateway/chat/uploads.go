@@ -298,7 +298,7 @@ func (a *API) readText(ctx context.Context, u *ChatUpload) {
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := a.Client.Do(req)
+	resp, err := a.do(req)
 	if err != nil {
 		a.Log.Warn("chat app did not read a document", "app", t.app.ID, "error", err)
 		u.TextError = reasons.Msg(reasons.MsgChatTextNotRead)

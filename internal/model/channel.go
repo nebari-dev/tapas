@@ -1,6 +1,10 @@
 package model
 
-import "time"
+import (
+	"time"
+
+	"github.com/nebari-dev/javo/internal/naming"
+)
 
 // Channel is where a person's agent works for one Slack channel, whose
 // answers everyone there reads: a volume of its own instead of the
@@ -26,9 +30,14 @@ type Channel struct {
 func (c *Channel) Closed() bool { return !c.ClosedAt.IsZero() }
 
 // Home is c's volume as a home is given to an app: it stands where others
-// have their owner's.
+// have their owner's. Its claim always has a name, since a home without one
+// is taken to be the owner's (podstorage.Build).
 func (c *Channel) Home() Home {
-	return Home{ID: c.ID, Namespace: c.Namespace, Spec: HomeSpec{Owner: c.Owner}, Status: c.Status}
+	h := Home{ID: c.ID, Namespace: c.Namespace, Spec: HomeSpec{Owner: c.Owner}, Status: c.Status}
+	if h.Status.ClaimName == "" {
+		h.Status.ClaimName = naming.ChannelClaimName(c.ID)
+	}
+	return h
 }
 
 // KindChannel is the kind of the template of the app that answers in a

@@ -231,8 +231,12 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 	if err == nil && !answer.Private && answer.Question == nil && len(answer.Plans) == 0 && answer.Text != "" {
 		if h.post(context.WithoutCancel(ctx), there, answerMessage(quiet(answer.Text), nil, nil)) != "" {
 			h.unpost(ctx, there, m.at.Note)
-			there.Person = person
-			h.share(context.WithoutCancel(ctx), context.WithoutCancel(pctx), there, answer.Files)
+			if m.at.Here {
+				// Of the channel's volume. The agent in the open has no files, and
+				// what it names would be opened in the person's home.
+				there.Person = person
+				h.share(context.WithoutCancel(ctx), context.WithoutCancel(pctx), there, answer.Files)
+			}
 			return true, true
 		}
 	} else if err != nil {

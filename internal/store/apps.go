@@ -185,7 +185,7 @@ func (a *Apps) create(ctx context.Context, actor model.Actor, in *model.App, als
 func insertApp(ctx context.Context, q *sqlcgen.Queries, id string, app model.App, spec string, createdAt time.Time) error {
 	cpu, mem := resourceColumns(app.Resources)
 	n, err := q.InsertApp(ctx, sqlcgen.InsertAppParams{
-		ID: id, Namespace: app.Namespace, Name: app.Name, Owner: app.Owner, Template: app.Template,
+		ID: id, Namespace: app.Namespace, Name: app.Name, Owner: app.Owner, Template: rowTemplate(&app),
 		Size: app.Size, Paused: app.Paused, Access: app.Sharing.Access, Spec: spec,
 		CreatedAt: dbtime.From(createdAt), RestartRequestedAt: nullTime(app.RestartRequestedAt),
 		ObjectName: app.ObjectName(), CpuMillis: cpu, MemoryBytes: mem, IdleStopMinutes: app.IdleStopMinutes,
@@ -226,7 +226,7 @@ var appKind = rowKind[model.App]{
 		}
 		cpu, mem := resourceColumns(next.Resources)
 		n, err := q.UpdateAppSpec(ctx, sqlcgen.UpdateAppSpecParams{
-			Template: next.Template, Size: next.Size, Paused: next.Paused, Access: next.Sharing.Access, Spec: spec,
+			Template: rowTemplate(next), Size: next.Size, Paused: next.Paused, Access: next.Sharing.Access, Spec: spec,
 			RestartRequestedAt: nullTime(next.RestartRequestedAt), CpuMillis: cpu, MemoryBytes: mem,
 			IdleStopMinutes: next.IdleStopMinutes, ID: id, Version: version,
 		})
@@ -304,6 +304,21 @@ func resourcesOf(cpuMillis, memoryBytes int64) *model.AppResources {
 		CPU:    *resource.NewMilliQuantity(cpuMillis, resource.DecimalSI),
 		Memory: *resource.NewQuantity(memoryBytes, resource.BinarySI),
 	}
+}
+
+// channelTemplate starts the template of an app of a channel in its row, and
+// the name of no template. A version that does not know Channel, which it
+// drops from the spec, would build the app with its owner's home and network:
+// it finds no such template and builds nothing. An app whose channel such a
+// version dropped keeps it (appOf), so no later one builds it either.
+const channelTemplate = "channel:"
+
+// rowTemplate is a's template as its row has it.
+func rowTemplate(a *model.App) string {
+	if a.Channel == "" || strings.HasPrefix(a.Template, channelTemplate) {
+		return a.Template
+	}
+	return channelTemplate + a.Template
 }
 
 func specOf(a model.App) appSpec {
@@ -600,6 +615,9 @@ func appOf(r sqlcgen.App, shares []sqlcgen.AppShare) (model.App, error) {
 		DeletedAt: timeOf(r.DeletedAt), IdleStopMinutes: r.IdleStopMinutes, StoppedIdleAfter: spec.StoppedIdleAfter, StoppedByAdmin: spec.StoppedByAdmin,
 		LastActiveAt: timeOf(r.LastActiveAt), RestoreHold: r.RestoreHold, ReleaseAt: timeOf(r.RestoreReleaseAt),
 		ModelAccess: spec.ModelAccess, EditorsPublish: spec.EditorsPublish, Channel: spec.Channel,
+	}
+	if app.Channel != "" {
+		app.Template = strings.TrimPrefix(app.Template, channelTemplate)
 	}
 	for _, s := range shares {
 		switch s.Kind {

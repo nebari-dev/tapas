@@ -164,3 +164,51 @@ func TestASecretClosesTheChannel(t *testing.T) {
 		t.Errorf("not closed: %+v, %v", got, err)
 	}
 }
+
+// An earlier version does not know the channel of an app, and would build it
+// with the person's home: in its row the app is on a template that no
+// version has, whoever writes it. Here it is on its own. One an earlier
+// version has written lost its channel, and stays on that template.
+func TestAnEarlierVersionCannotBuildAChannelsApp(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	c := ensureChannel(t, s, "alice", "T1/C1")
+	there := model.Actor{Person: "alice", Token: "t1", Agent: "work", Channel: c.ID}
+	app, err := s.Apps().Create(ctx, there, newApp("alice", "there"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := app.Template
+	inRow := func(when string) {
+		t.Helper()
+		var template string
+		if err := s.DB().QueryRowContext(ctx, "SELECT template FROM apps WHERE id = '"+app.ID+"'").Scan(&template); err != nil {
+			t.Fatal(err)
+		}
+		if template != "channel:"+own {
+			t.Errorf("%s: its row has template %q", when, template)
+		}
+		if err := (&model.Template{Name: template}).Validate(); err == nil {
+			t.Errorf("a template may be called %q", template)
+		}
+	}
+	inRow("made")
+	if app, err = s.Apps().UpdateSpec(ctx, there, app.ID, app.Version, func(a *model.App) error { a.File = "b.py"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	inRow("changed")
+	all, err := s.Apps().List(ctx, "alice", true)
+	if err != nil || len(all) != 1 || all[0].Template != own || all[0].Channel != c.ID || app.Template != own {
+		t.Fatalf("listed %+v, %v", all, err)
+	}
+	if _, err := s.DB().ExecContext(ctx, "UPDATE apps SET spec = '{}' WHERE id = '"+app.ID+"'"); err != nil {
+		t.Fatal(err)
+	}
+	if app, err = s.Apps().Get(ctx, app.ID); err != nil || app.Template != "channel:"+own {
+		t.Errorf("without its channel it is on %q, %v", app.Template, err)
+	}
+	if _, err = s.Apps().UpdateSpec(ctx, model.Actor{Person: "alice"}, app.ID, app.Version, func(a *model.App) error { a.File = "c.py"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	inRow("changed again")
+}

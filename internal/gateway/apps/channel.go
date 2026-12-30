@@ -45,6 +45,15 @@ func (s *Workspaces) StartChannel(ctx context.Context, place string) (model.Chan
 	if req.template == "" {
 		return model.Channel{}, nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgChannelUnavailable))
 	}
+	if s.cfg.Agent.Person == nil {
+		// The person's own key is a secret of theirs, which no channel's pod gets.
+		switch st, err := s.agentStatus(ctx); {
+		case err != nil:
+			return model.Channel{}, nil, err
+		case st.Mode == model.AgentModeOwn:
+			return model.Channel{}, nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgChannelOwnKey))
+		}
+	}
 	_, req.displayName, _ = strings.Cut(place, "/")
 	req.displayName = "Slack " + req.displayName
 	app, err := s.prepare(ctx, u, req)

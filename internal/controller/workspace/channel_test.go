@@ -17,6 +17,8 @@ import (
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/naming"
 	"github.com/nebari-dev/javo/internal/podspec"
+	"github.com/nebari-dev/javo/internal/store"
+	"github.com/nebari-dev/javo/internal/store/storetest"
 )
 
 // inResearch puts everyone in the group research.
@@ -124,5 +126,68 @@ func TestAChannelsAppHasNothingOfThePersons(t *testing.T) {
 		if strings.HasPrefix(s.Name, page.ObjectName()) {
 			t.Errorf("the app made there has %s", s.Name)
 		}
+	}
+}
+
+// channelApp is an app of gina's channel on a coding agent's template, made
+// by it, with the channel's volume ready.
+func (fx *env) channelApp(t *testing.T, person string) model.App {
+	t.Helper()
+	c, err := fx.db.Channels().Ensure(bg, fx.ns, person, "T1/C1", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fx.newTemplate(t, "tpl-"+person, func(s *model.TemplateSpec) {
+		s.Kind, s.APIToken, s.Category, s.PodFiles, s.AgentModel = model.KindChannel, true, model.CategoryAgents, true, true
+	})
+	app, err := fx.db.Apps().Create(bg, model.Actor{Person: person, Channel: c.ID}, &model.App{Namespace: fx.ns, Name: "answers", Owner: person, Template: "tpl-" + person})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return app
+}
+
+func (fx *env) openChannel(t *testing.T, id string) {
+	t.Helper()
+	if err := fx.db.Channels().SetStatus(bg, id, model.HomeStatus{Mode: model.HomeModePerUser, ClaimName: naming.ChannelClaimName(id), Prepared: true, Conditions: readyNow()}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The person's own key for a model never reaches a channel's pod.
+func TestAChannelsAppGetsNoModelKeyOfThePersons(t *testing.T) {
+	t.Parallel()
+	fx := newEnv(t, func(r *Reconciler) {
+		r.RunnerImage, r.APIInternalURL = podspec.Image{Ref: "example.com/runner:1"}, "http://gateway.example"
+	})
+	hana := fx.signedIn(t, "hana")
+	fx.putSecret(t, hana, model.AgentKeySecret, testValue)
+	if err := fx.db.AgentSettings().Put(bg, store.AgentSetting{Owner: hana, BaseURL: "https://llm.example.com/v1", Model: "vendor/m1", KeyLast4: "0451"}); err != nil {
+		t.Fatal(err)
+	}
+	app := fx.channelApp(t, hana)
+	fx.openChannel(t, app.Channel)
+	pod := fx.appPod(t, app.ObjectName(), "pod", func(p *corev1.Pod) bool { _, ok := plainEnv(p, "JAVO_AGENT_MODE"); return ok })
+	if mode, _ := plainEnv(pod, "JAVO_AGENT_MODE"); mode != model.AgentModeLogin || secretEnv(pod, "JAVO_AGENT_KEY") != nil || fx.envSecret(app) != nil {
+		t.Errorf("mode %q, key %+v", mode, secretEnv(pod, "JAVO_AGENT_KEY"))
+	}
+}
+
+// A channel's app as an earlier version reads it, without its channel, is
+// built by no version: that one would give it the person's home.
+func TestAChannelsAppWithoutItsChannelIsNotBuilt(t *testing.T) {
+	t.Parallel()
+	fx := newEnv(t)
+	ivan := fx.signedIn(t, "ivan")
+	primeHome(t, fx.db, ivan, fx.ns)
+	app := fx.channelApp(t, ivan)
+	storetest.Exec(t, fx.db, "UPDATE apps SET spec = '{}' WHERE id = '"+app.ID+"'")
+	reconcileNow(t, fx.rec, app.ID)
+	eventually(t, "phase Failed", fx.phaseIs(app.ID, "Failed"))
+	if c := condition(fx.getApp(t, app.ID), model.ConditionScheduled); c == nil || c.Reason != "TemplateMissing" {
+		t.Errorf("scheduled %+v", c)
+	}
+	if fx.exists(&corev1.Pod{}, app.ObjectName()) {
+		t.Error("it has a pod")
 	}
 }

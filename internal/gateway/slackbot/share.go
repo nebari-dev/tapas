@@ -50,6 +50,8 @@ func (h *Handler) share(ctx, pctx context.Context, m Message, paths []string) ma
 	sums := map[string]string{}
 	ctx, cancel := context.WithTimeout(ctx, shareTimeout)
 	defer cancel()
+	pctx, stop := context.WithTimeout(pctx, shareTimeout)
+	defer stop()
 	for _, p := range paths[:min(len(paths), maxShared)] {
 		body, size, err := h.c.Chat.OpenFile(pctx, p)
 		if err != nil {
