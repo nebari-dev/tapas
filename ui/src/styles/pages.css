@@ -514,11 +514,6 @@ a.btn{text-decoration:none}
 .sec-facts{grid-template-columns:minmax(92px,auto) minmax(120px,auto)}
 .sec-facts dd{white-space:normal;max-width:240px;overflow-wrap:anywhere}
 .sec-act{gap:8px;flex-wrap:nowrap}
-/* Settings, Memories: the count and, on a long list, the filter above it */
-.mem-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.mem-filter{max-width:280px;padding:7px 12px;font-size:var(--fs-sm)}
-/* Knowledge, Frames: the list's tools and the hierarchy drawing. */
-.page-bar.fr-bar{margin-bottom:0}
 /* A Frame reads as a card, as its row in the list and its box in the hierarchy do. */
 .fv-md.fr-md{background:var(--surface)}
 /* As .input:disabled: a muted field, its text as legible as ever. */
@@ -1535,6 +1530,8 @@ body:has(.home){--bg-wash:var(--home-wash)}
 .page-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:42px;margin-bottom:20px}
 .page-bar>p:not(.sr-only){margin:0;min-width:0;overflow-wrap:anywhere;color:var(--text-2)}
 .page-bar .tablist{margin:0}
+/* A settings page spaces its blocks itself, so its bar adds no margin. */
+.settings-page .page-bar{margin-bottom:0}
 /* The filter and the search at the end of the bar: the search is last, so it sits all the way right. */
 .page-tools{display:flex;align-items:center;gap:12px;min-width:0;margin-left:auto}
 .page-tools .wf-search{width:320px;flex:0 1 320px}
@@ -1629,8 +1626,11 @@ body:has(.home){--bg-wash:var(--home-wash)}
 }
 @media (max-width:760px){
   .page-top,.page-bar{flex-wrap:wrap}
-  .page-top>div,.wf-search,.page-tools{flex:1 0 100%}
+  .page-top>div,.page-tools{flex:1 0 100%}
   .page-tools{flex-wrap:wrap}
+  /* On a phone every page's bar stacks the same way: the tabs or the count, the switch, then the search, each the width of the page. */
+  .page-bar :is(.seg,.wf-search){flex:1 0 100%;width:100%;margin-left:0}
+  .page-tools .seg button{flex:1 1 0;justify-content:center;padding-inline:var(--space-6)}
 }
 
 /* Apps and Approvals share the Workflows page's look: borderless cards and small headings. Only those
@@ -1670,12 +1670,11 @@ body:has(.home){--bg-wash:var(--home-wash)}
 .gap-msg-tool{margin-top:6px}
 .gap-msg-tool pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--fs-xs);margin:4px 0 0}
 .gap-new{margin-left:8px}
-/* Admin's Gap reports: the page spaces its blocks, so the bar adds no margin. The two filters keep their size, so the search beside them has room for its words. */
-.page-bar.gap-bar{margin-bottom:0}
+/* Admin's Gap reports: the two filters keep their size, so the search beside them has room for its words. */
 .gap-bar .select-trigger{flex:0 0 160px;width:160px}
 .gap-bar .select-value{white-space:nowrap}
 .gap-bar .page-tools .wf-search{flex:0 1 240px}
-@media (max-width:760px){.gap-bar .select-trigger{flex:1 1 140px;width:auto}.gap-bar .page-tools .wf-search{flex:1 0 100%}}
+@media (max-width:760px){.gap-bar .select-trigger{flex:1 1 120px;width:auto}.gap-bar .page-tools .wf-search{flex:1 0 100%}}
 /* A report inside Admin or Settings: its blocks as far apart as every settings page's. */
 .gap-inside>.section{margin-top:20px}
 .aud-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
