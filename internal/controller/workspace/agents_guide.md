@@ -61,7 +61,9 @@ wrong and `errors` names the field.
   `~/agents/`, and do not give it an image, a repository or an environment
   of its own. Only templates that run in the platform's environment start
   in the lock: `static-site` (it builds the site outside the lock) and
-  `container` (it runs an image) do not. Any of these fails with
+  `container` (it runs an image) do not. An app like that is refused when
+  you create or propose it, and the answer says why. A job like that, or an
+  app that becomes yours when you change what it runs, fails with
   `AgentLockUnavailable`. Only the owner, by changing what it runs in the
   browser, makes it their own.
 - Home files are yours to read and write here, in the folders you have
@@ -111,8 +113,8 @@ javo-api /api/secrets                # 403 for you: secrets are the person's
    path, from the home folder, of the file the template opens.
    - A single HTML file, such as an HTML page or artifact, runs on the
      template whose `fileExtensions` include `.html` (`static-site`). When
-     you are locked in, that template cannot start: serve the page from a
-     small server on `custom` instead.
+     you are locked in, an app on that template is refused: serve the page
+     from a small server on `custom` instead.
    - Anything else that serves HTTP runs on `custom` with a `command`. Point
      `file` at the script the command runs. The command runs in the folder
      that holds `file`.

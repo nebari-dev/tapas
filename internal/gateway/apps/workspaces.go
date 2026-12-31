@@ -696,6 +696,11 @@ func (s *Workspaces) planCreate(ctx context.Context, u authz.Principal, b appReq
 		if err := envvars.AgentCreate(ctx, app, nil, &tpl, extras); err != nil {
 			return nil, store.AppExtras{}, err
 		}
+		// It is the agent's, so it starts in the agent's lock: one that
+		// cannot is refused here, not made and left unable to start.
+		if why := workspace.AppCannotLock(&tpl, app); why != "" && s.cfg.Run.LockAgents {
+			return nil, store.AppExtras{}, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgAgentAppCannotLock, why))
+		}
 	}
 	return app, store.AppExtras{Repo: b.secrets, Secrets: bindings, Environment: files}, nil
 }
