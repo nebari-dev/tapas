@@ -29,7 +29,7 @@ import { tapasCode } from './highlight'
 import { replyRemarkPlugins } from './lineBreaks'
 import { MemoryNote, rememberText } from './MemoryNote'
 import { useConnectorsOff } from './connectors'
-import { modelChanges, useChatModel } from './model'
+import { lastModel, modelChanges, noteAnswered, useChatModel } from './model'
 import { modelNames } from './modelNames'
 import { LimitNotice } from './LimitNotice'
 import { type ProviderFailure, providerFailure } from './providerError'
@@ -341,7 +341,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
   const resumed = useRef(false)
   // The model picked in the composer, read when a message goes.
   const picked = useRef<string | undefined>(undefined)
-  const { choices, model: pick } = useChatModel()
+  const { choices, model: pick } = useChatModel(id)
   picked.current = pick
   // The connectors turned off in the composer, read when a message goes.
   const off = useRef<string[]>([])
@@ -408,6 +408,10 @@ export default function ChatSession({ id, first, onControls }: Props) {
     setMessages(old)
     setLoaded(true)
   }, [history.data, loaded, setMessages])
+  // The chat stays on the model that answers in it. Before the effect that sends
+  // waiting messages, so one that waited for the history goes to the chat's model.
+  const answeredBy = lastModel(messages)
+  useEffect(() => noteAnswered(id, answeredBy), [id, answeredBy])
 
   // A reply that was streaming when the conversation loaded (a reload, or a
   // dropped connection) is followed from its start. One that ended before

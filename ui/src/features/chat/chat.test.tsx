@@ -9,7 +9,7 @@ import { FakeXHR } from '../../test/xhr'
 import { ownAddress } from '../../components/LinkSafety'
 import { failureOf } from './ChatSession'
 import { setChatConnector } from './connectors'
-import { pickChatModel } from './model'
+import { setDefaultChatModel } from './model'
 import { titleOf } from './shell'
 import { DEFAULTS } from './suggestions'
 
@@ -1577,7 +1577,108 @@ describe('turning connectors off', () => {
 
 describe('picking the model', () => {
   const two: AgentStatus = { ...agent, model: 'admin/default', models: ['admin/default', 'fast/model'] }
-  afterEach(() => pickChatModel(''))
+  afterEach(() => setDefaultChatModel(''))
+
+  /** A conversation whose replies were written by these models, in order. */
+  const answeredBy = (...models: string[]) => (id: string) => ({
+    id,
+    messages: models.flatMap((model, i) => [
+      { ...asked, id: `u${i}` },
+      { id: `a${i}`, role: 'assistant', parts: [{ type: 'text', text: `Saved ${i}.`, state: 'done' }], metadata: { model } },
+    ]),
+  })
+  const pick = async (from: string, to: string) => {
+    await userEvent.click(await screen.findByRole('button', { name: `Model: ${from}` }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: to }))
+    await screen.findByRole('button', { name: `Model: ${to}` })
+  }
+
+  it('keeps a pick to its chat: a new chat starts on the default', async () => {
+    api(running, {}, two)
+    const sent = answerMessages((n) => `Reply ${n}.`, answeredBy('admin/default'))
+    renderApp('/chat/aaaaaaaa-0000-4000-8000-000000000001')
+    await (await log()).findByText('Saved 0.')
+    await pick('default', 'model')
+    await userEvent.type(await composer(), 'One{Enter}')
+    await (await log()).findByText('Reply 1.')
+    act(() => go('/chat'))
+    await screen.findByRole('heading', { level: 1, name: 'How can I help?' })
+    expect(await screen.findByRole('button', { name: 'Model: default' })).toBeTruthy()
+    await userEvent.type(await composer(), 'Two{Enter}')
+    await (await log()).findByText('Reply 2.')
+    expect(sent).toEqual([
+      { text: 'One', model: 'fast/model' },
+      { text: 'Two', model: 'admin/default' },
+    ])
+    expect(localStorage.getItem('tapas-chat-model') ?? '').toBe('')
+  })
+
+  it('keeps a pick made before the first message, for that chat only', async () => {
+    api(running, {}, two)
+    const sent = answerMessages((n) => `Reply ${n}.`)
+    renderApp('/chat')
+    await pick('default', 'model')
+    await userEvent.type(await composer(), 'One{Enter}')
+    await (await log()).findByText('Reply 1.')
+    expect(screen.getByRole('button', { name: 'Model: model' })).toBeTruthy()
+    expect(sent).toEqual([{ text: 'One', model: 'fast/model' }])
+    act(() => go('/chat'))
+    await screen.findByRole('heading', { level: 1, name: 'How can I help?' })
+    expect(await screen.findByRole('button', { name: 'Model: default' })).toBeTruthy()
+  })
+
+  it('opens a saved chat on the model that last answered in it, whatever the default is', async () => {
+    setDefaultChatModel('admin/default')
+    api(running, {}, two)
+    const sent = answerMessages((n) => `Reply ${n}.`, answeredBy('admin/default', 'fast/model'))
+    renderApp('/chat/aaaaaaaa-0000-4000-8000-000000000002')
+    await (await log()).findByText('Saved 1.')
+    await userEvent.type(await composer(), 'More{Enter}')
+    await (await log()).findByText('Reply 1.')
+    expect(await screen.findByRole('button', { name: 'Model: model' })).toBeTruthy()
+    expect(sent).toEqual([{ text: 'More', model: 'fast/model' }])
+  })
+
+  it('sends a message that waited for the chat app to the model of the saved chat', async () => {
+    let phase = 'Stopped'
+    api(() => ({ body: { enabled: true, template: 'chat', app: { name: 'pi-chat', phase } } }), {
+      'POST /api/workspaces/pi-chat/start': { status: 503, body: { title: 'The cluster is busy.' } },
+    }, two)
+    const sent = answerMessages((n) => `Reply ${n}.`, answeredBy('fast/model'))
+    renderApp('/chat/aaaaaaaa-0000-4000-8000-000000000004')
+    await screen.findByText(/The cluster is busy/)
+    phase = 'Running'
+    await userEvent.type(await composer(), 'More{Enter}')
+    await (await log()).findByText('Reply 1.')
+    expect(sent).toEqual([{ text: 'More', model: 'fast/model' }])
+  })
+
+  it('starts a new chat on the default set in Settings, and /model changes that chat only', async () => {
+    setDefaultChatModel('fast/model')
+    api(running, {}, two)
+    renderApp('/chat')
+    expect(await screen.findByRole('button', { name: 'Model: model' })).toBeTruthy()
+    await userEvent.type(await composer(), '/model admin/default{Enter}')
+    expect(await screen.findByRole('button', { name: 'Model: default' })).toBeTruthy()
+    expect(localStorage.getItem('tapas-chat-model')).toBe('fast/model')
+  })
+
+  it('links the picker to the default in Settings', async () => {
+    api(running, {}, two)
+    renderApp('/chat')
+    await userEvent.click(await screen.findByRole('button', { name: 'Model: default' }))
+    const link = await screen.findByRole('menuitem', { name: 'Change your default in Settings' })
+    expect(link.getAttribute('href')).toBe('/settings/model')
+  })
+
+  it('goes back to the default when the model that last answered is no longer allowed', async () => {
+    setDefaultChatModel('fast/model')
+    api(running, {}, two)
+    answerMessages(() => 'unused', answeredBy('gone/model'))
+    renderApp('/chat/aaaaaaaa-0000-4000-8000-000000000003')
+    await (await log()).findByText('Saved 0.')
+    expect(screen.getByRole('button', { name: 'Model: model' })).toBeTruthy()
+  })
 
   it('answers the next message with the model picked in the composer, mid-conversation too', async () => {
     api(running, {}, two)
@@ -1615,14 +1716,14 @@ describe('picking the model', () => {
     expect(names(screen.getByRole('group', { name: 'OpenAI' }))).toEqual(['GPT-6.1 Sol'])
   })
 
-  it('goes back to the default when the pick is no longer allowed, and sends no model when there is one to use', async () => {
-    pickChatModel('gone/model')
+  it('goes back to the platform default when the person\'s own is no longer allowed, and sends no model when there is one to use', async () => {
+    setDefaultChatModel('gone/model')
     api(running, {}, two)
     renderApp('/chat')
     expect(await screen.findByRole('button', { name: 'Model: default' })).toBeTruthy()
     cleanup()
 
-    pickChatModel('fast/model')
+    setDefaultChatModel('fast/model')
     api(running, {}, { ...agent, model: 'admin/default', models: ['admin/default'] })
     const sent = answerMessages(
       () => 'Fine.',
@@ -1949,7 +2050,7 @@ describe('Slash commands in the composer', () => {
   }
   const options = () => within(screen.getByRole('listbox', { name: 'Commands' })).getAllByRole('option').map((o) => o.querySelector('.slash-name')?.textContent)
 
-  afterEach(() => pickChatModel(''))
+  afterEach(() => setDefaultChatModel(''))
 
   it("opens on / with the chat's commands and pi's, filters as the name is typed, and works from the keyboard", async () => {
     api(running, piCommands)

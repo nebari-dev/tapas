@@ -10,7 +10,7 @@ import { listChatCommands } from '../../api'
 import { useMemories } from '../../lib/queries'
 import { useAgentStatus } from '../ai/ai'
 import { useGapsShown } from '../gaps/queries'
-import { useChatModel } from './model'
+import { useDefaultChatModel } from './model'
 import { useChatStatus } from './queries'
 
 export interface SlashCommand {
@@ -156,7 +156,7 @@ export function usePiCommands(): SlashCommand[] {
 
 /** The chat's state that commands depend on. */
 export function useCommandContext(open: boolean, conversation?: string): CommandContext {
-  const models = useChatModel().choices
+  const models = useDefaultChatModel().choices
   const mode = useAgentStatus().data?.mode
   const memories = useMemories()
   const gaps = useGapsShown()
