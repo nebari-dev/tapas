@@ -33,6 +33,18 @@ const threadFor = time.Hour
 // errLate is why a message that came too late has no thread read.
 var errLate = errors.New("slackbot: too late to read the thread")
 
+// late reports whether m, a message in a channel, is reached too late to have
+// its thread read.
+func (h *Handler) late(m Message) bool {
+	return h.c.Now().Unix()-secondOf(m.from.ts) > int64(threadFor/time.Second)
+}
+
+// letBe reports whether m is a late reply without a mention that nothing was
+// said of yet: it is not answered, and nothing is said.
+func (h *Handler) letBe(m Message) bool {
+	return m.unnamed && m.at.Thread == "" && h.late(m)
+}
+
 // secondOf is the second of the Slack timestamp ts.
 func secondOf(ts string) int64 {
 	s, _, _ := strings.Cut(ts, ".")
@@ -242,7 +254,7 @@ func (h *Handler) threaded(ctx context.Context, m Message) (string, []found, err
 	if t := m.at.read; t != nil {
 		return m.Text + t.text, t.files, nil
 	}
-	if h.c.Now().Unix()-secondOf(m.from.ts) > int64(threadFor/time.Second) {
+	if h.late(m) {
 		return m.Text, nil, errLate
 	}
 	keys, err := h.keys.load()

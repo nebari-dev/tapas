@@ -363,3 +363,50 @@ func TestAnAnswerWrittenInTheOpenIsPostedLate(t *testing.T) {
 		t.Errorf("not asked: ran %v, posted %+v", ran, f.posts)
 	}
 }
+
+// A reply that does not mention the app and is reached late is let be: no
+// word of it anywhere, whatever is left of it.
+func TestALateReplyIsLetBe(t *testing.T) {
+	t.Parallel()
+	event := spoken("Ev0001", "U0001", "thanks", nil)
+	for name, tc := range map[string]struct {
+		asked    bool
+		progress string
+		tries    int
+		lateErr  error
+		late     chat.Answer
+	}{
+		"new":                {},
+		"never arrived":      {asked: true, progress: `{"public":true,"question":"q1"}`, lateErr: chat.ErrNotAsked},
+		"handed over":        {asked: true, progress: `{"public":true,"question":"q1","begun":true}`, late: chat.Answer{Private: true}},
+		"about to hand over": {asked: true, progress: `{"public":true,"why":"uses your own access"}`},
+		"tried too often":    {progress: `{"public":true}`, tries: 4},
+	} {
+		f := inChannel(t)
+		f.open, f.openAnswer = true, chat.Answer{Text: "You are welcome."}
+		f.now, f.late, f.lateErr = f.now.Add(61*time.Minute), tc.late, tc.lateErr
+		left(f, tc.asked, tc.progress, event)
+		for range tc.tries {
+			if _, err := f.db.SlackEvents().Claim(ctx, f.now, -time.Minute, 9); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.h.Resume(ctx)
+		f.h.Wait()
+		if posts, ran := f.got(); len(posts)+len(ran)+len(f.openly) != 0 {
+			t.Errorf("%s: posted %+v, ran %v, asked %v", name, posts, ran, f.openly)
+		}
+		if evs, err := f.db.SlackEvents().Claim(ctx, f.now.Add(time.Hour), time.Minute, 9); err != nil || len(evs) != 0 {
+			t.Errorf("%s: left %v, %v", name, evs, err)
+		}
+	}
+	// One that was moved to their direct messages is answered there.
+	f := inChannel(t)
+	f.now, f.late = f.now.Add(61*time.Minute), chat.Answer{Text: "At noon."}
+	left(f, true, `{"channel":"D0001","thread":"1700000000.000160","question":"q1","begun":true}`, event)
+	f.h.Resume(ctx)
+	f.h.Wait()
+	if f.count("At noon.") != 1 {
+		t.Errorf("moved: posted %+v", f.posts)
+	}
+}

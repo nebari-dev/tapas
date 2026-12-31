@@ -567,6 +567,9 @@ func (h *Handler) Resume(ctx context.Context) {
 // giveUp tells the Slack user user why m is not answered.
 func (h *Handler) giveUp(ctx context.Context, m Message, user, why string) {
 	h.closeOpen(ctx, m)
+	if h.letBe(m) {
+		return
+	}
 	m, ok := h.direct(ctx, m, user)
 	if !ok {
 		return
@@ -758,13 +761,20 @@ func (h *Handler) handle(ctx context.Context, m Message, user string, place *pla
 		if turn && !h.await(ctx, m, place) {
 			return false
 		}
-		if h.toldBefore(ctx, m, user) {
+		// Its answer may have been written before its gateway stopped.
+		written := m.asked && m.at.Question != ""
+		if h.letBe(m) && !written || h.toldBefore(ctx, m, user) {
+			h.closeOpen(ctx, m)
 			return true
 		}
 		if turn {
 			if done, ok := h.openly(ctx, m, user); done || !ok {
 				return ok
 			}
+		}
+		if h.letBe(m) {
+			h.closeOpen(ctx, m)
+			return true
 		}
 	}
 	// Only what was asked in the open went to the chat so far.
