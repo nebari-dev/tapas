@@ -60,7 +60,7 @@ Events come from the places in Tapas that change something or use a right. The m
 | API tokens and agent access | `token.create`, `token.revoke`, `agent_access.revoke` |
 | Secrets | `secret.create`, `secret.set_value`, `secret.delete` |
 | AI settings | `ai.settings.update`, `ai.models.update` |
-| Files in a home folder | `file.read`, `file.save`, `file.upload` |
+| Files in a home folder | `file.read`, `file.save`, `file.delete`, `file.upload` |
 | Homes and backups | `home.resize`, `backup.run` |
 | Posts in a Slack channel, by a person's agent, and answers they share | `slack_post.post` (what became of a press of **Post** or of a share button), `slack_post.cancel` |
 

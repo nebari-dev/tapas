@@ -232,6 +232,7 @@ func TestNoAppTokenReachesTheHomeThroughTheFilesAPI(t *testing.T) {
 		{"list the home", "GET", "/api/files", ""},
 		{"read a private key", "GET", "/api/files/raw?path=.ssh/key", ""},
 		{"save a file", "PUT", "/api/files/raw?path=notes.txt", "hi"},
+		{"delete a file", "DELETE", "/api/files/raw?path=notes.txt", ""},
 		{"upload a folder", "PUT", "/api/files/archive?path=deploys/x", ""},
 	}
 	for _, trusted := range []bool{false, true} {

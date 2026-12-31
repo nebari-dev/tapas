@@ -256,6 +256,15 @@ func (h *Listings) Save(ctx context.Context, user, rel string, data []byte, vers
 	return info, err
 }
 
+// Remove deletes the file, then forgets user's listings: the folder's
+// would still show it. One that failed may have deleted it all the same (an
+// answer that got lost), or found it gone already.
+func (h *Listings) Remove(ctx context.Context, user, rel string) (files.FileInfo, error) {
+	info, err := h.Homes.Remove(ctx, user, rel)
+	h.forget(user)
+	return info, err
+}
+
 // Put writes the file, then forgets user's listings: the folder's would
 // not show it.
 func (h *Listings) Put(ctx context.Context, user, dir, name string, body io.Reader, limit int64) (string, error) {

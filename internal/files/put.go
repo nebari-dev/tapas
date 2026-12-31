@@ -156,6 +156,38 @@ func (l *Lister) RemoveFolder(ctx context.Context, userID, rel string) error {
 	return l.remote.Purge(ctx, addr, rel)
 }
 
+// Remove deletes the file at rel, a non-empty path from CleanPath, and
+// returns what it was. It deletes only what Open would open: a missing
+// file, a folder, a link and anything behind a link are ErrNotFound. It
+// waits for a save of the file under way.
+func (l *Lister) Remove(ctx context.Context, userID, rel string) (FileInfo, error) {
+	dir, name := path.Split(rel)
+	if name == "" {
+		return FileInfo{}, ErrNotFound
+	}
+	dir = strings.TrimSuffix(dir, "/")
+	addr, err := l.pods.Ensure(ctx, userID)
+	if err != nil {
+		return FileInfo{}, err
+	}
+	unlock, err := l.saving.lock(ctx, userID+"\x00"+rel)
+	if err != nil {
+		return FileInfo{}, err
+	}
+	defer unlock()
+	if err := l.checkFolders(ctx, addr, dataDir, dir, false); err != nil {
+		return FileInfo{}, err
+	}
+	e, err := l.remote.FindFile(ctx, addr, dir, name)
+	if err != nil {
+		return FileInfo{}, err
+	}
+	if err := l.remote.DeleteFile(ctx, addr, rel); err != nil {
+		return FileInfo{}, err
+	}
+	return infoOf(e), nil
+}
+
 // oneName reports whether name is one name of a folder: not empty, not a
 // dot name, without a slash, a backslash or a NUL.
 func oneName(name string) bool {

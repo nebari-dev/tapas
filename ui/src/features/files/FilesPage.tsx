@@ -1,11 +1,15 @@
-import { FilePlus } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import { Fragment, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Button } from '../../components/Button'
+import { IconButton } from '../../components/IconButton'
+import { SearchBox } from '../../components/SearchBox'
+import { Switch } from '../../components/Switch'
 import { fileViewUrl } from '../../lib/files'
 import { problemText } from '../../lib/http'
 import { useWarmHome } from '../../lib/queries'
-import { HomeTree, TreeTools, useShowHidden } from './HomeTree'
+import { HomeTree, useShowHidden } from './HomeTree'
+import { ConfirmDelete } from './DeleteFile'
 import { saveHomeFile } from './fileApi'
 import { folderCrumbs } from './FileView'
 
@@ -45,6 +49,14 @@ function NewFile({ dir, onDone }: { dir: string; onDone: () => void }) {
   )
 }
 
+/** The row that takes the place of the one el is in: the next, else the one before. */
+function rowBeside(el: HTMLElement): HTMLElement | undefined {
+  const row = el.closest('[role=treeitem]')
+  const rows = [...(el.closest('[role=tree]')?.querySelectorAll<HTMLElement>('[role=treeitem]') ?? [])]
+  const i = rows.findIndex((r) => r === row)
+  return rows[i + 1] ?? rows[i - 1]
+}
+
 /**
  * The home folder as a tree: folders open in place, files in the file view.
  * The folder last opened is where a new file goes, and the address names it.
@@ -57,20 +69,23 @@ export function FilesPage() {
   const [query, setQuery] = useState('')
   const [showHidden, setShowHidden] = useShowHidden()
   const [creating, setCreating] = useState(false)
+  // The file a delete is asked for, the button that asked, and the row the focus goes to once it is gone.
+  const [deleting, setDeleting] = useState<{ path: string; name: string; button: HTMLElement; beside?: HTMLElement } | null>(null)
+  const [deleted, setDeleted] = useState('')
   const crumbs = folderCrumbs(dir)
 
   return (
     <>
-      <div className="section-head page-head">
-        <h1 className="flush">Files</h1>
-        <div className="right">
-          <Button variant="primary" icon={FilePlus} onClick={() => setCreating(true)}>
-            New file
-          </Button>
+      <div className="page-top">
+        <div>
+          <h1>Files</h1>
+          <p>Your home folder. Open a file to read it, or to edit a text file.</p>
         </div>
+        <Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>
+          New file
+        </Button>
       </div>
-      <p className="sub">Your home folder. Open a file to read it, or to edit a text file.</p>
-      <div className="fb-head">
+      <div className="page-bar">
         <nav className="crumbs" aria-label="Breadcrumbs">
           {crumbs.map((c, i) => (
             <Fragment key={c.to}>
@@ -79,11 +94,15 @@ export function FilesPage() {
             </Fragment>
           ))}
         </nav>
-        <span className="fb-tools">
-          <TreeTools query={query} onQuery={setQuery} showHidden={showHidden} onShowHidden={setShowHidden} searchLast />
-        </span>
+        <div className="page-tools">
+          <Switch label="Show hidden files and folders" checked={showHidden} onChange={setShowHidden} />
+          <SearchBox label="Search files" value={query} onChange={setQuery} />
+        </div>
       </div>
       {creating && <NewFile dir={dir} onDone={() => setCreating(false)} />}
+      <p className="fb-said" role="status">
+        {deleted && `Deleted ${deleted}`}
+      </p>
       <div className="fb-list">
         <HomeTree
           label="Your home"
@@ -92,7 +111,23 @@ export function FilesPage() {
           meta
           openAt={dir ? [`${dir}/`] : []}
           reveal={dir || undefined}
-          look={(e) => ({ selected: e.path === dir ? true : undefined, className: e.path === dir ? 'sel' : undefined })}
+          look={(e) => ({
+            selected: e.path === dir ? true : undefined,
+            className: e.path === dir ? 'sel' : undefined,
+            trail:
+              e.kind === 'file' ? (
+                <IconButton
+                  icon={Trash2}
+                  label={`Delete ${e.name}`}
+                  onClick={(ev) => {
+                    setDeleted('')
+                    setDeleting({ path: e.path, name: e.name, button: ev.currentTarget, beside: rowBeside(ev.currentTarget) })
+                  }}
+                />
+              ) : (
+                <span className="fb-nokey" />
+              ),
+          })}
           onActivate={(e, toggle) => {
             if (e.kind === 'file') {
               navigate(fileViewUrl(e.path))
@@ -103,6 +138,20 @@ export function FilesPage() {
           }}
         />
       </div>
+      {deleting && (
+        <ConfirmDelete
+          path={deleting.path}
+          onDeleted={() => {
+            setDeleted(deleting.name)
+            setDeleting(null)
+            deleting.beside?.focus()
+          }}
+          onCancel={() => {
+            setDeleting(null)
+            deleting.button.focus()
+          }}
+        />
+      )}
     </>
   )
 }

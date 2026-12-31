@@ -83,6 +83,7 @@ func TestTranslateEveryAction(t *testing.T) {
 		"app.agent_use": {detail: `{"method":"POST","path":"/upload","status":201,"outcome":"ok"}`, outcome: "ok"},
 
 		"file.create": {detail: `{"bytes":0}`, bytes: n(0)},
+		"file.delete": {detail: `{"bytes":512}`, bytes: n(512)},
 		"file.read":   {detail: `{"bytes":512}`, bytes: n(512)},
 		"file.save":   {detail: `{"bytes":512}`, bytes: n(512)},
 		"file.upload": {detail: `{"bytes":5368709120}`, bytes: n(5368709120)},
