@@ -69,6 +69,14 @@ describe('what sending a command does', () => {
     expect(outcomeOf('/remember metric', bare)).toMatchObject({ keep: true })
   })
 
+  it('keeps a /remember longer than a memory can be, and says how long it is', () => {
+    expect(outcomeOf(`/remember ${'x'.repeat(1000)}`, full)).toEqual({ send: `remember: ${'x'.repeat(1000)}` })
+    expect(outcomeOf(`/remember ${'x'.repeat(1240)}`, full)).toEqual({
+      note: 'A memory holds at most 1,000 characters, and this has 1,240. Shorten it to save it.',
+      keep: true,
+    })
+  })
+
   it('sends /compact and /name to the chat app, in a conversation', () => {
     expect(outcomeOf('/compact keep the plan', full)).toEqual({ send: '/compact keep the plan' })
     expect(outcomeOf('/name Launch plan', full)).toEqual({ send: '/name Launch plan' })
