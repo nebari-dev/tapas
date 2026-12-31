@@ -345,8 +345,16 @@ describe('Approvals inbox', () => {
     const { card, values } = await valuesOf(Array.from({ length: 450 }, (_, i) => sent(`cells › #${i + 1}`, `v${i + 1}`)))
     expect(values.querySelectorAll('dt')).toHaveLength(200)
     expect(within(card).getByText('Showing 200 of 450 values.')).toBeTruthy()
+    // Nothing is approved while a value is out of view.
+    const approve = () => within(card).getByRole('button', { name: 'Create issue' })
+    const why = 'To approve, first show all the values.'
     await userEvent.click(within(card).getByRole('button', { name: 'Show 200 more' }))
+    expect(approve()).toHaveProperty('disabled', true)
+    expect(within(card).getByText(why)).toBeTruthy()
+    expect(within(card).getByRole('button', { name: 'Decline' })).toHaveProperty('disabled', false)
     await userEvent.click(within(card).getByRole('button', { name: 'Show 50 more' }))
+    expect(approve()).toHaveProperty('disabled', false)
+    expect(within(card).queryByText(why)).toBeNull()
     expect(values.querySelectorAll('dt')).toHaveLength(450)
     expect(within(card).queryByText(/^Showing/)).toBeNull()
     await userEvent.click(within(card).getByRole('button', { name: 'Details' }))

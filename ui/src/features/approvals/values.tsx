@@ -55,9 +55,9 @@ function extent(text: string): string {
   return `, ${lines > 1 ? `${lines} lines` : `${text.length} characters`}: scroll to read all of it`
 }
 
-/** The values a connector call sends, in the card's summary box. */
-export function Fields({ fields }: { fields: Field[] }) {
-  const { first, more } = useFirstRows(fields)
+/** The values a connector call sends, in the card's summary box. onAll as for useFirstRows. */
+export function Fields({ fields, onAll }: { fields: Field[]; onAll?: () => void }) {
+  const { first, more } = useFirstRows(fields, onAll)
   if (fields.length === 0) return null
   return (
     <>

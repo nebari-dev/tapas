@@ -568,7 +568,9 @@ function FilesBlock({ settings, editing }: { settings: Settings; editing: boolea
 
 /** One request, to decide here: who asked and what, the two buttons, then what became of it. */
 function ApprovalRow({ plan, onDecided, editing }: { plan: Plan; onDecided: (p: Plan) => void; editing: boolean }) {
-  const d = useDecision(plan, { onDecided })
+  const decision = useDecision(plan, { onDecided })
+  // The row has no room for what a call sends, and nobody approves what they have not seen.
+  const d = decision.r.values?.length ? { ...decision, blocked: 'To approve, open Details to see what is sent.' } : decision
   return (
     <li className="home-approval">
       <p className="home-approval-q">{d.r.question}</p>

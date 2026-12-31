@@ -69,3 +69,31 @@ it('counts only connector calls that can be undone', () => {
   )
   expect(screen.queryByRole('button', { name: /routine requests/ })).toBeNull()
 })
+
+// Each request's values are all shown before any of them is approved.
+it('approves nothing while a value of a request is out of view', async () => {
+  const long = (id: string) => {
+    const p = send(id, 'hi')
+    const changes = Array.from({ length: 201 }, (_, i) => ({ field: `cells › #${i + 1}`, from: '', to: `${id} ${i + 1}` }))
+    return { ...p, planned: { ...p.planned, changes } } as Plan
+  }
+  mockApi({})
+  render(
+    <QueryClientProvider client={makeQueryClient()}>
+      <Together plans={[long('m1'), send('m2', 'two'), long('m3')]} onDecided={() => {}} />
+    </QueryClientProvider>,
+  )
+  const open = () => userEvent.click(screen.getByRole('button', { name: 'Approve 3 routine requests' }))
+  const approve = () => screen.getByRole('button', { name: 'Approve 3' })
+  await open()
+  for (let left = 2; left > 0; left--) {
+    expect(approve()).toHaveProperty('disabled', true)
+    expect(screen.getByText('To approve, first show all the values.')).toBeTruthy()
+    await userEvent.click(screen.getAllByRole('button', { name: 'Show 1 more' })[0])
+  }
+  expect(approve()).toHaveProperty('disabled', false)
+  // Opened again, the lists are short again.
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  await open()
+  expect(approve()).toHaveProperty('disabled', true)
+})

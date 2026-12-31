@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HomeBlock, HomeLayout, HomePage, Workspace } from '../../api'
 import { location, mockApi, renderApp } from '../../test/api'
-import { allReady, me, ws } from '../../test/fixtures'
+import { allReady, me, plan, ws } from '../../test/fixtures'
 
 const view = (blocks?: HomeBlock[], embedApps = false) => ({ custom: !!blocks, rev: blocks ? 1 : 0, embedApps, ...(blocks ? { layout: { version: 1, pages: [{ id: 'home', name: 'Home', blocks }] } } : {}) })
 
@@ -369,6 +369,28 @@ describe('Home as blocks', () => {
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
     expect(frame.getAttribute('src')).toBe('/api/files/raw?path=runs%2Fbrief%2Fout.html')
     expect(within(screen.getByRole('region', { name: 'Recent chats' })).getByText('The chat is not turned on here.')).toBeTruthy()
+  })
+
+  it('approves no connector call that it does not show the values of', async () => {
+    const call = (id: string, planned: object) => plan({ id, source: 'mcp:pi', createdAt: new Date().toISOString(), planned: { target: 'sales-app', summary: 'x', destructive: false, changes: [], ...planned } as never })
+    api(
+      { body: view([{ id: 'a', type: 'approvals', x: 0, y: 0, w: 6, h: 6, settings: {} }]) },
+      {
+        'GET /api/plans': {
+          body: [
+            call('p1', { action: 'connector-call', target: 'gmail__send_message', targetName: 'Gmail', changes: [{ field: 'to', from: '', to: 'bob@example.org' }] }),
+            call('p2', { action: 'restart' }),
+          ],
+        },
+      },
+    )
+    renderApp('/')
+    const why = await screen.findByText('To approve, open Details to see what is sent.')
+    const [send, restart] = screen.getAllByRole('button', { name: 'Decline' }).map((b) => b.closest('li') as HTMLElement)
+    expect(send.contains(why)).toBe(true)
+    expect(within(send).getByRole('button', { name: 'Send message' })).toHaveProperty('disabled', true)
+    expect(within(send).getByRole('link', { name: 'Details' }).getAttribute('href')).toBe('/approvals/p1')
+    expect(within(restart).getByRole('button', { name: /restart/i })).toHaveProperty('disabled', false)
   })
 
   it('opens an app block at the page it is set to, never at another site', async () => {
