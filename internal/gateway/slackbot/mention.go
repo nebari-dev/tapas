@@ -156,25 +156,43 @@ func (h *Handler) inDirect(ctx context.Context, m Message, why string) string {
 // maxUsed is how many private things the channel reads an answer took.
 const maxUsed = 3
 
-// uses keeps, for the channel m was asked in, that the answer in private took
-// u: a connector by the name its admin gave it, when it is on and the person
-// in pctx may use it, for others read it and u is the agent's word.
-func (h *Handler) uses(ctx, pctx context.Context, m Message, u chat.Use) {
-	if m.at.Notice == "" || len(m.at.Used) >= maxUsed {
-		return
-	}
-	used := u.Own
+// withUse is used, the private things an answer took, with u: a connector by
+// the name its admin gave it, when it is on and the person in pctx may use
+// it, for others read it and u is the agent's word.
+func (h *Handler) withUse(ctx, pctx context.Context, used []string, u chat.Use) []string {
+	name := u.Own
 	if u.Connector != "" {
 		c, err := h.c.DB.Connectors().BySlug(ctx, u.Connector)
 		if err != nil || !h.mayUse(pctx, c) {
-			return
+			return used
 		}
-		used = c.Name
+		name = c.Name
 	}
-	if !slices.Contains(m.at.Used, used) {
-		m.at.Used = append(m.at.Used, used)
+	if slices.Contains(used, name) {
+		return used
+	}
+	return append(used, name)
+}
+
+// uses keeps that the answer to m in private took u, for the channel it was
+// asked in (tellUsed) and for the card that shares it (offerCard).
+func (h *Handler) uses(ctx, pctx context.Context, m Message, u chat.Use) {
+	if used := h.withUse(ctx, pctx, m.at.Used, u); len(used) > len(m.at.Used) {
+		m.at.Used = used
 		h.keep(ctx, m)
 	}
+}
+
+// listed is used as a sentence names it, in Slack's markup. By name: the
+// order of use would tell more of the answer.
+func listed(used []string) string {
+	used = slices.Sorted(slices.Values(used))
+	last := len(used) - 1
+	list := used[last]
+	if last > 0 {
+		list = strings.Join(used[:last], ", ") + " and " + list
+	}
+	return escape(quiet(list))
 }
 
 // tellUsed has the post in the channel m was asked in say what the answer
@@ -185,18 +203,12 @@ func (h *Handler) tellUsed(ctx context.Context, m Message) {
 	if m.at.Notice == "" || len(m.at.Used) == 0 {
 		return
 	}
-	// By name: the order of use would tell more of the answer.
-	used := slices.Sorted(slices.Values(m.at.Used))
-	last := len(used) - 1
-	list := used[last]
-	if last > 0 {
-		list = strings.Join(used[:last], ", ") + " and " + list
-	}
+	list := listed(m.at.Used[:min(len(m.at.Used), maxUsed)])
 	// The answer does not wait for it, nor does it end with the answer.
 	h.wg.Go("say what an answer uses", func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyTimeout)
 		defer cancel()
-		h.update(ctx, m.open(), m.at.Notice, message{text: h.inDirect(ctx, m, "needs "+escape(quiet(list))+" access")})
+		h.update(ctx, m.open(), m.at.Notice, message{text: h.inDirect(ctx, m, "needs "+list+" access")})
 	}, nil)
 }
 

@@ -52,6 +52,8 @@ type outgoing struct {
 	// Offer is the id on the buttons of a shared answer (ShareAction), less
 	// atOnce; they come back when it is not posted.
 	Offer string `json:"offer,omitempty"`
+	// Used are the private things a shared answer took, for its card.
+	Used []string `json:"used,omitempty"`
 }
 
 // homeFile is a file of the person's home as they were shown it: Sum is its

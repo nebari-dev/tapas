@@ -135,7 +135,7 @@ func TestAPostGoesInTheChannelWhenItsPersonPresses(t *testing.T) {
 		!strings.Contains(done[0], `"title":"launch.mp4"`) || !slices.Contains(f.asked, "/upload/1 frames") {
 		t.Fatalf("files %q", f.asked)
 	}
-	if u := f.updates[len(f.updates)-1]; u != "ts-9 Posted in <#C0001>. <https://team.slack.example/archives/C0001/p1|Open it>" {
+	if u := f.updates[len(f.updates)-1]; u != "1700000000.000900 Posted in <#C0001>. <https://team.slack.example/archives/C0001/p1|Open it>" {
 		t.Errorf("the card says %q", u)
 	}
 	// Pressed again, on a card that still shows the button.
@@ -286,7 +286,7 @@ func TestAPressSurvivesARestart(t *testing.T) {
 			f := video(t)
 			id, _, _ := strings.Cut(f.button(slackbot.PostAction), ".")
 			x := f.db.SlackPosts()
-			if ok, err := x.Press(ctx, id, f.alice, "D0001/1700000000.000100/ts-9", f.now, f.now.Add(-time.Minute)); err != nil || !ok {
+			if ok, err := x.Press(ctx, id, f.alice, "D0001/1700000000.000100/1700000000.000900", f.now, f.now.Add(-time.Minute)); err != nil || !ok {
 				t.Fatalf("press: %v, %v", ok, err)
 			}
 			if sending {
@@ -609,7 +609,7 @@ func TestAPressedShareSurvivesARestart(t *testing.T) {
 			t.Parallel()
 			f, post, _ := waiting(t)
 			id, _, _ := strings.Cut(post, ".")
-			if ok, err := f.db.SlackPosts().Press(ctx, id, f.alice, "D0001/1700000000.000100/ts-9", f.now, f.now.Add(-time.Minute)); err != nil || !ok {
+			if ok, err := f.db.SlackPosts().Press(ctx, id, f.alice, "D0001/1700000000.000100/1700000000.000900", f.now, f.now.Add(-time.Minute)); err != nil || !ok {
 				t.Fatalf("press: %v, %v", ok, err)
 			}
 			if late {
@@ -874,7 +874,7 @@ func TestAnOldPressPostsNothing(t *testing.T) {
 	}
 	f = video(t)
 	id, _, _ := strings.Cut(f.button(slackbot.PostAction), ".")
-	if ok, err := f.db.SlackPosts().Press(ctx, id, f.alice, "D0001/1700000000.000100/ts-9", f.now, f.now.Add(time.Minute)); err != nil || !ok {
+	if ok, err := f.db.SlackPosts().Press(ctx, id, f.alice, "D0001/1700000000.000100/1700000000.000900", f.now, f.now.Add(time.Minute)); err != nil || !ok {
 		t.Fatalf("press: %v, %v", ok, err)
 	}
 	f.now = f.now.Add(61 * time.Minute)

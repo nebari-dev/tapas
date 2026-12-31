@@ -256,7 +256,7 @@ func TestAPrivateAnswerIsSharedByItsPerson(t *testing.T) {
 		t.Fatalf("posted %+v %+v", posts[before:], f.shown[before])
 	}
 	last := len(f.updates) - 1
-	if f.updates[last] != "ts-9 Posted in <#C0001>. <https://team.slack.example/archives/C0001/p1|Open it>" || len(f.changed[last].Buttons) != 0 {
+	if f.updates[last] != "1700000000.000900 Posted in <#C0001>. <https://team.slack.example/archives/C0001/p1|Open it>" || len(f.changed[last].Buttons) != 0 {
 		t.Errorf("updates %q", f.updates)
 	}
 }
@@ -399,5 +399,42 @@ func TestOnlyTheAnswerAboveTheButtonIsShared(t *testing.T) {
 		if p.Channel != "D0001" {
 			t.Errorf("posted %+v", p)
 		}
+	}
+}
+
+// Before they press Share, the person reads what private things the answer
+// took, by the platform's names for them: all of them, for a later answer in
+// the thread too, and again when the buttons come back.
+func TestTheShareCardSaysWhatTheAnswerTook(t *testing.T) {
+	t.Parallel()
+	card := func(b blocks) string {
+		if b.Values[slackbot.ShareAction] == "" {
+			return ""
+		}
+		return strings.Join(b.Notes, "\n")
+	}
+	f := inChannel(t)
+	f.used(chat.Use{Connector: "wiki"}, chat.Use{Connector: "gcalendar"}, chat.Use{Own: chat.UsesFiles}, chat.Use{Own: chat.UsesApps}, chat.Use{Connector: "payroll"})
+	f.answer = chat.Answer{Text: "You agreed on Monday."}
+	f.late = f.answer
+	f.deliver(mentioned("U0001", "<@U0BOT> what did we agree?", map[string]any{"thread_ts": "1700000000.000010"}), nil)
+	const all = "This answer used your Google Calendar, Team &lt; !here&gt; Wiki, app and file access."
+	if got := card(f.shown[len(f.posts)-1]); !strings.Contains(got, all) {
+		t.Errorf("the card says %q", got)
+	}
+	f.next = map[string][]string{"/chat.postMessage": {`{"ok":false,"error":"not_in_channel"}`}}
+	f.pressOn(slackbot.ShareAction)
+	if got := card(f.changed[len(f.changed)-1]); !strings.Contains(got, all) {
+		t.Errorf("the card, back, says %q", got)
+	}
+	f.uses = []chat.Use{{Own: chat.UsesFiles}}
+	f.goOn("Ev0002", "and the call?")
+	if got := card(f.shown[len(f.posts)-1]); !strings.Contains(got, "This answer used your file access.") {
+		t.Errorf("the later card says %q", got)
+	}
+	f.uses = nil
+	f.goOn("Ev0003", "thanks")
+	if got := card(f.shown[len(f.posts)-1]); got == "" || strings.Contains(got, "This answer used") {
+		t.Errorf("the last card says %q", got)
 	}
 }
