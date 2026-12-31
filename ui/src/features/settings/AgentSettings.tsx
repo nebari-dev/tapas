@@ -11,9 +11,9 @@ import { modelNames } from '../chat/modelNames'
 import { SettingsPage } from './SettingsPage'
 
 /** What model is in effect, in one line. The admin's model wins over a key of your own, so with one there is nothing to set. */
-function inEffect(mode: string, model: string | undefined, choices: number): ReactNode {
+function inEffect(mode: string, model?: string): ReactNode {
   const mark = model ? <ModelLogo model={model} /> : null
-  if (mode === 'platform') return <>{mark} {`${model || 'A model'}, set by your admin.${choices > 1 ? ' Your chats can use any model they allow.' : ''}`}</>
+  if (mode === 'platform') return <>{mark} {`${model || 'A model'}, set by your admin.`}</>
   if (mode === 'own') return <>{mark} {`${model || 'Your model'}, on your own key.`}</>
   return 'No model yet. Add your own OpenAI-compatible address, model and key below, or sign in inside the agent with /login.'
 }
@@ -58,6 +58,8 @@ function DefaultModel() {
  */
 export function AgentSettings() {
   const status = useAgentStatus()
+  // With models to pick from, Default model below names the admin's.
+  const { choices } = useDefaultChatModel()
   const save = useSaveAgentSettings()
   const remove = useDeleteAgentSettings()
   const s = status.data
@@ -72,7 +74,7 @@ export function AgentSettings() {
     save.mutate({ baseURL: baseURL.trim(), model: model.trim(), ...(apiKey ? { apiKey } : {}) }, { onSuccess: () => setApiKey('') })
   }
   return (
-    <SettingsPage label="Model" intro={inEffect(s.mode, s.model, s.models?.length ?? 0)}>
+    <SettingsPage label="Model" intro={choices.length > 0 ? undefined : inEffect(s.mode, s.model)}>
       <DefaultModel />
       {s.mode !== 'platform' && (
         <Card className="pad tok-form">

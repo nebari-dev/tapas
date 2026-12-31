@@ -60,7 +60,7 @@ Under the form, **Chat models** is the models people pick among in the chat, whi
 - The key from `ai.apiKeySecret` is sent only to the server set in Helm (same scheme, host and port; an empty `ai.baseURL` is the provider's own API, `api.anthropic.com` or `api.openai.com`). So with `provider: anthropic` in Helm, saving `https://api.anthropic.com/v1/` keeps using the Helm key. Saving another server without a key sends no key (fine for a server that needs none).
 - The address must be `https` and may not name a link-local or cloud metadata address (such as 169.254.169.254 or metadata.google.internal); the gateway also refuses to connect to one, whatever a name resolves to. A plain `http` server inside the cluster stays a Helm setting. The model is at most 200 characters and the key at most 4096.
 - Each save and reset is on the audit log (`GET /api/admin/audit`, actions `ai.settings.update` and `ai.settings.reset`) with who made it and which fields changed, never the key.
-- Members see only the line in **Settings > Model**, which names the model their coding agents use now, and, where you allow more than one, the **Default model** their new chats start on.
+- Members see only **Settings > Model**: a line naming the model you set or, where you allow more than one, the **Default model** their new chats start on, which names yours as the platform default.
 
 ## The coding agent's model
 
