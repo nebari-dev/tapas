@@ -245,16 +245,28 @@ type event struct {
 	ChannelType string      `json:"channel_type"`
 	Channel     string      `json:"channel"`
 	User        string      `json:"user"`
-	BotID       string      `json:"bot_id"`
-	AppID       string      `json:"app_id"`
 	Team        string      `json:"team"`
 	UserTeam    string      `json:"user_team"`
 	Text        string      `json:"text"`
 	TS          string      `json:"ts"`
 	ThreadTS    string      `json:"thread_ts"`
 	Files       []slackFile `json:"files"`
-	// BotProfile is there when an app posted it, for a person too.
+	appMarks
+}
+
+// appMarks are what Slack puts on a message an app posted, for a person too:
+// some of them, as it seems fit.
+type appMarks struct {
+	BotID      string          `json:"bot_id,omitempty"`
+	AppID      string          `json:"app_id,omitempty"`
 	BotProfile json.RawMessage `json:"bot_profile,omitempty"`
+}
+
+// byApp reports whether an app posted the message with these marks and
+// files: its words are then not those of the person it is from.
+func (a appMarks) byApp(files []slackFile) bool {
+	return a.BotID != "" || a.AppID != "" || len(a.BotProfile) > 0 && string(a.BotProfile) != "null" ||
+		slices.ContainsFunc(files, func(f slackFile) bool { return f.BotID != "" || f.AppID != "" })
 }
 
 // written are the subtypes of the messages a person writes: a plain one,
@@ -625,7 +637,7 @@ func signed(key []byte, ts string, sig, body []byte) bool {
 }
 
 // message is the message env carries, when it is one to take: a new one a
-// person (not a bot) of the app's workspace sent to the app in a direct
+// person (not an app, for them or not) of the app's workspace sent to the app in a direct
 // message, one in a channel that mentions it, or one in a channel's thread
 // that mentions no one (unnamed).
 func (h *Handler) message(env envelope) (Message, bool) {
@@ -636,7 +648,7 @@ func (h *Handler) message(env envelope) (Message, bool) {
 	switch {
 	case env.Type != "event_callback", env.TeamID != h.c.TeamID, !eventIDPattern.MatchString(env.EventID):
 		return Message{}, false
-	case !direct && !inChannel, !slices.Contains(written, e.Subtype), e.BotID != "", e.AppID != "":
+	case !direct && !inChannel, !slices.Contains(written, e.Subtype), e.byApp(e.Files):
 		return Message{}, false
 	case e.Team != "" && e.Team != h.c.TeamID, e.UserTeam != "" && e.UserTeam != h.c.TeamID:
 		return Message{}, false

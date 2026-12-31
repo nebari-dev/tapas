@@ -138,3 +138,29 @@ func TestAChannelsFileChangedSinceIsNotTaken(t *testing.T) {
 		t.Errorf("her own: saved %q", f.uploads)
 	}
 }
+
+// What an app posted with a person's token is not theirs, wherever it is: it
+// starts none of their agents.
+func TestWhatAnAppPostedAsAPersonRunsNothing(t *testing.T) {
+	t.Parallel()
+	for name, extra := range map[string]map[string]any{
+		"a bot":           {"bot_id": "B0001"},
+		"an app":          {"app_id": "A0002"},
+		"an app's name":   {"bot_profile": map[string]any{"id": "B0001", "app_id": "A0002"}},
+		"an app's file":   {"subtype": "file_share", "files": []any{map[string]any{"id": "F0001", "name": "a.csv", "app_id": "A0002"}}},
+		"a bot's file":    {"files": []any{map[string]any{"id": "F0002", "name": "b.csv"}, map[string]any{"id": "F0001", "name": "a.csv", "bot_id": "B0001"}}},
+		"her own message": {"bot_profile": nil, "files": []any{map[string]any{"id": "F0001", "name": "a.csv"}}},
+	} {
+		for where, event := range map[string]string{
+			"in private":   dm("Ev0001", "T0001", "U0001", "hi", extra),
+			"in a channel": mentioned("U0001", "<@U0BOT> hi", extra),
+		} {
+			f := inChannel(t)
+			f.deliver(event, nil)
+			posts, ran := f.got()
+			if taken := len(posts)+len(ran)+len(f.openly) > 0; taken != (name == "her own message") {
+				t.Errorf("%s %s: posted %v, ran %v", name, where, posts, ran)
+			}
+		}
+	}
+}
