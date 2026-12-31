@@ -517,21 +517,50 @@ describe('The chat at /chat', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false), { timeout: 3000 })
   })
 
-  it('starts a report about a reply in the chat box, while Report a gap is on', async () => {
-    api(
-      { enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } },
-      {
-        'GET /api/gaps/status': { body: { enabled: true } },
-        [`GET /api/chat/conversations/${CONV}`]: {
-          body: { id: CONV, messages: [{ id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'It failed.', state: 'done' }] }] },
+  describe('Report a gap under a reply', () => {
+    const PROMPT = "Tell us what went wrong. You can review it before it's sent."
+    const open = async () => {
+      api(
+        { enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } },
+        {
+          'GET /api/gaps/status': { body: { enabled: true } },
+          [`GET /api/chat/conversations/${CONV}`]: {
+            body: { id: CONV, messages: [{ id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'It failed.', state: 'done' }] }] },
+          },
         },
-      },
-    )
-    renderApp(`/chat/${CONV}`)
-    await screen.findByText('It failed.')
-    await userEvent.click(await screen.findByRole('button', { name: 'Report a gap about this reply' }))
-    const box = screen.getByRole('textbox') as HTMLTextAreaElement
-    expect(box.value).toBe('/report About your reply a1: ')
+      )
+      renderApp(`/chat/${CONV}`)
+      await screen.findByText('It failed.')
+    }
+    const box = () => screen.getByRole('textbox') as HTMLTextAreaElement
+
+    it('asks what went wrong in plain words, with no code in the chat box, and can be canceled', async () => {
+      await open()
+      await userEvent.type(box(), 'A draft')
+      await userEvent.click(await screen.findByRole('button', { name: 'Report a gap about this reply' }))
+      expect(box().placeholder).toBe(PROMPT)
+      expect(document.activeElement).toBe(box())
+      // What was being written stays.
+      expect(box().value).toBe('A draft')
+      expect(screen.getByText('Report a gap about a reply')).toBeTruthy()
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel the report' }))
+      expect(screen.queryByText('Report a gap about a reply')).toBeNull()
+      expect(box().placeholder).not.toBe(PROMPT)
+      expect(box().value).toBe('A draft')
+    })
+
+    it('sends what is written as the report about that reply, then goes back to a normal message', async () => {
+      await open()
+      const sent = answerMessages(() => 'Drafted.')
+      await userEvent.click(await screen.findByRole('button', { name: 'Report a gap about this reply' }))
+      await userEvent.type(box(), 'The export is empty{Enter}')
+      await waitFor(() => expect(sent).toHaveLength(1))
+      expect(sent[0]).toMatchObject({
+        text: expect.stringMatching(/^Report a gap: The export is empty\n\nIt is about your reply that starts "It failed." \(a1\)\.\n\nAttach this chat/),
+      })
+      expect(box().value).toBe('')
+      expect(box().placeholder).not.toBe(PROMPT)
+    })
   })
 
   it('loads a conversation again on reload, with its reasoning and tool calls', async () => {

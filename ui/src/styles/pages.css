@@ -799,6 +799,8 @@ p.sub.con-setup{margin:0 0 16px}
 .composer-file.failed{border-color:var(--err)}
 .composer-file.failed .composer-file-meta{color:var(--err)}
 /* Why Send waits on the files, or why some were not added. */
+/* Over the text while a report about a reply is written. */
+.composer-report{display:flex;align-items:center;gap:6px;width:100%;padding:12px 20px 0;font-size:var(--fs-2xs);font-weight:500;line-height:20px;color:var(--text-2)}
 .composer-files-note{width:100%;margin:0;padding:8px 20px 0;font-size:var(--fs-2xs);line-height:18px;color:var(--text-2)}
 /* The files a sent message went with, under its text in the bubble. */
 .message-files{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
