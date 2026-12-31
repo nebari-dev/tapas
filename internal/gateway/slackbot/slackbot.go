@@ -262,11 +262,40 @@ type appMarks struct {
 	BotProfile json.RawMessage `json:"bot_profile,omitempty"`
 }
 
-// byApp reports whether an app posted the message with these marks and
-// files: its words are then not those of the person it is from.
-func (a appMarks) byApp(files []slackFile) bool {
-	return a.BotID != "" || a.AppID != "" || len(a.BotProfile) > 0 && string(a.BotProfile) != "null" ||
-		slices.ContainsFunc(files, func(f slackFile) bool { return f.BotID != "" || f.AppID != "" })
+// byApp reports whether an app posted the message with these marks: its
+// words are then not those of the person it is from.
+func (a appMarks) byApp() bool {
+	return a.BotID != "" || a.AppID != "" || len(a.BotProfile) > 0 && string(a.BotProfile) != "null"
+}
+
+// appsFile reports whether an app made one of files, a message's. Slack does
+// not say whose the words beside it are: a person shares such a file, from a
+// drive for one, and an app uploads one with words in a person's name.
+func appsFile(files []slackFile) bool {
+	return slices.ContainsFunc(files, func(f slackFile) bool { return f.BotID != "" || f.AppID != "" })
+}
+
+// notSure is said to who sent a message with a file of an app's, which is not
+// run.
+const notSure = "Your message has a file that an app put into Slack. An app can also post a message in your name, so I cannot tell that this one is yours and did nothing. Send your words again without that file, or upload the file yourself."
+
+// tellNotSure says notSure where m was sent, by the Slack user user; not to a
+// bot, or who may be one: the app's own uploads come here too.
+func (h *Handler) tellNotSure(ctx context.Context, m Message, user string) {
+	keys, err := h.keys.load()
+	if err != nil {
+		return
+	}
+	if bot, err := h.api.isBot(ctx, keys.token, user); err != nil || bot {
+		if err != nil {
+			slog.Warn("slack.sender_unread", "err", err)
+		}
+		return
+	}
+	if m.from.channel != "" {
+		m = m.open()
+	}
+	h.reply(ctx, m, notSure)
 }
 
 // written are the subtypes of the messages a person writes: a plain one,
@@ -651,7 +680,7 @@ func (h *Handler) message(env envelope) (Message, bool) {
 	switch {
 	case env.Type != "event_callback", env.TeamID != h.c.TeamID, !eventIDPattern.MatchString(env.EventID):
 		return Message{}, false
-	case !direct && !inChannel, !slices.Contains(written, e.Subtype), e.byApp(e.Files):
+	case !direct && !inChannel, !slices.Contains(written, e.Subtype), e.byApp():
 		return Message{}, false
 	case e.Team != "" && e.Team != h.c.TeamID, e.UserTeam != "" && e.UserTeam != h.c.TeamID:
 		return Message{}, false
@@ -712,6 +741,10 @@ func (m Message) turnOf(user string) store.SlackTurn {
 // WorkTimeout bounds the work, not the wait. False when ctx ended before m
 // was dealt with: its event is then to be handed on.
 func (h *Handler) handle(ctx context.Context, m Message, user string, place *place, mayWait bool) bool {
+	if appsFile(m.files) {
+		h.tellNotSure(ctx, m, user)
+		return ctx.Err() == nil
+	}
 	if m.from.channel != "" && m.at.Thread == "" {
 		turn := mayWait || h.begin(ctx, m, place)
 		// One that does not mention the app may not be for it: nothing is said.

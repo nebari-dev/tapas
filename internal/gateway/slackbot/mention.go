@@ -280,8 +280,10 @@ func (h *Handler) threaded(ctx context.Context, m Message) (string, []found, err
 		if t.User != "" {
 			who = t.User
 			switch {
-			case t.byApp(t.Files):
+			case t.byApp():
 				who += ", by an app"
+			case appsFile(t.Files):
+				who += ", maybe by an app"
 			case t.User == m.user:
 				who += ", me"
 			}
@@ -377,6 +379,17 @@ func (c *client) name(ctx context.Context, token, user string) (string, error) {
 		}
 	}
 	return "", err
+}
+
+// isBot reports whether user is an app's bot (users.info).
+func (c *client) isBot(ctx context.Context, token, user string) (bool, error) {
+	var out struct {
+		User struct {
+			IsBot bool `json:"is_bot"`
+		} `json:"user"`
+	}
+	err := c.call(ctx, token, "users.info", url.Values{"user": {user}}, &out)
+	return out.User.IsBot, err
 }
 
 // zone is the time zone user's Slack is set to (users.info), nil when it
