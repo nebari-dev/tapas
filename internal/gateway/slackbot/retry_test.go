@@ -345,3 +345,19 @@ func TestAFileThatWasSlowToFailWaits(t *testing.T) {
 		t.Errorf("asked %q, then %q", one.Text, two.Text)
 	}
 }
+
+// A gateway of an earlier version, still there while this one starts, keeps
+// files of channels and would take them: each pass deletes them.
+func TestAChannelsFileKeptByAnEarlierVersionIsDeleted(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	for file, channel := range map[string]string{"F0001": "D0001", "F0002": "C0001"} {
+		if err := f.db.SlackFiles().Keep(ctx, store.SlackFile{Conversation: "a1", File: file, Person: f.alice, Channel: channel, Expires: f.now.Add(time.Hour)}, f.now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.h.Resume(ctx)
+	if rows, err := f.db.SlackFiles().In(ctx, f.alice, "a1", f.now); err != nil || len(rows) != 1 || rows[0].File != "F0001" {
+		t.Errorf("kept %+v, %v", rows, err)
+	}
+}

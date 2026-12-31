@@ -530,6 +530,10 @@ func (h *Handler) drain() {
 // the chat already is read there. One tried too often is not run again:
 // its sender is told. So with what a person pressed Post for (post.go).
 func (h *Handler) Resume(ctx context.Context) {
+	// Each time, as a gateway of an earlier version may still be there.
+	if err := h.c.DB.SlackFiles().ForgetChannels(ctx); err != nil {
+		slog.Error("slack.file_record", "err", err)
+	}
 	h.resumePosts(ctx)
 	evs, err := h.c.DB.SlackEvents().Claim(ctx, h.c.Now(), holdFor, maxTurns)
 	if err != nil {
