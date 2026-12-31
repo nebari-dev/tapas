@@ -63,6 +63,7 @@ func TestAJobIsShownWholeOnItsCard(t *testing.T) {
 		"a new job": {weeklyJob(), []string{
 			"*Approve this change?*",
 			"Create the job Candidates waiting and let it call Hiring",
+			"The agent's description, which nobody checked:",
 			"Lists the candidates who wait for feedback and saves the list in your files.",
 			"Schedule: Every Monday at 09:00 (Europe/London)",
 			"Command: python agents/waiting/run.py",
@@ -79,6 +80,7 @@ func TestAJobIsShownWholeOnItsCard(t *testing.T) {
 		"a change": {movedJob(), []string{
 			"*Approve this change?*",
 			"Change the job Candidates waiting and let it call Hiring and Chat",
+			"The agent's description, which nobody checked:",
 			"Runs the list on Tuesday and posts it.",
 			"Schedule:",
 			"    Before: Every Monday at 09:00 (Europe/London)",

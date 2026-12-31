@@ -273,6 +273,13 @@ func planOf(id string, r store.Plan) (Plan, error) {
 		return Plan{}, err
 	}
 	out.Planned, out.RequestedBy = b.Planned, b.RequestedBy
+	// What a call is shown to send is read from what applying it sends, so
+	// the two cannot differ, whichever version stored the plan.
+	if out.Planned.Action == actions.ConnectorCall {
+		if changes, ok := actions.CallChanges(out.Planned.Params[actions.ArgumentsParam]); ok {
+			out.Planned.Changes = changes
+		}
+	}
 	return out, nil
 }
 

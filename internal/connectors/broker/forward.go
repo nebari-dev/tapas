@@ -3,6 +3,7 @@ package broker
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -46,11 +47,17 @@ func (b *Broker) withToken(ctx context.Context, caller connectors.Caller, conn c
 func (b *Broker) forward(ctx context.Context, c *call) *sdk.CallToolResult {
 	var res *sdk.CallToolResult
 	var err error
+	var asked atomic.Pointer[string]
 	c.bearer, err = b.withToken(ctx, c.caller, c.conn, c.bearer, func(bearer string) error {
 		c.sent = true
-		res, err = b.c.Forwarder.CallTool(ctx, client.Target{URL: c.conn.URL, Approved: c.phase == phaseApply, Declined: c.atOnce}, bearer, c.tool, c.args)
+		res, err = b.c.Forwarder.CallTool(ctx, client.Target{URL: c.conn.URL, Approved: c.phase == phaseApply, Declined: c.atOnce, Asked: &asked}, bearer, c.tool, c.args)
 		return err
 	})
+	// Before err: a server may answer the declined form with one.
+	if q := asked.Load(); q != nil {
+		return errorResult(c, outcomeToolError, c.conn.Name+" asked something that your approval does not answer, so it was left unanswered. Check "+
+			c.conn.Name+", and make the change there if it was not made. It asked: "+*q)
+	}
 	if err != nil && c.writes() {
 		return b.mayHaveActed(c, err)
 	}

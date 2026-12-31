@@ -747,7 +747,7 @@ describe('The chat at /chat', () => {
             id: 'p4',
             source: 'mcp:pi',
             requestedBy: { app: 'pi-chat', appName: 'pi chat', appKind: 'chat' },
-            planned: { action: 'connector-call', target: 'notion__notion-create-pages', targetName: 'Notion', params: { arguments: '{"title":"Notes"}' }, summary: 'Notion: notion-create-pages', destructive: false, changes: [{ field: 'title', from: '', to: '"Notes"' }] },
+            planned: { action: 'connector-call', target: 'notion__notion-create-pages', targetName: 'Notion', params: { arguments: '{"title":"Notes"}' }, summary: 'Notion: notion-create-pages', destructive: false, changes: [{ field: 'title', from: '', to: 'Notes' }] },
           }),
         },
         [`GET /api/chat/conversations/${CONV}`]: {
@@ -852,7 +852,7 @@ describe('The chat at /chat', () => {
       id: 'p4',
       source: 'mcp:pi',
       requestedBy: { app: 'pi-chat', appName: 'pi chat', appKind: 'chat' },
-      planned: { action: 'connector-call', target: 'notion__notion-create-pages', targetName: 'Notion', params: { arguments: '{"title":"Notes"}' }, summary: 'Notion: notion-create-pages', destructive: false, changes: [{ field: 'title', from: '', to: '"Notes"' }] },
+      planned: { action: 'connector-call', target: 'notion__notion-create-pages', targetName: 'Notion', params: { arguments: '{"title":"Notes"}' }, summary: 'Notion: notion-create-pages', destructive: false, changes: [{ field: 'title', from: '', to: 'Notes' }] },
     }
     const calls = api(
       { enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } },

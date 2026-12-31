@@ -64,7 +64,7 @@ export function ApprovalCard({ plan, onDecided, toast, link = false }: { plan: P
       {(d.r.say || (d.r.values && d.r.values.length > 0)) && (
         <div className="rq-sum">
           {d.r.say && <p className="say">{d.r.say}</p>}
-          {d.r.values && <Fields fields={d.r.values} />}
+          {d.r.values && <Fields fields={d.r.values} onAll={d.onAllShown} />}
         </div>
       )}
       {d.r.body}

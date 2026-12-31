@@ -32,7 +32,7 @@ const atOnceNote = " A call of your own coding agent's that affects nobody else 
 // policy and the connector never see it.
 const wordsField = "approval_text"
 
-const wordsNote = "What this call does, for the person who approves it: they decide from this text, in Slack for example. " +
+const wordsNote = "What this call does, for the person who approves it: they read this text, in Slack for example, marked as yours and above every value the call sends. " +
 	"Write it for someone who does not code, in short lines: no JSON, no field names, no ids. Say everything that matters and is sent or changed: " +
 	"who it goes to, where, and the whole text of a message, mail or comment. Give times in the person's own time zone, by name. " +
 	"For example: Invite Bob (bob@example.com) to \"Weekly sync\", Thursday 7 January, 12:00 to 12:30 PM GMT, with a Google Meet link."

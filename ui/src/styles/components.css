@@ -613,7 +613,7 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .rq-pill svg:first-child{color:var(--tone-amber)}
 .rq-sum{display:grid;gap:12px;padding:16px;border-radius:var(--radius-md);background:var(--subtle);min-width:0}
 .say{margin:0;max-width:62ch;font-size:var(--fs-xs);line-height:20px}
-/* What a connector call sends: short values two to a row with a rule between, long text and nested values across. */
+/* What a connector call sends: short values two to a row with a rule between, long text across. */
 .rq-fields{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 .rq-fields>div{display:grid;gap:4px;align-content:start;padding:4px 24px 4px 0;min-width:0}
 .rq-fields>div:nth-child(even):not(.wide){padding:4px 0 4px 24px;border-left:1px solid var(--border-subtle)}
@@ -623,11 +623,8 @@ button.tree-twist:hover{background:var(--hover);color:var(--text)}
 .rq-fields .lead dd{font-size:var(--fs-sm);font-weight:600}
 .rq-fields .wide dd{max-height:320px;overflow:auto}
 .rq-fields pre{margin:0;font-family:var(--font-mono);font-size:var(--fs-2xs);line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere}
-.rq-text{font-size:var(--fs-xs);line-height:20px}
-.rq-text :is(h1,h2,h3,h4,h5,h6){font-family:var(--font-sans);font-size:var(--fs-sm);line-height:20px;font-weight:600;color:var(--text);margin:10px 0 4px}
-.rq-text>:first-child{margin-top:0}
-.rq-text>:last-child{margin-bottom:0}
-.rq-text [data-streamdown=link]{color:var(--accent-text)}
+.rq-fields .rq-value{white-space:pre-wrap}
+.more-rows{display:flex;align-items:center;gap:12px;margin:0}
 .rq-picture{color:var(--text-2);font-style:italic}
 .devcheck{margin:0;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:var(--fs-sm);font-weight:600}
 .devcode{flex:none;font-family:var(--font-mono);font-size:var(--fs-section);font-weight:600;letter-spacing:.12em;padding:6px 14px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-2);white-space:nowrap}

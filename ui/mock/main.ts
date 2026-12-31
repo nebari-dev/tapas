@@ -1133,11 +1133,12 @@ const pendingPlans = [
     id: 'a4', source: 'mcp:pi', requestedBy: { app: 'pi-chat', appName: 'Chat', appKind: 'chat' }, createdAt: minutesAgo(1),
     planned: { action: 'connector-call', target: 'github__create_issue', targetName: 'GitHub', params: { arguments: '{}' }, destructive: false,
       summary: 'GitHub: create_issue', changes: [
-        { field: 'owner', from: '', to: '"openteams-ai"' },
-        { field: 'repo', from: '', to: '"powershift"' },
-        { field: 'title', from: '', to: '"Add a copy button for the draft"' },
-        { field: 'body', from: '', to: JSON.stringify('## Problem\n\nThe draft a chat writes has **no copy button**, so people select the text by hand.\n\n## Proposed solution\n\n- A copy button on every draft\n- It says "Copied" for a moment\n\nSee `ui/src/features/chat` for where drafts render.') },
-        { field: 'labels', from: '', to: '["enhancement","ui"]' },
+        { field: 'owner', from: '', to: 'example-org' },
+        { field: 'repo', from: '', to: 'example-app' },
+        { field: 'title', from: '', to: 'Add a copy button for the draft' },
+        { field: 'body', from: '', to: '## Problem\n\nThe draft a chat writes has **no copy button**, so people select the text by hand.\n\n## Proposed solution\n\n- A copy button on every draft\n- It says "Copied" for a moment\n\nSee `ui/src/features/chat` for where drafts render.' },
+        { field: 'labels › #1', from: '', to: 'enhancement' },
+        { field: 'labels › #2', from: '', to: 'ui' },
       ] },
   }),
   // Pi asks to post a Slack message; with the GitHub issue above it makes two routine requests to approve together.
@@ -1145,8 +1146,8 @@ const pendingPlans = [
     id: 'a5', source: 'mcp:pi', requestedBy: { app: 'pi-chat', appName: 'Chat', appKind: 'chat' }, createdAt: minutesAgo(3),
     planned: { action: 'connector-call', target: 'slack__post_message', targetName: 'Slack', params: { arguments: '{}' }, destructive: false,
       summary: 'Slack: post_message', changes: [
-        { field: 'channel', from: '', to: '"#parser"' },
-        { field: 'text', from: '', to: '"The parser PR is open for review."' },
+        { field: 'channel', from: '', to: '#parser' },
+        { field: 'text', from: '', to: 'The parser PR is open for review.' },
       ] },
   }),
   // Pi asks to create a job with the connector calls it may make. ?jobplans=off: the install has such plans off, so approving it is refused.
@@ -1218,7 +1219,7 @@ const chatPlan = () =>
     id: 'chat1', source: 'mcp:pi', requestedBy: { app: 'pi-chat', appName: 'Chat', appKind: 'chat' }, createdAt: minutesAgo(1),
     state: decidedPlans.has('chat1') ? 'applied' : 'pending',
     planned: { action: 'connector-call', target: 'notion__notion-create-pages', targetName: 'Notion', params: { arguments: '{"title":"Sales by month"}' }, destructive: false,
-      summary: 'Notion: notion-create-pages', changes: [{ field: 'title', from: '', to: '"Sales by month"' }] },
+      summary: 'Notion: notion-create-pages', changes: [{ field: 'title', from: '', to: 'Sales by month' }] },
   })
 
 /** An ISO time this many hours ago. */
