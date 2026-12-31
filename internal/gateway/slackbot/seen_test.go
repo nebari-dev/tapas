@@ -167,6 +167,35 @@ func TestWhatAnAppPostedAsAPersonRunsNothing(t *testing.T) {
 	}
 }
 
+// Nor is one changed, or no longer shared there, by the time it is fetched:
+// Slack is asked again before it is kept, and nothing of it stays.
+func TestAChannelsFileChangedWhileItIsFetchedIsNotKept(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		in, more string
+		again    string
+		why      string
+	}{
+		"changed":     {"C0001", `,"created":1699990000,"edit_timestamp":1700000050`, "", "It was changed after the message was written."},
+		"taken back":  {"C0002", `,"created":1699990000`, "", "Slack does not show it in this conversation."},
+		"deleted":     {"", "", `{"ok":false,"error":"file_deleted"}`, "Slack would not say what it is."},
+		"not changed": {"C0001", `,"created":1699990000`, "", ""},
+	} {
+		f := inChannel(t)
+		f.withFile("F0002", "plan.txt", "text")
+		f.next = map[string][]string{"/files.info": {f.slackFile("F0002", "plan.txt", 4, "/dl/F0002", "C0001", `,"created":1699990000`)}}
+		if f.info["F0002"] = tc.again; tc.again == "" {
+			f.info["F0002"] = f.slackFile("F0002", "plan.txt", 4, "/dl/F0002", tc.in, tc.more)
+		}
+		f.api["/conversations.replies"] = `{"ok":true,"messages":[{"user":"U0003","text":"The plan","ts":"1700000000.000010","files":[{"id":"F0002","name":"plan.txt"}]}]}`
+		f.deliver(mentioned("U0001", "<@U0BOT> read it", map[string]any{"thread_ts": inThread}), nil)
+		text, files, _ := f.question(t)
+		if kept := len(f.uploads) + len(files); len(f.fetched) != 1 || (kept == 0) != (tc.why != "") || !strings.Contains(text, tc.why) {
+			t.Errorf("%s: fetched %q, saved %q, asked %q", name, f.fetched, f.uploads, text)
+		}
+	}
+}
+
 // A message whose file alone an app made may be the person's, such as one with
 // a file of a drive, or one an app posted with their token: nothing is run, and
 // they are told, but for the app's own uploads.
