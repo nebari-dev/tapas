@@ -16,3 +16,6 @@ DELETE FROM slack_files WHERE person = $1;
 
 -- name: SweepSlackFiles :exec
 DELETE FROM slack_files WHERE expires_at < $1;
+
+-- name: DeleteSlackFilesOfChannels :exec
+DELETE FROM slack_files WHERE channel NOT LIKE 'D%';

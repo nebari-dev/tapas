@@ -119,6 +119,45 @@ func (a *API) rejoin(ctx context.Context, id, question string, w Watch) (answer 
 	return answer, false, err
 }
 
+// Used are the private things the conversation id gave its agent up to the end
+// of the reply to question, the question's Digest: what an earlier reply found
+// may be in a later one. all is false when there may be more: pi summed up a
+// part of it, or its chat app does not say, or it does not have that reply.
+func (a *API) Used(ctx context.Context, id, question string) (uses []Use, all bool, err error) {
+	h, _, err := a.conversation(ctx, id)
+	if err != nil {
+		return nil, false, err
+	}
+	asked, end := false, len(h.Messages)
+	for i, m := range h.Messages {
+		if m.Role != "user" {
+			continue
+		}
+		if asked {
+			asked, end = false, i
+		}
+		if digest(textOf(m)) == question {
+			asked, end = true, len(h.Messages)
+		}
+	}
+	found := asked && !h.Replying || end < len(h.Messages)
+	made := map[string]bool{}
+	for _, m := range h.Messages[:end] {
+		if m.Role == "user" {
+			clear(made)
+			continue
+		}
+		for _, p := range m.Parts {
+			tool, _ := p["toolName"].(string)
+			input, _ := json.Marshal(p["input"])
+			if u, ok := useOf(tool, input, made); ok && p["state"] == "output-available" && !slices.Contains(uses, u) {
+				uses = append(uses, u)
+			}
+		}
+	}
+	return uses, h.Whole && found, nil
+}
+
 // conversation is the conversation id as the caller's chat app has it.
 func (a *API) conversation(ctx context.Context, id string) (chatbridge.History, target, error) {
 	var h chatbridge.History

@@ -16,11 +16,11 @@ const startingHere = "Starting a computer for this channel. The first time takes
 // start.
 var errNotStarted = errors.New("slackbot: the channel's agent did not start")
 
-// here is the answer to m, a mention, whose words and thread are text, by
+// here is the answer to m, a mention, whose words and thread text gives, by
 // the person's agent that works for its channel (chat.API.Channel): what
 // that one reads, runs and makes is the channel's, and nothing of the
 // person's. It returns the context its files are opened with.
-func (h *Handler) here(ctx, pctx context.Context, m Message, text string, doing *status, w chat.Watch) (context.Context, chat.Answer, error) {
+func (h *Handler) here(ctx, pctx context.Context, m Message, text func() (string, error), doing *status, w chat.Watch) (context.Context, chat.Answer, error) {
 	cctx, err := h.c.Chat.Channel(pctx, h.c.TeamID+"/"+m.from.channel, func() { doing.waitsOn(startingHere) })
 	if err != nil {
 		// What is not in words of ours is only logged.
@@ -35,8 +35,9 @@ func (h *Handler) here(ctx, pctx context.Context, m Message, text string, doing 
 	defer cancel()
 	// Only what its own agent was asked is read there.
 	m.asked = m.asked && m.at.Question != ""
-	answer, err := h.answer(wctx, wctx, m, conversationID(m.Person+"\x00channel", m.open().at1()), func() chat.Question {
-		return chat.Question{Text: text}
+	answer, err := h.answer(wctx, wctx, m, conversationID(m.Person+"\x00channel", m.open().at1()), func() (chat.Question, error) {
+		words, err := text()
+		return chat.Question{Text: words}, err
 	}, w)
 	return cctx, answer, err
 }

@@ -62,7 +62,7 @@ func TestAnUnfinishedSlackEventIsTakenAgain(t *testing.T) {
 		}
 		holders[id] = h
 	}
-	if err := ev.Done(ctx, "Ev0002", holders["Ev0002"], now); err != nil {
+	if held, err := ev.Done(ctx, "Ev0002", holders["Ev0002"], now); err != nil || !held {
 		t.Fatal(err)
 	}
 	if ok, err := ev.Hold(ctx, "Ev0003", holders["Ev0003"], now.Add(time.Hour)); err != nil || !ok {
@@ -98,13 +98,13 @@ func TestAnUnfinishedSlackEventIsTakenAgain(t *testing.T) {
 	if ok, err := ev.Hold(ctx, "Ev0001", holders["Ev0001"], later.Add(time.Hour)); err != nil || ok {
 		t.Fatalf("the old holder renewed it: %v, %v", ok, err)
 	}
-	if err := ev.Done(ctx, "Ev0001", holders["Ev0001"], later); err != nil {
+	if held, err := ev.Done(ctx, "Ev0001", holders["Ev0001"], later); err != nil || held {
 		t.Fatal(err)
 	}
 	if got, err := ev.Claim(ctx, later, time.Minute, 10); err != nil || len(got) != 0 {
 		t.Fatalf("claimed twice: %+v, %v", got, err)
 	}
-	if err := ev.Done(ctx, "Ev0001", claimed[0].Holder, later); err != nil {
+	if held, err := ev.Done(ctx, "Ev0001", claimed[0].Holder, later); err != nil || !held {
 		t.Fatal(err)
 	}
 	if got, err := ev.Claim(ctx, later.Add(time.Hour), time.Minute, 10); err != nil || len(got) != 1 || got[0].ID != "Ev0003" || got[0].Asked {
@@ -186,7 +186,7 @@ func TestSlackEventsTakeTurns(t *testing.T) {
 	holders["Ev0009"] = got[0].Holder
 	begins("Ev0000", false)
 	begins("Ev0009", true)
-	if err := ev.Done(ctx, "Ev0009", holders["Ev0009"], now); err != nil {
+	if held, err := ev.Done(ctx, "Ev0009", holders["Ev0009"], now); err != nil || !held {
 		t.Fatal(err)
 	}
 	begins("Ev0000", true)
@@ -285,7 +285,7 @@ func TestSlackEventsMoveAndWait(t *testing.T) {
 	if ok, err := ev.Begin(ctx, "Ev0002", reply, "alice", 3); ok || err != nil {
 		t.Fatalf("the reply began beside the mention: %v", err)
 	}
-	if err := ev.Done(ctx, "Ev0001", mention, now); err != nil {
+	if held, err := ev.Done(ctx, "Ev0001", mention, now); err != nil || !held {
 		t.Fatal(err)
 	}
 	if ok, err := ev.Begin(ctx, "Ev0002", reply, "alice", 3); !ok || err != nil {

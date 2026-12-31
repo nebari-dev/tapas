@@ -78,3 +78,9 @@ func (x *SlackFiles) DeleteIn(ctx context.Context, person, conversation string) 
 func (x *SlackFiles) DeleteFor(ctx context.Context, person string) error {
 	return x.s.q.DeleteSlackFilesOf(ctx, person)
 }
+
+// ForgetChannels forgets every file that was not shared in a direct message:
+// a gateway of an earlier version kept those of channels too.
+func (x *SlackFiles) ForgetChannels(ctx context.Context) error {
+	return x.s.q.DeleteSlackFilesOfChannels(ctx)
+}
