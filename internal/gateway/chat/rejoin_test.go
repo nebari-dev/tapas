@@ -255,3 +255,37 @@ func TestForgetWaitsUntilTheConversationIsFree(t *testing.T) {
 		})
 	}
 }
+
+// The private things a conversation took up to an answer are read from all of
+// it, and whether that is known to be all.
+func TestUsedReadsTheWholeConversation(t *testing.T) {
+	t.Parallel()
+	call := func(tool string) string {
+		return `{"type":"dynamic-tool","toolCallId":"c1","toolName":"` + tool + `","input":{"path":"/home/user/pay.csv"},"state":"output-available"}`
+	}
+	q := chat.Question{Text: "shorter"}
+	msgs := []string{user("my day?"), reply(call("mcp__tapas__gcalendar__list_events"), said("Pay at 3.")), user("shorter"), reply(call("read"), said("3 pm.")),
+		user("and mail?"), reply(call("mcp__tapas__gmail__search"), said("None."))}
+	calendar, file := chat.Use{Connector: "gcalendar"}, chat.Use{Own: chat.UsesFiles}
+	whole := func(h string) string { return strings.Replace(h, `{`, `{"whole":true,`, 1) }
+	for name, tc := range map[string]struct {
+		history string
+		want    []chat.Use
+		all     bool
+		failed  bool
+	}{
+		"whole":                     {whole(history(false, msgs...)), []chat.Use{calendar, file}, true, false},
+		"with a later reply on":     {whole(history(true, msgs...)), []chat.Use{calendar, file}, true, false},
+		"shortened, or not said":    {history(false, msgs...), []chat.Use{calendar, file}, false, false},
+		"without the question":      {whole(history(false, msgs[:2]...)), []chat.Use{calendar}, false, false},
+		"with its own reply not in": {whole(history(true, msgs[:3]...)), []chat.Use{calendar}, false, false},
+		"no such conversation":      {"none", nil, false, true},
+		"a chat app that is not up": {"down", nil, false, true},
+	} {
+		a, alice := rejoinFixture(t, []string{tc.history}, nil)
+		got, all, err := a.Used(alice, conv, q.Digest())
+		if !slices.Equal(got, tc.want) || all != tc.all || (err != nil) != tc.failed {
+			t.Errorf("%s: %+v, all %v, %v", name, got, all, err)
+		}
+	}
+}

@@ -32,6 +32,9 @@ type Persons interface {
 type Asker interface {
 	Ask(ctx context.Context, id string, q chat.Question, w chat.Watch) (chat.Answer, error)
 	Rejoin(ctx context.Context, id, question string, w chat.Watch) (chat.Answer, error)
+	// Used are the private things the conversation took up to its answer to
+	// question, and whether those are known to be all.
+	Used(ctx context.Context, id, question string) (uses []chat.Use, all bool, err error)
 	Upload(ctx context.Context, id, name string, size int64, body io.Reader) (chat.ChatUpload, error)
 	OpenFile(ctx context.Context, path string) (io.ReadCloser, int64, error)
 	Stop(ctx context.Context, id string) error
@@ -191,7 +194,7 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 		if len(answer.Posts) > 0 {
 			h.proposePosts(ctx, pctx, m, answer.Posts, sums)
 		} else if whole && err == nil {
-			h.offer(ctx, m, answer, sums)
+			h.offer(ctx, pctx, m, answer, sums)
 		}
 	}
 	// The chat is linked once in a thread, and where an answer is cut.

@@ -1448,3 +1448,25 @@ func TestAPublicPiIsStartedBare(t *testing.T) {
 		t.Errorf("started with the person's: %q", got)
 	}
 }
+
+// A conversation pi summed up a part of is not said to be whole.
+func TestHistorySaysWhetherItIsWhole(t *testing.T) {
+	for name, want := range map[string]bool{"": true, "compactionSummary": false, "branchSummary": false} {
+		f := heldPi(t)
+		if name != "" {
+			f.messages = append([]json.RawMessage{json.RawMessage(`{"role":"` + name + `","summary":"They spoke of pay.","timestamp":1}`)}, f.messages...)
+		}
+		f.save(convID, "hi")
+		_, srv := newBridge(t, f, nil)
+		resp, err := http.Get(srv.URL + "/v1/conversations/" + convID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var h History
+		err = json.NewDecoder(resp.Body).Decode(&h)
+		resp.Body.Close()
+		if err != nil || len(h.Messages) == 0 || h.Whole != want {
+			t.Errorf("%q: %d messages, whole %v, %v", name, len(h.Messages), h.Whole, err)
+		}
+	}
+}

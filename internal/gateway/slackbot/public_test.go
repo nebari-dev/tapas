@@ -402,40 +402,70 @@ func TestOnlyTheAnswerAboveTheButtonIsShared(t *testing.T) {
 	}
 }
 
-// Before they press Share, the person reads what private things the answer
-// took, by the platform's names for them: all of them, for a later answer in
-// the thread too, and again when the buttons come back.
-func TestTheShareCardSaysWhatTheAnswerTook(t *testing.T) {
+// The card that shares an answer names the private things its whole
+// conversation took, as an answer may repeat what an earlier one found, also
+// when the card comes back after a press; and says so when that is not all
+// that can be told.
+func TestTheShareCardSaysWhatTheConversationTook(t *testing.T) {
 	t.Parallel()
+	const unsure = "I cannot tell everything this conversation used, so the answer may hold private things."
 	card := func(b blocks) string {
 		if b.Values[slackbot.ShareAction] == "" {
 			return ""
 		}
 		return strings.Join(b.Notes, "\n")
 	}
-	f := inChannel(t)
-	f.used(chat.Use{Connector: "wiki"}, chat.Use{Connector: "gcalendar"}, chat.Use{Own: chat.UsesFiles}, chat.Use{Own: chat.UsesApps}, chat.Use{Connector: "payroll"})
-	f.answer = chat.Answer{Text: "You agreed on Monday."}
-	f.late = f.answer
-	f.deliver(mentioned("U0001", "<@U0BOT> what did we agree?", map[string]any{"thread_ts": "1700000000.000010"}), nil)
-	const all = "This answer used your Google Calendar, Team &lt; !here&gt; Wiki, app and file access."
-	if got := card(f.shown[len(f.posts)-1]); !strings.Contains(got, all) {
+	last := func(f *fixture) string { return card(f.shown[len(f.posts)-1]) }
+	begin := func(uses ...chat.Use) *fixture {
+		f := inChannel(t)
+		f.used(uses...)
+		f.answer = chat.Answer{Text: "You agreed on Monday."}
+		f.late = f.answer
+		f.deliver(mentioned("U0001", "<@U0BOT> what did we agree?", map[string]any{"thread_ts": "1700000000.000010"}), nil)
+		return f
+	}
+	wiki, calendar := chat.Use{Connector: "wiki"}, chat.Use{Connector: "gcalendar"}
+	f := begin(wiki, calendar, chat.Use{Own: chat.UsesApps})
+	const first = "This conversation used your Google Calendar, Team &lt; !here&gt; Wiki and app access."
+	if got := last(f); !strings.Contains(got, first) || strings.Contains(got, unsure) {
 		t.Errorf("the card says %q", got)
+	}
+	f.uses = []chat.Use{{Own: chat.UsesFiles}}
+	f.goOn("Ev0002", "and the call?")
+	f.uses = nil
+	f.goOn("Ev0003", "shorter")
+	const all = "This conversation used your Google Calendar, Team &lt; !here&gt; Wiki, app and file access."
+	if got := last(f); !strings.Contains(got, all) || strings.Contains(got, unsure) {
+		t.Errorf("the later card says %q", got)
+	}
+	if !slices.Equal(f.usesOf, f.ids) {
+		t.Errorf("read %q, asked in %q", f.usesOf, f.ids)
 	}
 	f.next = map[string][]string{"/chat.postMessage": {`{"ok":false,"error":"not_in_channel"}`}}
 	f.pressOn(slackbot.ShareAction)
 	if got := card(f.changed[len(f.changed)-1]); !strings.Contains(got, all) {
 		t.Errorf("the card, back, says %q", got)
 	}
-	f.uses = []chat.Use{{Own: chat.UsesFiles}}
-	f.goOn("Ev0002", "and the call?")
-	if got := card(f.shown[len(f.posts)-1]); !strings.Contains(got, "This answer used your file access.") {
-		t.Errorf("the later card says %q", got)
+	f = begin()
+	if got := last(f); got == "" || strings.Contains(got, "This conversation used") || strings.Contains(got, unsure) {
+		t.Errorf("nothing used: the card says %q", got)
 	}
-	f.uses = nil
-	f.goOn("Ev0003", "thanks")
-	if got := card(f.shown[len(f.posts)-1]); got == "" || strings.Contains(got, "This answer used") {
-		t.Errorf("the last card says %q", got)
+	for name, tc := range map[string]struct {
+		uses   []chat.Use
+		change func(*fixture)
+		want   string
+	}{
+		"a shortened one":        {[]chat.Use{calendar}, func(f *fixture) { f.shortened = true }, "This conversation used your Google Calendar access."},
+		"one that is not read":   {[]chat.Use{calendar}, func(f *fixture) { f.unread = true }, ""},
+		"a connector turned off": {[]chat.Use{{Connector: "gmail"}}, func(*fixture) {}, ""},
+	} {
+		f := begin(tc.uses...)
+		tc.change(f)
+		f.uses = nil
+		f.goOn("Ev0002", "shorter")
+		if got := last(f); !strings.Contains(got, unsure) || !strings.Contains(got, tc.want) {
+			t.Errorf("%s: the card says %q", name, got)
+		}
 	}
 }
 

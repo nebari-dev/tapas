@@ -3,6 +3,7 @@ package chatbridge
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 )
 
 // Message is a message of a conversation as the browser's useChat keeps it
@@ -20,6 +21,15 @@ type Message struct {
 // Part is one part of a Message: text, reasoning, a step's start or a tool
 // call (type "dynamic-tool").
 type Part map[string]any
+
+// whole reports whether pi's get_messages answer has the conversation from its
+// start: only what is said in one, and no summary in place of a part of it.
+func whole(pi []json.RawMessage) bool {
+	return !slices.ContainsFunc(pi, func(raw json.RawMessage) bool {
+		var m piMessage
+		return json.Unmarshal(raw, &m) != nil || !slices.Contains([]string{"system", "user", "assistant", "toolResult"}, m.Role)
+	})
+}
 
 // Messages turns pi's get_messages answer into the conversation the
 // browser shows. The system prompt is left out, and so is any message that

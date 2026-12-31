@@ -170,29 +170,48 @@ const maxUsed = 3
 
 // withUse is used, the private things an answer took, with u: a connector by
 // the name its admin gave it, when it is on and the person in pctx may use
-// it, for others read it and u is the agent's word.
-func (h *Handler) withUse(ctx, pctx context.Context, used []string, u chat.Use) []string {
+// it, for others read it and u is the agent's word. named is false when it
+// has no such name.
+func (h *Handler) withUse(ctx, pctx context.Context, used []string, u chat.Use) (with []string, named bool) {
 	name := u.Own
 	if u.Connector != "" {
 		c, err := h.c.DB.Connectors().BySlug(ctx, u.Connector)
 		if err != nil || !h.mayUse(pctx, c) {
-			return used
+			return used, false
 		}
 		name = c.Name
 	}
 	if slices.Contains(used, name) {
-		return used
+		return used, true
 	}
-	return append(used, name)
+	return append(used, name), true
 }
 
 // uses keeps that the answer to m in private took u, for the channel it was
-// asked in (tellUsed) and for the card that shares it (offerCard).
+// asked in (tellUsed) and for the card that shares it (sources).
 func (h *Handler) uses(ctx, pctx context.Context, m Message, u chat.Use) {
-	if used := h.withUse(ctx, pctx, m.at.Used, u); len(used) > len(m.at.Used) {
+	if used, _ := h.withUse(ctx, pctx, m.at.Used, u); len(used) > len(m.at.Used) {
 		m.at.Used = used
 		h.keep(ctx, m)
 	}
+}
+
+// sources are the private things the conversation of m, in private, took up to
+// its answer to question, for the card that shares that; unsure when there may
+// be more. used are those known already.
+func (h *Handler) sources(ctx, pctx context.Context, m Message, question string, used []string) (all []string, unsure bool) {
+	uses, whole, err := h.c.Chat.Used(pctx, conversationID(m.Person, m), question)
+	if err != nil {
+		slog.Warn("slack.uses_unread", "person", m.Person, "err", err)
+	}
+	all, unsure = slices.Clone(used), !whole
+	for _, u := range uses {
+		var named bool
+		if all, named = h.withUse(ctx, pctx, all, u); !named {
+			unsure = true
+		}
+	}
+	return all, unsure
 }
 
 // listed is used as a sentence names it, in Slack's markup. By name: the

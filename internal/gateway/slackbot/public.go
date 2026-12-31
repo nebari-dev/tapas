@@ -369,7 +369,7 @@ func quiet(s string) string {
 // offer asks, under the private answer to m, which they were shown all of,
 // whether to share it in the channel, when m's thread began with a mention there. sums are the SHA-256
 // of the files the person was sent with it, by path: those go with it.
-func (h *Handler) offer(ctx context.Context, m Message, answer chat.Answer, sums map[string]string) {
+func (h *Handler) offer(ctx, pctx context.Context, m Message, answer chat.Answer, sums map[string]string) {
 	ctx, cancel := context.WithTimeout(ctx, replyTimeout)
 	defer cancel()
 	keys, err := h.keys.load()
@@ -377,7 +377,7 @@ func (h *Handler) offer(ctx context.Context, m Message, answer chat.Answer, sums
 		return
 	}
 	paths, digests := sharedPaths(answer), ""
-	out := outgoing{Text: answer.Text, Question: answer.Question, Used: m.at.Used}
+	out := outgoing{Text: answer.Text, Question: answer.Question}
 	for _, p := range paths {
 		if sums[p] == "" {
 			digests += "_x"
@@ -399,6 +399,7 @@ func (h *Handler) offer(ctx context.Context, m Message, answer chat.Answer, sums
 		h.reply(ctx, m, "This answer has characters that do not show, so I do not offer to share it in <#"+out.Channel+">.")
 		return
 	}
+	out.Used, out.Unsure = h.sources(ctx, pctx, m, m.at.Question, m.at.Used)
 	h.post(ctx, m, offerCard(out, m.Channel, keys.signing))
 }
 
@@ -428,8 +429,8 @@ var mayHide = regexp.MustCompile("[<\\[&|]|```|~~~|(?m:^[ \\t>*+.)0-9-]*[0-9]{2,
 
 // offerCard offers to share out, an answer shown above it, with buttons
 // stamped with key for the direct messages direct. A text Slack may not have
-// shown all of is on it as it is posted, and so are the private things the
-// answer took, as far as the gateway knows.
+// shown all of is on it as it is posted, and so are the private things its
+// conversation took, as far as the gateway knows, and whether it knows all.
 func offerCard(out outgoing, direct string, key []byte) message {
 	where := "<#" + out.Channel + ">"
 	said := "Only you see this answer. One press posts it in " + where + ", where everyone can read it."
@@ -452,7 +453,10 @@ func offerCard(out outgoing, direct string, key []byte) message {
 		blocks = append(blocks, lined("With the files you were sent here:\n"+strings.Join(namesOf(out.Files), "\n")))
 	}
 	if len(out.Used) > 0 {
-		blocks = append(blocks, footnote(mrkdwn("This answer used your "+listed(out.Used)+" access.")))
+		blocks = append(blocks, footnote(mrkdwn("This conversation used your "+listed(out.Used)+" access.")))
+	}
+	if out.Unsure {
+		blocks = append(blocks, footnote(mrkdwn("I cannot tell everything this conversation used, so the answer may hold private things.")))
 	}
 	button := func(action, label string) map[string]any {
 		return map[string]any{"type": "button", "action_id": action, "text": plain(label), "value": stamp(key, action, direct, out.Offer+atOnce)}
@@ -486,10 +490,7 @@ func (h *Handler) shareAnswer(ctx context.Context, m Message, user, id, ts strin
 		return
 	}
 	p := sharePattern.FindStringSubmatch(id)
-	var used []string
-	answer, err := h.c.Chat.Rejoin(pctx, conversationID(person, m), p[4], chat.Watch{Uses: func(u chat.Use) {
-		used = h.withUse(ctx, pctx, used, u)
-	}})
+	answer, err := h.c.Chat.Rejoin(pctx, conversationID(person, m), p[4], chat.Watch{})
 	if err != nil || answer.Text == "" && answer.Question == nil {
 		slog.Warn("slack.share_unread", "person", person, "err", err)
 		h.reply(ctx, m, "I could not read that answer from your chat, so I shared nothing. Try again in a minute.")
@@ -508,7 +509,8 @@ func (h *Handler) shareAnswer(ctx context.Context, m Message, user, id, ts strin
 		return
 	}
 	offer, now := strings.CutSuffix(id, atOnce)
-	out := outgoing{Text: answer.Text, Question: answer.Question, Channel: p[1], User: user, Offer: offer, Used: used}
+	out := outgoing{Text: answer.Text, Question: answer.Question, Channel: p[1], User: user, Offer: offer}
+	out.Used, out.Unsure = h.sources(ctx, pctx, m, p[4], nil)
 	if !anew {
 		out.Thread = p[2] + "." + p[3]
 	}
