@@ -751,7 +751,8 @@ func (m Message) turnOf(user string) store.SlackTurn {
 // WorkTimeout bounds the work, not the wait. False when ctx ended before m
 // was dealt with: its event is then to be handed on.
 func (h *Handler) handle(ctx context.Context, m Message, user string, place *place, mayWait bool) bool {
-	if appsFile(m.files) {
+	// Work on it that a gateway of an earlier release began is finished.
+	if appsFile(m.files) && !m.asked && m.at.Note == "" {
 		h.tellNotSure(ctx, m, user)
 		return ctx.Err() == nil
 	}

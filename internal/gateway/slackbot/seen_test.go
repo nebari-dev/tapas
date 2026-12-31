@@ -439,3 +439,17 @@ func TestALateReplyIsLetBe(t *testing.T) {
 		t.Errorf("moved: posted %+v", f.posts)
 	}
 }
+
+// A gateway of the release before took a message with an app's file and asked
+// the chat: its answer is given, not refused as if nothing was done.
+func TestAnAppsFileAskedBeforeIsAnswered(t *testing.T) {
+	f := inChannel(t)
+	f.late = chat.Answer{Text: "Sales is stopped."}
+	file := map[string]any{"subtype": "file_share", "files": []any{map[string]any{"id": "F0001", "name": "Plan", "app_id": "A0002"}}}
+	left(f, true, `{"note":"ts-old","question":"q1","begun":true}`, dm("Ev0001", "T0001", "U0001", "stop sales", file))
+	f.h.Resume(ctx)
+	f.h.Wait()
+	if f.count("Sales is stopped.") != 1 || len(f.deleted) != 1 {
+		t.Errorf("answers %d, notes deleted %q", f.count("Sales is stopped."), f.deleted)
+	}
+}
