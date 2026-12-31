@@ -72,6 +72,9 @@ func split(work, private string, folders []string, step func() error) error {
 		as := name
 		if ours || strings.HasPrefix(name, moving) {
 			as += before
+			for slices.Contains(names, as) {
+				as += before
+			}
 		}
 		if err := m.copy(name, as); err != nil {
 			return fmt.Errorf("move %q to the channel's private volume: %w", name, err)

@@ -409,3 +409,23 @@ func TestSplitKeepsHardLinks(t *testing.T) {
 		}
 	}
 }
+
+// The agent left a link where a project folder belongs, and something with the
+// name the link would get: each keeps a name of its own.
+func TestSplitNameForALinkIsTaken(t *testing.T) {
+	work, private := t.TempDir(), t.TempDir()
+	put(t, work, ".pi/a.jsonl", "words")
+	put(t, work, "projects.before/big", "big")
+	if err := os.Symlink(".pi", filepath.Join(work, "projects")); err != nil {
+		t.Fatal(err)
+	}
+	if err := Split(work, private, folders); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(private, "projects.before", "big")); err != nil || string(b) != "big" {
+		t.Errorf("projects.before/big: %q, %v", b, err)
+	}
+	if to, err := os.Readlink(filepath.Join(private, "projects.before.before")); err != nil || to != ".pi" {
+		t.Errorf("the link: %q, %v", to, err)
+	}
+}
