@@ -5,21 +5,26 @@ import type { Change, Plan } from '../../api'
 import { problemText } from '../../lib/http'
 import { Button } from '../../components/Button'
 import { Confirm } from '../../components/Confirm'
+import { useFirstRows } from '../../components/FirstRows'
 
 /** What a change does, field by field: the old value struck out, the new one added. */
 export function Diff({ changes }: { changes: Change[] | null }) {
+  const { first, more } = useFirstRows(changes ?? [])
   return (
-    <dl className="diff" aria-label="Changes">
-      {(changes ?? []).map((c) => (
-        <div className="diff-row" key={c.field}>
-          <dt>{c.field}</dt>
-          <dd>
-            <del aria-label={`from ${c.from || 'nothing'}`}>{c.from || 'nothing'}</del>
-            <ins aria-label={`to ${c.to}`}>{c.to}</ins>
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      <dl className="diff" aria-label="Changes">
+        {first.map((c) => (
+          <div className="diff-row" key={c.field}>
+            <dt>{c.field}</dt>
+            <dd>
+              <del aria-label={`from ${c.from || 'nothing'}`}>{c.from || 'nothing'}</del>
+              <ins aria-label={`to ${c.to}`}>{c.to}</ins>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {more}
+    </>
   )
 }
 
