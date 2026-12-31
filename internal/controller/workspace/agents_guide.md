@@ -663,9 +663,13 @@ until they approve the plan.
    javo-api POST /api/plans "$(node -e 'process.stdout.write(JSON.stringify({source:"mcp:agent",proposal:{action:"job-connectors",target:process.argv[1],params:{job:require("fs").readFileSync(process.argv[2],"utf8"),words:process.argv[3]}}}))' nightly-review-checklist job.json "Every night, updates the checklist in your files with the pull requests that wait for your review.")"
    ```
 
-   With `propose_plan`, send the same three fields as its arguments:
-   `action` `job-connectors`, `target` the job's short name, and `params` with
-   `job`, the file's text as a string, and `words`.
+   With `propose_plan`, its arguments are `action` (`job-connectors`),
+   `target` (the job's short name) and `params`, an object of two strings:
+   `job`, the whole file's text (the object with `job`, `calls` and `rules`,
+   not the jobs form alone), and `words`. A refusal says first what is wrong
+   with `job`, then shows one that is read: fix that one thing and send it
+   once more. If it is refused again for the same reason, stop and tell the
+   person what the refusal says.
 
    The answer's `approveURL` (`approveUrl` from `propose_plan`) is where the
    owner approves it: print it and ask them to open it, unless you proposed
@@ -753,17 +757,19 @@ writes "Report a gap: ..." (the chat's `/report`), report it with the MCP tool
   a JSON array, not a string: `[{"conversation": "<id>", "title": "<what it
   shows>"}]`; add `messages` (ids) to attach only some of it.
 
-A refused call names each field to fix, one a line (`- expected: Fill this
-in.`); fix those and call again. Write it from what the person said, in their
-words, and leave out secrets. A call that succeeds answers "Drafted; waiting
-for your approval on the card": the report is a draft, not filed. Tell the
-person it waits for their approval on the card, never that it is filed or
-sent. Nothing is sent until they approve it; then it reaches the team as
-theirs. A report goes only through `report_gap`:
-never post it anywhere else (no GitHub issue, no Slack message, no other
-tool), and do not ask where to send it. If `report_gap` is not among your
-tools, Report a gap is off on this platform: say so, and send nothing another
-way.
+A refused call names each argument to add or fix, one a line (`- expected:
+what the person expected`); call once more with those. When the person has
+not told you one of them, ask the person: do not call again without it.
+Write it from what the person said, in their words, and leave out secrets.
+A call that succeeds answers "Drafted; waiting for your approval on the
+card": the report is a draft, not filed. Tell the person it waits for their
+approval on the card, never that it is filed or sent. Nothing is sent until
+they approve it; then it reaches the team as theirs. A report goes only
+through `report_gap`: never post it anywhere else (no GitHub issue, no Slack
+message, no other tool), and do not ask where to send it. If `report_gap` is
+not among your tools, you cannot send a report from this conversation: say
+so, and send nothing another way. Do not say Report a gap is off: the tool
+may not have loaded here. The person can ask again in a new conversation.
 
 ## Import a shared workflow from a repository
 

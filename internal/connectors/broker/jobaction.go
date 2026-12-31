@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"log/slog"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -382,22 +382,40 @@ func mayPropose(c connectors.Caller, p actions.Proposal, supported bool) *Refusa
 }
 
 // readJobProposal is raw read strictly, within the limits of a grant
-// (model.MaxJobCalls, MaxJobRuleUses), each tool listed once.
+// (model.MaxJobCalls, MaxJobRuleUses), each tool listed once. One that
+// cannot be read is refused with what is wrong with it said first, then
+// what to send (MsgJobPlanBodyInvalid): an agent that is told only the
+// second sends the same again.
 func readJobProposal(raw string) (jobProposal, *Refusal) {
 	rejected := func(code reasons.MessageCode, args ...any) (jobProposal, *Refusal) {
 		return jobProposal{}, &Refusal{Kind: RefusedRejected, Message: reasons.Msg(code, args...)}
 	}
-	var prop jobProposal
-	dec := json.NewDecoder(strings.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if !namesOnce([]byte(raw)) || dec.Decode(&prop) != nil {
-		return rejected(reasons.MsgJobPlanBodyInvalid)
+	unread := func(code reasons.MessageCode, args ...any) (jobProposal, *Refusal) {
+		return jobProposal{}, &Refusal{Kind: RefusedRejected, Message: reasons.Msg(code, args...) + " " + reasons.Msg(reasons.MsgJobPlanBodyInvalid)}
 	}
-	if _, err := dec.Token(); err != io.EOF || !spelledAsDeclared([]byte(raw)) {
+	data := bytes.TrimSpace([]byte(raw))
+	switch {
+	case len(data) == 0:
+		return unread(reasons.MsgJobPlanBodyMissing)
+	case data[0] != '{' || !json.Valid(data):
+		return unread(reasons.MsgJobPlanBodyNotJSON)
+	case !namesOnce(data):
+		return unread(reasons.MsgJobPlanBodyTwice)
+	}
+	switch field, inRule, ok := undeclared(data); {
+	case !ok:
+		return rejected(reasons.MsgJobPlanBodyInvalid)
+	case field != "" && inRule:
+		return unread(reasons.MsgJobPlanRuleField, field)
+	case field != "":
+		return unread(reasons.MsgJobPlanBodyField, field)
+	}
+	var prop jobProposal
+	if json.Unmarshal(data, &prop) != nil {
 		return rejected(reasons.MsgJobPlanBodyInvalid)
 	}
 	if body := bytes.TrimSpace(prop.Job); len(body) == 0 || body[0] != '{' {
-		return rejected(reasons.MsgJobPlanBodyInvalid)
+		return unread(reasons.MsgJobPlanBodyJobNotObject)
 	}
 	switch {
 	case len(prop.Calls) == 0:
@@ -417,39 +435,44 @@ func readJobProposal(raw string) (jobProposal, *Refusal) {
 	return prop, nil
 }
 
-// spelledAsDeclared reports whether every key of the proposal raw, and of
-// each of its rules, is one of its fields spelled exactly as declared:
-// encoding/json matches keys without case, and the stored proposal must
-// keep the one spelling every reader takes.
-func spelledAsDeclared(raw []byte) bool {
+// undeclared is the first key, in order, of the proposal raw (one JSON
+// object) that is not one of its fields spelled exactly as declared, or of
+// one of its rules (inRule); "" when there is none. encoding/json matches
+// keys without case, and the stored proposal must keep the one spelling
+// every reader takes. ok is false when the rules are no list of objects.
+func undeclared(raw []byte) (field string, inRule, ok bool) {
 	var top map[string]json.RawMessage
-	if !keysAmong(raw, &top, "job", "calls", "rules") {
-		return false
+	if json.Unmarshal(raw, &top) != nil {
+		return "", false, false
+	}
+	if k := keyNotAmong(top, "job", "calls", "rules"); k != "" {
+		return k, false, true
 	}
 	var rules []json.RawMessage
-	if json.Unmarshal(top["rules"], &rules) != nil && top["rules"] != nil {
-		return false
+	if top["rules"] != nil && json.Unmarshal(top["rules"], &rules) != nil {
+		return "", false, false
 	}
 	for _, r := range rules {
-		if !keysAmong(r, new(map[string]json.RawMessage), "template", "params") {
-			return false
+		var rule map[string]json.RawMessage
+		if json.Unmarshal(r, &rule) != nil {
+			return "", false, false
+		}
+		if k := keyNotAmong(rule, "template", "params"); k != "" {
+			return k, true, true
 		}
 	}
-	return true
+	return "", false, true
 }
 
-// keysAmong reads the object raw into m and reports whether each of its
-// keys is one of keys.
-func keysAmong(raw []byte, m *map[string]json.RawMessage, keys ...string) bool {
-	if json.Unmarshal(raw, m) != nil {
-		return false
-	}
-	for k := range *m {
+// keyNotAmong is the first key of m, in order, that is not one of keys; ""
+// when each is.
+func keyNotAmong(m map[string]json.RawMessage, keys ...string) string {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		if !slices.Contains(keys, k) {
-			return false
+			return k
 		}
 	}
-	return true
+	return ""
 }
 
 // listJobCalls resolves each of names as a call caller could make: the

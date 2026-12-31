@@ -627,11 +627,20 @@ const (
 	MsgJobCallToolUnavailable         MessageCode = "JobCallToolUnavailable"
 	// Why the job-connectors plan action refused a proposal (broker,
 	// jobaction.go), and what its plan does.
-	MsgJobPlanUnsupported         MessageCode = "JobPlanUnsupported"
-	MsgJobPlansOff                MessageCode = "JobPlansOff"
-	MsgJobPlanTokenRefused        MessageCode = "JobPlanTokenRefused"
-	MsgJobPlanOwnerOnly           MessageCode = "JobPlanOwnerOnly"
+	MsgJobPlanUnsupported  MessageCode = "JobPlanUnsupported"
+	MsgJobPlansOff         MessageCode = "JobPlansOff"
+	MsgJobPlanTokenRefused MessageCode = "JobPlanTokenRefused"
+	MsgJobPlanOwnerOnly    MessageCode = "JobPlanOwnerOnly"
+	// MsgJobPlanBodyInvalid says what param job is, with an example. It
+	// follows each MsgJobPlanBody* and MsgJobPlanRuleField, which say what
+	// is wrong with the one sent.
 	MsgJobPlanBodyInvalid         MessageCode = "JobPlanBodyInvalid"
+	MsgJobPlanBodyMissing         MessageCode = "JobPlanBodyMissing"
+	MsgJobPlanBodyNotJSON         MessageCode = "JobPlanBodyNotJSON"
+	MsgJobPlanBodyTwice           MessageCode = "JobPlanBodyTwice"
+	MsgJobPlanBodyField           MessageCode = "JobPlanBodyField" // arg: the field
+	MsgJobPlanRuleField           MessageCode = "JobPlanRuleField" // arg: the field
+	MsgJobPlanBodyJobNotObject    MessageCode = "JobPlanBodyJobNotObject"
 	MsgJobPlanWords               MessageCode = "JobPlanWords" // arg: the most characters
 	MsgJobPlanNoCalls             MessageCode = "JobPlanNoCalls"
 	MsgJobPlanTooManyCalls        MessageCode = "JobPlanTooManyCalls"        // arg: the most calls a job may list
@@ -1301,7 +1310,13 @@ var messages = map[MessageCode]string{
 	MsgJobPlansOff:                        "Plans for jobs that call connectors are not turned on on this install (connectors.jobs.enabled in the platform config). Jobs whose calls were already approved keep running.",
 	MsgJobPlanTokenRefused:                "Only a person's own token, or their coding agent's, can propose a job that calls connectors. An app's or a job's own token cannot.",
 	MsgJobPlanOwnerOnly:                   "Only the job's owner can propose connector calls for it.",
-	MsgJobPlanBodyInvalid:                 "Give param job as one JSON object with exactly the fields job (the jobs form), calls (a list of connector__tool names) and rules (a list of objects with template and params), each named once. The platform makes the examples itself, so send none.",
+	MsgJobPlanBodyInvalid:                 "Give param job as a string: the text of one JSON object with exactly the fields job (the jobs form), calls (a list of connector__tool names) and rules (a list of objects with template and params), each named once, in lower case. Send no examples field: the platform makes the examples itself. Like this, with your own job and the tool names the connectors list: {\"job\":{\"displayName\":\"Nightly sync\",\"template\":\"jobs-python\",\"engine\":\"command\",\"command\":\"python sync.py\"},\"calls\":[\"github__list_issues\"],\"rules\":[]}",
+	MsgJobPlanBodyMissing:                 "Param job is missing.",
+	MsgJobPlanBodyNotJSON:                 "Param job is not the text of one JSON object.",
+	MsgJobPlanBodyTwice:                   "Param job names a field twice, or one with a character that does not show.",
+	MsgJobPlanBodyField:                   "Param job has the field %q, which is not one of job, calls and rules. The job's own fields go inside job.",
+	MsgJobPlanRuleField:                   "A rule in param job has the field %q, which is not one of template and params.",
+	MsgJobPlanBodyJobNotObject:            "In param job, the field job is not an object: it is the jobs form, not text.",
 	MsgJobPlanWords:                       "Say what the job does in param words, beside param job: the person who approves it decides from this text, in Slack for example. Write one to three sentences for someone who does not code, at most %d characters: what it does, with what, and who gets the result.",
 	MsgJobPlanNoCalls:                     "List at least one connector call. A job that calls no connector is made on the jobs page or through the jobs API.",
 	MsgJobPlanTooManyCalls:                "A job may list at most %d connector calls.",
