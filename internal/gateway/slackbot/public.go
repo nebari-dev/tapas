@@ -137,6 +137,10 @@ const (
 	whyNotAllowed = "not allowed here"
 )
 
+// errNoThread is why nothing was asked in the open: the thread could not be
+// read.
+var errNoThread = errors.New("slackbot: the thread could not be read")
+
 // open is m, a mention, in the channel's thread it was sent in, or that it
 // starts: where everyone in the channel reads.
 func (m Message) open() Message {
@@ -210,12 +214,22 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 		// but it may say that the message is not for it.
 		asks.Text += " [" + strings.Map(oneLine, f.Name) + "]"
 	}
-	text, _, err := h.threaded(ctx, asks)
-	if err != nil {
-		if note != nil {
-			note.stop()
+	// Read only for a question that is still to be asked: an answer written
+	// already is posted however late.
+	text := func() (string, error) {
+		words, _, err := h.threaded(ctx, asks)
+		if err != nil {
+			err = errors.Join(errNoThread, err)
 		}
-		return stay(whyNoThread)
+		return words, err
+	}
+	if !m.asked {
+		if _, err := text(); err != nil {
+			if note != nil {
+				note.stop()
+			}
+			return stay(whyNoThread)
+		}
 	}
 	if note == nil {
 		// Its wait is for the agent alone.
@@ -242,8 +256,9 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 	if !m.at.Here {
 		wctx, cancel := context.WithTimeout(pctx, h.c.WorkTimeout)
 		// Its own conversation: what is private never gets into it.
-		answer, err = h.answer(wctx, wctx, m, openID(person, m), func() chat.Question {
-			return chat.Question{Text: text, Public: true, Unnamed: m.unnamed}
+		answer, err = h.answer(wctx, wctx, m, openID(person, m), func() (chat.Question, error) {
+			words, err := text()
+			return chat.Question{Text: words, Public: true, Unnamed: m.unnamed}, err
 		}, watch)
 		cancel()
 		if err == nil && answer.Here && !answer.Private && len(m.files) == 0 {
@@ -283,6 +298,8 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 	}
 	why := whyNotAnswer
 	switch {
+	case errors.Is(err, errNoThread):
+		why = whyNoThread
 	case errors.Is(err, errNotStarted):
 		why = whyNotStarted
 	case answer.Private:

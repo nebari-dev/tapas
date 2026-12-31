@@ -97,9 +97,9 @@ func (h *Handler) turn(ctx context.Context, c store.Connector, m Message) bool {
 	// earlier messages are tried again until the agent had one that names
 	// them.
 	var given []found
-	answer, err := h.answer(ctx, pctx, m, id, func() (q chat.Question) {
+	answer, err := h.answer(ctx, pctx, m, id, func() (q chat.Question, _ error) {
 		q, given = h.question(ctx, pctx, m, id, doing)
-		return q
+		return q, nil
 	}, chat.Watch{
 		Plan: func(plan string) {
 			give.add(plan)

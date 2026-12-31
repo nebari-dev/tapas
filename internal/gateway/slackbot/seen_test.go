@@ -324,3 +324,42 @@ func TestTheOpenConversationIsLeftToTheNewHolder(t *testing.T) {
 		t.Errorf("asked in %q, deleted %q", f.openIDs, f.forgotten)
 	}
 }
+
+// An answer written in the open before its gateway stopped is posted there
+// however late: only a question that is still to be asked needs the thread.
+func TestAnAnswerWrittenInTheOpenIsPostedLate(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		progress string
+		event    string
+		here     bool
+	}{
+		"a mention":           {`{"public":true,"note":"ts-0","question":"q1","begun":true}`, mentioned("U0001", "<@U0BOT> why?", map[string]any{"thread_ts": inThread}), false},
+		"a reply":             {`{"public":true,"question":"q1","begun":true}`, spoken("Ev0001", "U0001", "since when?", nil), false},
+		"the channel's agent": {`{"public":true,"here":true,"note":"ts-0","question":"q1","begun":true}`, mentioned("U0001", "<@U0BOT> why?", map[string]any{"thread_ts": inThread}), true},
+	} {
+		f := inChannel(t)
+		f.late, f.here.answer = chat.Answer{Text: "It runs apps."}, chat.Answer{Text: "It runs apps."}
+		f.now = f.now.Add(2 * time.Hour)
+		left(f, true, tc.progress, tc.event)
+		f.h.Resume(ctx)
+		f.h.Wait()
+		read := f.rejoined
+		if tc.here {
+			read = f.here.rejoined
+		}
+		posts, ran := f.got()
+		if !slices.Equal(read, []string{"q1"}) || len(ran) != 0 || len(f.reads()) != 0 || len(posts) != 1 || posts[0].Channel != "C0001" || posts[0].Text != "It runs apps." {
+			t.Errorf("%s: read %q, ran %v, posted %+v", name, read, ran, posts)
+		}
+	}
+	// One that never reached the agent is as late as any.
+	f := inChannel(t)
+	f.now, f.lateErr = f.now.Add(2*time.Hour), chat.ErrNotAsked
+	left(f, true, `{"public":true,"note":"ts-0","question":"q1"}`, mentioned("U0001", "<@U0BOT> why?", map[string]any{"thread_ts": inThread}))
+	f.h.Resume(ctx)
+	f.h.Wait()
+	if _, ran := f.got(); len(ran) != 1 || len(f.openly) != 0 || f.count("I got to this message over an hour after you wrote it") != 1 {
+		t.Errorf("not asked: ran %v, posted %+v", ran, f.posts)
+	}
+}

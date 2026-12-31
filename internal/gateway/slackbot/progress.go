@@ -94,13 +94,13 @@ const maxGoneOn = 3
 const goOn = "You were restarted in the middle of answering my last message. Go on from where you stopped and give me the whole answer, without a word about the restart. Before you change anything, check that you had not done it already."
 
 // answer is the chat's answer to m, in the conversation id of the person
-// whose context is pctx, to the question ask gives. However the chat app or
+// whose context is pctx, to the question ask gives, whose error ends it. However the chat app or
 // this gateway goes away meanwhile, the question is sent once: whether it
 // arrived, and its answer, are read from the chat, where the agent goes on
 // by itself. An agent that was cut off is told to go on (goOn), but for one
 // in the open, whose conversation takes one message.
-func (h *Handler) answer(ctx, pctx context.Context, m Message, id string, ask func() chat.Question, w chat.Watch) (chat.Answer, error) {
-	ask = sync.OnceValue(ask)
+func (h *Handler) answer(ctx, pctx context.Context, m Message, id string, ask func() (chat.Question, error), w chat.Watch) (chat.Answer, error) {
+	ask = sync.OnceValues(ask)
 	// before is what the agent gave until it was last told to go on.
 	var before chat.Answer
 	with := func(a chat.Answer) chat.Answer {
@@ -124,7 +124,10 @@ func (h *Handler) answer(ctx, pctx context.Context, m Message, id string, ask fu
 		if !m.asked {
 			q := chat.Question{Text: goOn}
 			if m.at.GoneOn == 0 {
-				q = ask()
+				var err error
+				if q, err = ask(); err != nil {
+					return chat.Answer{}, err
+				}
 			}
 			if err := ctx.Err(); err != nil {
 				return chat.Answer{}, err
