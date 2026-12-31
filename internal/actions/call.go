@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
-	"unicode"
 )
 
 // maxCallText is the most characters the laid out arguments of a call may
@@ -124,51 +124,12 @@ func readsAsValue(s string) bool {
 
 // named is a field's name, in quotes unless it is plain.
 func named(name string) string {
-	if plainName(name) {
+	if plainName.MatchString(name) {
 		return name
 	}
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(name) + `"`
 }
 
-// plainName reports whether name can only read as a name: letters, digits,
-// single spaces inside it, and _ - . and $. Its letters are all of one
-// script, so none is there for how it looks beside the others (a Cyrillic o
-// among Latin letters); Japanese mixes its own. Letters that only modify
-// others, some of which look like a colon, are not plain.
-func plainName(name string) bool {
-	if name == "" || strings.TrimSpace(name) != name || strings.Contains(name, "  ") {
-		return false
-	}
-	var script string
-	for _, r := range name {
-		if r == ' ' || strings.ContainsRune("_-.$", r) || unicode.Is(unicode.Nd, r) {
-			continue
-		}
-		if !unicode.In(r, unicode.Lu, unicode.Ll, unicode.Lt, unicode.Lo) {
-			return false
-		}
-		s := scriptOf(r)
-		if s == "" || script != "" && s != script || s == "Latin" && unicode.Is(unicode.Lo, r) {
-			return false
-		}
-		script = s
-	}
-	return true
-}
-
-// scriptOf is the script r is written in, Japanese's three as one with
-// Chinese's; "" for a letter of none, such as a mathematical bold one.
-func scriptOf(r rune) string {
-	if r <= unicode.MaxASCII {
-		return "Latin"
-	}
-	if unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana) {
-		return "Han"
-	}
-	for name, table := range unicode.Scripts {
-		if name != "Common" && name != "Inherited" && unicode.Is(table, r) {
-			return name
-		}
-	}
-	return ""
-}
+// plainName is a name that can only read as itself: ASCII letters, digits,
+// _ - . and $. Letters of other scripts can look like these.
+var plainName = regexp.MustCompile(`^[A-Za-z0-9_.$-]+$`)
