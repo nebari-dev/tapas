@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/nebari-dev/javo/internal/gateway/authn"
@@ -427,6 +428,11 @@ func (h *Handler) shareAnswer(ctx context.Context, m Message, user, id, ts strin
 	m.Person, m.user = person, user
 	pctx, ok := h.as(ctx, c, m)
 	if !ok {
+		return
+	}
+	// The card is as old as its ts, which Slack gives with the press.
+	if h.c.Now().Unix()-secondOf(ts) > int64(store.SlackPostsKept/time.Second) {
+		h.reply(ctx, m, "That answer is over a day old, so I shared nothing. Ask again to share a new one.")
 		return
 	}
 	p := sharePattern.FindStringSubmatch(id)

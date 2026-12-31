@@ -438,3 +438,22 @@ func TestTheShareCardSaysWhatTheAnswerTook(t *testing.T) {
 		t.Errorf("the last card says %q", got)
 	}
 }
+
+// An answer is shared within a day of its card, as a post is posted: what it
+// says may be over by then.
+func TestAShareButtonWorksForADay(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		after  time.Duration
+		posted int
+	}{"within a day": {23 * time.Hour, 1}, "after a day": {25 * time.Hour, 0}} {
+		for _, action := range []string{slackbot.ShareAction, slackbot.ShareChannelAction} {
+			f, _ := shareable(t)
+			f.now = f.now.Add(tc.after)
+			f.pressOn(action)
+			if n := len(f.inC()); n != tc.posted || f.said("That answer is over a day old, so I shared nothing. Ask again to share a new one.") != (tc.posted == 0) {
+				t.Errorf("%s, %s: posted %d, %+v", name, action, n, f.posts)
+			}
+		}
+	}
+}
