@@ -502,11 +502,15 @@ func (r *targets) CallTool(ctx context.Context, t client.Target, bearer, name st
 type asking struct {
 	client.Forwarder
 	failed bool
+	err    error
 }
 
 func (a asking) CallTool(_ context.Context, to client.Target, _, _ string, _ json.RawMessage) (*sdk.CallToolResult, error) {
 	q := "Remove it for all 40 guests?"
 	to.Asked.Store(&q)
+	if a.err != nil {
+		return nil, a.err
+	}
 	return &sdk.CallToolResult{IsError: a.failed, Content: []sdk.Content{&sdk.TextContent{Text: "declined"}}}, nil
 }
 
@@ -514,9 +518,11 @@ func (a asking) CallTool(_ context.Context, to client.Target, _, _ string, _ jso
 // person, and to them alone.
 func TestAQuestionTheApprovalDoesNotAnswerIsToldToThePerson(t *testing.T) {
 	t.Parallel()
-	// Some servers answer a declined form with an error, others do not.
-	for _, failed := range []bool{true, false} {
-		f := newFixture(t, options{forwarder: asking{&client.Client{HTTP: &http.Client{}}, failed}})
+	// Some servers answer a declined form with a tool error or an error of
+	// the protocol, others with neither.
+	fwd := &client.Client{HTTP: &http.Client{}}
+	for _, a := range []asking{{fwd, true, nil}, {fwd, false, nil}, {fwd, false, errors.New("declined")}, {fwd, false, client.ErrTimeout}} {
+		f := newFixture(t, options{forwarder: a})
 		pl, err := as(f, writer()).Plan(ctx, proposal(`{}`))
 		if err != nil {
 			t.Fatal(err)

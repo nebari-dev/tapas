@@ -53,15 +53,16 @@ func (b *Broker) forward(ctx context.Context, c *call) *sdk.CallToolResult {
 		res, err = b.c.Forwarder.CallTool(ctx, client.Target{URL: c.conn.URL, Approved: c.phase == phaseApply, Declined: c.atOnce, Asked: &asked}, bearer, c.tool, c.args)
 		return err
 	})
+	// Before err: a server may answer the declined form with one.
+	if q := asked.Load(); q != nil {
+		return errorResult(c, outcomeToolError, c.conn.Name+" asked something that your approval does not answer, so it was left unanswered. Check "+
+			c.conn.Name+", and make the change there if it was not made. It asked: "+*q)
+	}
 	if err != nil && c.writes() {
 		return b.mayHaveActed(c, err)
 	}
 	if err != nil {
 		return b.failed(c, err)
-	}
-	if q := asked.Load(); q != nil {
-		return errorResult(c, outcomeToolError, c.conn.Name+" asked something that your approval does not answer, so it was left unanswered. Check "+
-			c.conn.Name+", and make the change there if it was not made. It asked: "+*q)
 	}
 	if narrowable(c) && restricted(res) {
 		return b.narrowed(ctx, c, res)
