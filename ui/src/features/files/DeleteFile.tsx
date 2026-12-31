@@ -5,8 +5,10 @@ import { useNavigate } from 'react-router'
 import { Button } from '../../components/Button'
 import { Confirm } from '../../components/Confirm'
 import { HOME_PLACE, type HomeFolderRead } from '../../lib/files'
-import { keys, useHomeFolder } from '../../lib/queries'
+import { keys, useHomeFolder, useWorkspaces } from '../../lib/queries'
+import { useJobs } from '../jobs/queries'
 import { deleteHomeFile, deleteHomeFolder, fileKey } from './fileApi'
+import { usedBy } from './usedBy'
 
 const split = (path: string) => {
   const at = path.lastIndexOf('/')
@@ -44,7 +46,12 @@ export function ConfirmDelete({ path, kind = 'file', onDeleted, onCancel }: { pa
           ? 'The folder and everything in it are deleted from your home folder, and apps and workflows that use them no longer find them. This cannot be undone.'
           : 'The file is deleted from your home folder, and apps and workflows that use it no longer find it. This cannot be undone.'
       }
-      details={holds && <HoldsLine count={holds.entries.length} more={holds.truncated} />}
+      details={
+        <>
+          {holds && <HoldsLine count={holds.entries.length} more={holds.truncated} />}
+          <UsedLine path={path} />
+        </>
+      }
       confirm="Delete"
       icon={Trash2}
       danger
@@ -53,6 +60,26 @@ export function ConfirmDelete({ path, kind = 'file', onDeleted, onCancel }: { pa
       onConfirm={() => del.mutate()}
       onCancel={onCancel}
     />
+  )
+}
+
+/** How many apps and workflows UsedLine names before it only counts the rest. */
+const NAMED = 5
+
+/** Which of the person's apps and workflows name path: a warning, since the delete may be what they want. */
+function UsedLine({ path }: { path: string }) {
+  const apps = useWorkspaces()
+  const jobs = useJobs()
+  // What is known is said even when one of the lists could not be read.
+  const users = usedBy(path, apps.data ?? [], jobs.data ?? [])
+  const named = users.slice(0, NAMED).map((u) => `the ${u.kind} ${u.name}`)
+  if (users.length > NAMED) named.push(`${users.length - NAMED} more`)
+  const last = named.pop()
+  return (
+    <>
+      {last && <p className="tight small del-used">In use by {named.length ? `${named.join(', ')} and ${last}` : last}.</p>}
+      {(apps.isError || jobs.isError) && <p className="tight small">Could not check which apps and workflows use it.</p>}
+    </>
   )
 }
 

@@ -194,4 +194,41 @@ describe('the file browser', () => {
       expect(screen.queryByRole('button', { name: `Delete the folder ${name}` })).toBeNull()
     }
   })
+
+  describe('what uses it', () => {
+    const LISTS = {
+      'GET /api/me': ME,
+      'GET /api/files': (c: { path: string }) =>
+        c.path.includes('path=work%2Fplots') ? listing('work/plots', []) : c.path.includes('path=work') ? listing('work', [{ name: 'plots', kind: 'folder' }]) : listing('', [{ name: 'work', kind: 'folder' }]),
+    }
+    const app = { name: 'plots', displayName: 'Plot explorer', file: 'work/plots/app.py', command: '', steps: [], phase: 'Running' }
+    const job = { name: 'nightly', displayName: 'Nightly report', source: 'work/plots/run.ipynb', engine: 'papermill', phase: 'Active', template: 'jobs', nextRuns: [], recent: [] }
+    const ask = async () => {
+      renderApp('/files?path=work')
+      await userEvent.click(await screen.findByRole('button', { name: 'Delete the folder plots' }))
+      return screen.getByRole('alertdialog')
+    }
+
+    it('names the apps and workflows before a delete, which still goes ahead', async () => {
+      const api = mockApi({ ...LISTS, 'GET /api/workspaces': { body: { items: [app] } }, 'GET /api/jobs': { body: { items: [job] } }, 'DELETE /api/files/folder': { status: 204 } })
+      const dialog = await ask()
+      expect(await within(dialog).findByText('In use by the app Plot explorer and the workflow Nightly report.')).toBeTruthy()
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+      await waitFor(() => expect(api.count('DELETE', '/api/files/folder')).toBe(1))
+    })
+
+    it('says nothing when no app or workflow does', async () => {
+      const api = mockApi({ ...LISTS, 'GET /api/workspaces': { body: { items: [{ ...app, file: 'other/app.py' }] } }, 'GET /api/jobs': { body: { items: [] } } })
+      const dialog = await ask()
+      await waitFor(() => expect(api.count('GET', '/api/jobs')).toBeGreaterThan(0))
+      await within(dialog).findByText('It is empty.')
+      expect(within(dialog).queryByText(/In use by|Could not check/)).toBeNull()
+    })
+
+    it('says so when it could not check', async () => {
+      mockApi({ ...LISTS, 'GET /api/workspaces': { body: { items: [] } }, 'GET /api/jobs': { status: 500, body: { title: 'no' } } })
+      // A failed read is tried again before it counts as failed.
+      expect(await within(await ask()).findByText('Could not check which apps and workflows use it.', {}, { timeout: 4000 })).toBeTruthy()
+    })
+  })
 })

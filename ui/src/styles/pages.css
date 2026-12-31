@@ -633,6 +633,7 @@ h2.part-title>.part-icon{width:20px;height:20px}
 .fb-new .input{max-width:320px}
 .fb-said{margin:0 0 8px;font-size:var(--fs-sm);color:var(--text-2)}
 .fb-said:empty{margin:0}
+.del-used{color:var(--warn);font-weight:500;overflow-wrap:anywhere}
 /* A folder that stays has no delete: its date and size still line up with the files'. */
 .fb-nokey{flex:none;width:var(--btn-h-sm)}
 .fb-err{color:var(--err);font-size:var(--fs-sm)}
