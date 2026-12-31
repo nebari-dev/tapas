@@ -30,6 +30,9 @@ func TestFileAuditRowsCarryNoPath(t *testing.T) {
 		{"create", "file.create", `{"bytes":5}`, func(f *apitest.Fixture) int {
 			return putFile(f, f.Session(apitest.AliceID), "/api/files/raw?path="+file, "hello", map[string]string{"If-None-Match": "*"}).Code
 		}},
+		{"delete", "file.delete", `{"bytes":5}`, func(f *apitest.Fixture) int {
+			return f.Do(http.MethodDelete, "/api/files/raw?path="+file, "", f.Session(apitest.AliceID)).Code
+		}},
 		{"archive upload", "file.upload", `{"bytes":5}`, func(f *apitest.Fixture) int {
 			return putArchive(f, f.Session(apitest.AliceID), "", "/api/files/archive?path=/"+marker+"/"+marker, "hello").Code
 		}},

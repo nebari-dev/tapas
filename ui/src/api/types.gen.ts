@@ -9083,6 +9083,68 @@ export type UploadArchiveResponses = {
 
 export type UploadArchiveResponse = UploadArchiveResponses[keyof UploadArchiveResponses];
 
+export type DeleteRawFileData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Team whose home the file is in; needed only when namespaces are per team and the user is in several
+         */
+        team?: string;
+        /**
+         * File relative to the home folder
+         */
+        path?: string;
+    };
+    url: '/api/files/raw';
+};
+
+export type DeleteRawFileErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type DeleteRawFileError = DeleteRawFileErrors[keyof DeleteRawFileErrors];
+
+export type DeleteRawFileResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteRawFileResponse = DeleteRawFileResponses[keyof DeleteRawFileResponses];
+
 export type GetRawFileData = {
     body?: never;
     path?: never;

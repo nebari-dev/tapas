@@ -209,6 +209,33 @@ func TestRemoveFolder(t *testing.T) {
 	})
 }
 
+// Remove deletes one real file and says what it was. A folder, a link, a
+// missing file and a file behind a link are not found, and stay.
+func TestRemoveDeletesOnlyARealFile(t *testing.T) {
+	eachHome(t, editHome(), func(t *testing.T, h testHome) {
+		h.link("notes/link.py")
+		h.link("out")
+		l := listerOf(h)
+		for _, rel := range []string{"", "notes", "notes/sub", "notes/nope.py", "notes/nope/a.py", "notes/link.py", "out/a.py"} {
+			if _, err := l.Remove(context.Background(), owner, rel); !errors.Is(err, files.ErrNotFound) {
+				t.Errorf("Remove(%q): err = %v, want ErrNotFound", rel, err)
+			}
+		}
+		assertNothingWritten(t, h, editHome())
+		info, err := l.Remove(context.Background(), owner, "notes/a.py")
+		if err != nil || info.Name != "a.py" || info.Size != 3 {
+			t.Fatalf("Remove = %+v, %v", info, err)
+		}
+		want := map[string][]byte{"notes/sub/keep.txt": []byte("keep")}
+		if tree := h.tree(); !maps.EqualFunc(tree, want, bytes.Equal) {
+			t.Fatalf("home = %q", tree)
+		}
+		if h.escaped() {
+			t.Error("went through a link")
+		}
+	})
+}
+
 // DeleteFile asks rclone to delete the one file of the home mount.
 func TestRcloneDeleteFile(t *testing.T) {
 	var op, body string

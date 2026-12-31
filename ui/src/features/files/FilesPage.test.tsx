@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { location, mockApi, renderApp, type Reply } from '../../test/api'
@@ -36,14 +36,18 @@ describe('the file browser', () => {
     await waitFor(() => expect(location()).toBe('/files/view?path=notes%2Fa.py'))
   })
 
-  it('ends its bar with the search, the hidden-files switch before it', async () => {
-    mockApi({ 'GET /api/me': ME, 'GET /api/files': listing('', [{ name: 'README.md', kind: 'file' }]) })
+  it('has the bar of the other pages: where you are, the hidden-files switch, then the search', async () => {
+    mockApi({ 'GET /api/me': ME, 'GET /api/files': listing('', [{ name: 'README.md', kind: 'file' }, { name: 'todo.txt', kind: 'file' }]) })
     renderApp('/files')
     await screen.findByRole('treeitem', { name: 'README.md' })
-    const search = screen.getByRole('searchbox', { name: 'Search by name' })
-    const hidden = screen.getByRole('switch', { name: 'Show hidden files and folders' })
-    expect(hidden.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(search.closest('.fb-tools')?.lastElementChild?.contains(search)).toBe(true)
+    const search = screen.getByRole('searchbox', { name: 'Search files' })
+    const bar = search.closest('.page-bar')!
+    const inOrder = [within(bar as HTMLElement).getByRole('navigation', { name: 'Breadcrumbs' }), screen.getByRole('switch', { name: 'Show hidden files and folders' }), search]
+    for (const [i, el] of inOrder.slice(1).entries()) expect(inOrder[i].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await userEvent.type(search, 'todo')
+    expect(screen.queryByRole('treeitem', { name: 'README.md' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+    expect(screen.getByRole('treeitem', { name: 'README.md' })).toBeTruthy()
   })
 
   it('opens at the folder the address names', async () => {
@@ -80,5 +84,64 @@ describe('the file browser', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'File name' }), 'a/b.md{Enter}')
     expect(await screen.findByText(/without a slash/)).toBeTruthy()
     expect(api.count('PUT', '/api/files/raw')).toBe(0)
+  })
+
+  /** A home with a folder, a.txt and b.txt, whose files DELETE takes away. */
+  function home(refuse?: Reply) {
+    const names = ['a.txt', 'b.txt']
+    return mockApi({
+      'GET /api/me': ME,
+      'GET /api/files': () => listing('', [{ name: 'notes', kind: 'folder' }, ...names.map((name) => ({ name, kind: 'file' as const }))]),
+      'DELETE /api/files/raw': (c) => {
+        if (refuse) return refuse
+        names.splice(names.indexOf(new URL(c.path, 'http://x').searchParams.get('path')!), 1)
+        return { status: 204 }
+      },
+    })
+  }
+
+  it('deletes a file from its row once confirmed, and stays on the page', async () => {
+    const api = home()
+    renderApp('/files')
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete a.txt' }))
+    const ask = screen.getByRole('alertdialog', { name: 'Delete a.txt?' })
+    expect(ask.textContent).toContain('This cannot be undone.')
+    expect(api.count('DELETE', '/api/files/raw')).toBe(0)
+    await userEvent.click(within(ask).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(screen.queryByRole('treeitem', { name: 'a.txt' })).toBeNull())
+    expect(api.calls.find((c) => c.method === 'DELETE')!.path).toBe('/api/files/raw?path=a.txt')
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByText('Deleted a.txt', { selector: '[role=status]' })).toBeTruthy()
+    expect(location()).toBe('/files')
+    // The keyboard goes on from the row that took its place.
+    expect(document.activeElement).toBe(screen.getByRole('treeitem', { name: 'b.txt' }))
+  })
+
+  it('deletes nothing when cancelled, and gives the button the focus back', async () => {
+    const api = home()
+    renderApp('/files')
+    const del = await screen.findByRole('button', { name: 'Delete a.txt' })
+    await userEvent.click(del)
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(api.count('DELETE', '/api/files/raw')).toBe(0)
+    expect(document.activeElement).toBe(del)
+  })
+
+  it('says why a file could not be deleted, and keeps it', async () => {
+    home({ status: 409, body: { status: 409, title: 'Your home folder is in use on another machine.' } })
+    renderApp('/files')
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete a.txt' }))
+    const ask = screen.getByRole('alertdialog')
+    await userEvent.click(within(ask).getByRole('button', { name: 'Delete' }))
+    expect(await within(ask).findByText(/in use on another machine/)).toBeTruthy()
+    expect(screen.getByRole('treeitem', { name: 'a.txt' })).toBeTruthy()
+  })
+
+  it('offers no delete on a folder', async () => {
+    home()
+    renderApp('/files')
+    await screen.findByRole('treeitem', { name: 'notes' })
+    expect(screen.queryByRole('button', { name: 'Delete notes' })).toBeNull()
   })
 })

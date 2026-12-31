@@ -9,15 +9,14 @@ import { ApiError, problemText } from '../../lib/http'
 import { useHomeFolder } from '../../lib/queries'
 import { useUnsavedGuard } from '../../lib/useUnsavedGuard'
 import { isSettingsPath } from '../settings/sections'
-import { readHomeFile, saveHomeFile, type FileRead } from './fileApi'
+import { DeleteButton } from './DeleteFile'
+import { fileKey, readHomeFile, saveHomeFile, type FileRead } from './fileApi'
 import { fileKind, languageOf, type Language } from './fileKind'
 import type { CodeToken } from './fileSyntax'
 import type { EditorHandle } from './editor'
 
 // The Markdown renderer loads when a Markdown file is first shown rendered.
 const MarkdownView = lazy(() => import('./MarkdownView').then((m) => ({ default: m.MarkdownView })))
-
-const fileKey = (path: string) => ['home-file', path] as const
 
 /** Home, then each folder of path's parent, as links to the folder in the file browser. */
 export function folderCrumbs(dir: string): { label: string; to: string }[] {
@@ -192,6 +191,7 @@ function TextFile({ path, name, dir, source, read }: { path: string; name: strin
                 <Download size={16} aria-hidden="true" />
                 Download
               </a>
+              <DeleteButton path={path} />
               <Button
                 variant="primary"
                 icon={Pencil}
@@ -237,10 +237,13 @@ function DownloadOnly({ path, name, why }: { path: string; name: string; why: st
       tone="info"
       title={why}
       actions={
-        <a className="btn" href={rawFileUrl(path)} download={name}>
-          <Download size={16} aria-hidden="true" />
-          Download
-        </a>
+        <>
+          <a className="btn" href={rawFileUrl(path)} download={name}>
+            <Download size={16} aria-hidden="true" />
+            Download
+          </a>
+          <DeleteButton path={path} />
+        </>
       }
     />
   )
@@ -254,6 +257,7 @@ function DownloadBar({ path, name }: { path: string; name: string }) {
           <Download size={16} aria-hidden="true" />
           Download
         </a>
+        <DeleteButton path={path} />
       </span>
     </div>
   )
@@ -299,6 +303,7 @@ export function FileView() {
               <Download size={16} aria-hidden="true" />
               Download
             </a>
+            <DeleteButton path={path} />
           </span>
         </div>
         <Banner tone="info" title="This page was written by whoever made the file. It cannot reach the network; do not type a password into it." />

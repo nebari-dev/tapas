@@ -45,6 +45,9 @@ type Homes interface {
 	// Save writes a text file: over version (FileInfo.Version) of it, or as
 	// a new file when version is "".
 	Save(ctx context.Context, userID, path string, data []byte, version string) (files.FileInfo, error)
+	// Remove deletes one file, never a folder or a link, and returns what
+	// it was.
+	Remove(ctx context.Context, userID, path string) (files.FileInfo, error)
 	// Unpack writes the files of archive, a gzipped tar, into the folder
 	// path, within limits; replace lets it replace a folder.
 	Unpack(ctx context.Context, userID, path string, archive io.Reader, limits files.UploadLimits, replace bool) (files.Unpacked, error)
@@ -101,6 +104,7 @@ func RegisterFiles(api huma.API, listings *Listings, nss *namespaces.Finder, st 
 	}
 	registerRawFile(api, lister, nss, st)
 	registerSaveFile(api, lister, nss, st)
+	registerDeleteFile(api, lister, nss, st)
 	registerArchiveUpload(api, lister, nss, st)
 	registerWarm(api, listings, nss, st)
 	huma.Register(api, huma.Operation{
@@ -467,7 +471,51 @@ func registerSaveFile(api huma.API, lister Homes, nss *namespaces.Finder, st *AP
 	api.OpenAPI().Paths["/api/files/raw"].Put.RequestBody.Required = false
 }
 
-// audit records that the caller read or wrote a file of their home, and how
+type deleteInput struct {
+	Team string `query:"team" maxLength:"63" doc:"Team whose home the file is in; needed only when namespaces are per team and the user is in several"`
+	Path string `query:"path" maxLength:"4096" doc:"File relative to the home folder"`
+}
+
+// registerDeleteFile adds DELETE /api/files/raw?path=, which deletes one
+// file of the signed-in user's home, whatever it holds now: the web UI asks
+// the person first.
+func registerDeleteFile(api huma.API, lister Homes, nss *namespaces.Finder, st *API) {
+	huma.Register(api, huma.Operation{
+		OperationID: "deleteRawFile", Method: http.MethodDelete, Path: "/api/files/raw",
+		Summary: "Delete one file of the user's home", Tags: []string{"files"},
+		Description:   "Deletes the file for good. A folder or a symlink is not deleted: it answers 404, as a missing file does.",
+		DefaultStatus: http.StatusNoContent,
+		Errors: []int{http.StatusForbidden, http.StatusBadRequest, http.StatusUnauthorized, http.StatusNotFound,
+			http.StatusConflict, http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
+	}, func(ctx context.Context, in *deleteInput) (*struct{}, error) {
+		if err := st.member(ctx); err != nil {
+			return nil, err
+		}
+		if lister == nil {
+			return nil, problem.Unavailable()
+		}
+		rel, err := cleanPath(in.Path)
+		if err != nil {
+			return nil, err
+		}
+		if rel == "" {
+			return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgFileNotFound))
+		}
+		who := authn.User(ctx)
+		ns, err := homeNamespace(nss, who, in.Team)
+		if err != nil {
+			return nil, err
+		}
+		info, err := lister.Remove(files.WithNamespace(ctx, ns), who.ID, rel)
+		if err != nil {
+			return nil, HomeError(err, who.ID, "delete home file", rel, reasons.MsgFileNotFound, reasons.MsgServerError)
+		}
+		st.audit(ctx, "file.delete", ns, int(info.Size))
+		return nil, nil
+	})
+}
+
+// audit records that the caller read, wrote or deleted a file of their home, and how
 // many bytes: the file's path is not recorded. The call has already
 // happened, so a failure to record it is logged, not answered.
 func (s *API) audit(ctx context.Context, action, ns string, size int) {

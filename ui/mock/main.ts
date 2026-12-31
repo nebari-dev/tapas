@@ -2164,6 +2164,14 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const text = 'from bokeh.plotting import curdoc, figure\n\np = figure(title="Plots")\np.line([1, 2, 3], [4, 6, 5])\ncurdoc().add_root(p)\n'
     return new Response(text, { status: 200, headers: { 'Content-Type': 'text/plain', ETag: '"92-1"', 'Content-Length': String(text.length) } })
   }
+  if (key === 'DELETE /api/files/raw') {
+    const p = url.searchParams.get('path') ?? ''
+    const dir = folders[p.slice(0, Math.max(p.lastIndexOf('/'), 0))]
+    const at = dir?.findIndex((e) => e.kind === 'file' && e.name === p.slice(p.lastIndexOf('/') + 1)) ?? -1
+    if (at < 0) return reply(404, { status: 404, title: 'That file does not exist' })
+    dir.splice(at, 1)
+    return reply(204, null)
+  }
   if (key === 'GET /api/info') return reply(200, { apiDocs: tokenParams.get('docs') !== '0', tokenMaxDays: 90, audit: !!auditView })
   if (key === 'GET /api/audit/access') return reply(200, { show: auditAccess === 'admitted', reason: auditAccess })
   if (key === 'GET /api/audit/events') return reply(...auditPage())

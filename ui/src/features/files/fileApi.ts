@@ -1,4 +1,4 @@
-import { saveRawFile, type SavedFile } from '../../api'
+import { deleteRawFile, saveRawFile, type SavedFile } from '../../api'
 import { ApiError } from '../../lib/http'
 import { rawFileUrl } from '../../lib/files'
 
@@ -10,6 +10,9 @@ export const MAX_TEXT_BYTES = 2 << 20
  * sends back), or why it is not shown as text.
  */
 export type FileRead = { kind: 'text'; text: string; etag: string } | { kind: 'binary' } | { kind: 'large'; size: number }
+
+/** The query that holds one file of the home, as readHomeFile answers it. */
+export const fileKey = (path: string) => ['home-file', path] as const
 
 /** Text is UTF-8 without NUL bytes, the same test the gateway applies to a save. */
 function asText(bytes: ArrayBuffer): string | null {
@@ -51,4 +54,9 @@ export async function saveHomeFile(path: string, text: string, etag: string | nu
     throwOnError: true,
   })
   return data
+}
+
+/** Deletes a file of the home for good. */
+export async function deleteHomeFile(path: string): Promise<void> {
+  await deleteRawFile({ query: { path }, throwOnError: true })
 }

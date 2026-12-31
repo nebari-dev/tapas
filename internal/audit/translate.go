@@ -134,6 +134,7 @@ var actions = map[string]mapping{
 	"device.deny":    {},
 
 	"file.create": {bytes: "bytes"},
+	"file.delete": {bytes: "bytes"},
 	"file.read":   {bytes: "bytes"},
 	"file.save":   {bytes: "bytes"},
 	"file.upload": {bytes: "bytes"},

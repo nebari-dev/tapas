@@ -223,6 +223,17 @@ func (m *MemHomes) RemoveFolder(_ context.Context, userID, p string) error {
 	return nil
 }
 
+func (m *MemHomes) Remove(_ context.Context, userID, p string) (files.FileInfo, error) {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	data, ok := m.Files[userID+"/"+p]
+	if !ok {
+		return files.FileInfo{}, files.ErrNotFound
+	}
+	delete(m.Files, userID+"/"+p)
+	return files.FileInfo{Name: pathpkg.Base(p), Size: int64(len(data))}, nil
+}
+
 // RemoveFile deletes person's file p.
 func (m *MemHomes) RemoveFile(person, p string) {
 	m.Mu.Lock()
