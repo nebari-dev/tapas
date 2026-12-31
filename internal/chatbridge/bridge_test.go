@@ -1470,3 +1470,37 @@ func TestHistorySaysWhetherItIsWhole(t *testing.T) {
 		}
 	}
 }
+
+// The sweep deletes the files pi names in the bridge's own folder, and no
+// others: people keep files of their own in their home, and links to them.
+func TestTheSweepDeletesOnlyPublicConversations(t *testing.T) {
+	const old = "2026-11-28T15-57-47-856Z_aaaaaaaa-0000-4000-8000-000000000001.jsonl"
+	others := []string{"thesis.txt", "notes_2026.jsonl", "x_aaaaaaaa-0000-4000-8000-000000000001.jsonl", old + ".bak", "copy " + old, "2026-11-28T15-57-47-856Z_thesis.jsonl"}
+	fill := func(dir string) {
+		t.Helper()
+		for _, n := range append([]string{old}, others...) {
+			p := filepath.Join(dir, n)
+			if err := errors.Join(os.WriteFile(p, []byte("x"), 0o600), os.Chtimes(p, time.Unix(1, 0), time.Unix(1, 0))); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	left := func(dir string) int { e, _ := os.ReadDir(dir); return len(e) }
+	free := func(string) bool { return false }
+	dir := t.TempDir()
+	if err := os.Mkdir(PublicSessions(dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fill(PublicSessions(dir))
+	if err := sweepPublic(dir, time.Now(), free); err != nil || left(PublicSessions(dir)) != len(others) {
+		t.Errorf("%d left of the %d others, %v", left(PublicSessions(dir)), len(others), err)
+	}
+	dir, home := t.TempDir(), t.TempDir()
+	fill(home)
+	if err := os.Symlink(home, PublicSessions(dir)); err != nil {
+		t.Fatal(err)
+	}
+	if err := sweepPublic(dir, time.Now(), free); err == nil || left(home) != len(others)+1 {
+		t.Errorf("through a link: %d left, %v", left(home), err)
+	}
+}
