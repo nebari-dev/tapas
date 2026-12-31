@@ -9745,6 +9745,9 @@
           "link": {
             "type": "string"
           },
+          "lookFirst": {
+            "type": "boolean"
+          },
           "maxAccess": {
             "enum": [
               "Private",

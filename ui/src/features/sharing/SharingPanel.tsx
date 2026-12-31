@@ -39,6 +39,10 @@ function SharingForm({ name, displayName, view }: { name: string; displayName: s
   const groupValues = groups.map((g) => g.value)
   const canShareWithPeople = rank(view.maxAccess) >= rank('Restricted')
 
+  // Others get an app made in a Slack channel as its owner looked at it: looked is what ran when they opened it from here.
+  const [looked, setLooked] = useState('')
+  const mustLook = !!view.lookFirst && (!view.runs || looked !== view.runs)
+
   // Each change saves at once; once the save succeeds, say so and tick the row it added for a moment.
   const [saved, setSaved] = useState('')
   const [justAdded, setJustAdded] = useState('')
@@ -50,8 +54,7 @@ function SharingForm({ name, displayName, view }: { name: string; displayName: s
   const send = (body: SharingInputBody, done?: { message: string; added?: string }) => {
     setSaved('')
     setJustAdded('')
-    // Others get an app made in a Slack channel as this page showed it (SharingView.runs).
-    save.mutate(view.runs ? { ...body, runs: view.runs } : body, {
+    save.mutate(looked ? { ...body, runs: looked } : body, {
       onSuccess: () => {
         if (!done) return
         setSaved(done.message)
@@ -108,10 +111,38 @@ function SharingForm({ name, displayName, view }: { name: string; displayName: s
           // What the people it is shared with get through this kind of app, from the API.
           <Banner tone="warn" title={view.exposes} />
         )}
+        {mustLook && (
+          <Banner
+            tone="info"
+            title={!view.runs ? 'You can share this app once it runs' : looked ? 'Open the app again before you share it' : 'Open the app before you share it'}
+            actions={
+              view.runs && (
+                <a
+                  className="btn"
+                  href={view.link}
+                  target="_blank"
+                  rel="noopener"
+                  onClick={() => {
+                    save.reset()
+                    setLooked(view.runs ?? '')
+                  }}
+                >
+                  Open the app
+                </a>
+              )
+            }
+          >
+            {!view.runs
+              ? 'It does not run now, or is starting. Others get it as you looked at it, so open it first.'
+              : looked
+                ? 'It started again since you opened it, so it may show something else now.'
+                : 'Others get it as you looked at it.'}
+          </Banner>
+        )}
         {canShareWithPeople && (
           <>
             <p className="muted">People you add can open the app. They never get your sign-in.</p>
-            <PeoplePicker taken={[...userIds, ...groupValues]} onPick={add} disabled={busy} />
+            <PeoplePicker taken={[...userIds, ...groupValues]} onPick={add} disabled={busy || mustLook} />
             <ul className="people">
               {users.map((u) => (
                 <li key={u.id}>
@@ -162,7 +193,7 @@ function SharingForm({ name, displayName, view }: { name: string; displayName: s
             label="General access"
             value={current}
             onChange={setGeneral}
-            options={(view.levels ?? []).map((l) => ({ value: l.value as General, label: l.label, disabled: busy || rank(l.value) > rank(view.maxAccess) }))}
+            options={(view.levels ?? []).map((l) => ({ value: l.value as General, label: l.label, disabled: busy || rank(l.value) > rank(view.maxAccess) || (mustLook && rank(l.value) > rank(current || 'Private')) }))}
           />
           {view.tooOpen && <span className="hint">{view.tooOpen}</span>}
           {accessErr && <Banner tone="err" title={accessErr} />}

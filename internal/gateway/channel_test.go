@@ -277,7 +277,10 @@ func (f channelFixture) app(name string) model.App {
 	return a
 }
 
-type sharingView struct{ Exposes, Runs string }
+type sharingView struct {
+	Exposes, Runs string
+	LookFirst     bool
+}
 
 func (f channelFixture) sharing() sharingView {
 	f.T.Helper()
@@ -339,9 +342,68 @@ func TestAnAppMadeInAChannelIsSharedAsItsOwnerSawIt(t *testing.T) {
 	if a := f.app("votes"); a.FixedFiles != copyTwo {
 		t.Errorf("others get %q", a.FixedFiles)
 	}
+	if f.sharing().LookFirst {
+		t.Error("the owner is asked to look at what others have already")
+	}
 	wantCode(t, "private again", f.share(model.AccessPrivate, ""), http.StatusOK)
 	if a := f.app("votes"); a.FixedFiles != "" {
 		t.Errorf("it stays at %q", a.FixedFiles)
+	}
+	// The same page can share it again once it runs for the owner alone.
+	if v := f.sharing(); !v.LookFirst || v.Runs != "" {
+		t.Errorf("while it starts for its owner: %+v", v)
+	}
+	f.runs(copyOne)
+	wantCode(t, "share again", f.share(model.AccessSignedIn, f.sharing().Runs), http.StatusOK)
+	if a := f.app("votes"); a.FixedFiles != copyOne {
+		t.Errorf("others get %q", a.FixedFiles)
+	}
+}
+
+// One shared by an earlier version has no copy, so it does not run, and
+// "start it" would be no help: its owner first takes it back.
+func TestAChannelAppSharedBeforeTheUpgradeIsTakenBackFirst(t *testing.T) {
+	t.Parallel()
+	f := newChannelFixture(t)
+	f.votes(copyOne)
+	a := f.app("votes")
+	if _, err := f.Db.Apps().UpdateSpec(t.Context(), model.Actor{Person: apitest.LocalAlice()}, a.ID, a.Version, func(a *model.App) error {
+		a.Sharing = model.Sharing{Access: model.AccessSignedIn, Users: []string{apitest.LocalAlice()}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if v := f.sharing(); v.LookFirst {
+		t.Error("the owner is asked to look at what cannot run")
+	}
+	put := func(body string) *httptest.ResponseRecorder {
+		return f.Do("PUT", "/api/workspaces/votes/sharing", body, f.alice)
+	}
+	refused := func(name, body string) {
+		t.Helper()
+		if w := put(body); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "only you can open it") {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	refused("wider", `{"access":"Public","users":[],"groups":[]}`)
+	// People are taken away one by one, so letting fewer in is always taken.
+	wantCode(t, "one person", put(`{"access":"Restricted","users":["`+apitest.LocalAlice()+`"],"groups":[]}`), http.StatusOK)
+	refused("wider than one person", `{"access":"SignedIn","users":[],"groups":[]}`)
+	wantCode(t, "taken back", f.share(model.AccessPrivate, ""), http.StatusOK)
+}
+
+// What cannot be kept as its owner saw it is not shared, and the page says
+// why.
+func TestAChannelAppWithoutACopyIsNotShared(t *testing.T) {
+	t.Parallel()
+	f := newChannelFixture(t)
+	f.votes(copyOne)
+	a := f.app("votes")
+	if err := f.Db.Apps().SetStatus(t.Context(), a.ID, a.Version, model.AppStatus{Phase: "Running", Files: model.AppFiles{Folder: "work/votes", NoCopy: "it holds too much"}}); err != nil {
+		t.Fatal(err)
+	}
+	if w := f.share(model.AccessSignedIn, f.sharing().Runs); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "it holds too much") {
+		t.Errorf("%d %s", w.Code, w.Body)
 	}
 }
 
@@ -385,7 +447,7 @@ func TestSharingSaysAnAppWasMadeInASlackChannel(t *testing.T) {
 	f := newChannelFixture(t)
 	f.votes(copyOne)
 	got := f.sharing().Exposes
-	for _, want := range []string{"in a Slack channel", "outside", "work/votes"} {
+	for _, want := range []string{"in a Slack channel", "not in that channel", "~/work/votes", "from the internet", "gone when it restarts"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%q does not say %q", got, want)
 		}

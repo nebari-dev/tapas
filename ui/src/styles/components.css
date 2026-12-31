@@ -215,6 +215,7 @@
 
 /* Banner */
 .banner{display:flex;gap:14px;align-items:flex-start;padding:16px 18px;border-radius:var(--radius-xl);border:1px solid var(--border)}
+.two .pad>.banner+.banner{margin-top:12px}
 .banner.warn{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 30%,transparent)}
 .banner.err{background:var(--err-soft);border-color:color-mix(in srgb,var(--err) 30%,transparent)}
 .banner.info{background:var(--info-soft);border-color:color-mix(in srgb,var(--info) 30%,transparent)}

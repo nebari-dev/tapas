@@ -93,8 +93,12 @@ type SharingView struct {
 	// Exposes says what the people the app is shared with get through it;
 	// empty when it cannot be shared.
 	Exposes string `json:"exposes,omitempty"`
-	// Runs names what the owner of an app made in a Slack channel sees when
-	// they open it now; empty for any other app, and while it does not run.
+	// LookFirst says that an agent made the app in a Slack channel and others
+	// get it only as its owner looked at it: they open it, and what they saw
+	// is sent as runs with the change that lets others in.
+	LookFirst bool `json:"lookFirst,omitempty"`
+	// Runs names what the owner of such an app sees when they open it now;
+	// empty while it does not run.
 	Runs string `json:"runs,omitempty"`
 	// APIAccess is the app's API access (see Workspace.apiAccess).
 	APIAccess string `json:"apiAccess" enum:"None,Read,ReadWrite"`
@@ -231,7 +235,7 @@ func exposes(app *model.App, t *model.Template) string {
 		folder := app.Status.Files.Folder
 		if folder == "" {
 			// Its step has not found it yet, and it cannot be shared before.
-			return reasons.Msg(reasons.MsgShareExposesChannelApp, "its own")
+			return reasons.Msg(reasons.MsgShareExposesChannelApp, "its own folder")
 		}
 		return reasons.Msg(reasons.MsgShareExposesChannelApp, "~/"+folder)
 	}
@@ -267,7 +271,7 @@ func (s *sharing) output(ctx context.Context, app *model.App) (*sharingOutput, e
 		v.Exposes = exposes(app, t)
 	}
 	if t != nil && model.MadeInChannel(app, t) {
-		v.Runs = runs(app)
+		v.Runs, v.LookFirst = runs(app), mustLook(app)
 	}
 	if v.APIAccess != model.APIAccessNone {
 		v.ActsAsOwner = reasons.Msg(reasons.MsgAPIAccessActsAsOwner)
@@ -300,6 +304,14 @@ func runs(app *model.App) string {
 	return strconv.FormatInt(app.Version, 10) + "-" + app.Status.Files.Copy
 }
 
+// mustLook reports whether an app made in a Slack channel can run for its
+// owner to look at before others are let in. One that others may open already
+// without a copy, as an earlier version left it, starts only once it is its
+// owner's alone. An image has no files to copy, and runs for everyone.
+func mustLook(app *model.App) bool {
+	return app.FixedFiles == "" && (app.Sharing.OwnerOnly() || app.File == "" || app.Source != nil)
+}
+
 // fixedFor is the copy of its files that app, made in a Slack channel from
 // t, runs from once next lets others open it: what its owner saw, which
 // runs says (SharingView.Runs). It refuses when that is not what runs now,
@@ -307,10 +319,15 @@ func runs(app *model.App) string {
 func fixedFor(app *model.App, t *model.Template, next model.Sharing, seen string) (string, error) {
 	now := runs(app)
 	switch {
+	case !mustLook(app):
+		return "", problem.New(http.StatusConflict, reasons.Msg(reasons.MsgShareChannelTakeBack))
 	case now == "":
 		return "", problem.New(http.StatusConflict, reasons.Msg(reasons.MsgShareChannelNotRunning))
 	case seen != now:
 		return "", problem.New(http.StatusConflict, reasons.Msg(reasons.MsgShareChannelChanged))
+	}
+	if app.Status.Files.NoCopy != "" {
+		return "", problem.FieldError("access", reasons.MsgShareChannelNoCopy, app.Status.Files.NoCopy)
 	}
 	shared := *app
 	shared.Sharing, shared.FixedFiles = next, app.Status.Files.Copy

@@ -40,15 +40,15 @@ An app with [API access](/using/api/) also lets them call the Tapas API as you; 
 
 ## Apps made in a Slack channel
 
-An app that an agent made for you in a Slack channel is private until you share it. The Sharing tab says that it comes from a channel, and which folder it can read: a copy of its own, never the channel's conversations, uploads or other apps.
+An app that an agent made for you in a Slack channel is private until you share it. It has the files of its own folder and no other files of the channel: not its conversations, uploads or other apps. The agent can still have put what people wrote in the channel into that folder, so look at what the app shows before you share it.
 
-**Others get what you saw.** Start the app, look at it, and share it. From then on it runs from the copy you shared. Asking the agent in the channel for a change, or a change to the app's files, shows nobody anything new. If the app changed between your look and your press, Tapas refuses to share it and asks you to look again.
+**Others get what you looked at.** The Sharing tab asks you to open the app first. From then on others get its code and files as they were, with the data of its last start. Asking the agent for a change, or changing the files, shows nobody anything new. If the app started again after you opened it, Tapas asks you to look again. What the app loads from the internet, such as a page, a script or live data, can still change.
 
-**To show a change:** stop sharing the app, ask for the change in the channel, look at the app, and share it again.
+**Data.** While only you can open the app, what it writes in its folder stays when it restarts. While others can open it, what anyone types into it is gone when it restarts, also when it stops because nobody used it. When you stop sharing it, the data from before you shared it is back. The channel's agent can read the app's log at any time.
 
-An app that runs a container image can be shared only with the image named by its digest (`name@sha256:...`), because whoever can push a tag could change what others see.
+**To show a change,** remove everyone and choose **Only people added**, so that only you can open the app. Ask for the change in the channel, open the app from the Sharing tab, and share it again.
 
-What such an app writes to its files is gone when it restarts.
+An app that runs a container image can be shared only with the image named by its digest (`name@sha256:...`), because whoever can push a tag could change what others see. An app with more than 512 MiB or 20,000 files, its data included, cannot be shared.
 
 ## A known limitation: apps share one address
 

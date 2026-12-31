@@ -4083,6 +4083,7 @@ export type SharingView = {
     groups: Array<Group> | null;
     levels: Array<AccessLevel> | null;
     link: string;
+    lookFirst?: boolean;
     maxAccess: 'Private' | 'Restricted' | 'SignedIn' | 'Public';
     runs?: string;
     tooOpen?: string;

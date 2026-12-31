@@ -630,6 +630,8 @@ export function useSharing(name: string) {
   return useQuery({
     queryKey: keys.sharing(name),
     queryFn: async () => (await getSharing({ path: { name }, throwOnError: true })).data,
+    // Whether the app runs, and as what, decides if it can be shared.
+    refetchInterval: (q) => (q.state.data?.lookFirst ? 3000 : false),
   })
 }
 
@@ -638,6 +640,7 @@ export function useSetSharing(name: string) {
   return useMutation({
     mutationFn: async (body: SharingInputBody) => (await setSharing({ path: { name }, body, throwOnError: true })).data,
     onSuccess: (view) => qc.setQueryData(keys.sharing(name), view),
+    onError: () => qc.invalidateQueries({ queryKey: keys.sharing(name) }),
   })
 }
 
