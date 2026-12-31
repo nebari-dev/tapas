@@ -73,6 +73,14 @@ type StubFilesLister struct {
 	DeleteErr error
 }
 
+// DeleteFolder records "user:path/" in Deleted and answers DeleteErr.
+func (f *StubFilesLister) DeleteFolder(_ context.Context, userID, path string) error {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	f.Deleted = append(f.Deleted, userID+":"+path+"/")
+	return f.DeleteErr
+}
+
 func (f *StubFilesLister) Remove(_ context.Context, userID, path string) (files.FileInfo, error) {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()

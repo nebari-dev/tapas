@@ -10,7 +10,7 @@ import { problemText } from '../../lib/http'
 import { useWarmHome } from '../../lib/queries'
 import { HomeTree, useShowHidden } from './HomeTree'
 import { ConfirmDelete } from './DeleteFile'
-import { saveHomeFile } from './fileApi'
+import { folderMayGo, saveHomeFile } from './fileApi'
 import { folderCrumbs } from './FileView'
 
 const join = (dir: string, name: string) => (dir ? `${dir}/${name}` : name)
@@ -49,12 +49,13 @@ function NewFile({ dir, onDone }: { dir: string; onDone: () => void }) {
   )
 }
 
-/** The row that takes the place of the one el is in: the next, else the one before. */
+/** The row that takes the place of the one el is in, and of what is open under it: the next, else the one before. */
 function rowBeside(el: HTMLElement): HTMLElement | undefined {
-  const row = el.closest('[role=treeitem]')
+  const row = el.closest<HTMLElement>('[role=treeitem]')
   const rows = [...(el.closest('[role=tree]')?.querySelectorAll<HTMLElement>('[role=treeitem]') ?? [])]
   const i = rows.findIndex((r) => r === row)
-  return rows[i + 1] ?? rows[i - 1]
+  const level = (r?: HTMLElement | null) => Number(r?.getAttribute('aria-level'))
+  return rows.slice(i + 1).find((r) => level(r) <= level(row)) ?? rows[i - 1]
 }
 
 /**
@@ -69,8 +70,8 @@ export function FilesPage() {
   const [query, setQuery] = useState('')
   const [showHidden, setShowHidden] = useShowHidden()
   const [creating, setCreating] = useState(false)
-  // The file a delete is asked for, the button that asked, and the row the focus goes to once it is gone.
-  const [deleting, setDeleting] = useState<{ path: string; name: string; button: HTMLElement; beside?: HTMLElement } | null>(null)
+  // The file or folder a delete is asked for, the button that asked, and the row the focus goes to once it is gone.
+  const [deleting, setDeleting] = useState<{ path: string; name: string; kind: 'file' | 'dir'; button: HTMLElement; beside?: HTMLElement } | null>(null)
   const [deleted, setDeleted] = useState('')
   const crumbs = folderCrumbs(dir)
 
@@ -115,13 +116,13 @@ export function FilesPage() {
             selected: e.path === dir ? true : undefined,
             className: e.path === dir ? 'sel' : undefined,
             trail:
-              e.kind === 'file' ? (
+              e.kind === 'file' || folderMayGo(e.path) ? (
                 <IconButton
                   icon={Trash2}
-                  label={`Delete ${e.name}`}
+                  label={e.kind === 'file' ? `Delete ${e.name}` : `Delete the folder ${e.name}`}
                   onClick={(ev) => {
                     setDeleted('')
-                    setDeleting({ path: e.path, name: e.name, button: ev.currentTarget, beside: rowBeside(ev.currentTarget) })
+                    setDeleting({ path: e.path, name: e.name, kind: e.kind, button: ev.currentTarget, beside: rowBeside(ev.currentTarget) })
                   }}
                 />
               ) : (
@@ -141,8 +142,13 @@ export function FilesPage() {
       {deleting && (
         <ConfirmDelete
           path={deleting.path}
+          kind={deleting.kind}
           onDeleted={() => {
             setDeleted(deleting.name)
+            // The address named the folder, or one in it: its parent is open now.
+            if (`${dir}/`.startsWith(`${deleting.path}/`)) {
+              navigate(`/files?path=${encodeURIComponent(deleting.path.slice(0, deleting.path.lastIndexOf('/')))}`, { replace: true })
+            }
             setDeleting(null)
             deleting.beside?.focus()
           }}

@@ -138,10 +138,60 @@ describe('the file browser', () => {
     expect(screen.getByRole('treeitem', { name: 'a.txt' })).toBeTruthy()
   })
 
-  it('offers no delete on a folder', async () => {
-    home()
+  /** projects/{old/{a.txt,.git},new} and the platform's folders, of which DELETE takes projects/old away. */
+  function projects() {
+    let old = true
+    const folder = (name: string) => ({ name, kind: 'folder' as const })
+    return mockApi({
+      'GET /api/me': ME,
+      'GET /api/files': (c) => {
+        const at = new URL(c.path, 'http://x').searchParams.get('path') ?? ''
+        const tree: Record<string, Parameters<typeof listing>[1]> = {
+          '': [folder('.config'), folder('.javo'), folder('projects')],
+          '.config': [folder('javo'), folder('gh')],
+          '.javo': [folder('envs')],
+          projects: [...(old ? [folder('old')] : []), folder('new')],
+          'projects/old': [folder('.git'), { name: 'a.txt', kind: 'file' }],
+          'projects/new': [],
+        }
+        return listing(at, tree[at])
+      },
+      'DELETE /api/files/folder': () => {
+        old = false
+        return { status: 204 }
+      },
+    })
+  }
+
+  it('deletes a folder below the top level once confirmed, and leaves it when it was the one open', async () => {
+    const api = projects()
+    renderApp('/files?path=projects/old')
+    // The folder and what is in it are listed; the row after them is new.
+    await screen.findByRole('treeitem', { name: 'a.txt' })
+    await userEvent.click(screen.getByRole('button', { name: 'Delete the folder old' }))
+    const ask = screen.getByRole('alertdialog', { name: 'Delete the folder old?' })
+    expect(ask.textContent).toContain('everything in it')
+    expect(await within(ask).findByText('It holds 2 items, hidden ones included.')).toBeTruthy()
+    await userEvent.click(within(ask).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(screen.queryByRole('treeitem', { name: 'old' })).toBeNull())
+    expect(screen.queryByRole('treeitem', { name: 'a.txt' })).toBeNull()
+    expect(api.calls.find((c) => c.method === 'DELETE')!.path).toBe('/api/files/folder?path=projects%2Fold')
+    expect(screen.getByText('Deleted old', { selector: '[role=status]' })).toBeTruthy()
+    // A new file would go where the address says.
+    expect(location()).toBe('/files?path=projects')
+    expect(document.activeElement).toBe(screen.getByRole('treeitem', { name: 'new' }))
+  })
+
+  it("offers no delete on the top folders or the platform's own", async () => {
+    projects()
     renderApp('/files')
-    await screen.findByRole('treeitem', { name: 'notes' })
-    expect(screen.queryByRole('button', { name: 'Delete notes' })).toBeNull()
+    await userEvent.click(await screen.findByRole('switch', { name: 'Show hidden files and folders' }))
+    for (const name of ['.config', '.javo', 'projects']) await userEvent.click(screen.getByRole('treeitem', { name }))
+    expect(await screen.findByRole('button', { name: 'Delete the folder gh' })).toBeTruthy()
+    await screen.findByRole('treeitem', { name: 'envs' })
+    for (const name of ['.config', '.javo', 'projects', 'javo', 'envs']) {
+      expect(screen.getByRole('treeitem', { name })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: `Delete the folder ${name}` })).toBeNull()
+    }
   })
 })

@@ -2164,6 +2164,16 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const text = 'from bokeh.plotting import curdoc, figure\n\np = figure(title="Plots")\np.line([1, 2, 3], [4, 6, 5])\ncurdoc().add_root(p)\n'
     return new Response(text, { status: 200, headers: { 'Content-Type': 'text/plain', ETag: '"92-1"', 'Content-Length': String(text.length) } })
   }
+  if (key === 'DELETE /api/files/folder') {
+    const p = url.searchParams.get('path') ?? ''
+    const dir = folders[p.slice(0, Math.max(p.lastIndexOf('/'), 0))]
+    const at = dir?.findIndex((e) => e.kind === 'folder' && e.name === p.slice(p.lastIndexOf('/') + 1)) ?? -1
+    if (!p.includes('/')) return reply(422, { status: 422, title: 'Folders at the top of your home folder cannot be deleted here, because apps and workflows keep their files in them. Delete what is inside instead.' })
+    if (at < 0) return reply(404, { status: 404, title: 'That folder does not exist' })
+    dir.splice(at, 1)
+    for (const f of Object.keys(folders)) if (f === p || f.startsWith(`${p}/`)) delete folders[f]
+    return reply(204, null)
+  }
   if (key === 'DELETE /api/files/raw') {
     const p = url.searchParams.get('path') ?? ''
     const dir = folders[p.slice(0, Math.max(p.lastIndexOf('/'), 0))]

@@ -38,6 +38,7 @@ func TestHomeRoutesNeedTheMemberRole(t *testing.T) {
 		{"GET", "/api/files/raw?path=a.txt", ""},
 		{"PUT", "/api/files/raw?path=a.txt", "new"},
 		{"DELETE", "/api/files/raw?path=a.txt", ""},
+		{"DELETE", "/api/files/folder?path=deploys/site", ""},
 		{"PUT", "/api/files/archive?path=deploys/site", "tar.gz"},
 	} {
 		w := f.Do(c.method, c.path, c.body, carol)

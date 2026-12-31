@@ -5,36 +5,46 @@ import { useNavigate } from 'react-router'
 import { Button } from '../../components/Button'
 import { Confirm } from '../../components/Confirm'
 import { HOME_PLACE, type HomeFolderRead } from '../../lib/files'
-import { keys } from '../../lib/queries'
-import { deleteHomeFile, fileKey } from './fileApi'
+import { keys, useHomeFolder } from '../../lib/queries'
+import { deleteHomeFile, deleteHomeFolder, fileKey } from './fileApi'
 
 const split = (path: string) => {
   const at = path.lastIndexOf('/')
   return { dir: at < 0 ? '' : path.slice(0, at), name: path.slice(at + 1) }
 }
 
-/** Asks before a file of the home is deleted, deletes it, and takes it out of the listing of its folder. */
-export function ConfirmDelete({ path, onDeleted, onCancel }: { path: string; onDeleted: () => void; onCancel: () => void }) {
+/** Asks before a file or a folder of the home is deleted, deletes it, and takes it out of the listing of its folder. */
+export function ConfirmDelete({ path, kind = 'file', onDeleted, onCancel }: { path: string; kind?: 'file' | 'dir'; onDeleted: () => void; onCancel: () => void }) {
   const qc = useQueryClient()
   const { dir, name } = split(path)
+  const folder = kind === 'dir'
   const listing = keys.files(HOME_PLACE, dir)
+  const inside = useHomeFolder(path, folder).data
+  const holds = inside?.kind === 'listed' ? inside.folder : undefined
   const del = useMutation({
-    mutationFn: () => deleteHomeFile(path),
+    mutationFn: () => (folder ? deleteHomeFolder(path) : deleteHomeFile(path)),
     onSuccess: () => {
       // Out of the listing at once, so the page does not show it while the folder is read again.
       qc.setQueryData<HomeFolderRead>(listing, (d) =>
         d?.kind === 'listed' ? { ...d, folder: { ...d.folder, entries: d.folder.entries.filter((e) => e.name !== name) } } : d,
       )
       onDeleted()
-      qc.removeQueries({ queryKey: fileKey(path) })
+      // What was read of it, and of what a folder held.
+      const gone = (p: unknown) => p === path || (typeof p === 'string' && p.startsWith(`${path}/`))
+      qc.removeQueries({ predicate: ({ queryKey: k }) => (k[0] === fileKey(path)[0] && gone(k[1])) || (k[0] === listing[0] && k[1] === HOME_PLACE && gone(k[2])) })
     },
-    // Also after a failure: the file may be gone already.
+    // Also after a failure: it may be gone already, or a folder in part.
     onSettled: () => void qc.invalidateQueries({ queryKey: listing }),
   })
   return (
     <Confirm
-      title={`Delete ${name}?`}
-      body="The file is deleted from your home folder, and apps and workflows that use it no longer find it. This cannot be undone."
+      title={folder ? `Delete the folder ${name}?` : `Delete ${name}?`}
+      body={
+        folder
+          ? 'The folder and everything in it are deleted from your home folder, and apps and workflows that use them no longer find them. This cannot be undone.'
+          : 'The file is deleted from your home folder, and apps and workflows that use it no longer find it. This cannot be undone.'
+      }
+      details={holds && <HoldsLine count={holds.entries.length} more={holds.truncated} />}
       confirm="Delete"
       icon={Trash2}
       danger
@@ -43,6 +53,17 @@ export function ConfirmDelete({ path, onDeleted, onCancel }: { path: string; onD
       onConfirm={() => del.mutate()}
       onCancel={onCancel}
     />
+  )
+}
+
+/** How much is directly in a folder, so a full one is not taken for an empty one. */
+function HoldsLine({ count, more }: { count: number; more: boolean }) {
+  if (count === 0) return <p className="tight small">It is empty.</p>
+  return (
+    <p className="tight small">
+      It holds {more && 'more than '}
+      {count} {count === 1 ? 'item' : 'items'}, hidden ones included.
+    </p>
   )
 }
 
