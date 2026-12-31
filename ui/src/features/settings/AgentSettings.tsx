@@ -43,7 +43,7 @@ function DefaultModel() {
           ))}
         </Select>
         <span id={ids.hint} className="hint">
-          New chats start on this model. Picking another one in a chat changes that chat only. Saved in this browser.
+          New chats start on this model. Picking another one in a chat changes only that chat. Saved in this browser.
         </span>
       </div>
     </Card>
@@ -74,7 +74,7 @@ export function AgentSettings() {
     save.mutate({ baseURL: baseURL.trim(), model: model.trim(), ...(apiKey ? { apiKey } : {}) }, { onSuccess: () => setApiKey('') })
   }
   return (
-    <SettingsPage label="Model" intro={choices.length > 0 ? undefined : inEffect(s.mode, s.model)}>
+    <SettingsPage label="Model" intro={choices.length > 0 ? 'The model that answers in your chats. Your admin chooses which ones you can use.' : inEffect(s.mode, s.model)}>
       <DefaultModel />
       {s.mode !== 'platform' && (
         <Card className="pad tok-form">

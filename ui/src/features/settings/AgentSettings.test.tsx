@@ -66,7 +66,8 @@ describe('Settings, Model', () => {
     renderApp('/settings/model')
     const select = await screen.findByRole('combobox', { name: 'Default model' })
     expect(select.textContent).toContain('Platform default (Sonnet 5.5)')
-    // The choice names the admin's model, so no line above it does.
+    expect(screen.getByText(/^The model that answers in your chats\./)).toBeTruthy()
+    // The choice names the admin's model, so the line above it does not.
     expect(screen.queryByText(/set by your admin/)).toBeNull()
     await userEvent.click(select)
     await userEvent.click(await screen.findByRole('option', { name: 'Opus 5.5' }))
