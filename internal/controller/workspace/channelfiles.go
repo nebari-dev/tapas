@@ -7,14 +7,22 @@ import (
 
 	"github.com/nebari-dev/javo/internal/appfiles"
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/podfiles"
 	"github.com/nebari-dev/javo/internal/podspec"
+	"github.com/nebari-dev/javo/internal/source"
+	"github.com/nebari-dev/javo/internal/storage/podstorage"
 	"github.com/nebari-dev/javo/internal/workload"
 )
 
 // A channel's volume holds the conversations of the agent that works there
-// beside the apps it makes. An app it made never has that volume: one step
-// of its pod, which runs only the platform's own program, copies the app's
-// folder to an empty folder, and that is the app's home (internal/appfiles).
+// beside the apps it makes. An app it made never has that volume, nor the
+// folder the agent works in: one step of its pod, which runs only the
+// platform's own program, brings the files of that folder to a folder of the
+// app's (internal/appfiles, which says why the agent's own is not mounted).
+// While only its owner opens the app that is a folder on the volume, its kept
+// folder, so what it writes stays. Once others may, it is the copy its owner
+// shared, in an empty home, and nothing it writes reaches the volume: what
+// strangers write could fill it.
 
 const (
 	// channelVolumeDir is where that step has the channel's volume.
@@ -26,7 +34,12 @@ const (
 
 // AppFilesError is why an app made in a Slack channel has no files to start
 // from, or none its owner shared (reasons.AppFilesUnavailable).
-type AppFilesError struct{ Why string }
+type AppFilesError struct {
+	Why string
+	// ShareAgain is set when all it lacks is a copy its owner shared
+	// (reasons.AppNeedsSharingAgain).
+	ShareAgain bool
+}
 
 func (e *AppFilesError) Error() string { return e.Why }
 
@@ -52,17 +65,20 @@ func ChannelAppProblem(app *model.App, t *model.Template) error {
 		// Whoever can push the tag would change what others see.
 		return &AppFilesError{Why: "others may open it, so its image must be named by its digest (name@sha256:...), which nobody can change"}
 	case shared && usesChannelFiles(app) && app.FixedFiles == "":
-		return &AppFilesError{Why: "others may open it, and there is no copy of its files that its owner shared: stop sharing it, look at it, and share it again"}
+		return &AppFilesError{Why: "others may open it, and its owner has shared no copy of its files", ShareAgain: true}
 	}
 	return nil
 }
 
-// appFilesStep gives the app of in, which was made in a channel, a copy of
-// its folder as its home: its fixed copy while others may open it, else the
-// folder as it is now.
-func appFilesStep(in Inputs) workload.Unit {
+// appFilesStep makes the files of the app of in, which was made in a channel,
+// ready: its kept folder, or while others may open it its fixed copy. pixi
+// says that it runs where pixi is.
+func appFilesStep(in Inputs, pixi bool) workload.Unit {
 	app := in.App
-	argv := []string{"/" + model.ProductName, "app-files", "--volume=" + channelVolumeDir, "--home=" + homeDir, "--app=" + app.ID, "--file=" + app.File}
+	argv := []string{"/" + model.ProductName, "app-files", "--volume=" + channelVolumeDir, "--home=" + homeDir, "--scratch=" + podstorage.ScratchDir, "--app=" + app.ID, "--file=" + app.File}
+	if pixi {
+		argv = append(argv, "--pixi")
+	}
 	if app.FixedFiles != "" {
 		argv = append(argv, "--copy="+app.FixedFiles)
 	} else {
@@ -74,16 +90,46 @@ func appFilesStep(in Inputs) workload.Unit {
 		for _, f := range in.ChannelFiles {
 			argv = append(argv, "--other="+f)
 		}
-		for _, id := range in.ChannelApps {
-			argv = append(argv, "--live="+id)
-		}
+		argv = append(argv, liveApps(in)...)
 	}
 	return workload.Unit{
 		Name: model.AppFilesContainer, Image: in.Images.Runner.Ref, ReadOnlyRoot: true, Command: argv,
 		Mounts: []workload.Mount{
 			{Volume: homeVolume, Path: channelVolumeDir, ReadOnly: app.FixedFiles != ""},
 			{Volume: podspec.HomeScratchVolume, Path: homeDir},
+			{Volume: podstorage.ScratchVolume, Path: podstorage.ScratchDir},
 		},
+	}
+}
+
+func liveApps(in Inputs) (args []string) {
+	for _, id := range in.ChannelApps {
+		args = append(args, "--live="+id)
+	}
+	return args
+}
+
+// addKept mounts the kept folder of app in the units of s that use its files.
+// Every part of its path on the volume is the platform's: no agent can put a
+// link there for the kubelet to follow, and the app cannot from inside it.
+func addKept(s *workload.Spec, app *model.App, t *model.Template) {
+	m := workload.Mount{Volume: homeVolume, SubPath: appfiles.KeptAt(app.ID, app.File), Path: path.Join(homeDir, appfiles.Kept(app.File))}
+	if t.Spec.Build == nil { // else it serves what the site copy took
+		s.Main.Mounts = append(s.Main.Mounts, m)
+	}
+	m.ReadOnly = true
+	if site := s.Step(source.SiteCopyContainer); site != nil {
+		site.Mounts = append(site.Mounts, m)
+	}
+}
+
+// appEnvStep makes the environment beside the app's file again from its lock
+// file, where there is one, for the command to run from. It has what the app
+// has and runs as the app does.
+func appEnvStep(app workload.Unit) workload.Unit {
+	return workload.Unit{
+		Name: model.AppEnvContainer, Image: app.Image, Env: app.Env, Dir: app.Dir, Mounts: app.Mounts,
+		Command: []string{path.Join(podfiles.Dir, "pod-user.sh"), "bash", "-c", "[ -L .pixi/envs ] || exit 0; exec pixi install --frozen"},
 	}
 }
 
@@ -91,7 +137,7 @@ func appFilesStep(in Inputs) workload.Unit {
 // the pod of the channel's agent, that has the volume as its home, and
 // answers the step that comes before them: it makes the folder that is
 // covered, as the person, who could not write in one the platform made.
-func hideCopies(s *workload.Spec, runner string) workload.Unit {
+func hideCopies(s *workload.Spec, in Inputs) workload.Unit {
 	over := workload.Mount{Volume: noCopiesVolume, Path: path.Join(homeDir, appfiles.Store), ReadOnly: true}
 	hide := func(u *workload.Unit) {
 		if slices.ContainsFunc(u.Mounts, func(m workload.Mount) bool { return m.Volume == homeVolume && m.Path == homeDir }) {
@@ -104,8 +150,8 @@ func hideCopies(s *workload.Spec, runner string) workload.Unit {
 	}
 	s.Volumes = append(s.Volumes, workload.Volume{Name: noCopiesVolume})
 	return workload.Unit{
-		Name: model.AppFilesContainer, Image: runner, ReadOnlyRoot: true,
-		Command: []string{"/" + model.ProductName, "app-files", "--store", "--volume=" + channelVolumeDir},
+		Name: model.AppFilesContainer, Image: in.Images.Runner.Ref, ReadOnlyRoot: true,
+		Command: append([]string{"/" + model.ProductName, "app-files", "--store", "--volume=" + channelVolumeDir}, liveApps(in)...),
 		Mounts:  []workload.Mount{{Volume: homeVolume, Path: channelVolumeDir}},
 	}
 }
@@ -123,3 +169,7 @@ func channelMark(app *model.App, t *model.Template) string {
 	}
 	return " no copies"
 }
+
+// runsPixi reports whether image, which the app of in runs, is the platform's
+// with pixi in it.
+func runsPixi(in Inputs, image string) bool { return in.Images.Pixi != "" && image == in.Images.Pixi }

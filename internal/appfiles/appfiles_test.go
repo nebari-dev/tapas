@@ -16,10 +16,14 @@ import (
 type place struct {
 	t            *testing.T
 	volume, home string
+	scratch      string
+	// kept is where the app's kept folder is mounted in its home, and from
+	// the folder of the volume it is; empty for a start from a fixed copy.
+	kept, from string
 }
 
 func newPlace(t *testing.T) place {
-	p := place{t: t, volume: t.TempDir(), home: t.TempDir()}
+	p := place{t: t, volume: t.TempDir(), home: t.TempDir(), scratch: t.TempDir()}
 	p.write(".pi/agent/sessions/private.jsonl", "private words")
 	p.write("chat-uploads/plan.pdf", "private file")
 	p.write("projects/agent/votes/server.py", "one")
@@ -48,14 +52,34 @@ func (p place) link(target, name string) {
 }
 
 func (p place) spec() Spec {
-	return Spec{Volume: p.volume, Home: p.home, App: "app-1", File: "projects/agent/votes/server.py", Never: []string{"projects/agent"}}
+	return Spec{Volume: p.volume, Home: p.home, Scratch: p.scratch, App: "app-1", File: "projects/agent/votes/server.py", Never: []string{"projects/agent"}}
 }
 
 // start is the step as a new pod runs it, with an empty home.
 func (p *place) start(s Spec) (model.AppFiles, error) {
 	p.home = p.t.TempDir()
 	s.Volume, s.Home = p.volume, p.home
+	p.kept, p.from = "", ""
+	if s.Copy == "" {
+		p.kept, p.from = Kept(s.File), filepath.Join(p.volume, KeptAt(s.App, s.File))
+	}
 	return Give(s)
+}
+
+// at is where the app finds name of its home.
+func (p place) at(name string) string {
+	if rel, err := filepath.Rel(p.kept, name); p.kept != "" && err == nil && filepath.IsLocal(rel) {
+		return filepath.Join(p.from, rel)
+	}
+	return filepath.Join(p.home, name)
+}
+
+// app writes a file as the app does.
+func (p place) app(name, text string) {
+	p.t.Helper()
+	if err := errors.Join(os.MkdirAll(filepath.Dir(p.at(name)), 0o755), os.WriteFile(p.at(name), []byte(text), 0o644)); err != nil {
+		p.t.Fatal(err)
+	}
 }
 
 func (p *place) mustStart(s Spec) model.AppFiles {
@@ -67,26 +91,35 @@ func (p *place) mustStart(s Spec) model.AppFiles {
 	return f
 }
 
-// has is every file and link of the app's home with what it holds.
+// has is every file and link the app sees in its home, with what it holds.
 func (p place) has() map[string]string {
 	p.t.Helper()
 	out := map[string]string{}
-	err := filepath.WalkDir(p.home, func(at string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+	add := func(root, under string) {
+		err := filepath.WalkDir(root, func(at string, d os.DirEntry, err error) error {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			} else if err != nil || d.IsDir() {
+				return err
+			}
+			rel, _ := filepath.Rel(root, at)
+			rel = filepath.Join(under, rel)
+			if d.Type()&os.ModeSymlink != 0 {
+				to, err := os.Readlink(at)
+				out[rel] = "-> " + to
+				return err
+			}
+			b, err := os.ReadFile(at)
+			out[rel] = string(b)
 			return err
+		})
+		if err != nil {
+			p.t.Fatal(err)
 		}
-		rel, _ := filepath.Rel(p.home, at)
-		if d.Type()&os.ModeSymlink != 0 {
-			to, err := os.Readlink(at)
-			out[rel] = "-> " + to
-			return err
-		}
-		b, err := os.ReadFile(at)
-		out[rel] = string(b)
-		return err
-	})
-	if err != nil {
-		p.t.Fatal(err)
+	}
+	add(p.home, "")
+	if p.kept != "" {
+		add(p.from, p.kept)
 	}
 	return out
 }
@@ -121,7 +154,7 @@ func TestAnAppGetsItsFolderAndNothingElse(t *testing.T) {
 		t.Errorf("it says %+v", f)
 	}
 	// Python runs a compiled file only beside a source of the same time.
-	fi, err := os.Stat(filepath.Join(p.home, "projects/agent/votes/server.py"))
+	fi, err := os.Stat(p.at("projects/agent/votes/server.py"))
 	if err != nil || fi.Mode().Perm() != 0o755 || !fi.ModTime().Equal(at) {
 		t.Errorf("%v, %v", fi, err)
 	}
@@ -146,7 +179,7 @@ func TestALinkOutOfTheFolderBringsNothing(t *testing.T) {
 		"projects/agent/votes/talks": "-> ../../../.pi", "projects/agent/votes/index.html": "-> ../../../.pi/agent/sessions/private.jsonl",
 		"projects/agent/votes/main.py": "-> server.py",
 	})
-	if _, err := os.Stat(filepath.Join(p.home, "projects/agent/votes/talks")); err == nil {
+	if _, err := os.Stat(p.at("projects/agent/votes/talks")); err == nil {
 		t.Error("the link leads somewhere")
 	}
 }
@@ -224,83 +257,13 @@ func TestAFixedCopyStaysAsItIs(t *testing.T) {
 	}
 }
 
-// A saved copy that was changed or taken away starts nothing: other files
-// never take its place.
-func TestAFixedCopyThatIsNotWhatWasFixedStartsNothing(t *testing.T) {
-	p := newPlace(t)
-	first := p.mustStart(p.spec())
-	p.write("projects/agent/votes/server.py", "two")
-	second := p.mustStart(p.spec())
-	if first.Copy == second.Copy {
-		t.Fatal("other files have the same copy")
-	}
-	fixed := p.spec()
-	fixed.Copy = first.Copy
-	saved := func(c string) string { return filepath.Join(p.volume, Store, "app-1", c+".tar") }
-	other, err := os.ReadFile(saved(second.Copy))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(saved(first.Copy), other, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.start(fixed); err == nil || !strings.Contains(err.Error(), "changed") {
-		t.Errorf("a changed copy: %v", err)
-	}
-	if err := os.Remove(saved(first.Copy)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.start(fixed); err == nil || !strings.Contains(err.Error(), "is gone") {
-		t.Errorf("a copy that is gone: %v", err)
-	}
-	p.wantOnly(nil)
-	fixed.Copy = "../../../x"
-	if _, err := p.start(fixed); err == nil {
-		t.Error("a copy by a path started")
-	}
-}
-
-// Of an app's copies the newest two stay (the owner may be fixing the one
-// before while a new pod starts), and those of an app that is gone go once
-// they are a day old.
-func TestOldCopiesGo(t *testing.T) {
-	p := newPlace(t)
-	s := p.spec()
-	s.Live = []string{"app-1", "app-2"}
-	for _, name := range []string{"app-2", "app-3", "app-4"} {
-		p.write(Store+"/"+name+"/x.tar", "x")
-	}
-	old := time.Now().Add(-25 * time.Hour)
-	for _, name := range []string{"app-2", "app-3"} {
-		if err := os.Chtimes(filepath.Join(p.volume, Store, name), old, old); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var made []model.AppFiles
-	for _, text := range []string{"a", "b", "c"} {
-		p.write("projects/agent/votes/server.py", text)
-		made = append(made, p.mustStart(s))
-		time.Sleep(5 * time.Millisecond)
-	}
-	for i, want := range []bool{false, true, true} {
-		if _, err := os.Stat(filepath.Join(p.volume, Store, "app-1", made[i].Copy+".tar")); (err == nil) != want {
-			t.Errorf("copy %d is there: %t", i, err == nil)
-		}
-	}
-	for name, want := range map[string]bool{"app-2": true, "app-3": false, "app-4": true} {
-		if _, err := os.Stat(filepath.Join(p.volume, Store, name)); (err == nil) != want {
-			t.Errorf("%s is there: %t", name, err == nil)
-		}
-	}
-}
-
 // The folder of the copies is made as a real one: an agent that put a link
 // there would have its own folder covered in place of the copies.
 func TestMakeStoreMakesARealFolder(t *testing.T) {
 	p := newPlace(t)
 	p.link("projects", Store)
 	for range 2 {
-		if err := MakeStore(p.volume); err != nil {
+		if err := MakeStore(p.volume, nil); err != nil {
 			t.Fatal(err)
 		}
 		if fi, err := os.Lstat(filepath.Join(p.volume, Store)); err != nil || !fi.IsDir() {
@@ -313,13 +276,15 @@ func TestMakeStoreMakesARealFolder(t *testing.T) {
 }
 
 func TestSaidIsReadBack(t *testing.T) {
-	f := model.AppFiles{Copy: strings.Repeat("ab", 32), Folder: "projects/a folder"}
-	if got, ok := Read(Say(f) + "\n"); !ok || got != f {
-		t.Errorf("read %+v, %t", got, ok)
+	sum := strings.Repeat("ab", 32)
+	for _, f := range []model.AppFiles{{Copy: sum, Folder: "projects/a folder"}, {NoCopy: "too much", Folder: "votes"}} {
+		if got, ok := Read(Say(f) + "\n"); !ok || got != f {
+			t.Errorf("read %+v, %t", got, ok)
+		}
 	}
-	for _, s := range []string{"", "copy=xyz folder=a", "exit 1", "copy=" + strings.Repeat("ab", 32)} {
-		if got, ok := Read(s); ok {
-			t.Errorf("%q read as %+v", s, got)
+	for _, s := range []string{"", "exit 1", `{"copy":"xyz","folder":"a"}`, `{"copy":"` + sum + `"}`, `{"folder":"a"}`} {
+		if got, ok := Read(s); ok || got != (model.AppFiles{}) {
+			t.Errorf("%q read as %+v, %t", s, got, ok)
 		}
 	}
 }

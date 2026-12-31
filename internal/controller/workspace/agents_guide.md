@@ -223,7 +223,11 @@ template with `userImage: true`, the admin turned images off: tell the person.
      `/scratch` (lost on restart) and the image's own layer (lost on restart)
      are writable. Point its data directory at
      `/home/user/agents/<short-name>/data` (create the folder first) so data
-     survives a restart.
+     survives a restart. An app you make in a Slack channel keeps only what it
+     writes in its own folder: the one its `file` is in, or the one around it
+     when `file` is a folder. So give `file` too, and put the data directory
+     there. While others can open such an app, what it writes is lost at
+     restart.
    - Whether it can run under a URL path. The gateway strips the app's
      prefix (`basePath: Strip`): requests arrive at `/`, with the prefix in
      `X-Forwarded-Prefix`. If the app's `url` has a path after the host and

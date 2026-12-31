@@ -437,7 +437,7 @@ func TestWhatAHostCannotRunIsRefused(t *testing.T) {
 			in.App.Source = &model.Source{URL: "https://example.com/org/repo"}
 		}, "repository"},
 		"Slack channel": {func(in *Inputs) { in.App.Channel, in.App.File = "c-1", "votes/app.py" }, "Slack channel"},
-		"Nebi access": {func(in *Inputs) { in.NebiURL = "https://nebi.example.com" }, "Nebi"},
+		"Nebi access":   {func(in *Inputs) { in.NebiURL = "https://nebi.example.com" }, "Nebi"},
 		"a home that is no folder": {func(in *Inputs) {
 			in.Layout = podstorage.Build("alice", podstorage.Input{UID: 1000, GID: 100})
 		}, "home"},

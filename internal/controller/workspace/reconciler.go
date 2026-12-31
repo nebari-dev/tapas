@@ -539,7 +539,7 @@ func (r *Reconciler) run(ctx context.Context, p *pass) (verdict, error) {
 	var noFiles *AppFilesError
 	switch {
 	case errors.As(planErr, &noFiles):
-		p.obs.AppFiles = noFiles.Error()
+		p.obs.AppFiles, p.obs.ShareAgain = noFiles.Error(), noFiles.ShareAgain
 	case errors.As(planErr, &noLock):
 		p.obs.AgentLock = noLock.Error()
 	case errors.As(planErr, &notAllowed):

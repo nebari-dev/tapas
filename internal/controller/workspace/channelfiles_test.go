@@ -49,33 +49,49 @@ func mountsOf(c corev1.Container, volume string) (at []corev1.VolumeMount) {
 	return at
 }
 
-// Only the platform's own step has the channel's volume. The app, its
-// environment's install and the site it serves have a home of the app's own,
-// where that step put a copy of its folder.
+// Only the platform's own step has the channel's volume. While only its owner
+// opens the app, what runs has one folder of it more, writable as before: the
+// app's kept folder, at a path no agent writes in. Once others may open it,
+// it has nothing of the volume.
 func TestAnAppMadeInAChannelNeverHasTheChannelsVolume(t *testing.T) {
 	t.Parallel()
 	for name, file := range map[string]string{
 		"streamlit": "projects/work/votes/app.py", "custom": "projects/work/votes/app.py", "static-site": "projects/work/votes/index.html",
-		"container": "projects/work/votes", "jupyterlab": "projects/work/votes",
+		"container": "projects/work/votes", "jupyterlab": "votes",
 	} {
 		for _, access := range []string{model.AccessPrivate, model.AccessPublic} {
 			t.Run(name+" "+access, func(t *testing.T) {
-				in := inChannelApp(t, name, file)
+				in, shared := inChannelApp(t, name, file), access != model.AccessPrivate
 				in.App.Sharing.Access = access
 				in.App.Image = strings.Replace(in.App.Image, ":1", "@sha256:"+testCopy, 1)
-				if access != model.AccessPrivate {
+				if shared {
 					in.App.FixedFiles = testCopy
+				}
+				kept := map[string]string{"votes": "votes", "projects/work/votes": "projects/work"}[file]
+				if kept == "" {
+					kept = "projects/work/votes"
+				}
+				usesFile := func(c corev1.Container) bool {
+					return c.Name == "app" && name != "static-site" || c.Name == "site-copy" || c.Name == model.AppEnvContainer
 				}
 				pod := madePod(t, in)
 				for _, c := range slices.Concat(pod.Spec.InitContainers, pod.Spec.Containers) {
+					m := mountsOf(c, homeVolume)
 					if c.Name != model.AppFilesContainer {
-						if m := mountsOf(c, homeVolume); len(m) > 0 {
-							t.Errorf("%s has the channel's volume: %+v", c.Name, m)
+						if usesFile(c) && !shared {
+							if len(m) != 1 || m[0].SubPath != ".tapas-copies/app-1/kept/"+kept || m[0].MountPath != "/home/user/"+kept || m[0].ReadOnly != (c.Name == "site-copy") {
+								t.Errorf("%s has its kept folder as %+v", c.Name, m)
+							}
+						} else if len(m) > 0 {
+							t.Errorf("%s has of the channel's volume: %+v", c.Name, m)
 						}
 						continue
 					}
-					want := []string{"/javo", "app-files", "--volume=/srv/channel", "--home=/home/user", "--app=app-1", "--file=" + file}
-					if access != model.AccessPrivate {
+					want := []string{"/javo", "app-files", "--volume=/srv/channel", "--home=/home/user", "--scratch=/scratch", "--app=app-1", "--file=" + file}
+					if name != "container" && name != "static-site" {
+						want = append(want, "--pixi")
+					}
+					if shared {
 						want = append(want, "--copy="+testCopy)
 					} else {
 						want = append(want, "--never=projects/work", "--other=projects/work/other/app.py", "--live=app-0", "--live=app-1", "--live=app-2")
@@ -83,8 +99,11 @@ func TestAnAppMadeInAChannelNeverHasTheChannelsVolume(t *testing.T) {
 					if c.Image != testImages.Runner.Ref || !slices.Equal(c.Command, want) {
 						t.Errorf("the step runs %s %q, want %q", c.Image, c.Command, want)
 					}
-					if m := mountsOf(c, homeVolume); len(m) != 1 || m[0].MountPath != "/srv/channel" || m[0].ReadOnly != (access != model.AccessPrivate) {
+					if len(m) != 1 || m[0].MountPath != "/srv/channel" || m[0].ReadOnly != shared {
 						t.Errorf("the step has the volume as %+v", m)
+					}
+					if mountAtPath(&c, "/scratch") == nil {
+						t.Error("the step has no scratch folder")
 					}
 				}
 				step := slices.Index(initNames(pod), model.AppFilesContainer)
@@ -103,6 +122,25 @@ func TestAnAppMadeInAChannelNeverHasTheChannelsVolume(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// An app with a command may run from an environment beside its file, which
+// is made again from its lock file, as the last step before the app.
+func TestAnAppsOwnEnvironmentIsMadeAgainBeforeItStarts(t *testing.T) {
+	t.Parallel()
+	in := inChannelApp(t, "custom", "votes/app.py")
+	pod := madePod(t, in)
+	i, step := initContainer(pod, model.AppEnvContainer)
+	if i != len(pod.Spec.InitContainers)-1 {
+		t.Fatalf("steps %v", initNames(pod))
+	}
+	app := pod.Spec.Containers[0]
+	if step.Image != app.Image || step.WorkingDir != app.WorkingDir || !slices.Equal(step.Command[:3], []string{"/opt/javo/pod-user.sh", "bash", "-c"}) || !strings.Contains(step.Command[3], "pixi install --frozen") {
+		t.Errorf("the step is %s in %s: %q", step.Image, step.WorkingDir, step.Command)
+	}
+	if names := initNames(madePod(t, inChannelApp(t, "streamlit", "votes/app.py"))); slices.Contains(names, model.AppEnvContainer) {
+		t.Errorf("one without a command: %v", names)
 	}
 }
 
@@ -132,10 +170,10 @@ func TestAnAppMadeInAChannelThatHasNoFolderOfItsOwnIsNotPlanned(t *testing.T) {
 		"no file":                {"custom", "", nil, "folder of its own"},
 		"saved conversations":    {"streamlit", ".pi/agent/app.py", nil, "folder of its own"},
 		"uploads":                {"streamlit", "chat-uploads/x/app.py", nil, "folder of its own"},
-		"shared before the copy": {"streamlit", "votes/app.py", func(a *model.App) { a.Sharing.Access = model.AccessPublic }, "share it again"},
+		"shared before the copy": {"streamlit", "votes/app.py", func(a *model.App) { a.Sharing.Access = model.AccessPublic }, "shared no copy"},
 		"shared with one person": {"streamlit", "votes/app.py", func(a *model.App) {
 			a.Sharing = model.Sharing{Access: model.AccessRestricted, Users: []string{"bob"}}
-		}, "share it again"},
+		}, "shared no copy"},
 		"an image by a tag, shared": {"container", "", func(a *model.App) { a.Sharing.Access = model.AccessPublic }, "@sha256:"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -176,7 +214,7 @@ func TestTheChannelsAgentCannotReachTheSavedCopies(t *testing.T) {
 		}
 		over := mountAtPath(&c, path.Join(homeDir, appfiles.Store))
 		if c.Name == model.AppFilesContainer {
-			if over != nil || !slices.Equal(c.Command, []string{"/javo", "app-files", "--store", "--volume=/srv/channel"}) {
+			if over != nil || !slices.Equal(c.Command, []string{"/javo", "app-files", "--store", "--volume=/srv/channel", "--live=app-0", "--live=app-1", "--live=app-2"}) {
 				t.Errorf("the step runs %q with %+v over the copies", c.Command, over)
 			}
 			continue
@@ -258,8 +296,10 @@ func TestASharedChannelAppHasNoneOfTheChannelsConversations(t *testing.T) {
 				return false
 			}
 			i, step := initContainer(pod, model.AppFilesContainer)
-			if len(mountsOf(pod.Spec.Containers[0], homeVolume)) != 0 {
-				t.Fatalf("the app has the volume: %+v", pod.Spec.Containers[0].VolumeMounts)
+			for _, m := range mountsOf(pod.Spec.Containers[0], homeVolume) {
+				if m.SubPath != ".tapas-copies/"+page.ID+"/kept/page" {
+					t.Fatalf("the app has of the volume: %+v", m)
+				}
 			}
 			return i >= 0 && slices.Contains(step.Command, want)
 		}
@@ -268,7 +308,7 @@ func TestASharedChannelAppHasNoneOfTheChannelsConversations(t *testing.T) {
 	pod := &corev1.Pod{}
 	fx.exists(pod, page.ObjectName())
 	pod.Status.InitContainerStatuses = []corev1.ContainerStatus{{Name: model.AppFilesContainer,
-		State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 0, Message: "copy=" + testCopy + " folder=page"}}}}
+		State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 0, Message: `{"copy":"` + testCopy + `","folder":"page"}`}}}}
 	if err := k8s.Status().Update(bg, pod); err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +330,7 @@ func TestASharedChannelAppHasNoneOfTheChannelsConversations(t *testing.T) {
 	share("")
 	eventually(t, "an app that is not started", func() bool {
 		c := condition(fx.getApp(t, page.ID), model.ConditionScheduled)
-		return c != nil && c.Reason == string(reasons.AppFilesUnavailable) && strings.Contains(c.Message, "share it again") && !fx.exists(&corev1.Pod{}, page.ObjectName())
+		return c != nil && c.Reason == string(reasons.AppNeedsSharingAgain) && !fx.exists(&corev1.Pod{}, page.ObjectName())
 	})
 	share(testCopy)
 	eventually(t, "a pod from the copy", command("--copy="+testCopy))

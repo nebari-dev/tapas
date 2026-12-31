@@ -57,6 +57,9 @@ func Failed(name string, exit int, said string) (code reasons.Code, evidence []s
 	if name == model.NetworkPolicyContainer {
 		return reasons.NetworkPolicyLate, nil
 	}
+	if name == model.AppEnvContainer {
+		return reasons.EnvironmentInstallFailed, nil
+	}
 	if name == model.AppFilesContainer {
 		return reasons.AppFilesUnavailable, nil
 	}

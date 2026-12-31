@@ -1,16 +1,25 @@
-// Package appfiles gives an app that was made in a Slack channel its files:
-// a copy of its own folder on the channel's volume, and nothing else of that
-// volume, which holds the channel's saved conversations too. The step that
-// runs it (`javo app-files`) is the only part of the app's pod that has the
-// volume. Every copy is also kept on the volume, named by the SHA-256 of
-// what it holds, so that an app others may open starts from the files its
-// owner shared, whatever became of its folder since.
+// Package appfiles gives an app that was made in a Slack channel its files
+// from the channel's volume, which holds the channel's saved conversations
+// too: its own folder and nothing else.
+//
+// The folder the channel's agent works in is never mounted in the app's pod.
+// Kubernetes resolves a mount's subPath each time a container starts and
+// follows links that stay in the volume, so an agent that puts a link to the
+// conversations in the folder's place would have them mounted. The app has a
+// folder of the platform's instead (KeptAt), which the agent cannot reach,
+// and each start brings what the agent changed there (Give). What the app
+// writes stays in it.
+//
+// Every start also saves a copy of that folder, named by the SHA-256 of what
+// it holds. An app others may open starts from the copy its owner shared,
+// whatever became of either folder since.
 package appfiles
 
 import (
 	"archive/tar"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -28,28 +37,28 @@ import (
 	"github.com/nebari-dev/javo/internal/model"
 )
 
-// Store is the folder at the top of a channel's volume that holds the saved
-// copies: Store/<app id>/<copy>.tar. The pod of the channel's agent has an
-// empty folder in its place, so nothing there takes a copy away. One that was
-// changed all the same is found by its name, and starts nothing.
+// Store is the folder at the top of a channel's volume that holds what the
+// platform keeps for the apps made there, per app id: its kept folder, a list
+// of what the agent's folder gave it (seenFile) and its saved copy. The pod
+// of the channel's agent has an empty folder in its place, so nothing there
+// changes any of it. A copy that was changed all the same is found by its
+// name, and starts nothing.
 const Store = ".tapas-copies"
 
-const (
-	// keepCopies is how many copies of an app stay: the newest, which it
-	// runs from, and the one before, which its owner may be sharing while
-	// a new pod starts.
-	keepCopies = 2
-	// goneAfter is how old the copies of an app that is not among Spec.Live
-	// are when they go: one made since the list was read is younger.
-	goneAfter = 24 * time.Hour
-)
+// goneAfter is how old what is kept of an app that is not among Spec.Live is
+// when it goes: an app made since the list was read is younger.
+const goneAfter = 24 * time.Hour
 
 // Spec is what one start of an app needs. Paths are relative to the volume,
 // which the app sees as its home.
 type Spec struct {
 	// Volume is where the channel's volume is, and Home the app's own home,
-	// where the copy goes.
+	// which has a fixed
+	// copy, or the place its kept folder is mounted at.
 	Volume, Home string
+	// Scratch is a folder of the pod's own, empty at each start, that the
+	// app has at the same path: its environments go there.
+	Scratch string
 	// App is the app's id and File what it opens: a file in the app's
 	// folder, or that folder.
 	App, File string
@@ -64,19 +73,26 @@ type Spec struct {
 	Live []string
 	// Copy is the copy to start from. Empty: the folder as it is now.
 	Copy string
+	// Pixi is set when the app runs where pixi is, which makes an
+	// environment again from its lock file: those are not copied.
+	Pixi bool
 }
 
 var copyName = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Say is f as the step says it, for Read.
-func Say(f model.AppFiles) string { return "copy=" + f.Copy + " folder=" + f.Folder }
+func Say(f model.AppFiles) string {
+	b, _ := json.Marshal(f) // three strings
+	return string(b)
+}
 
 // Read reads what a step that ended well said.
 func Read(said string) (model.AppFiles, bool) {
-	c, folder, ok := strings.Cut(strings.TrimSpace(said), " folder=")
-	c, named := strings.CutPrefix(c, "copy=")
-	f := model.AppFiles{Copy: c, Folder: folder}
-	return f, ok && named && folder != "" && copyName.MatchString(c)
+	var f model.AppFiles
+	if json.Unmarshal([]byte(said), &f) != nil || f.Folder == "" || (f.Copy == "") == (f.NoCopy == "") || (f.Copy != "" && !copyName.MatchString(f.Copy)) {
+		return model.AppFiles{}, false
+	}
+	return f, true
 }
 
 // ErrNotOwn is the refusal of a file that is in no folder of the app's own.
@@ -100,28 +116,28 @@ func Check(file string) error {
 	return nil
 }
 
-// Give puts the app's files in s.Home and says which they are.
+// Give makes the app's files ready and says which they are: in the app's kept
+// folder, or for a fixed copy in s.Home.
 func Give(s Spec) (model.AppFiles, error) {
 	volume, err := os.OpenRoot(s.Volume)
 	if err != nil {
 		return model.AppFiles{}, err
 	}
 	defer volume.Close()
-	name := s.Copy
-	if name == "" {
-		if name, err = save(volume, s); err != nil {
-			return model.AppFiles{}, err
+	if s.Copy != "" {
+		if !copyName.MatchString(s.Copy) {
+			return model.AppFiles{}, fmt.Errorf("%q names no copy", s.Copy)
 		}
-	} else if !copyName.MatchString(name) {
-		return model.AppFiles{}, fmt.Errorf("%q names no copy", name)
+		folder, err := unpack(volume, s, s.Copy)
+		return model.AppFiles{Copy: s.Copy, Folder: folder}, err
 	}
-	folder, err := unpack(volume, s, name)
-	return model.AppFiles{Copy: name, Folder: folder}, err
+	return keep(volume, s)
 }
 
-// MakeStore makes the folder of the copies on the volume, so that the
-// agent's pod can have another in its place.
-func MakeStore(volume string) error {
+// MakeStore makes Store on the volume, so that the agent's pod can have
+// another folder in its place, and takes away what is kept of apps that are
+// gone (Spec.Live).
+func MakeStore(volume string, live []string) error {
 	root, err := os.OpenRoot(volume)
 	if err != nil {
 		return err
@@ -131,7 +147,9 @@ func MakeStore(volume string) error {
 	if err != nil {
 		return err
 	}
-	return store.Close()
+	defer store.Close()
+	tidy(store, live)
+	return nil
 }
 
 // makeDir opens the folder name in dir, made when there is none. Anything
@@ -142,7 +160,7 @@ func makeDir(dir *os.Root, name string) (*os.Root, error) {
 			return nil, err
 		}
 	}
-	if err := dir.Mkdir(name, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+	if err := dir.Mkdir(name, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 		return nil, err
 	}
 	return openDir(dir, name)
@@ -221,53 +239,6 @@ func folderOf(volume *os.Root, file string) (*os.Root, string, error) {
 // inside reports whether p is in the folder dir, or is it.
 func inside(dir, p string) bool { return p == dir || strings.HasPrefix(p, dir+"/") }
 
-// save keeps the app's folder as it is now and names the copy.
-func save(volume *os.Root, s Spec) (string, error) {
-	dir, folder, err := folderOf(volume, s.File)
-	if err != nil {
-		return "", err
-	}
-	defer dir.Close()
-	for _, n := range s.Never {
-		if inside(folder, n) {
-			return "", notOwn(s.File, fmt.Sprintf("%q holds more than this app", folder))
-		}
-	}
-	store, err := makeDir(volume, Store)
-	if err != nil {
-		return "", fmt.Errorf("keep a copy: %w", err)
-	}
-	defer store.Close()
-	own, err := makeDir(store, s.App)
-	if err != nil {
-		return "", fmt.Errorf("keep a copy: %w", err)
-	}
-	defer own.Close()
-
-	const partial = "new"
-	if err := own.RemoveAll(partial); err != nil {
-		return "", err
-	}
-	f, err := own.OpenFile(partial, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return "", fmt.Errorf("keep a copy: %w", err)
-	}
-	defer f.Close()
-	sum := sha256.New()
-	w := folderWriter{tar: tar.NewWriter(io.MultiWriter(f, sum)), without: s.without(volume, folder)}
-	if err := w.add(dir, folder); err != nil {
-		return "", fmt.Errorf("copy the app's folder: %w", err)
-	}
-	if err := errors.Join(w.tar.Close(), f.Close()); err != nil {
-		return "", fmt.Errorf("copy the app's folder: %w", err)
-	}
-	name := hex.EncodeToString(sum.Sum(nil))
-	if err := own.Rename(partial, name+".tar"); err != nil {
-		return "", fmt.Errorf("keep a copy: %w", err)
-	}
-	return name, tidy(store, own, s, name)
-}
-
 // without are the folders of the other apps that are inside folder.
 func (s Spec) without(volume *os.Root, folder string) []string {
 	var out []string
@@ -286,37 +257,15 @@ func (s Spec) without(volume *os.Root, folder string) []string {
 	return out
 }
 
-// tidy takes away the copies nobody needs any more.
-func tidy(store, own *os.Root, s Spec, newest string) error {
-	copies, err := entries(own)
-	if err != nil {
-		return err
-	}
-	slices.SortFunc(copies, func(a, b fs.FileInfo) int { return b.ModTime().Compare(a.ModTime()) })
-	kept := 1
-	for _, c := range copies {
-		if c.Name() == newest+".tar" {
-			continue
-		}
-		if kept++; kept <= keepCopies {
-			continue
-		}
-		if err := own.RemoveAll(c.Name()); err != nil {
-			return err
-		}
-	}
-	apps, err := entries(store)
-	if err != nil {
-		return err
-	}
+// tidy takes away what is kept of apps that are gone. What cannot be deleted
+// stays: it stops no app.
+func tidy(store *os.Root, live []string) {
+	apps, _ := entries(store)
 	for _, a := range apps {
-		if a.Name() != s.App && !slices.Contains(s.Live, a.Name()) && time.Since(a.ModTime()) > goneAfter {
-			if err := store.RemoveAll(a.Name()); err != nil {
-				return err
-			}
+		if !slices.Contains(live, a.Name()) && time.Since(a.ModTime()) > goneAfter {
+			_ = store.RemoveAll(a.Name())
 		}
 	}
-	return nil
 }
 
 // entries are what is in dir, by name, less what goes while it is read.
@@ -344,74 +293,91 @@ func entries(dir *os.Root) ([]fs.FileInfo, error) {
 	return out, nil
 }
 
-type folderWriter struct {
-	tar     *tar.Writer
-	without []string
-}
-
-// add writes the folder dir, which is at the path at of the home, and all in
-// it. A link is written as the words it holds and never followed; a pipe, a
-// socket or a device is left out.
-func (w folderWriter) add(dir *os.Root, at string) error {
-	if err := w.header(&tar.Header{Typeflag: tar.TypeDir, Name: at + "/", Mode: 0o755}); err != nil {
-		return err
+// walk visits all that is in the folder dir, which is at the path at, in the
+// order of the names. enter is called for each folder before it is read, and
+// visit for all in it; a folder that visit answers true for is walked too.
+// No link is followed.
+func walk(dir *os.Root, at string, enter func(dir *os.Root, at string) error, visit func(dir *os.Root, p string, fi fs.FileInfo) (bool, error)) error {
+	if enter != nil {
+		if err := enter(dir, at); err != nil {
+			return err
+		}
 	}
 	all, err := entries(dir)
 	if err != nil {
-		return err
+		return unreadable(at, err)
 	}
 	for _, fi := range all {
 		p := path.Join(at, fi.Name())
-		switch {
-		case slices.Contains(w.without, p):
+		if into, err := visit(dir, p, fi); err != nil {
+			return err
+		} else if !into {
 			continue
-		case fi.IsDir():
-			sub, err := openDir(dir, fi.Name())
-			if err == nil {
-				err = w.add(sub, p)
-				sub.Close()
-			}
-			if err != nil {
-				return fmt.Errorf("%s: %w", fi.Name(), err)
-			}
-		case fi.Mode()&fs.ModeSymlink != 0:
-			to, err := dir.Readlink(fi.Name())
-			if err != nil {
-				return err
-			}
-			if err := w.header(&tar.Header{Typeflag: tar.TypeSymlink, Name: p, Linkname: to}); err != nil {
-				return err
-			}
-		case fi.Mode().IsRegular():
-			if err := w.file(dir, p, fi); err != nil {
-				return fmt.Errorf("%s: %w", fi.Name(), err)
-			}
+		}
+		sub, err := openDir(dir, fi.Name())
+		if err != nil {
+			return unreadable(p, err)
+		}
+		err = walk(sub, p, enter, visit)
+		sub.Close()
+		if err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func (w folderWriter) file(dir *os.Root, p string, fi fs.FileInfo) error {
-	f, err := openFile(dir, fi.Name(), fi)
-	if err != nil {
-		return err
+// unreadable is err about p with the path it is about.
+func unreadable(p string, err error) error {
+	if errors.Is(err, errLink) {
+		return fmt.Errorf("%q %w", p, err)
 	}
-	defer f.Close()
-	h := &tar.Header{Typeflag: tar.TypeReg, Name: p, Mode: int64(fi.Mode().Perm()), Size: fi.Size(), ModTime: fi.ModTime().Truncate(time.Second)}
-	if err := w.header(h); err != nil {
-		return err
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		err = pe.Err
 	}
-	if n, err := io.Copy(w.tar, io.LimitReader(f, fi.Size())); err != nil {
-		return err
-	} else if n < fi.Size() {
-		return errors.New("it changed while it was read")
-	}
-	return nil
+	return fmt.Errorf("%q cannot be read: %w", p, err)
 }
 
-func (w folderWriter) header(h *tar.Header) error {
-	h.Format = tar.FormatPAX
-	return w.tar.WriteHeader(h)
+// pack writes the folder dir, which is at the path at of the home, and all
+// in it. A link is written as the words it holds; a pipe, a socket or a
+// device is left out.
+func pack(w *tar.Writer, dir *os.Root, at string) error {
+	header := func(h *tar.Header) error {
+		h.Format = tar.FormatPAX
+		return w.WriteHeader(h)
+	}
+	folder := func(_ *os.Root, p string) error {
+		return header(&tar.Header{Typeflag: tar.TypeDir, Name: p + "/", Mode: 0o755})
+	}
+	return walk(dir, at, folder, func(dir *os.Root, p string, fi fs.FileInfo) (bool, error) {
+		switch {
+		case fi.IsDir():
+			return true, nil
+		case fi.Mode()&fs.ModeSymlink != 0:
+			to, err := dir.Readlink(fi.Name())
+			if err != nil {
+				return false, unreadable(p, err)
+			}
+			return false, header(&tar.Header{Typeflag: tar.TypeSymlink, Name: p, Linkname: to})
+		case !fi.Mode().IsRegular():
+			return false, nil
+		}
+		f, err := openFile(dir, fi.Name(), fi)
+		if err != nil {
+			return false, unreadable(p, err)
+		}
+		defer f.Close()
+		if err := header(&tar.Header{Typeflag: tar.TypeReg, Name: p, Mode: int64(fi.Mode().Perm()), Size: fi.Size(), ModTime: fi.ModTime()}); err != nil {
+			return false, err
+		}
+		if n, err := io.Copy(w, io.LimitReader(f, fi.Size())); err != nil {
+			return false, err
+		} else if n < fi.Size() {
+			return false, fmt.Errorf("%q changed while it was read", p)
+		}
+		return false, nil
+	})
 }
 
 // unpack puts the copy name in the app's home and answers the folder it is
@@ -453,7 +419,7 @@ func unpack(volume *os.Root, s Spec, name string) (folder string, err error) {
 				return "", err
 			}
 		}
-		if err := put(home, h, at, r); err != nil {
+		if err := s.put(home, h, at, r); err != nil {
 			return folder, fmt.Errorf("copy the app's folder: %w", err)
 		}
 	}
@@ -484,11 +450,16 @@ func openCopy(volume *os.Root, app, name string) (*os.File, error) {
 	return openFile(own, name+".tar", fi)
 }
 
-func put(home *os.Root, h *tar.Header, at string, r io.Reader) error {
+func (s Spec) put(home *os.Root, h *tar.Header, at string, r io.Reader) error {
 	switch h.Typeflag {
 	case tar.TypeDir:
 		return home.MkdirAll(at, 0o755)
 	case tar.TypeSymlink:
+		if of, ok := strings.CutSuffix(at, "/"+envsPath); ok && h.Linkname == s.envsDir(of) {
+			if err := os.MkdirAll(h.Linkname, 0o755); err != nil {
+				return err
+			}
+		}
 		return home.Symlink(h.Linkname, at)
 	}
 	f, err := home.OpenFile(at, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)

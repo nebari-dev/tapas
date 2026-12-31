@@ -193,6 +193,9 @@ const (
 	// of its own folder, and in the pod of the channel's agent makes the
 	// folder the copies are kept in (internal/appfiles).
 	AppFilesContainer = "app-files"
+	// AppEnvContainer names the step that makes the environment such an app
+	// has beside its file again from its lock file.
+	AppEnvContainer = "app-env"
 	// SampleCopyContainer is the init container that copies a template's
 	// sample into the home; its failure is reported as SampleMissing.
 	SampleCopyContainer = "sample-copy"

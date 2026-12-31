@@ -150,6 +150,9 @@ func Plan(in Inputs) (workload.Spec, error) {
 	if err := addEnvironment(&s, ws, t, in, at); err != nil {
 		return workload.Spec{}, &EnvironmentError{Err: err}
 	}
+	if model.MadeInChannel(ws, t) && usesChannelFiles(ws) && ws.Command != "" && runsPixi(in, s.Main.Image) {
+		s.Steps = append(s.Steps, appEnvStep(s.Main))
+	}
 	if at.host != nil {
 		at.onHost(&s)
 		return s, nil
@@ -167,7 +170,7 @@ func Plan(in Inputs) (workload.Spec, error) {
 		s.Pull(in.Images.Runner.PullSecrets)
 		first := []workload.Unit{heldStep(in)}
 		if !model.MadeInChannel(ws, t) {
-			first = append(first, hideCopies(&s, in.Images.Runner.Ref))
+			first = append(first, hideCopies(&s, in))
 		}
 		s.Steps = append(first, s.Steps...)
 	}
@@ -255,7 +258,7 @@ func planRun(in Inputs, at places) (workload.Spec, error) {
 	}
 	s.Steps = append(s.Steps, samples...)
 	if made && usesChannelFiles(ws) {
-		s.Steps = append(s.Steps, appFilesStep(in))
+		s.Steps = append(s.Steps, appFilesStep(in, runsPixi(in, p.image)))
 	}
 	s.Steps = append(s.Steps, site...)
 	layout := in.Layout
@@ -301,6 +304,9 @@ func planRun(in Inputs, at places) (workload.Spec, error) {
 		// a preview runs a stranger's pull request, an app with editors
 		// their code, and nginx serving a built site never needs the home.
 		scratchHome(&s)
+	}
+	if made && usesChannelFiles(ws) && ws.FixedFiles == "" {
+		addKept(&s, ws, t)
 	}
 	return s, nil
 }

@@ -26,7 +26,7 @@ func NewAppFiles() *cobra.Command {
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if store {
-				return appfiles.MakeStore(s.Volume)
+				return appfiles.MakeStore(s.Volume, s.Live)
 			}
 			f, err := appfiles.Give(s)
 			if err != nil {
@@ -43,6 +43,8 @@ func NewAppFiles() *cobra.Command {
 	fl.BoolVar(&store, "store", false, "only make the folder the copies are kept in")
 	fl.StringVar(&s.Volume, "volume", "", "where the channel's volume is")
 	fl.StringVar(&s.Home, "home", "", "the app's own home, to copy to")
+	fl.StringVar(&s.Scratch, "scratch", "", "an empty folder of the pod's own, for the app's environments")
+	fl.BoolVar(&s.Pixi, "pixi", false, "the app runs where pixi is: leave out environments that have a lock file")
 	fl.StringVar(&s.App, "app", "", "id of the app")
 	fl.StringVar(&s.File, "file", "", "what the app opens, from the top of the volume")
 	fl.StringVar(&s.Copy, "copy", "", "the saved copy to start from; none takes the folder as it is")

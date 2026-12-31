@@ -270,6 +270,9 @@ type AppStatus struct {
 type AppFiles struct {
 	Copy   string `json:"copy,omitempty"`
 	Folder string `json:"folder,omitempty"`
+	// NoCopy is why there is no Copy, in words that follow "it cannot be
+	// shared:". The app runs all the same.
+	NoCopy string `json:"noCopy,omitempty"`
 }
 
 // App is one person's running JupyterLab or web app: one row of the apps

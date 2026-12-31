@@ -38,11 +38,13 @@ Each app pod records what it mounts (home, group folders, read-only or not, the 
 
 A person's chat sets its agent up when its pod starts, from the platform's files and settings (the agent's models, `mcp.enabled`, `ai.agent.appTools`, `ai.agent.skills`, Frames). After an upgrade, or a change to one of those, each chat restarts once nobody has used it for about ten minutes, so a reply in progress is never cut off, and its next conversation is set up the new way (new tools such as Report a gap included). Terminal agents (pi, Claude Code) are set up again only when they next start, as they may be working with no one connected.
 
-**Apps made in a Slack channel restart once** after the upgrade that gave them files of their own, and from then on each sees only a copy of its own folder. Three things to tell their owners:
+**Apps made in a Slack channel restart once** after the upgrade that gave each of them files of its own. What they wrote so far is kept.
 
-- One that was shared before does not start until its owner stops sharing it, looks at it, and shares it again.
-- One whose file is not in a folder of its own does not start. Its page says why; ask in the channel to move it.
-- What an app writes to its files is gone when it restarts. What it wrote before is still in its folder.
+- One that was shared before does not start until its owner takes it back, looks at it and shares it again. The app's page tells them how.
+- One whose file is not in a folder of its own, or whose folder holds more than 512 MiB or 20,000 files, does not start. Its page says why; the agent in the channel can put it right.
+- An app with a `pixi.lock` in its folder installs that environment at every start.
+
+**Going back to a version before it (0.5.98 or earlier)** gives these apps the channel's whole volume again, its conversations included, also those that others can open. Before you go back, have their owners stop sharing them or stop them. What an app wrote since the upgrade is on the volume in `.tapas-copies/<app id>/kept`, where the older version does not look.
 
 ## Defaults that changed
 
