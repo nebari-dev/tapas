@@ -212,6 +212,10 @@ func (m *MemHomes) Put(_ context.Context, userID, dir, name string, body io.Read
 	return name, nil
 }
 
+func (m *MemHomes) DeleteFolder(ctx context.Context, userID, p string) error {
+	return m.RemoveFolder(ctx, userID, p)
+}
+
 func (m *MemHomes) RemoveFolder(_ context.Context, userID, p string) error {
 	m.Mu.Lock()
 	defer m.Mu.Unlock()

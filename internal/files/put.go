@@ -128,6 +128,19 @@ func (l *Lister) RemoveFolder(ctx context.Context, userID, rel string) error {
 	if rel == "" {
 		return ErrNotFound
 	}
+	if err := l.DeleteFolder(ctx, userID, rel); !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	return nil
+}
+
+// DeleteFolder is RemoveFolder that answers ErrNotFound for a folder that is
+// missing or is not a real folder. Once the delete has begun it goes on when
+// ctx ends (the client went away), so it does not stop half way.
+func (l *Lister) DeleteFolder(ctx context.Context, userID, rel string) error {
+	if rel == "" {
+		return ErrNotFound
+	}
 	addr, err := l.pods.Ensure(ctx, userID)
 	if err != nil {
 		return err
@@ -138,22 +151,17 @@ func (l *Lister) RemoveFolder(ctx context.Context, userID, rel string) error {
 	}
 	defer unlock()
 	parent, _ := path.Split(rel)
-	switch err := l.checkFolders(ctx, addr, dataDir, strings.TrimSuffix(parent, "/"), false); {
-	case errors.Is(err, ErrNotFound):
-		return nil
-	case err != nil:
+	if err := l.checkFolders(ctx, addr, dataDir, strings.TrimSuffix(parent, "/"), false); err != nil {
 		return err
 	}
 	e, err := l.remote.Stat(ctx, addr, dataDir, rel)
-	switch {
-	case errors.Is(err, ErrNotFound):
-		return nil
-	case err != nil:
+	if err != nil {
 		return err
-	case !e.IsDir:
-		return nil
 	}
-	return l.remote.Purge(ctx, addr, rel)
+	if !e.IsDir {
+		return ErrNotFound
+	}
+	return l.remote.Purge(context.WithoutCancel(ctx), addr, rel)
 }
 
 // Remove deletes the file at rel, a non-empty path from CleanPath, and

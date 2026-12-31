@@ -9083,6 +9083,68 @@ export type UploadArchiveResponses = {
 
 export type UploadArchiveResponse = UploadArchiveResponses[keyof UploadArchiveResponses];
 
+export type DeleteHomeFolderData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Team whose home the folder is in; needed only when namespaces are per team and the user is in several
+         */
+        team?: string;
+        /**
+         * Folder relative to the home folder, below its top level
+         */
+        path?: string;
+    };
+    url: '/api/files/folder';
+};
+
+export type DeleteHomeFolderErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type DeleteHomeFolderError = DeleteHomeFolderErrors[keyof DeleteHomeFolderErrors];
+
+export type DeleteHomeFolderResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteHomeFolderResponse = DeleteHomeFolderResponses[keyof DeleteHomeFolderResponses];
+
 export type DeleteRawFileData = {
     body?: never;
     path?: never;

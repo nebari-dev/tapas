@@ -138,10 +138,97 @@ describe('the file browser', () => {
     expect(screen.getByRole('treeitem', { name: 'a.txt' })).toBeTruthy()
   })
 
-  it('offers no delete on a folder', async () => {
-    home()
+  /** projects/{old/{a.txt,.git},new} and the platform's folders, of which DELETE takes projects/old away. */
+  function projects() {
+    let old = true
+    const folder = (name: string) => ({ name, kind: 'folder' as const })
+    return mockApi({
+      'GET /api/me': ME,
+      'GET /api/files': (c) => {
+        const at = new URL(c.path, 'http://x').searchParams.get('path') ?? ''
+        const tree: Record<string, Parameters<typeof listing>[1]> = {
+          '': [folder('.config'), folder('.javo'), folder('projects')],
+          '.config': [folder('javo'), folder('gh')],
+          '.javo': [folder('envs')],
+          projects: [...(old ? [folder('old')] : []), folder('new')],
+          'projects/old': [folder('.git'), { name: 'a.txt', kind: 'file' }],
+          'projects/new': [],
+        }
+        return listing(at, tree[at])
+      },
+      'DELETE /api/files/folder': () => {
+        old = false
+        return { status: 204 }
+      },
+    })
+  }
+
+  it('deletes a folder below the top level once confirmed, and leaves it when it was the one open', async () => {
+    const api = projects()
+    renderApp('/files?path=projects/old')
+    // The folder and what is in it are listed; the row after them is new.
+    await screen.findByRole('treeitem', { name: 'a.txt' })
+    await userEvent.click(screen.getByRole('button', { name: 'Delete the folder old' }))
+    const ask = screen.getByRole('alertdialog', { name: 'Delete the folder old?' })
+    expect(ask.textContent).toContain('everything in it')
+    expect(await within(ask).findByText('It holds 2 items, hidden ones included.')).toBeTruthy()
+    await userEvent.click(within(ask).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(screen.queryByRole('treeitem', { name: 'old' })).toBeNull())
+    expect(screen.queryByRole('treeitem', { name: 'a.txt' })).toBeNull()
+    expect(api.calls.find((c) => c.method === 'DELETE')!.path).toBe('/api/files/folder?path=projects%2Fold')
+    expect(screen.getByText('Deleted old', { selector: '[role=status]' })).toBeTruthy()
+    // A new file would go where the address says. The address follows the row, a moment later.
+    await waitFor(() => expect(location()).toBe('/files?path=projects'))
+    expect(document.activeElement).toBe(screen.getByRole('treeitem', { name: 'new' }))
+  })
+
+  it("offers no delete on the top folders or the platform's own", async () => {
+    projects()
     renderApp('/files')
-    await screen.findByRole('treeitem', { name: 'notes' })
-    expect(screen.queryByRole('button', { name: 'Delete notes' })).toBeNull()
+    await userEvent.click(await screen.findByRole('switch', { name: 'Show hidden files and folders' }))
+    for (const name of ['.config', '.javo', 'projects']) await userEvent.click(screen.getByRole('treeitem', { name }))
+    expect(await screen.findByRole('button', { name: 'Delete the folder gh' })).toBeTruthy()
+    await screen.findByRole('treeitem', { name: 'envs' })
+    for (const name of ['.config', '.javo', 'projects', 'javo', 'envs']) {
+      expect(screen.getByRole('treeitem', { name })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: `Delete the folder ${name}` })).toBeNull()
+    }
+  })
+
+  describe('what uses it', () => {
+    const LISTS = {
+      'GET /api/me': ME,
+      'GET /api/files': (c: { path: string }) =>
+        c.path.includes('path=work%2Fplots') ? listing('work/plots', []) : c.path.includes('path=work') ? listing('work', [{ name: 'plots', kind: 'folder' }]) : listing('', [{ name: 'work', kind: 'folder' }]),
+    }
+    const app = { name: 'plots', displayName: 'Plot explorer', file: 'work/plots/app.py', command: '', steps: [], phase: 'Running' }
+    const job = { name: 'nightly', displayName: 'Nightly report', source: 'work/plots/run.ipynb', engine: 'papermill', phase: 'Active', template: 'jobs', nextRuns: [], recent: [] }
+    const ask = async () => {
+      renderApp('/files?path=work')
+      await userEvent.click(await screen.findByRole('button', { name: 'Delete the folder plots' }))
+      return screen.getByRole('alertdialog')
+    }
+
+    it('names the apps and workflows before a delete, which still goes ahead', async () => {
+      const api = mockApi({ ...LISTS, 'GET /api/workspaces': { body: { items: [app] } }, 'GET /api/jobs': { body: { items: [job] } }, 'DELETE /api/files/folder': { status: 204 } })
+      const dialog = await ask()
+      expect(await within(dialog).findByText('In use by the app Plot explorer and the workflow Nightly report.')).toBeTruthy()
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+      await waitFor(() => expect(api.count('DELETE', '/api/files/folder')).toBe(1))
+    })
+
+    it('says nothing when no app or workflow does', async () => {
+      const api = mockApi({ ...LISTS, 'GET /api/workspaces': { body: { items: [{ ...app, file: 'other/app.py' }] } }, 'GET /api/jobs': { body: { items: [] } } })
+      const dialog = await ask()
+      await waitFor(() => expect(api.count('GET', '/api/jobs')).toBeGreaterThan(0))
+      await within(dialog).findByText('It is empty.')
+      expect(within(dialog).queryByText(/In use by|Could not check/)).toBeNull()
+    })
+
+    it('says so when it could not check', async () => {
+      mockApi({ ...LISTS, 'GET /api/workspaces': { body: { items: [] } }, 'GET /api/jobs': { status: 500, body: { title: 'no' } } })
+      // A failed read is tried again before it counts as failed.
+      expect(await within(await ask()).findByText('Could not check which apps and workflows use it.', {}, { timeout: 4000 })).toBeTruthy()
+    })
   })
 })

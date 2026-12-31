@@ -73,6 +73,8 @@ const (
 	MsgPathTooDeep           MessageCode = "PathTooDeep" // arg: the most folders a path may have
 	MsgFolderNotFound        MessageCode = "FolderNotFound"
 	MsgFolderListFailed      MessageCode = "FolderListFailed"
+	MsgFolderTopLevel        MessageCode = "FolderTopLevel"
+	MsgFolderPlatform        MessageCode = "FolderPlatform"
 	MsgFileNotFound          MessageCode = "FileNotFound"
 	MsgHomeLayoutInvalid     MessageCode = "HomeLayoutInvalid"
 	// Saving a file from the editor (PUT /api/files/raw).
@@ -814,6 +816,8 @@ var messages = map[MessageCode]string{
 	MsgPathTooDeep:               "That path has too many folders. Paths may have at most %d.",
 	MsgFolderNotFound:            "That folder does not exist",
 	MsgFolderListFailed:          "Your home folder could not be listed",
+	MsgFolderTopLevel:            "Folders at the top of your home folder cannot be deleted here, because apps and workflows keep their files in them. Delete what is inside instead.",
+	MsgFolderPlatform:            "This folder belongs to the platform, so it cannot be deleted here.",
 	MsgFileNotFound:              "That file does not exist",
 	MsgHomeLayoutInvalid:         "This layout cannot be saved: two pages or two blocks share a name, a block reaches past the last column, or a block's settings are too long.",
 	MsgFileChanged:               "This file changed since you opened it. Reload it to see the new version, then make your edit again.",

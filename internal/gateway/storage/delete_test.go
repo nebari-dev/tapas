@@ -105,3 +105,73 @@ func TestDeleteDropsCachedListings(t *testing.T) {
 		t.Fatalf("listed %d times, want the folder listed again after the delete", l.Calls)
 	}
 }
+
+func TestDeleteFolderBelowTheTopLevel(t *testing.T) {
+	t.Parallel()
+	l := &apitest.StubFilesLister{Entries: []files.Entry{{Name: "old", IsDir: true}}}
+	f := apitest.New(t, apitest.Options{Files: l})
+	alice := f.Session(apitest.AliceID)
+	f.Do(http.MethodGet, "/api/files?path=projects", "", alice)
+	w := f.Do(http.MethodDelete, "/api/files/folder?path=/projects//old/", "", alice)
+	if w.Code != http.StatusNoContent || w.Body.Len() != 0 {
+		t.Fatalf("got %d %s", w.Code, w.Body)
+	}
+	if len(l.Deleted) != 1 || l.Deleted[0] != apitest.AliceID+":projects/old/" {
+		t.Fatalf("deleted %q", l.Deleted)
+	}
+	if events := fileEvents(t, f); len(events) != 1 || events[0].Action != "file.delete_folder" || events[0].Actor != apitest.AliceID {
+		t.Fatalf("audit = %+v", events)
+	}
+	f.Do(http.MethodGet, "/api/files?path=projects", "", alice)
+	if l.Calls != 2 {
+		t.Errorf("listed %d times, want the folder listed again after the delete", l.Calls)
+	}
+}
+
+// The folders at the top of the home are where jobs, samples, deployed apps
+// and the person's settings live; ~/.javo and ~/.config/javo are the
+// platform's own. However the path is written, none of them goes.
+func TestDeleteFolderKeepsTheTopLevelAndThePlatformsOwn(t *testing.T) {
+	t.Parallel()
+	l := &apitest.StubFilesLister{}
+	f := apitest.New(t, apitest.Options{Files: l})
+	alice := f.Session(apitest.AliceID)
+	for p, want := range map[string]struct {
+		status int
+		msg    reasons.MessageCode
+	}{
+		"jobs":             {http.StatusUnprocessableEntity, reasons.MsgFolderTopLevel},
+		"/samples/":        {http.StatusUnprocessableEntity, reasons.MsgFolderTopLevel},
+		"jobs/x/..":        {http.StatusUnprocessableEntity, reasons.MsgFolderTopLevel},
+		"./.ssh":           {http.StatusUnprocessableEntity, reasons.MsgFolderTopLevel},
+		"":                 {http.StatusUnprocessableEntity, reasons.MsgFolderTopLevel},
+		"a/..":             {http.StatusUnprocessableEntity, reasons.MsgFolderTopLevel},
+		".javo/envs":       {http.StatusUnprocessableEntity, reasons.MsgFolderPlatform},
+		".javo/envs/x":     {http.StatusUnprocessableEntity, reasons.MsgFolderPlatform},
+		".config/javo":     {http.StatusUnprocessableEntity, reasons.MsgFolderPlatform},
+		".Config/Javo":     {http.StatusUnprocessableEntity, reasons.MsgFolderPlatform},
+		"../bob/projects":  {http.StatusBadRequest, reasons.MsgFolderOutsideHome},
+		"a/../../bob/work": {http.StatusBadRequest, reasons.MsgFolderOutsideHome},
+	} {
+		w := f.Do(http.MethodDelete, "/api/files/folder?path="+p, "", alice)
+		if w.Code != want.status || apitest.DecodeFilesBody(t, w)["title"] != reasons.Msg(want.msg) {
+			t.Errorf("%q: got %d %s", p, w.Code, w.Body)
+		}
+	}
+	if len(l.Deleted) != 0 || len(fileEvents(t, f)) != 0 {
+		t.Fatalf("deleted %q, audited %d", l.Deleted, len(fileEvents(t, f)))
+	}
+	// A folder that only starts like the platform's is the person's.
+	if w := f.Do(http.MethodDelete, "/api/files/folder?path=.config/javo-notes", "", alice); w.Code != http.StatusNoContent {
+		t.Errorf(".config/javo-notes: got %d %s", w.Code, w.Body)
+	}
+}
+
+func TestDeleteFolderSaysWhenThereIsNone(t *testing.T) {
+	t.Parallel()
+	f := apitest.New(t, apitest.Options{Files: &apitest.StubFilesLister{DeleteErr: files.ErrNotFound}})
+	w := f.Do(http.MethodDelete, "/api/files/folder?path=projects/none", "", f.Session(apitest.AliceID))
+	if w.Code != http.StatusNotFound || apitest.DecodeFilesBody(t, w)["title"] != reasons.Msg(reasons.MsgFolderNotFound) {
+		t.Fatalf("got %d %s", w.Code, w.Body)
+	}
+}

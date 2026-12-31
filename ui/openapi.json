@@ -19176,6 +19176,125 @@
         ]
       }
     },
+    "/api/files/folder": {
+      "delete": {
+        "description": "Deletes the folder and everything in it for good. A folder at the top of the home and the platform's own folders (.javo, .config/javo) are refused with 422. A file or a symlink is not deleted: it answers 404, as a missing folder does.",
+        "operationId": "deleteHomeFolder",
+        "parameters": [
+          {
+            "description": "Team whose home the folder is in; needed only when namespaces are per team and the user is in several",
+            "explode": false,
+            "in": "query",
+            "name": "team",
+            "schema": {
+              "description": "Team whose home the folder is in; needed only when namespaces are per team and the user is in several",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Folder relative to the home folder, below its top level",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Folder relative to the home folder, below its top level",
+              "maxLength": 4096,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Delete a folder of the user's home and what it holds",
+        "tags": [
+          "files"
+        ]
+      }
+    },
     "/api/files/raw": {
       "delete": {
         "description": "Deletes the file for good. A folder or a symlink is not deleted: it answers 404, as a missing file does.",

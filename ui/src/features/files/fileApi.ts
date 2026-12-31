@@ -1,4 +1,4 @@
-import { deleteRawFile, saveRawFile, type SavedFile } from '../../api'
+import { deleteHomeFolder as deleteFolder, deleteRawFile, saveRawFile, type SavedFile } from '../../api'
 import { ApiError } from '../../lib/http'
 import { rawFileUrl } from '../../lib/files'
 
@@ -60,3 +60,14 @@ export async function saveHomeFile(path: string, text: string, etag: string | nu
 export async function deleteHomeFile(path: string): Promise<void> {
   await deleteRawFile({ query: { path }, throwOnError: true })
 }
+
+/** Deletes a folder of the home, and everything in it, for good. */
+export async function deleteHomeFolder(path: string): Promise<void> {
+  await deleteFolder({ query: { path }, throwOnError: true })
+}
+
+/**
+ * Whether a folder of the home may be deleted, as the gateway decides it: one
+ * below the top level that is not the platform's own.
+ */
+export const folderMayGo = (path: string) => path.includes('/') && !/^(\.javo|\.config\/javo)(\/|$)/i.test(path)
