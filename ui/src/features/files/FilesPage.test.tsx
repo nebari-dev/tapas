@@ -177,8 +177,8 @@ describe('the file browser', () => {
     expect(screen.queryByRole('treeitem', { name: 'a.txt' })).toBeNull()
     expect(api.calls.find((c) => c.method === 'DELETE')!.path).toBe('/api/files/folder?path=projects%2Fold')
     expect(screen.getByText('Deleted old', { selector: '[role=status]' })).toBeTruthy()
-    // A new file would go where the address says.
-    expect(location()).toBe('/files?path=projects')
+    // A new file would go where the address says. The address follows the row, a moment later.
+    await waitFor(() => expect(location()).toBe('/files?path=projects'))
     expect(document.activeElement).toBe(screen.getByRole('treeitem', { name: 'new' }))
   })
 
