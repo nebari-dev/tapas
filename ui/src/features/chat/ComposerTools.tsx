@@ -170,9 +170,9 @@ export function ConnectorsChip() {
  * the next message is answered by the pick (model.ts). With one, or on the
  * person's own key, it only says which model it is. The full id is the tooltip.
  */
-export function ModelChip() {
+export function ModelChip({ conversation }: { conversation: string }) {
   const agent = useAgentStatus().data
-  const { choices, model: picked } = useChatModel()
+  const { choices, model: picked } = useChatModel(conversation)
   const model = picked ?? agent?.model
   if (!agent || !model) return null
   const names = modelNames(choices.length > 0 ? choices : [model])
@@ -186,19 +186,23 @@ export function ModelChip() {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="composer-menu composer-models">
         {choices.length > 0 ? (
-          <DropdownMenuRadioGroup value={model} onValueChange={(m) => pickChatModel(String(m))}>
-            {groupModels(choices).map((g) => (
-              <DropdownMenuGroup key={g.label}>
-                <DropdownMenuLabel className="composer-models-provider">{g.label}</DropdownMenuLabel>
-                {g.models.map((m) => (
-                  <DropdownMenuRadioItem key={m} value={m} title={m}>
-                    <ModelLogo model={m} />
-                    {names.get(m)}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuGroup>
-            ))}
-          </DropdownMenuRadioGroup>
+          <>
+            <DropdownMenuRadioGroup value={model} onValueChange={(m) => pickChatModel(conversation, String(m))}>
+              {groupModels(choices).map((g) => (
+                <DropdownMenuGroup key={g.label}>
+                  <DropdownMenuLabel className="composer-models-provider">{g.label}</DropdownMenuLabel>
+                  {g.models.map((m) => (
+                    <DropdownMenuRadioItem key={m} value={m} title={m}>
+                      <ModelLogo model={m} />
+                      {names.get(m)}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuGroup>
+              ))}
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem render={<Link to="/settings/model" />}>Change your default in Settings</DropdownMenuItem>
+          </>
         ) : (
           <>
             <DropdownMenuGroup>

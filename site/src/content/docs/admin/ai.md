@@ -49,7 +49,7 @@ Under the form, **Chat models** is the models people pick among in the chat, whi
 
 - The list starts from `ai.agent.model` (or `ai.model`), `ai.agent.models` and `ai.agent.imageModels`. **Save models** stores it in their place; the provider, address and key stay as they are. **Use the platform config's models** goes back to the Helm lists.
 - **Add a model** offers the models the provider lists at its `/models`, read with the key in force and kept for five minutes. A provider that does not list them says so, and you type a model id instead.
-- The radio button picks the default: new conversations and coding agents start on it.
+- The radio button picks the default: coding agents start on it, and so do new conversations of everyone who set no default of their own in **Settings > Model**.
 - Where the provider says which models take images, as OpenRouter does, the list shows **Sees images** or **Text only**. For a model it says nothing of, tick **Sees images** yourself: the chat sends a message's images only to a model marked so.
 - The chat and the gateway use a change at once. An agent app gets it when it restarts. Each save and reset is on the audit log as `ai.models.update` or `ai.models.reset`.
 
@@ -60,7 +60,7 @@ Under the form, **Chat models** is the models people pick among in the chat, whi
 - The key from `ai.apiKeySecret` is sent only to the server set in Helm (same scheme, host and port; an empty `ai.baseURL` is the provider's own API, `api.anthropic.com` or `api.openai.com`). So with `provider: anthropic` in Helm, saving `https://api.anthropic.com/v1/` keeps using the Helm key. Saving another server without a key sends no key (fine for a server that needs none).
 - The address must be `https` and may not name a link-local or cloud metadata address (such as 169.254.169.254 or metadata.google.internal); the gateway also refuses to connect to one, whatever a name resolves to. A plain `http` server inside the cluster stays a Helm setting. The model is at most 200 characters and the key at most 4096.
 - Each save and reset is on the audit log (`GET /api/admin/audit`, actions `ai.settings.update` and `ai.settings.reset`) with who made it and which fields changed, never the key.
-- Members see only the line in **Settings > Model**, which names the model their coding agents use now.
+- Members see only the line in **Settings > Model**, which names the model their coding agents use now, and, where you allow more than one, the **Default model** their new chats start on.
 
 ## The coding agent's model
 

@@ -60,7 +60,7 @@ Type `/` at the start of a message to see the commands you can run. The list nar
 - `/new` starts a new chat. `/clear` does the same.
 - `/compact [instructions]` summarizes the conversation so far, so pi has room to go on. Add instructions to say what the summary should keep, such as `/compact keep the API design`.
 - `/name <title>` renames the conversation. The sidebar and the header show the new title.
-- `/model <model>` picks the model that answers from your next message, where your admin allows more than one. After `/model` and a space, the list shows the models.
+- `/model <model>` picks the model that answers in this chat from your next message, where your admin allows more than one. Your other chats keep theirs. New chats start on your default, which you set in **Settings > Model**. After `/model` and a space, the list shows the models.
 - `/remember <what>` saves something to your memory, as a message that starts with `remember:` does, where memory is on.
 - `/frames` lists the Frames you may read, and `/frame <name>` reads one into the conversation, so pi keeps it in mind. Both are there only where Frames is on. To create or change a Frame, ask pi in plain words: the change waits for your approval.
 

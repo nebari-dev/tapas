@@ -52,6 +52,8 @@ interface ComposerProps {
   controls?: ChatControls
   /** The open conversation's id; none for a new chat. */
   conversation?: string
+  /** The id the model is picked for: the open conversation's, or the one a new chat will have. */
+  modelFor: string
   /** Put the cursor in the composer: a new chat opened, or it holds a prompt to read over and send. */
   focus?: boolean
   /** The files going with the next message. */
@@ -75,7 +77,7 @@ function filesWait(uploads: ComposerFiles): string | undefined {
   return undefined
 }
 
-function Composer({ controls, conversation, focus, uploads, onSend, onCommand, commandNote, onClearNote }: ComposerProps) {
+function Composer({ controls, conversation, modelFor, focus, uploads, onSend, onCommand, commandNote, onClearNote }: ComposerProps) {
   const { textInput } = usePromptInputController()
   // Writing a message starts the chat app, or creates it, so the message waits less.
   const warm = useWarmChatApp()
@@ -91,7 +93,7 @@ function Composer({ controls, conversation, focus, uploads, onSend, onCommand, c
   const waits = filesWait(uploads)
   const held = busy || waits !== undefined
   // Which files the model sees as images, and which go by path only.
-  const sees = useModelSeesImages()
+  const sees = useModelSeesImages(modelFor)
   const outgoing = withImages(uploads.sent, sees.vision, sees.model)
   const ctx = useCommandContext(controls !== undefined, conversation)
   /** Sends text, or runs it when it is one of the chat's own commands; false keeps it in the composer. */
@@ -161,7 +163,7 @@ function Composer({ controls, conversation, focus, uploads, onSend, onCommand, c
         <AttachButton onAdd={uploads.addHome} />
         <ConnectorsChip />
         <span className="composer-spacer" />
-        <ModelChip />
+        <ModelChip conversation={modelFor} />
         <VoiceButton />
         {controls?.streaming ? (
           <PromptInputSubmit status="streaming" type="button" className="composer-send" aria-label="Stop the reply" onClick={controls.stop} />
@@ -253,7 +255,7 @@ export function ChatHome() {
   }, [params, setParams])
   // The first message of the conversation Home just started, sent once its chat app runs.
   const [first, setFirst] = useState<{ id: string } & Outgoing>()
-  // A new chat's id, picked before its first message so the files added to it upload there.
+  // A new chat's id, picked before its first message so the files added to it upload there and the model picked in it is its own.
   const draft = useRef(newConversationId())
   const uploads = useComposerFiles(id ?? draft.current)
   const [controls, setControls] = useState<ChatControls>()
@@ -296,7 +298,7 @@ export function ChatHome() {
 
   const command = (o: Extract<Outcome, { note: string }>) => {
     setCommandNote(o.note)
-    if (o.model) pickChatModel(o.model)
+    if (o.model) pickChatModel(id ?? draft.current, o.model)
     if (o.newChat && id) withTransition(() => navigate('/chat'))
   }
 
@@ -349,6 +351,7 @@ export function ChatHome() {
               <Composer
                 controls={id ? (controls ?? LOADING) : undefined}
                 conversation={id || undefined}
+                modelFor={id ?? draft.current}
                 focus={!id && (prefill !== '' || finePointer())}
                 uploads={uploads}
                 onSend={send}
