@@ -274,6 +274,9 @@ const (
 	MsgCreateAppFilesChanged     MessageCode = "CreateAppFilesChanged"
 	MsgCreateAppFilesKept        MessageCode = "CreateAppFilesKept" // args: the folder, why the app was not created
 	MsgCreateAppFilesLockedAgent MessageCode = "CreateAppFilesLockedAgent"
+	// MsgAgentAppCannotLock: a locked coding agent asked for an app that
+	// could not start in its lock (workspace.AppCannotLock).
+	MsgAgentAppCannotLock MessageCode = "AgentAppCannotLock" // arg: why, in words that follow "it cannot:"
 
 	// Business approval requests from apps (internal/approvals).
 	MsgApprovalNotFound      MessageCode = "ApprovalNotFound"
@@ -992,6 +995,7 @@ var messages = map[MessageCode]string{
 	MsgCreateAppFilesChanged:     "The app's files are not the ones shown when it was proposed. Ask for the app to be proposed again.",
 	MsgCreateAppFilesKept:        "The app's files were written to %s in your home, but the app was not created: %s",
 	MsgCreateAppFilesLockedAgent: "You are locked in to your folders, so the app's files cannot be written elsewhere, and its app could not read them. Write the files in your folder and name the one the app opens in file.",
+	MsgAgentAppCannotLock:        "An app you make starts locked in as you are, and this one cannot: %s. Make it on a template that runs in the platform's environment, with no image, repository or environment of its own. For one HTML page, serve it from a small server on custom.",
 
 	MsgApprovalNotFound:      "No approval request with that id.",
 	MsgApprovalDone:          "This request was already %s.",
