@@ -95,7 +95,7 @@ func TestASlackMessageIsTakenOnce(t *testing.T) {
 	if _, again := take("Ev2", "C1/1.1"); !first || again {
 		t.Fatalf("taken %v, then %v", first, again)
 	}
-	if err := x.Done(ctx, "Ev1", holder, time.Now()); err != nil {
+	if held, err := x.Done(ctx, "Ev1", holder, time.Now()); err != nil || !held {
 		t.Fatal(err)
 	}
 	if _, again := take("Ev3", "C1/1.1"); again {

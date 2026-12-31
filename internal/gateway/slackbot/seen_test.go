@@ -307,3 +307,20 @@ func TestTheOpenConversationOutlivesItsGateway(t *testing.T) {
 		}
 	}
 }
+
+// A gateway that lost its hold of a message leaves that conversation to the
+// one that works on the message now, which reads the answer there.
+func TestTheOpenConversationIsLeftToTheNewHolder(t *testing.T) {
+	t.Parallel()
+	f := inChannel(t)
+	f.open, f.openAnswer = true, chat.Answer{Text: "It runs apps."}
+	f.openWork = func(chat.Watch) {
+		if evs, err := f.db.SlackEvents().Claim(ctx, f.now.Add(time.Minute), time.Minute, 9); err != nil || len(evs) != 1 {
+			t.Errorf("claimed %v, %v", evs, err)
+		}
+	}
+	f.deliver(mentioned("U0001", "<@U0BOT> why?", map[string]any{"thread_ts": inThread}), nil)
+	if len(f.openIDs) != 1 || len(f.forgotten) != 0 {
+		t.Errorf("asked in %q, deleted %q", f.openIDs, f.forgotten)
+	}
+}

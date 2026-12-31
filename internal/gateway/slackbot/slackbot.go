@@ -473,13 +473,16 @@ func (h *Handler) asked(ctx context.Context, m Message) {
 }
 
 // done records the event of m, which the Slack user user sent, as done, and
-// ends what only it needed (forgetOpen).
+// ends what only it needed (forgetOpen): not when another gateway took the
+// event up, which needs that still.
 func (h *Handler) done(m Message, user string) {
-	if err := h.c.DB.SlackEvents().Done(context.Background(), m.event, m.holder, h.c.Now()); err != nil {
+	held, err := h.c.DB.SlackEvents().Done(context.Background(), m.event, m.holder, h.c.Now())
+	if err != nil {
 		slog.Error("slack.event_record", "err", err)
-		return
 	}
-	h.forgetOpen(m, user)
+	if held {
+		h.forgetOpen(m, user)
+	}
 }
 
 // Run takes up, at once and every resumeEvery until ctx ends, the events a
