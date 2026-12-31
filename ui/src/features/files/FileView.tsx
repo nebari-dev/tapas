@@ -7,6 +7,8 @@ import { Button } from '../../components/Button'
 import { fileViewUrl, formatSize, isHtmlPage, rawFileUrl } from '../../lib/files'
 import { ApiError, problemText } from '../../lib/http'
 import { useHomeFolder } from '../../lib/queries'
+import { useUnsavedGuard } from '../../lib/useUnsavedGuard'
+import { isSettingsPath } from '../settings/sections'
 import { readHomeFile, saveHomeFile, type FileRead } from './fileApi'
 import { fileKind, languageOf, type Language } from './fileKind'
 import type { CodeToken } from './fileSyntax'
@@ -24,30 +26,6 @@ export function folderCrumbs(dir: string): { label: string; to: string }[] {
     { label: 'Home', to: '/files' },
     ...parts.map((p, i) => ({ label: p, to: `/files?path=${encodeURIComponent(parts.slice(0, i + 1).join('/'))}` })),
   ]
-}
-
-/** Asks before leaving the page (reload, close, or a link) while there are unsaved changes. */
-function useUnsavedGuard(dirty: boolean) {
-  useEffect(() => {
-    if (!dirty) return
-    const unload = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      e.returnValue = ''
-    }
-    const click = (e: MouseEvent) => {
-      const a = e.target instanceof Element ? e.target.closest('a[href]') : null
-      if (a && !a.hasAttribute('download') && !window.confirm('Leave without saving your changes?')) {
-        e.preventDefault()
-        e.stopPropagation()
-      }
-    }
-    window.addEventListener('beforeunload', unload)
-    document.addEventListener('click', click, true)
-    return () => {
-      window.removeEventListener('beforeunload', unload)
-      document.removeEventListener('click', click, true)
-    }
-  }, [dirty])
 }
 
 /** The text with line numbers; coloured once its grammar has loaded (plain until then). */
@@ -140,7 +118,8 @@ function TextFile({ path, name, dir, source, read }: { path: string; name: strin
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const editor = useRef<EditorHandle | null>(null)
-  useUnsavedGuard(editing && dirty)
+  // Settings opens over the page, which stays as it is under it.
+  useUnsavedGuard(editing && dirty, isSettingsPath)
 
   const stop = () => {
     setEditing(false)

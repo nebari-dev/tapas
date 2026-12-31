@@ -127,6 +127,21 @@ describe('the file view', () => {
     expect((await screen.findByRole('region', { name: 'Contents of a.py' })).textContent).toContain('one')
   })
 
+  it('asks before a link leaves with unsaved changes, but not for Settings, which opens over the page', async () => {
+    mockApi({ 'GET /api/me': ME, 'GET /api/files/raw': text('one\n') })
+    renderApp('/files/view?path=notes/a.py')
+    fireEvent.input(await openEditor(), { target: { value: 'two\n' } })
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    await userEvent.click(screen.getByRole('link', { name: 'Apps' }))
+    expect(ask).toHaveBeenCalledOnce()
+    expect(location()).toBe('/files/view?path=notes/a.py')
+    await userEvent.click(screen.getByRole('button', { name: /^Account/ }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Settings' }))
+    expect(ask).toHaveBeenCalledOnce()
+    expect(location()).toMatch(/^\/settings/)
+    expect((screen.getByRole('textbox', { name: 'File text', hidden: true }) as HTMLTextAreaElement).value).toBe('two\n')
+  })
+
   it('shows a picture in the page, without reading it as text', async () => {
     const api = mockApi({ 'GET /api/me': ME })
     renderApp('/files/view?path=plots/fig%201.png')
