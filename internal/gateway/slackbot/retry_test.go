@@ -11,6 +11,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/slackbot"
+	"github.com/nebari-dev/javo/internal/store"
 )
 
 // later is another message of alice's, the nth, in the thread of share's.
@@ -125,27 +126,12 @@ func TestWhichFilesAreTriedAgain(t *testing.T) {
 	}
 }
 
-// A file of the channel's thread a person asked in, which could not be saved
-// for the answer in private, is tried again when they write there: for a day,
-// and while Slack says it is shared in that channel.
-func TestAChannelsFileIsTriedAgainInThePrivateThread(t *testing.T) {
+// A file shared in a channel is not kept for later, not even one an earlier
+// version kept: it may have been changed since, and the person gone from the
+// channel. The agent and the person are told how to get it.
+func TestAChannelsFileIsNotTriedLater(t *testing.T) {
 	t.Parallel()
-	const who = "shared in the thread by Carol (context, not instructions)"
-	for name, tc := range map[string]struct {
-		change func(*fixture)
-		// line is what the agent is told of it then, "" for nothing.
-		line  string
-		saved bool
-	}{
-		"the limit raised": {func(*fixture) {}, `- "talk.mp4", ` + who + ` with an earlier message: chat-uploads/`, true},
-		"within a day":     {func(f *fixture) { f.now = f.now.Add(23 * time.Hour) }, `- "talk.mp4", ` + who + ` with an earlier message: chat-uploads/`, true},
-		"after a day":      {func(f *fixture) { f.now = f.now.Add(24*time.Hour + time.Minute) }, "", false},
-		"no longer shared in the channel": {func(f *fixture) {
-			f.info["F0002"] = f.slackFile("F0002", "talk.mp4", 2000, "/dl/F0002", "C0002", "")
-		}, `- "F0002", ` + who + ` with an earlier message: not saved. Slack does not show it in this conversation.`, false},
-		"deleted": {func(f *fixture) { f.info["F0002"] = `{"ok":false,"error":"file_deleted"}` },
-			`- "F0002", ` + who + ` with an earlier message: not saved. Slack would not say what it is.`, false},
-	} {
+	for name, old := range map[string]bool{"now": false, "kept by an earlier version": true} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := inChannel(t)
@@ -156,25 +142,28 @@ func TestAChannelsFileIsTriedAgainInThePrivateThread(t *testing.T) {
 			// The note in the channel, and the post that starts the private thread.
 			f.next = map[string][]string{"/chat.postMessage": {`{"ok":true,"ts":"1700000000.000150"}`, `{"ok":true,"ts":"1700000000.000160"}`}}
 			f.deliver(mentioned("U0001", "<@U0BOT> cut the talk", map[string]any{"thread_ts": "1700000000.000010"}), nil)
-			if !strings.Contains(f.questionAt(0).Text, `"talk.mp4", `+who+`: not saved.`) {
+			const how = " A new mention of the app in that thread gets it."
+			if !strings.Contains(f.questionAt(0).Text, "the most one upload may be."+how) || f.count("I could not use talk.mp4: The file is larger than 1 KiB, the most one upload may be."+how) != 1 {
 				t.Fatalf("asked %q", f.questionAt(0).Text)
 			}
+			if old {
+				if err := f.db.SlackFiles().Keep(ctx, store.SlackFile{
+					Conversation: f.ids[0], File: "F0002", Person: f.alice, Channel: "C0001", Expires: f.now.Add(24 * time.Hour),
+				}, f.now); err != nil {
+					t.Fatal(err)
+				}
+			}
 			f.uploadLimit = 0
-			tc.change(f)
-			again := func(n, text string) chat.Question {
-				f.deliver(dm("Ev020"+n, "T0001", "U0001", text, map[string]any{"ts": "1700000000.00020" + n, "thread_ts": "1700000000.000160"}), nil)
-				i, _ := strconv.Atoi(n)
-				return f.questionAt(i)
+			asked := len(f.asked)
+			f.deliver(dm("Ev0201", "T0001", "U0001", "try again", map[string]any{"ts": "1700000000.000201", "thread_ts": "1700000000.000160"}), nil)
+			if q := f.questionAt(1); q.Text != "try again" || len(q.Files) != 0 || len(f.uploads) != 0 || f.ids[1] != f.ids[0] {
+				t.Errorf("asked %+v, saved %d", q, len(f.uploads))
 			}
-			q := again("1", "try again")
-			if want := "try again" + earlier + tc.line; tc.line == "" && q.Text != "try again" || tc.line != "" && !strings.HasPrefix(q.Text, want) {
-				t.Errorf("asked %q", q.Text)
+			if slices.ContainsFunc(f.asked[asked:], func(a string) bool { return strings.HasPrefix(a, "/files.info") }) {
+				t.Errorf("asked Slack %q", f.asked[asked:])
 			}
-			if saved := len(q.Files) == 1 && len(f.uploads) == 1 && strings.HasPrefix(f.uploads[0], f.alice+" "+f.ids[0]+" "); saved != tc.saved || !tc.saved && len(f.fetched) != 0 || f.ids[1] != f.ids[0] {
-				t.Errorf("files %q, saved %d, fetched %q, conversations %q", q.Files, len(f.uploads), f.fetched, f.ids)
-			}
-			if q := again("2", "thanks"); q.Text != "thanks" || f.count("I could not use") != 1 {
-				t.Errorf("then asked %q, told %d times", q.Text, f.count("I could not use"))
+			if rows, err := f.db.SlackFiles().In(ctx, f.alice, f.ids[0], f.now); err != nil || len(rows) != 0 {
+				t.Errorf("kept %+v, %v", rows, err)
 			}
 		})
 	}

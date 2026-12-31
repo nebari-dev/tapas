@@ -299,8 +299,8 @@ func TestWhoMayNotAskIsToldOnce(t *testing.T) {
 			}
 		}, "Connect your Slack account"},
 		"signed in long ago": {func(f *fixture) {
-			f.now = f.now.Add(20 * 24 * time.Hour)
-			f.deliver(spoken("Ev0002", "U0001", "still there", nil), nil)
+			f.now = time.Now().Add(20 * 24 * time.Hour)
+			f.deliver(strings.Replace(mentioned("U0001", "<@U0BOT> still there", map[string]any{"thread_ts": inThread, "ts": "1700000000.000901"}), "Ev0001", "Ev0002", 1), nil)
 			f.now = f.now.Add(20 * 24 * time.Hour)
 		}, "Sign in to PowerShift again"},
 	} {

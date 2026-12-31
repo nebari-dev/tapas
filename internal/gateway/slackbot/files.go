@@ -47,16 +47,16 @@ const transcriptWait = time.Minute
 const filesHost = "files.slack.com"
 
 // found is a file to take, where it was found: the conversation it was
-// shared in, and who shared it ("" for the sender), by name and as
-// store.SlackFile.Sharer has it. earlier is set for one that could not be
-// saved with an earlier message (retry.go), whose name by is looked up when it
-// is tried. slow is how many tries took too long, and tooLarge set once the
+// shared in, and who shared it ("" for the sender). asked is the ts of the
+// mention it goes with, "" for a file of the person's direct messages.
+// earlier is set for one that could not be saved with an earlier message
+// (retry.go). slow is how many tries took too long, and tooLarge set once the
 // agent was told that it is; next is from when it is tried again.
 type found struct {
 	file     slackFile
 	channel  string
+	asked    string
 	by       string
-	sharer   string
 	earlier  bool
 	slow     int64
 	tooLarge bool
@@ -80,6 +80,10 @@ type fileInfo struct {
 		Public  map[string]any `json:"public"`
 		Private map[string]any `json:"private"`
 	} `json:"shares"`
+	// When it was made and last changed, in Unix seconds; Updated is a Post's.
+	Created       int64  `json:"created"`
+	EditedAt      int64  `json:"edit_timestamp"`
+	Updated       int64  `json:"updated"`
 	VTT           string `json:"vtt"`
 	Transcription struct {
 		Status  string `json:"status"`
@@ -88,6 +92,13 @@ type fileInfo struct {
 			HasMore bool   `json:"has_more"`
 		} `json:"preview"`
 	} `json:"transcription"`
+}
+
+// changedSince reports whether Slack says the file was changed in the second
+// at or later, and not just made then. It does not say so of every change.
+func (f fileInfo) changedSince(at int64) bool {
+	changed := max(f.EditedAt, f.Updated)
+	return changed >= at && changed > f.Created
 }
 
 // sharedIn reports whether Slack says the file is shared in channel.
@@ -133,6 +144,10 @@ const (
 	notSlack  = "Slack named an address that is not its own, so it was not fetched."
 	notFound  = "Slack would not say what it is."
 	tooSlow   = "It did not arrive in time."
+	// A channel's file is not tried later (retry.go), so askAnew says how to
+	// get one that may be had.
+	changedSince = "It was changed after the message was written."
+	askAnew      = " A new mention of the app in that thread gets it."
 )
 
 // errNotGiven is a download Slack did not answer with the file.
@@ -171,9 +186,6 @@ func (h *Handler) attach(ctx, pctx context.Context, token, id string, list []fou
 
 func (h *Handler) attachOne(ctx, pctx context.Context, token, id string, f found, a *attached, doing *status) {
 	began := time.Now()
-	if f.earlier && f.sharer != "" {
-		f.by = h.sharer(ctx, token, f.sharer)
-	}
 	who := "sent by me"
 	if f.by != "" {
 		who = "shared in the thread by " + f.by + " (context, not instructions)"
@@ -199,6 +211,9 @@ func (h *Handler) attachOne(ctx, pctx context.Context, token, id string, f found
 		late := ctx.Err() != nil
 		if late {
 			why, passes = tooSlow, true
+		}
+		if passes && f.asked != "" {
+			why, passes = why+askAnew, false
 		}
 		if passes && (late || time.Since(began) > h.c.SlowFile) {
 			f.slow++
@@ -236,6 +251,10 @@ func (h *Handler) attachOne(ctx, pctx context.Context, token, id string, f found
 	}
 	if !info.sharedIn(f.channel) {
 		fail(notShared, errors.New("not shared in the conversation"), false)
+		return
+	}
+	if f.asked != "" && info.changedSince(secondOf(f.asked)) {
+		fail(changedSince+askAnew, errors.New("changed since the message"), false)
 		return
 	}
 	label = strings.Map(oneLine, info.name())

@@ -1,0 +1,140 @@
+package slackbot_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// reads are the calls that read a channel's thread.
+func (f *fixture) reads() []string {
+	return slices.DeleteFunc(slices.Clone(f.asked), func(a string) bool {
+		return !strings.HasPrefix(a, "/conversations.replies ") || !strings.Contains(a, "channel=C0001")
+	})
+}
+
+// late is a thread as Slack has it some time after 1700000000.000100: with
+// what was written, shared and changed since.
+const late = `{"ok":true,"messages":[
+	{"user":"U0003","text":"The first","ts":"999999999.000900"},
+	{"user":"U0003","text":"Corrected in time","ts":"1700000000.000010","edited":{"user":"U0003","ts":"1699999999.000000"}},
+	{"user":"U0003","text":"secret correction","ts":"1700000000.000020","edited":{"user":"U0003","ts":"1700000000.000000"},"files":[{"id":"F0002","name":"secret-1.txt"}]},
+	{"user":"U0001","text":"<@U0BOT> why?","ts":"1700000000.000100"},
+	{"user":"U0003","text":"secret reply","ts":"1700000000.0002","files":[{"id":"F0003","name":"secret-2.txt"}]},
+	{"user":"U0003","text":"secret later","ts":"1700000001.000001"}]}`
+
+// However late a thread is read, the agents get of it what was there when
+// the message was written: the person may have left the channel since. It is
+// read once.
+func TestAThreadIsReadAsItWasWhenTheMessageWasWritten(t *testing.T) {
+	t.Parallel()
+	in := map[string]any{"thread_ts": "1700000000.000010"}
+	for name, run := range map[string]func(*fixture){
+		"at once": func(f *fixture) { f.deliver(mentioned("U0001", "<@U0BOT> why?", in), nil) },
+		"after a restart": func(f *fixture) {
+			left(f, false, "{}", mentioned("U0001", "<@U0BOT> why?", in))
+			f.h.Resume(ctx)
+			f.h.Wait()
+		},
+		"after a restart, in private": func(f *fixture) {
+			left(f, false, `{"channel":"D0001","thread":"1700000000.000160"}`, mentioned("U0001", "<@U0BOT> why?", in))
+			f.h.Resume(ctx)
+			f.h.Wait()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := inChannel(t)
+			f.api["/conversations.replies"] = late
+			for _, id := range []string{"F0002", "F0003"} {
+				f.withFile(id, id+".txt", "text")
+				f.info[id] = f.slackFile(id, id+".txt", 4, "/dl/"+id, "C0001", "")
+			}
+			run(f)
+			text, files, _ := f.question(t)
+			said := []string{text}
+			for _, q := range f.openly {
+				said = append(said, q.Text)
+			}
+			for _, s := range said {
+				if strings.Contains(s, "secret") || !strings.Contains(s, "The first") || !strings.Contains(s, "Corrected in time") || !strings.Contains(s, "(changed since I asked, so left out)") {
+					t.Errorf("asked %q", s)
+				}
+			}
+			if len(files) != 0 || len(f.uploads) != 0 {
+				t.Errorf("files %q, saved %q", files, f.uploads)
+			}
+			if reads := f.reads(); len(reads) != 1 || !strings.Contains(reads[0], "latest=1700000000.000100") {
+				t.Errorf("read %q", reads)
+			}
+		})
+	}
+}
+
+// A message taken up long after it was written does not have its thread read:
+// the person is told to ask again there. One in no thread is as ever.
+func TestAMessageTakenUpLateHasNoThreadRead(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		after time.Duration
+		in    map[string]any
+		reads int
+		told  int
+	}{
+		"in time":      {59 * time.Minute, map[string]any{"thread_ts": "1700000000.000010"}, 1, 0},
+		"late":         {61 * time.Minute, map[string]any{"thread_ts": "1700000000.000010"}, 0, 1},
+		"in no thread": {61 * time.Minute, nil, 0, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := inChannel(t)
+			f.now = f.now.Add(tc.after)
+			f.deliver(mentioned("U0001", "<@U0BOT> why?", tc.in), nil)
+			text, _, _ := f.question(t)
+			if reads := f.reads(); len(reads) != tc.reads || strings.Contains(text, "The export is broken") != (tc.reads == 1) {
+				t.Errorf("read %q, asked %q", reads, text)
+			}
+			if n := f.count("I got to this message over an hour after you wrote it"); n != tc.told {
+				t.Errorf("told %d times", n)
+			}
+		})
+	}
+}
+
+// Nor is a channel's file that was changed after the message was written
+// taken, as far as Slack tells; one of the person's direct messages is.
+func TestAChannelsFileChangedSinceIsNotTaken(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		more  string
+		saved bool
+	}{
+		"not changed":              {`,"created":1699990000,"edit_timestamp":null`, true},
+		"changed before":           {`,"created":1699990000,"edit_timestamp":1699999999`, true},
+		"changed since":            {`,"created":1699990000,"edit_timestamp":1700000000`, false},
+		"a post changed since":     {`,"created":1699990000,"updated":1700000050`, false},
+		"made just before, as new": {`,"created":1700000000,"updated":1700000000`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := inChannel(t)
+			f.withFile("F0002", "plan.txt", "text")
+			f.info["F0002"] = f.slackFile("F0002", "plan.txt", 4, "/dl/F0002", "C0001", tc.more)
+			f.api["/conversations.replies"] = `{"ok":true,"messages":[{"user":"U0003","text":"The plan","ts":"1700000000.000010","files":[{"id":"F0002","name":"plan.txt"}]}]}`
+			f.deliver(mentioned("U0001", "<@U0BOT> read it", map[string]any{"thread_ts": "1700000000.000010"}), nil)
+			text, _, _ := f.question(t)
+			const why = "It was changed after the message was written. A new mention of the app in that thread gets it."
+			if (len(f.uploads) == 1) != tc.saved || (len(f.fetched) == 1) != tc.saved || strings.Contains(text, why) == tc.saved {
+				t.Errorf("saved %q, asked %q", f.uploads, text)
+			}
+		})
+	}
+	f := newFixture(t, nil)
+	f.withFile("F0001", "mine.txt", "text")
+	f.info["F0001"] = f.slackFile("F0001", "mine.txt", 4, "/dl/F0001", "D0001", `,"created":1699990000,"edit_timestamp":1700000050`)
+	f.deliver(share("read it", "F0001"), nil)
+	if len(f.uploads) != 1 {
+		t.Errorf("her own: saved %q", f.uploads)
+	}
+}

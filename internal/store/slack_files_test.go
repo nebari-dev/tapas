@@ -19,7 +19,7 @@ func TestSlackFiles(t *testing.T) {
 	const kept = 24 * time.Hour
 	keep := func(person, conversation, file string, at time.Time) {
 		t.Helper()
-		if err := x.Keep(ctx, store.SlackFile{Conversation: conversation, File: file, Person: person, Channel: "C1", Sharer: "U3", Expires: at.Add(kept)}, at); err != nil {
+		if err := x.Keep(ctx, store.SlackFile{Conversation: conversation, File: file, Person: person, Channel: "C1", Expires: at.Add(kept)}, at); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -30,7 +30,7 @@ func TestSlackFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, f := range files {
-			if f.Channel != "C1" || f.Sharer != "U3" || f.Person != person || f.Conversation != conversation {
+			if f.Channel != "C1" || f.Person != person || f.Conversation != conversation {
 				t.Errorf("got %+v", f)
 			}
 			ids = append(ids, f.File)
@@ -59,7 +59,7 @@ func TestSlackFiles(t *testing.T) {
 	}
 	// Kept again, it has how the last try went, and its time stays.
 	next := now.Add(time.Hour).Truncate(time.Millisecond).UTC()
-	if err := x.Keep(ctx, store.SlackFile{Conversation: "a1", File: "F2", Person: "alice", Channel: "C1", Sharer: "U3", Expires: now.Add(9 * kept), Next: next, Slow: 2, TooLarge: true}, now); err != nil {
+	if err := x.Keep(ctx, store.SlackFile{Conversation: "a1", File: "F2", Person: "alice", Channel: "C1", Expires: now.Add(9 * kept), Next: next, Slow: 2, TooLarge: true}, now); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := x.In(ctx, "alice", "a1", now); err != nil || len(got) != 1 || !got[0].Next.Equal(next) || got[0].Slow != 2 || !got[0].TooLarge || got[0].Expires.After(now.Add(kept)) {

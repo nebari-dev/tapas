@@ -46,6 +46,9 @@ type progress struct {
 	GoneOn int `json:"goneOn,omitempty"`
 	// Cards are the cards of the changes the answer waits on.
 	Cards []card `json:"cards,omitempty"`
+	// read is the thread the message was asked in, once it was read. It is not
+	// kept with the event: a channel's words are not the database's.
+	read *readThread
 }
 
 // card is the card TS of the plan Plan; TS is "" when it could not be

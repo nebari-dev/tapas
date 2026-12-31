@@ -336,7 +336,8 @@ func (c fakeChat) Upload(ctx context.Context, id, name string, size int64, body 
 // as U0001 and bob as U0002.
 func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 	t.Helper()
-	f := &fixture{t: t, db: storetest.New(t), now: time.Now(), shown: map[int]blocks{}}
+	// Its time is that of the messages, which come at once.
+	f := &fixture{t: t, db: storetest.New(t), now: time.Unix(1700000001, 0), shown: map[int]blocks{}}
 	f.secretFile, f.tokenFile = filepath.Join(t.TempDir(), "signing-secret"), filepath.Join(t.TempDir(), "bot-token")
 	f.write(f.secretFile, secret+"\n")
 	f.write(f.tokenFile, botToken+"\n")
@@ -962,7 +963,7 @@ func TestATooLargeRequestIsRefused(t *testing.T) {
 func TestAPersonWhoMayNotActNowRunsNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
-	f.now = f.now.Add(31 * 24 * time.Hour)
+	f.now = time.Now().Add(31 * 24 * time.Hour)
 	f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil)
 	posts, ran := f.got()
 	if len(ran) != 0 || len(posts) != 1 || posts[0].Text != "Sign in to PowerShift again, then send your message again: <"+publicURL+"|PowerShift>" {

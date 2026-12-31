@@ -266,7 +266,7 @@ func (h *Handler) question(ctx, pctx context.Context, m Message, id string, doin
 	}
 	var list []found
 	for _, f := range m.files {
-		list = append(list, found{file: f, channel: where})
+		list = append(list, found{file: f, channel: where, asked: m.from.ts})
 	}
 	list = append(list, shared...)
 	keys, err := h.keys.load()
