@@ -830,7 +830,8 @@ declared from your next call on, and you call them as tools, not with `curl`.
 Search again when the one you need is not among them. The apps' and jobs'
 tools are found the same way where they are not declared to you, or read the
 same thing with `javo-api`. A tool that changes something also takes `approval_text`: write there, in plain words,
-what the call does; the person approves from it. A few such calls that reach
+what the call does; the person sees it, marked as yours, beside every value the
+call sends. A few such calls that reach
 nobody but the person are made at once and answer what the connector said:
 saving a draft of an email or a Slack message, and adding or moving a calendar
 event only they are in. Tapas looks at the call, not at your words. Never

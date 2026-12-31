@@ -59,16 +59,6 @@ func andList(s []string) string {
 	return strings.Join(s[:len(s)-1], ", ") + " and " + s[len(s)-1]
 }
 
-// jobWords is what the job does in the words of the agent that proposed it
-// (actions.WordsParam); "" when pl is not a job's.
-func jobWords(pl actions.Planned) string {
-	if pl.Job == nil {
-		return ""
-	}
-	words, _ := cut(strings.TrimSpace(pl.Params[actions.WordsParam]), maxSection-10)
-	return words
-}
-
 // callNames names the calls on a job's card, those it may make now and those
 // it could before: two that would read the same but are not each say more.
 type callNames []actions.JobPlanCall
@@ -156,7 +146,7 @@ func jobText(pl actions.Planned) (text, why string) {
 		return "", "This card cannot show the job."
 	}
 	var lines []string
-	words, title := strings.TrimSpace(pl.Params[actions.WordsParam]), jobTitle(pl)
+	words, title := wordsOf(pl), jobTitle(pl)
 	// given is what others wrote, before a line of it is moved in.
 	given := []string{words, title, pl.Summary, pl.TargetName}
 	for _, c := range j.Settings {
@@ -198,16 +188,5 @@ func jobText(pl actions.Planned) (text, why string) {
 	case hides(text), slices.ContainsFunc(given, hides), slices.ContainsFunc(given, padded), strings.ContainsAny(title, "\n\t"):
 		why = "The job has characters or blank space that a card does not show."
 	}
-	text, _ = cut(text, maxSection-10)
-	return text, why
-}
-
-// jobWhy is jobText's why with a space after it, for the link that follows;
-// "" when pl is not a job's.
-func jobWhy(pl actions.Planned) string {
-	if pl.Job == nil {
-		return ""
-	}
-	_, why := jobText(pl)
-	return escape(why) + " "
+	return fitting(text), why
 }
