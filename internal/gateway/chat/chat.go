@@ -757,6 +757,46 @@ func (a *API) stop(ctx context.Context, in *idInput) (*struct{}, error) {
 	return nil, nil
 }
 
+// Forget deletes the caller's conversation id, one with no uploads, whose
+// reply it stops first. It tries again while the chat app is away or the
+// conversation busy, until ctx ends.
+func (a *API) Forget(ctx context.Context, id string) error {
+	for {
+		err := a.forget(ctx, id)
+		var d *problem.Details
+		later := errors.As(err, &d) && (d.Status >= 500 || reasons.MessageCode(d.Reason) == reasons.MsgChatBusy)
+		if err == nil || !later && !errors.Is(err, ErrAway) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(rejoinEvery):
+		}
+	}
+}
+
+func (a *API) forget(ctx context.Context, id string) error {
+	if _, err := a.stop(ctx, &idInput{ID: id}); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, callWait)
+	defer cancel()
+	t, err := a.chatApp(ctx)
+	if err != nil {
+		return err
+	}
+	resp, err := a.call(ctx, t, http.MethodDelete, "/v1/conversations/"+id, nil)
+	var d *problem.Details
+	if errors.As(err, &d) && reasons.MessageCode(d.Reason) == reasons.MsgChatNotFound {
+		return nil
+	}
+	if err == nil {
+		resp.Body.Close()
+	}
+	return err
+}
+
 func (a *API) remove(ctx context.Context, in *idInput) (*struct{}, error) {
 	ctx, cancel := context.WithTimeout(ctx, callWait)
 	defer cancel()

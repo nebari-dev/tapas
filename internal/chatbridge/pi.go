@@ -78,7 +78,7 @@ const (
 // publicArgs are pi's arguments for the public conversation id: every
 // source of tools, instructions and settings is off but PublicExtension.
 func (c Command) publicArgs(id string) []string {
-	return []string{"--mode", "rpc", "--session-dir", c.Sessions, "--session-id", id,
+	return []string{"--mode", "rpc", "--session-dir", PublicSessions(c.Sessions), "--session-id", id,
 		"--no-builtin-tools", "--no-mcp", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-approve",
 		"--system-prompt", publicPrompt, "--append-system-prompt", publicAppend, "--extension", c.PublicExtension}
 }

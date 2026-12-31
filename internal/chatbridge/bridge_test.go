@@ -1296,8 +1296,12 @@ func TestBadConnectorsOffIsRefused(t *testing.T) {
 // conversation that has not begun.
 func TestAPublicConversationHasItsOwnPi(t *testing.T) {
 	own := &fakePi{t: t, sessions: t.TempDir(), reply: recordedReply(t, "reply-with-tool.jsonl")}
-	bare := &fakePi{t: t, sessions: own.sessions, reply: recordedReply(t, "reply-with-tool.jsonl")}
-	unnamed := &fakePi{t: t, sessions: own.sessions, reply: recordedReply(t, "reply-with-tool.jsonl")}
+	public := PublicSessions(own.sessions)
+	if err := os.Mkdir(public, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bare := &fakePi{t: t, sessions: public, reply: recordedReply(t, "reply-with-tool.jsonl")}
+	unnamed := &fakePi{t: t, sessions: public, reply: recordedReply(t, "reply-with-tool.jsonl")}
 	b := New(Config{Start: own.start, StartPublic: bare.start, StartUnnamed: unnamed.start, Sessions: own.sessions, Wait: 5 * time.Second, Log: slog.New(slog.DiscardHandler)})
 	srv := httptest.NewServer(b.Handler())
 	t.Cleanup(func() { srv.Close(); b.Close() })
@@ -1331,6 +1335,64 @@ func TestAPublicConversationHasItsOwnPi(t *testing.T) {
 	// One that did not mention the app has a pi that may leave it.
 	if got := send("public", "aaaaaaaa-0000-4000-8000-000000000003", `{"text":"hi","unnamed":true}`); got != http.StatusOK || unnamed.startCount() != 1 || bare.startCount() != 1 {
 		t.Errorf("status %d, unnamed %d, bare %d", got, unnamed.startCount(), bare.startCount())
+	}
+}
+
+// A public conversation holds others' words: it is not among the person's,
+// is read by the pi that has nothing of theirs, and is deleted some days
+// after its last use when nobody did before, also by a bridge started since.
+func TestAPublicConversationDoesNotStay(t *testing.T) {
+	own := &fakePi{t: t, sessions: t.TempDir(), reply: recordedReply(t, "reply-with-tool.jsonl")}
+	public := PublicSessions(own.sessions)
+	if err := os.Mkdir(public, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bare := &fakePi{t: t, sessions: public, reply: recordedReply(t, "reply-with-tool.jsonl")}
+	const hers, old = "aaaaaaaa-0000-4000-8000-000000000001", "aaaaaaaa-0000-4000-8000-000000000002"
+	now := time.Now()
+	bridge := func() (*Bridge, *httptest.Server) {
+		b := New(Config{Start: own.start, StartPublic: bare.start, Sessions: own.sessions, Wait: 5 * time.Second, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return now }})
+		srv := httptest.NewServer(b.Handler())
+		t.Cleanup(func() { srv.Close(); b.Close() })
+		return b, srv
+	}
+	do := func(method, url string) (int, string) {
+		req, _ := http.NewRequest(method, url, nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(body)
+	}
+	b, srv := bridge()
+	for _, to := range []string{"public/" + convID, "public/" + old, "conversations/" + hers} {
+		resp := post(t, srv.URL+"/v1/"+to+"/messages", `{"text":"hi"}`)
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
+	if _, list := do("GET", srv.URL+"/v1/conversations"); strings.Contains(list, convID) || !strings.Contains(list, hers) {
+		t.Errorf("listed %s", list)
+	}
+	srv.Close()
+	b.Close()
+	b, srv = bridge()
+	if code, _ := do("GET", srv.URL+"/v1/conversations/"+convID); code != http.StatusOK || own.startCount() != 1 || bare.startCount() != 3 {
+		t.Errorf("read later: %d, own %d, bare %d", code, own.startCount(), bare.startCount())
+	}
+	if code, _ := do("DELETE", srv.URL+"/v1/conversations/"+convID); code != http.StatusNoContent {
+		t.Errorf("deleted: %d", code)
+	}
+	files := func() int { m, _ := filepath.Glob(filepath.Join(public, "*")); return len(m) }
+	b.Reap()
+	if files() != 1 {
+		t.Errorf("%d left", files())
+	}
+	now = now.Add(PublicKept + time.Hour)
+	b.Reap()
+	if _, saved := sessionFile(own.sessions, hers); files() != 0 || !saved {
+		t.Errorf("%d left after %s, her own there: %v", files(), PublicKept, saved)
 	}
 }
 
@@ -1378,6 +1440,9 @@ func TestAPublicPiIsStartedBare(t *testing.T) {
 		if !slices.Contains(got, want) {
 			t.Errorf("no %s in %q", want, got)
 		}
+	}
+	if i := slices.Index(got, "--session-dir"); got[i+1] != "/s/public" {
+		t.Errorf("kept in %q", got[i+1])
 	}
 	if slices.Contains(got, "/own.mjs") || slices.Contains(got, "/prompts") || slices.Contains(got, "/skills") {
 		t.Errorf("started with the person's: %q", got)

@@ -45,6 +45,34 @@ func sessionFile(dir, id string) (string, bool) {
 	return m[0], true
 }
 
+// PublicSessions is the folder, in the folder dir of the bridge's
+// conversations, of those whose answer others read (Command.Public): they hold
+// others' words and are not the person's to list or go on with.
+func PublicSessions(dir string) string { return filepath.Join(dir, "public") }
+
+// PublicKept is how long after its last use a public conversation is deleted
+// that the gateway did not delete, because the app was away then: longer than
+// a gateway may still take up the message it answers.
+const PublicKept = 48 * time.Hour
+
+// sweepPublic deletes the public conversations in dir last written before
+// before, but for those held.
+func sweepPublic(dir string, before time.Time, held func(id string) bool) error {
+	entries, err := os.ReadDir(PublicSessions(dir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	for _, e := range entries {
+		_, rest, _ := strings.Cut(e.Name(), "_")
+		info, ierr := e.Info()
+		if ierr != nil || !e.Type().IsRegular() || !info.ModTime().Before(before) || held(strings.TrimSuffix(rest, ".jsonl")) {
+			continue
+		}
+		err = errors.Join(err, os.Remove(filepath.Join(PublicSessions(dir), e.Name())))
+	}
+	return err
+}
+
 // titleLen is the most runes of a first message a title keeps.
 const titleLen = 80
 

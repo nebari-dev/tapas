@@ -152,6 +152,8 @@ type fixture struct {
 	openWork func(chat.Watch)
 	openly   []chat.Question
 	openIDs  []string
+	// forgotten are the conversations deleted, as "<person> <id>".
+	forgotten []string
 	// here is the channel's own agent (channel_test.go).
 	here here
 	// hold, when set, keeps every answer back until it is closed or the
@@ -281,6 +283,14 @@ func (c fakeChat) Rejoin(ctx context.Context, _, question string, w chat.Watch) 
 		w.Plan(plan)
 	}
 	return answer, err
+}
+
+// Forget deletes a conversation.
+func (c fakeChat) Forget(ctx context.Context, id string) error {
+	c.f.mu.Lock()
+	defer c.f.mu.Unlock()
+	c.f.forgotten = append(c.f.forgotten, authn.User(ctx).ID+" "+id)
+	return nil
 }
 
 // Stop ends the answer kept back by hold.

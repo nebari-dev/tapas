@@ -1,10 +1,14 @@
 package slackbot_test
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nebari-dev/javo/internal/gateway/chat"
 )
 
 // reads are the calls that read a channel's thread.
@@ -194,5 +198,71 @@ func TestAThreadSaysWhoWroteWhat(t *testing.T) {
 > an app: Build failed` + "\n\nI asked this"
 	if !strings.Contains(text, want) {
 		t.Errorf("asked %q, want %q", text, want)
+	}
+}
+
+// The conversation of the agent that answers in the open has the channel's
+// thread: it is deleted from its person's home once their message is dealt
+// with, whatever became of it, and nothing else is.
+func TestTheOpenConversationIsDeletedWhenItIsOver(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		set   func(*fixture)
+		event string
+	}{
+		"answered":        {func(f *fixture) { f.open, f.openAnswer = true, chat.Answer{Text: "It runs apps."} }, spoken("Ev0002", "U0001", "since when?", nil)},
+		"handed over":     {func(*fixture) {}, spoken("Ev0002", "U0001", "since when?", nil)},
+		"failed":          {func(f *fixture) { f.open, f.openErr = true, errors.New("closed") }, spoken("Ev0002", "U0001", "since when?", nil)},
+		"failed in both":  {func(f *fixture) { f.err = errors.New("closed") }, spoken("Ev0002", "U0001", "since when?", nil)},
+		"not for the app": {func(f *fixture) { f.open, f.openAnswer = true, chat.Answer{NotForMe: true} }, spoken("Ev0002", "U0001", "thanks", nil)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := begun(t)
+			f.forgotten, f.openIDs = nil, nil
+			tc.set(f)
+			f.deliver(tc.event, nil)
+			if len(f.openIDs) != 1 || !slices.Equal(f.forgotten, []string{f.alice + " " + f.openIDs[0]}) {
+				t.Errorf("asked in %q, deleted %q", f.openIDs, f.forgotten)
+			}
+		})
+	}
+	f := newFixture(t, nil)
+	f.deliver(dm("Ev0001", "T0001", "U0001", "hi", nil), nil)
+	if len(f.forgotten) != 0 {
+		t.Errorf("a direct message: deleted %q", f.forgotten)
+	}
+}
+
+// A message left by a gateway that stopped needs that conversation: it is
+// deleted by the one that finishes it, or gives it up.
+func TestTheOpenConversationOutlivesItsGateway(t *testing.T) {
+	t.Parallel()
+	event := mentioned("U0001", "<@U0BOT> why?", map[string]any{"thread_ts": inThread})
+	f := inChannel(t)
+	f.open, f.openAnswer = true, chat.Answer{Text: "It runs apps."}
+	run, stop := context.WithCancel(ctx)
+	ended := make(chan struct{})
+	go func() { defer close(ended); f.h.Run(run) }()
+	f.openWork = func(chat.Watch) { stop(); time.Sleep(200 * time.Millisecond) }
+	f.deliver(event, nil)
+	<-ended
+	if len(f.openIDs) != 1 || len(f.forgotten) != 0 {
+		t.Fatalf("stopped: asked in %q, deleted %q", f.openIDs, f.forgotten)
+	}
+	for name, tries := range map[string]int{"finished": 1, "given up": 5} {
+		f := inChannel(t)
+		f.late = chat.Answer{Text: "It runs apps."}
+		left(f, true, `{"public":true,"note":"ts-0","question":"q1","begun":true}`, event)
+		for range tries - 1 {
+			if _, err := f.db.SlackEvents().Claim(ctx, f.now, -time.Minute, 9); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.h.Resume(ctx)
+		f.h.Wait()
+		if len(f.forgotten) != 1 || (name == "finished") != slices.Equal(f.rejoined, []string{"q1"}) {
+			t.Errorf("%s: read %q, deleted %q", name, f.rejoined, f.forgotten)
+		}
 	}
 }

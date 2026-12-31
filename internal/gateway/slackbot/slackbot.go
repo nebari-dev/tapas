@@ -392,7 +392,7 @@ func (h *Handler) start(m Message, user string, taken func()) {
 		ctx, stop := h.hold(m)
 		defer stop()
 		if h.handle(ctx, m, user, place, mayWait) {
-			h.done(m)
+			h.done(m, user)
 			return
 		}
 		if err := h.c.DB.SlackEvents().Release(context.Background(), m.event, m.holder); err != nil {
@@ -400,7 +400,7 @@ func (h *Handler) start(m Message, user string, taken func()) {
 		}
 	}, func() {
 		// Not begun again: it would panic again.
-		h.done(m)
+		h.done(m, user)
 		ctx, cancel := context.WithTimeout(context.Background(), replyTimeout)
 		defer cancel()
 		h.giveUp(ctx, m, user, askedBefore)
@@ -443,11 +443,14 @@ func (h *Handler) asked(ctx context.Context, m Message) {
 	}
 }
 
-// done records m's event as done.
-func (h *Handler) done(m Message) {
+// done records the event of m, which the Slack user user sent, as done, and
+// ends what only it needed (forgetOpen).
+func (h *Handler) done(m Message, user string) {
 	if err := h.c.DB.SlackEvents().Done(context.Background(), m.event, m.holder, h.c.Now()); err != nil {
 		slog.Error("slack.event_record", "err", err)
+		return
 	}
+	h.forgetOpen(m, user)
 }
 
 // Run takes up, at once and every resumeEvery until ctx ends, the events a
@@ -510,7 +513,7 @@ func (h *Handler) Resume(ctx context.Context) {
 		tell := ""
 		switch {
 		case !ok:
-			h.done(m)
+			h.done(m, env.Event.User)
 			continue
 		case ev.Tries > maxEventTries:
 			tell = triedTooOften
@@ -524,7 +527,7 @@ func (h *Handler) Resume(ctx context.Context) {
 		slog.Warn("slack.event_not_run_again", "tries", ev.Tries, "asked", ev.Asked)
 		h.wg.Go("give up a message", func() {
 			h.giveUp(context.Background(), m, env.Event.User, tell)
-			h.done(m)
+			h.done(m, env.Event.User)
 		}, nil)
 	}
 }

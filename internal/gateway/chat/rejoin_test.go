@@ -57,6 +57,9 @@ func rejoinFixture(t *testing.T, histories, streams []string, change ...func(*mo
 		case "none":
 			w.WriteHeader(http.StatusNotFound)
 			io.WriteString(w, `{"code":"not-found","error":"x"}`)
+		case "busy":
+			w.WriteHeader(http.StatusConflict)
+			io.WriteString(w, `{"code":"busy","error":"x"}`)
 		default:
 			io.WriteString(w, s)
 		}
@@ -226,4 +229,29 @@ func sseOf(types ...string) string {
 		fmt.Fprintf(&b, "data: {\"type\":%q,\"toolCallId\":\"c1\",\"toolName\":\"stop\"}\n\n", typ)
 	}
 	return b.String()
+}
+
+// A conversation is deleted once the app is back and its reply ended; one
+// that is gone already is no error, and one that never is free is.
+func TestForgetWaitsUntilTheConversationIsFree(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		answers []string
+		fails   bool
+	}{
+		"at once":       {[]string{""}, false},
+		"away and busy": {[]string{"down", "busy", ""}, false},
+		"gone already":  {[]string{"none"}, false},
+		"always busy":   {[]string{"busy"}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a, alice := rejoinFixture(t, c.answers, nil)
+			ctx, cancel := context.WithTimeout(alice, 4*time.Second)
+			defer cancel()
+			if err := a.Forget(ctx, conv); (err != nil) != c.fails {
+				t.Errorf("deleted: %v", err)
+			}
+		})
+	}
 }

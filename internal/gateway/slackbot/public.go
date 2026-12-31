@@ -242,7 +242,7 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 	if !m.at.Here {
 		wctx, cancel := context.WithTimeout(pctx, h.c.WorkTimeout)
 		// Its own conversation: what is private never gets into it.
-		answer, err = h.answer(wctx, wctx, m, conversationID(person+"\x00public", there.at1()), func() chat.Question {
+		answer, err = h.answer(wctx, wctx, m, openID(person, m), func() chat.Question {
 			return chat.Question{Text: text, Public: true, Unnamed: m.unnamed}
 		}, watch)
 		cancel()
@@ -291,6 +291,39 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 		why = whyAction
 	}
 	return stay(why)
+}
+
+// openID is the conversation m, a mention by person, is asked in the open in.
+func openID(person string, m Message) string {
+	return conversationID(person+"\x00public", m.open().at1())
+}
+
+// forgetFor is how long a chat app that is away or busy is asked again to
+// delete a conversation. What is left then, or when this gateway stops, the
+// chat app deletes itself after some days (chatbridge.PublicKept).
+const forgetFor = 5 * time.Minute
+
+// forgetOpen deletes the conversation m, whose event is done, was asked in the
+// open in, if it was: it has the channel's thread, and nothing reads it again.
+// Not before that: a gateway that takes the event up reads the answer there.
+func (h *Handler) forgetOpen(m Message, user string) {
+	if m.from.channel == "" || m.at == nil || !m.at.Public {
+		return
+	}
+	h.wg.Go("delete an open conversation", func() {
+		ctx, cancel := context.WithTimeout(h.working, forgetFor)
+		defer cancel()
+		_, person, err := h.sender(ctx, user)
+		if err == nil {
+			ctx, err = h.c.Persons.PersonContext(ctx, person)
+		}
+		if err == nil {
+			err = h.c.Chat.Forget(ctx, openID(person, m))
+		}
+		if err != nil {
+			slog.Warn("slack.open_conversation_kept", "err", err)
+		}
+	}, nil)
 }
 
 // at1 is m with its own message as the thread: each mention is asked in a

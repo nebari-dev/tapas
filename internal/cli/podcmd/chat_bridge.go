@@ -36,7 +36,7 @@ func NewChatBridge() *cobra.Command {
 			if sessions == "" {
 				sessions = filepath.Join(home, ".pi", "agent", "chat-sessions")
 			}
-			if err := os.MkdirAll(sessions, 0o700); err != nil {
+			if err := os.MkdirAll(chatbridge.PublicSessions(sessions), 0o700); err != nil {
 				return err
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)

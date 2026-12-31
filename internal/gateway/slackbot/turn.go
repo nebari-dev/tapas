@@ -35,6 +35,9 @@ type Asker interface {
 	Upload(ctx context.Context, id, name string, size int64, body io.Reader) (chat.ChatUpload, error)
 	OpenFile(ctx context.Context, path string) (io.ReadCloser, int64, error)
 	Stop(ctx context.Context, id string) error
+	// Forget deletes a conversation, whose reply it stops first; it keeps
+	// trying while the chat is away or busy, until ctx ends.
+	Forget(ctx context.Context, id string) error
 	// Channel is ctx for the caller's agent that works for the Slack channel
 	// place, which it starts, calling starting while that takes; Ask, Rejoin
 	// and OpenFile with it are that one's.
