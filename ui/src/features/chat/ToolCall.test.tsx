@@ -60,7 +60,7 @@ const held = (over: Record<string, unknown> = {}) =>
       params: { arguments: '{"title":"Notes"}' },
       summary: 'Notion: notion-create-pages',
       destructive: false,
-      changes: [{ field: 'title', from: '', to: '"Notes"' }],
+      changes: [{ field: 'title', from: '', to: 'Notes' }],
     },
     ...over,
   })

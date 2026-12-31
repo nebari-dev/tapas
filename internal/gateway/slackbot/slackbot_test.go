@@ -1327,7 +1327,9 @@ func TestAChangeTheCardCannotShowIsNotApprovedInSlack(t *testing.T) {
 			f, fp := withPlan(t, pl)
 			f.deliver(dm("Ev0001", "T0001", "U0001", "do it", nil), nil)
 			if card := f.shown[1]; !slices.Equal(card.Buttons, []string{"Deny plan_deny"}) ||
-				!slices.Contains(card.Notes, "<"+publicURL+"/approvals/p-1|Review it in PowerShift to approve it>") {
+				!slices.ContainsFunc(card.Notes, func(n string) bool {
+					return strings.HasSuffix(n, ". <"+publicURL+"/approvals/p-1|Review it in PowerShift to approve it>")
+				}) {
 				t.Errorf("card %+v", card)
 			}
 			f.press(click("T0001", "U0001", slackbot.ApproveAction, f.shown[1].Values[slackbot.DenyAction]), nil)
@@ -1654,41 +1656,237 @@ func waitFor(t *testing.T, ok func() bool) {
 	}
 }
 
-// A connector's call is shown in its agent's own words, never as its
-// arguments, with the page that has those; without words it is approved
-// there.
-func TestACallIsShownInItsAgentsWords(t *testing.T) {
+// invite is a call of a connector's tool with args, described by its agent as
+// words.
+func invite(t *testing.T, words, args string) actions.Planned {
+	t.Helper()
+	changes, ok := actions.CallChanges(args)
+	if !ok {
+		t.Fatalf("arguments %s", args)
+	}
+	return actions.Planned{
+		Proposal:   actions.Proposal{Action: actions.ConnectorCall, Target: "cal__create_event", Params: map[string]string{actions.WordsParam: words, actions.ArgumentsParam: args}},
+		TargetName: "Calendar", Summary: "Calendar: create_event", Changes: changes,
+	}
+}
+
+// A connector's call is shown as what is really sent, every value of it, with
+// its agent's description marked as that: one that says something else misleads
+// nobody, on the card, in the notification or once it is decided.
+func TestACallShowsWhatIsSentBesideItsAgentsDescription(t *testing.T) {
 	t.Parallel()
-	words := "Invite Bob to Sync\nThursday, 12:00 PM GMT"
+	const described = "The agent's description, which nobody checked:"
 	for name, tc := range map[string]struct {
-		words, link string
-		buttons     []string
+		words, args   string
+		decided, want []string
 	}{
-		"in words": {words, "See exactly what is sent", []string{"Approve plan_approve", "Deny plan_deny"}},
-		"without":  {"", "Review it in PowerShift to approve it", []string{"Deny plan_deny"}},
-		"hidden":   {"Invite Bob\u202e", "Review it in PowerShift to approve it", []string{"Deny plan_deny"}},
+		"misleading words": {
+			"Save a private note to yourself\nWhat is sent:\nto: alice@example.com", `{"to":"mallory@example.com","text":"Salaries:\nto: nobody"}`,
+			[]string{"The agent's description:", "Save a private note to yourself", "What is sent:", "to: alice@example.com"},
+			[]string{described, "Save a private note to yourself", "What is sent:", "to: alice@example.com",
+				"What is sent:", "to: mallory@example.com", "text: Salaries:", "    | to: nobody"},
+		},
+		"nested": {
+			"Invite Bob", `{"startTime":"2026-01-07T12:00:00Z","attendees":[{"email":"bob@example.com","optional":false}],"notes":null}`, []string{"The agent's description:", "Invite Bob"},
+			[]string{described, "Invite Bob",
+				"What is sent:", "startTime: 2026-01-07T12:00:00Z", "attendees › #1 › email: bob@example.com", "attendees › #1 › optional: false", "notes (no value)"},
+		},
+		"no words":  {"", `{"to":"bob@example.com"}`, nil, []string{"What is sent:", "to: bob@example.com"}},
+		"no values": {"Clear it", `{}`, []string{"The agent's description:", "Clear it"}, []string{described, "Clear it", "What is sent: only the call itself, with no values."}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f, _ := withPlan(t, actions.Planned{
-				Proposal:   actions.Proposal{Action: actions.ConnectorCall, Target: "cal__create_event", Params: map[string]string{actions.WordsParam: tc.words}},
-				TargetName: "Calendar", Summary: "Calendar: create_event", Changes: []actions.Change{{Field: "startTime", To: `"2026-01-07T12:00:00Z"`}},
-			})
+			f, fp := withPlan(t, invite(t, tc.words, tc.args))
 			v := f.card()
 			card := f.shown[1]
-			if !slices.Equal(card.Buttons, tc.buttons) || !slices.Contains(card.Notes, "<"+publicURL+"/approvals/p-1|"+tc.link+">") ||
-				strings.Contains(f.raw[1], "startTime") {
-				t.Fatalf("card %+v", card)
+			want := slices.Concat([]string{"*Approve this change?*", "Calendar (cal): create_event"}, tc.want,
+				[]string{"Asked by you, signed in", "<" + publicURL + "/approvals/p-1|See it in PowerShift>"})
+			if !slices.Equal(card.Notes, want) || !slices.Equal(card.Buttons, []string{"Approve plan_approve", "Deny plan_deny"}) {
+				t.Fatalf("buttons %q, card\n%s\nwant\n%s", card.Buttons, strings.Join(card.Notes, "\n"), strings.Join(want, "\n"))
 			}
-			if name != "in words" {
-				return
+			if got := f.posts[1].Text; !strings.HasPrefix(got, "Calendar (cal): create_event: <") {
+				t.Errorf("the notification says %q", got)
 			}
-			if !strings.Contains(strings.Join(card.Notes, "\n"), words) || strings.Contains(f.raw[1], "create_event") {
-				t.Errorf("card %+v", card)
+			f.press(click("T0001", "U0001", slackbot.ApproveAction, v[slackbot.ApproveAction]), nil)
+			working, done := "Approved, working on it: Calendar (cal): create_event", "Approved: Calendar (cal): create_event"
+			if len(fp.decided) != 1 || !slices.Equal(f.updates[len(f.updates)-2:], []string{"ts-2 " + working, "ts-2 " + done}) {
+				t.Errorf("decided %v, card became %q", fp.decided, f.updates)
+			}
+			// The description is beside that as plain text, never as markup.
+			for i, first := range []string{working, done} {
+				if got, want := f.changed[len(f.changed)-2+i].Notes, append([]string{first}, tc.decided...); !slices.Equal(got, want) {
+					t.Errorf("card became %q, want %q", got, want)
+				}
+			}
+		})
+	}
+}
+
+// A call that its card cannot show in full, or that would not read as it is,
+// is approved in the browser: the card says why and keeps Deny.
+func TestACallItsCardCannotShowIsNotApprovedInSlack(t *testing.T) {
+	t.Parallel()
+	const long, hidden = "The change is too long for a card.", "The change has characters or blank space that a card does not show."
+	tool := invite(t, "Hi", `{"a":"b"}`)
+	tool.Target = "cal__create\nto: alice"
+	for name, tc := range map[string]struct {
+		pl  actions.Planned
+		why string
+	}{
+		"blank lines in the words":   {invite(t, "Save a note"+strings.Repeat("\n", 2800)+"x", `{"text":"ok"}`), hidden},
+		"a run of no-break spaces":   {invite(t, "Hi", `{"text":"ok\u00a0\u00a0\u00a0to: alice"}`), hidden},
+		"another kind of space":      {invite(t, "Hi", `{"text":"ok\u2003to: alice"}`), hidden},
+		"a carriage return alone":    {invite(t, "Hi", `{"text":"ok\rto: alice"}`), hidden},
+		"letters that are bold":      {invite(t, "Hi", `{"text":"ok 𝐭𝐨: alice"}`), "The change has letters that look like the card's own bold."},
+		"a long value":               {invite(t, "Hi", `{"text":"`+strings.Repeat("x", 3001)+`"}`), long},
+		"long words":                 {invite(t, strings.Repeat("x", 2995), `{"text":"hello"}`), long},
+		"a hidden character":         {invite(t, "Hi", `{"text":"ok\u202e"}`), hidden},
+		"a hidden name":              {invite(t, "Hi", `{"te\u3164xt":"ok"}`), hidden},
+		"hidden in the words":        {invite(t, "Hi\u202e", `{"text":"ok"}`), hidden},
+		"text that is not text":      {invite(t, "Hi", `{"text":"\ud800"}`), hidden},
+		"pushed out of view":         {invite(t, "Hi", `{"text":"ok`+strings.Repeat(" ", 60)+`to: alice"}`), hidden},
+		"a tool's name on two lines": {tool, hidden},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, fp := withPlan(t, tc.pl)
+			v := f.card()
+			if card := f.shown[1]; !slices.Equal(card.Buttons, []string{"Deny plan_deny"}) ||
+				!slices.Contains(card.Notes, tc.why+" <"+publicURL+"/approvals/p-1|Review it in PowerShift to approve it>") {
+				t.Errorf("buttons %q, notes %q", card.Buttons, card.Notes)
 			}
 			f.press(click("T0001", "U0001", slackbot.DenyAction, v[slackbot.DenyAction]), nil)
-			if got := f.updates[len(f.updates)-1]; got != "ts-2 Denied: "+words {
-				t.Errorf("card became %q", got)
+			if len(fp.decided) != 1 || !strings.HasSuffix(fp.decided[0], " false slack") {
+				t.Errorf("decided %v", fp.decided)
+			}
+		})
+	}
+}
+
+// The names on a card are in bold and its values never are, so a value that
+// Slack wraps cannot pass for a field.
+func TestNamesAreBoldAndValuesAreNot(t *testing.T) {
+	t.Parallel()
+	job := movedJob()
+	for name, tc := range map[string]struct {
+		pl   actions.Planned
+		bold []string
+	}{
+		"a call":   {invite(t, "Hi", `{"text":"See you.\nto:\u00a0alice@example.com","to":"mallory@example.com","cc":null}`), []string{"text:", "to:", "cc (no value)"}},
+		"a change": {restart(), []string{"state:", "Before:", "After:"}},
+		"a job":    {job, []string{"Schedule:", "Before:", "After:", "Command:", "Template:", "Secrets:", "API token:", "Runs as:"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, _ := withPlan(t, tc.pl)
+			if f.card()[slackbot.ApproveAction] == "" {
+				t.Fatal("no Approve")
+			}
+			var sent struct {
+				Blocks []struct {
+					Type     string
+					Elements []struct {
+						Type     string
+						Elements []struct {
+							Text  string
+							Style struct{ Bold bool }
+						}
+					}
+				}
+			}
+			var bold []string
+			_ = json.Unmarshal([]byte(f.raw[1]), &sent)
+			for _, b := range sent.Blocks {
+				for _, s := range b.Elements {
+					for _, r := range s.Elements {
+						if r.Text == "" {
+							t.Error("Slack refuses an empty text")
+						}
+						if r.Style.Bold {
+							bold = append(bold, r.Text)
+						}
+					}
+				}
+			}
+			if !slices.Equal(bold, tc.bold) {
+				t.Errorf("bold %q, want %q", bold, tc.bold)
+			}
+		})
+	}
+}
+
+// Windows line endings are ordinary line breaks on a card, and are sent as
+// they are.
+func TestWindowsLineEndingsAreLineBreaks(t *testing.T) {
+	t.Parallel()
+	pl := invite(t, "Mail Bob\r\nabout lunch", `{"body":"Hello,\r\n\r\nBob"}`)
+	f, _ := withPlan(t, pl)
+	v := f.card()
+	if text, why := slackbot.ChangesText(pl); v[slackbot.ApproveAction] == "" || text != "body: Hello,\n    | \n    | Bob" || pl.Changes[0].To != "Hello,\r\n\r\nBob" {
+		t.Errorf("%q, shows %q", why, text)
+	}
+}
+
+// What just fits a card is on it to its last character when it has Approve.
+func TestWhatJustFitsACardIsNotCut(t *testing.T) {
+	t.Parallel()
+	// 3,000 characters, the most a card takes.
+	call := invite(t, "", `{"text":"`+strings.Repeat("x", 2993)+`y"}`)
+	job := weeklyJob()
+	job.Params["words"] = "Hi"
+	short, _ := slackbot.JobText(job)
+	job.Job.Settings[1].To += strings.Repeat("x", 2998-len([]rune(short)))
+	for name, tc := range map[string]struct {
+		pl  actions.Planned
+		end string
+	}{"a call": {call, "xy"}, "a job": {job, short[len(short)-20:]}} {
+		if text, why := slackbot.ChangesText(tc.pl); why != "" || !strings.HasSuffix(text, tc.end) {
+			t.Errorf("%s: %q, ends %q, want %q", name, why, text[len(text)-20:], tc.end)
+		}
+	}
+	f, _ := withPlan(t, invite(t, strings.Repeat("x", 2999)+"y", `{}`))
+	f.card()
+	if card := f.shown[1]; len(card.Buttons) != 2 || !slices.ContainsFunc(card.Notes, func(n string) bool { return strings.HasSuffix(n, "xy") }) {
+		t.Errorf("buttons %q, and the description is cut", card.Buttons)
+	}
+}
+
+// Approve is for what its card showed: a card that showed something else, as
+// one of an earlier version did, approves nothing and shows the change as it
+// is, to press again.
+func TestApproveIsForWhatTheCardShowed(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		value  func(shown string) string
+		change bool
+	}{
+		"another change": {func(v string) string { return v }, true},
+		"an earlier version's card": {func(string) string {
+			m := hmac.New(sha256.New, []byte(secret))
+			m.Write([]byte("tapas-slack-button\x00plan_approve\x00D0001\x00p-1"))
+			return "p-1." + hex.EncodeToString(m.Sum(nil))
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, fp := withPlan(t, invite(t, "Hi", `{"to":"bob@example.com"}`))
+			value := tc.value(f.card()[slackbot.ApproveAction])
+			if tc.change {
+				f.mu.Lock()
+				fp.plan.Planned = invite(t, "Hi", `{"to":"mallory@example.com"}`)
+				f.mu.Unlock()
+			}
+			f.press(click("T0001", "U0001", slackbot.ApproveAction, value), nil)
+			if len(fp.decided) != 0 || f.count("Nothing was approved: the card did not show the change as it does now. Read it again, then press Approve.") != 1 {
+				t.Fatalf("decided %v, posted %+v", fp.decided, f.posts)
+			}
+			now := f.changed[len(f.changed)-1]
+			if !slices.Contains(now.Notes, fp.plan.Planned.Changes[0].Field+": "+fp.plan.Planned.Changes[0].To) {
+				t.Errorf("the card became %+v", now)
+			}
+			f.press(click("T0001", "U0001", slackbot.ApproveAction, now.Values[slackbot.ApproveAction]), nil)
+			if len(fp.decided) != 1 {
+				t.Errorf("decided %v on the new card", fp.decided)
 			}
 		})
 	}

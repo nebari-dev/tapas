@@ -59,16 +59,6 @@ func andList(s []string) string {
 	return strings.Join(s[:len(s)-1], ", ") + " and " + s[len(s)-1]
 }
 
-// jobWords is what the job does in the words of the agent that proposed it
-// (actions.WordsParam); "" when pl is not a job's.
-func jobWords(pl actions.Planned) string {
-	if pl.Job == nil {
-		return ""
-	}
-	words, _ := cut(strings.TrimSpace(pl.Params[actions.WordsParam]), maxSection-10)
-	return words
-}
-
 // callNames names the calls on a job's card, those it may make now and those
 // it could before: two that would read the same but are not each say more.
 type callNames []actions.JobPlanCall
@@ -150,41 +140,42 @@ func callsText(names callNames, calls []actions.JobPlanCall, rules []actions.Job
 // and the calls its runs then make unasked. why is a sentence on why the
 // card does not show all of the job, which then is not approved in Slack; ""
 // when it does.
-func jobText(pl actions.Planned) (text, why string) {
+func jobText(pl actions.Planned) (text runs, why string) {
 	j := pl.Job
 	if j == nil {
-		return "", "This card cannot show the job."
+		return nil, "This card cannot show the job."
 	}
-	var lines []string
-	words, title := strings.TrimSpace(pl.Params[actions.WordsParam]), jobTitle(pl)
+	line := func(s string) { text = append(text, run{text: s + "\n"}) }
+	words, title := wordsOf(pl), jobTitle(pl)
 	// given is what others wrote, before a line of it is moved in.
 	given := []string{words, title, pl.Summary, pl.TargetName}
 	for _, c := range j.Settings {
-		lines = append(lines, changeText(c))
+		text = append(append(text, changeText(c)...), run{text: "\n"})
 		given = append(given, c.Field, c.From, c.To)
 	}
 	runsAs := "You"
 	if j.RunsAs != pl.Owner {
 		runsAs = j.RunsAs
 	}
-	lines = append(lines, changeText(actions.Change{Field: "Runs as", To: runsAs}))
+	text = append(append(text, changeText(actions.Change{Field: "Runs as", To: runsAs})...), run{text: "\n"})
 	names := callNamesOf(j)
 	calls := callsText(names, j.Calls, j.Rules)
-	lines = append(lines, "", "Its runs make the calls below without asking you again. Any other call is refused.", calls)
+	line("\nIts runs make the calls below without asking you again. Any other call is refused.\n" + calls)
 	given = append(given, calls)
 	if !j.Creates {
 		switch {
 		case j.Had == nil:
-			lines = append(lines, "", "Before this change it may make no calls.")
+			line("\nBefore this change it may make no calls.")
 		case slices.Equal(j.Had.Calls, j.Calls) && slices.Equal(j.Had.Rules, j.Rules):
-			lines = append(lines, "", "It may make the same calls already.")
+			line("\nIt may make the same calls already.")
 		default:
 			had := callsText(names, j.Had.Calls, j.Had.Rules)
-			lines = append(lines, "", "Before this change it may make these calls:", had)
+			line("\nBefore this change it may make these calls:\n" + had)
 			given = append(given, had)
 		}
 	}
-	text = strings.Join(lines, "\n")
+	last := &text[len(text)-1]
+	last.text = strings.TrimSuffix(last.text, "\n")
 	switch {
 	case len(j.Unshown) > 0:
 		why = "This card cannot show " + andList(j.Unshown) + "."
@@ -193,21 +184,12 @@ func jobText(pl actions.Planned) (text, why string) {
 		why = "This card cannot show all of the job."
 	case words == "":
 		why = "The agent did not say what the job does."
-	case utf8.RuneCountInString(text)+utf8.RuneCountInString(words) > maxSection, utf8.RuneCountInString(title) > maxSection/2:
+	case utf8.RuneCountInString(text.String())+utf8.RuneCountInString(words) > maxSection, utf8.RuneCountInString(title) > maxSection/2:
 		why = "The job is too long for a card."
-	case hides(text), slices.ContainsFunc(given, hides), slices.ContainsFunc(given, padded), strings.ContainsAny(title, "\n\t"):
+	case hides(text.String()), slices.ContainsFunc(given, hides), slices.ContainsFunc(given, padded), strings.ContainsAny(title, "\n\t"):
 		why = "The job has characters or blank space that a card does not show."
+	case slices.ContainsFunc(given, looksBold):
+		why = "The job has letters that look like the card's own bold."
 	}
-	text, _ = cut(text, maxSection-10)
-	return text, why
-}
-
-// jobWhy is jobText's why with a space after it, for the link that follows;
-// "" when pl is not a job's.
-func jobWhy(pl actions.Planned) string {
-	if pl.Job == nil {
-		return ""
-	}
-	_, why := jobText(pl)
-	return escape(why) + " "
+	return text.fitting(), why
 }

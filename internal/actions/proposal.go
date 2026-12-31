@@ -59,6 +59,10 @@ type Proposal struct {
 	Params map[string]string `json:"params,omitempty"`
 }
 
+// ArgumentsParam is the parameter of a ConnectorCall that holds what is sent:
+// the call's arguments, a JSON object (CallChanges shows it).
+const ArgumentsParam = "arguments"
+
 // WordsParam is the parameter of a ConnectorCall or a JobConnectors plan that
 // says what the call, or the job, does in the words of the agent that
 // proposed it, for the person who approves it. It is shown and nothing else:
