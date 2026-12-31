@@ -40,13 +40,13 @@ An app with [API access](/using/api/) also lets them call the Tapas API as you; 
 
 ## Apps made in a Slack channel
 
-An app that an agent made for you in a Slack channel is private until you share it. It has the files of its own folder and no other files of the channel: not its conversations, uploads or other apps. The agent can still have put what people wrote in the channel into that folder, so look at what the app shows before you share it.
+An app that an agent made for you in a Slack channel is private until you share it. It has the files of its own folder and no other files of the channel: never its conversations or uploads. The agent can still have put what people wrote in the channel into that folder, so look at what the app shows before you share it.
 
-**Others get what you looked at.** The Sharing tab asks you to open the app first. From then on others get its code and files as they were, with the data of its last start. Asking the agent for a change, or changing the files, shows nobody anything new. If the app started again after you opened it, Tapas asks you to look again. What the app loads from the internet, such as a page, a script or live data, can still change.
+**Others get what you looked at.** On the Sharing tab, choose **Start a copy to look at**. The app restarts from a copy of its folder, data included, still only for you. Open it, look at it, and then add people. Others get that very copy. If you decide not to share it, choose **Stop looking**, and the app runs in its own folder again. Only you can share it, signed in in the browser: no agent can, also not one you let act without asking. Asking the agent for a change, or changing the files, shows nobody anything new. If the app started again after you opened it, Tapas asks you to look again. What the app loads from the internet, such as a page, a script or live data, can still change.
 
-**Data.** While only you can open the app, what it writes in its folder stays when it restarts. While others can open it, what anyone types into it is gone when it restarts, also when it stops because nobody used it. When you stop sharing it, the data from before you shared it is back. The channel's agent can read the app's log at any time.
+**Data.** While only you can open the app, what it writes in its folder stays when it restarts. While others can open it, what anyone types into it is gone when it restarts, also when it stops because nobody used it. What you type into the copy while you look is not kept either. When you stop looking or sharing, the app has its own data again. The agent works on the same files as the app while only you can open it. The channel's agent can read the app's log at any time.
 
-**To show a change,** remove everyone and choose **Only people added**, so that only you can open the app. Ask for the change in the channel, open the app from the Sharing tab, and share it again.
+**To show a change,** remove everyone and choose **Only people added**, so that only you can open the app. Ask for the change in the channel, start a copy to look at, open it, and share it again.
 
 An app that runs a container image can be shared only with the image named by its digest (`name@sha256:...`), because whoever can push a tag could change what others see. An app with more than 512 MiB or 20,000 files, its data included, cannot be shared.
 
