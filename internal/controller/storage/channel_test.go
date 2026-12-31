@@ -2,12 +2,16 @@ package storage
 
 import (
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -65,9 +69,20 @@ func channelApp(t *testing.T, c model.Channel, kind string) model.App {
 	return app
 }
 
-// A channel's volume is a claim of its own, small, never the person's home,
-// and nothing that looks for homes takes it for one.
-func TestAChannelGetsAVolumeOfItsOwn(t *testing.T) {
+// channelJobs are the Jobs of c.
+func channelJobs(t *testing.T, c model.Channel) (out []batchv1.Job) {
+	t.Helper()
+	for _, j := range ownersJobs(t, c.Owner) {
+		if j.Labels[model.LabelHome] == c.ID {
+			out = append(out, j)
+		}
+	}
+	return out
+}
+
+// A channel's volumes are two claims of its own, small, never the person's
+// home, and nothing that looks for homes takes one for it. One Job has both.
+func TestAChannelGetsVolumesOfItsOwn(t *testing.T) {
 	t.Parallel()
 	homeStorage(t, storageOpts{mode: model.HomeModePerUser, class: "fast", nodes: 1})
 	owner := uniqueOwner("alice")
@@ -77,38 +92,101 @@ func TestAChannelGetsAVolumeOfItsOwn(t *testing.T) {
 
 	c, r := newChannel(t, owner), channelReconciler(t, time.Now())
 	reconcileChannel(t, r, c.ID)
-	got := getChannel(t, c.ID)
-	if got.Status.ClaimName == "" || got.Status.ClaimName == home.Status.ClaimName || got.Status.Prepared {
-		t.Fatalf("status = %+v, the home's claim is %s", got.Status, home.Status.ClaimName)
+	names := []string{naming.ChannelPrivateClaimName(c.ID), naming.ChannelClaimName(c.ID)}
+	if got := getChannel(t, c.ID); got.Ready() || got.Home().Status.ClaimName != names[0] || got.Work().Status.ClaimName != names[1] {
+		t.Fatalf("status = %+v", got.Status)
 	}
-	claim := getClaim(t, got.Status.ClaimName)
-	if size := claim.Spec.Resources.Requests[corev1.ResourceStorage]; size.String() != "5Gi" || claim.Labels[model.LabelOwner] != owner {
-		t.Errorf("claim of %s labelled %v", size.String(), claim.Labels)
+	for _, name := range names {
+		claim := getClaim(t, name)
+		if size := claim.Spec.Resources.Requests[corev1.ResourceStorage]; name == home.Status.ClaimName || size.String() != "5Gi" || claim.Labels[model.LabelOwner] != owner || claim.Labels[model.LabelChannel] != c.ID {
+			t.Errorf("claim %s of %s labelled %v", name, size.String(), claim.Labels)
+		}
+		if gen := naming.HomeClaimGen(owner, name); gen >= 1 {
+			t.Errorf("the claim %s would be found as a home of generation %d", name, gen)
+		}
 	}
 	reconcileChannel(t, r, c.ID)
-	var jobs []string
-	for _, j := range ownersJobs(t, owner) {
-		if j.Labels[model.LabelHome] != c.ID {
-			continue
-		}
-		jobs = append(jobs, j.Name)
-		if v := j.Spec.Template.Spec.Volumes; len(v) != 1 || v[0].PersistentVolumeClaim.ClaimName != claim.Name {
-			t.Errorf("the job mounts %+v", v)
-		}
-		finishJob(t, j, true, "")
-	}
+	jobs := channelJobs(t, c)
 	if len(jobs) != 1 {
-		t.Fatalf("prepare jobs %v", jobs)
+		t.Fatalf("%d jobs", len(jobs))
 	}
+	pod := jobs[0].Spec.Template.Spec
+	if v := pod.Volumes; len(v) != 2 || v[0].PersistentVolumeClaim.ClaimName != names[0] || v[1].PersistentVolumeClaim.ClaimName != names[1] || len(pod.Containers[0].VolumeMounts) != 2 {
+		t.Errorf("the job mounts %+v", v)
+	}
+	if args := pod.Containers[0].Args; !slices.Contains(args, "--folder=projects") || !slices.Contains(args, "--folder=samples") {
+		t.Errorf("the job runs %q", args)
+	}
+	finishJob(t, jobs[0], true, "")
 	reconcileChannel(t, r, c.ID)
-	if got := getChannel(t, c.ID); !got.Status.Prepared {
-		t.Errorf("not prepared: %+v", got.Status)
-	}
-	if gen := naming.HomeClaimGen(owner, claim.Name); gen >= 1 {
-		t.Errorf("the claim %s would be found as a home of generation %d", claim.Name, gen)
+	if got := getChannel(t, c.ID); !got.Ready() || !got.Home().Status.Prepared || !got.Work().Status.Prepared {
+		t.Errorf("not ready: %+v", got.Status)
 	}
 	if after := getHome(t, owner); after.Status.ClaimName != home.Status.ClaimName {
 		t.Errorf("the home moved to %s", after.Status.ClaimName)
+	}
+}
+
+// A channel of an earlier version has all on one claim, its conversations
+// too. It is not ready, so nothing of it starts, until a Job that runs once
+// every pod with that claim is gone has moved what is private. Its apps keep
+// their claim. A version before this one that comes back readies that claim
+// again, and then so does this one, with what was written there meanwhile.
+func TestAnEarlierChannelsPrivateFilesMoveBeforeItsAppsStart(t *testing.T) {
+	t.Parallel()
+	homeStorage(t, storageOpts{mode: model.HomeModePerUser, class: "slow", nodes: 1})
+	owner := uniqueOwner("alice")
+	newHome(t, owner, "10Gi")
+	c, r := newChannel(t, owner), channelReconciler(t, time.Now())
+	old := naming.ChannelClaimName(c.ID)
+	app := channelApp(t, c, "streamlit")
+	db := env(t).db
+	if _, err := db.Apps().UpdateSpec(ctx, model.Actor{Person: owner, Channel: c.ID}, app.ID, app.Version, func(a *model.App) error { a.File = "votes/app.py"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	earlier := func() {
+		t.Helper()
+		must(t, db.Channels().SetStatus(ctx, c.ID, model.HomeStatus{Mode: model.HomeModePerUser, ClaimName: old, StorageClassName: "fast", Prepared: true, PrepareAttempts: 2}))
+	}
+	earlier()
+	if got := getChannel(t, c.ID); got.Ready() || got.Home().Status.Prepared || got.Work().Status.Prepared {
+		t.Fatal("it is ready as it is")
+	}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: homeNS, Name: "wide-" + c.ID}, Spec: corev1.PodSpec{
+		Containers: []corev1.Container{{Name: "app", Image: "example.com/app:1"}},
+		Volumes:    []corev1.Volume{{Name: "home", VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: old}}}},
+	}}
+	must(t, env(t).k8s.Create(ctx, pod))
+	reconcileChannel(t, r, c.ID)
+	reconcileChannel(t, r, c.ID)
+	if jobs := channelJobs(t, c); len(jobs) != 0 {
+		t.Fatal("files move while a pod writes them")
+	}
+	if got := getChannel(t, c.ID); got.Ready() || !strings.Contains(fmt.Sprint(got.Status.Conditions), pod.Name) {
+		t.Errorf("it says %+v", got.Status)
+	}
+	if class := getClaim(t, naming.ChannelPrivateClaimName(c.ID)).Spec.StorageClassName; *class != "fast" {
+		t.Errorf("the second claim is of class %s, not the first one's", *class)
+	}
+	must(t, env(t).k8s.Delete(ctx, pod, client.GracePeriodSeconds(0)))
+	for range 2 {
+		reconcileChannel(t, r, c.ID)
+		jobs := channelJobs(t, c)
+		if len(jobs) != 1 || !slices.Contains(jobs[0].Spec.Template.Spec.Containers[0].Args, "--folder=votes") {
+			t.Fatalf("jobs %+v", jobs)
+		}
+		finishJob(t, jobs[0], true, "")
+		reconcileChannel(t, r, c.ID)
+		got := getChannel(t, c.ID)
+		if !got.Ready() || got.Status.ClaimName != old || !slices.Contains(got.Folders(), "votes") {
+			t.Errorf("status %+v", got.Status)
+		}
+		// So the earlier version readies its claim again, and drops the rest.
+		if got.Status.Prepared || got.Status.PrepareAttempts != 0 {
+			t.Errorf("an earlier version would take it as it is: %+v", got.Status)
+		}
+		must(t, env(t).k8s.Delete(ctx, &jobs[0], client.PropagationPolicy(metav1.DeletePropagationBackground)))
+		earlier()
 	}
 }
 
@@ -138,7 +216,6 @@ func TestAnUnusedChannelGoesWithItsVolume(t *testing.T) {
 			c := newChannel(t, owner)
 			reconcileChannel(t, channelReconciler(t, c.UsedAt), c.ID)
 			r := channelReconciler(t, c.UsedAt.Add(tc.later))
-			claim := getChannel(t, c.ID).Status.ClaimName
 			answers := channelApp(t, c, model.KindChannel)
 			var made model.App
 			if tc.made {
@@ -170,10 +247,22 @@ func TestAnUnusedChannelGoesWithItsVolume(t *testing.T) {
 			if gone := errors.Is(err, store.ErrNotFound); gone != tc.gone {
 				t.Errorf("gone %v (%v), want %v", gone, err, tc.gone)
 			}
-			pvc := &corev1.PersistentVolumeClaim{}
-			err = env(t).k8s.Get(ctx, client.ObjectKey{Namespace: homeNS, Name: claim}, pvc)
-			if gone := apierrors.IsNotFound(err) || err == nil && !pvc.DeletionTimestamp.IsZero(); gone != tc.gone {
-				t.Errorf("volume gone %v (%v), want %v", gone, err, tc.gone)
+			for _, claim := range []string{naming.ChannelClaimName(c.ID), naming.ChannelPrivateClaimName(c.ID)} {
+				pvc := &corev1.PersistentVolumeClaim{}
+				err = env(t).k8s.Get(ctx, client.ObjectKey{Namespace: homeNS, Name: claim}, pvc)
+				if gone := apierrors.IsNotFound(err) || err == nil && !pvc.DeletionTimestamp.IsZero(); gone != tc.gone {
+					t.Errorf("%s gone %v (%v), want %v", claim, gone, err, tc.gone)
+				}
+			}
+			// The app made there goes on, on volumes that are made ready.
+			if tc.closed && tc.made {
+				for _, j := range channelJobs(t, c) {
+					finishJob(t, j, true, "")
+				}
+				reconcileChannel(t, r, c.ID)
+				if c := getChannel(t, c.ID); !c.Ready() {
+					t.Errorf("the app left there never starts: %+v", c.Status)
+				}
 			}
 		})
 	}

@@ -14,7 +14,6 @@ import (
 
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/config"
-	"github.com/nebari-dev/javo/internal/controller/workspace"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
@@ -93,12 +92,15 @@ type SharingView struct {
 	// Exposes says what the people the app is shared with get through it;
 	// empty when it cannot be shared.
 	Exposes string `json:"exposes,omitempty"`
-	// LookFirst says that an agent made the app in a Slack channel and others
-	// get it only as its owner looked at it: they open it, and what they saw
-	// is sent as runs with the change that lets others in.
-	LookFirst bool `json:"lookFirst,omitempty"`
+	// Look is what the owner does before others may open an app that an agent
+	// made in a Slack channel, as others get it only as they looked at it.
+	// Start: have it start from a copy of its files (lookAtApp). Copy: it
+	// does; open it. App: it has no files to copy; open it. What they saw is
+	// sent as runs with the change that lets others in. Empty for any other
+	// app.
+	Look string `json:"look,omitempty" enum:"Start,Copy,App"`
 	// Runs names what the owner of such an app sees when they open it now;
-	// empty while it does not run.
+	// empty while that does not run.
 	Runs string `json:"runs,omitempty"`
 	// APIAccess is the app's API access (see Workspace.apiAccess).
 	APIAccess string `json:"apiAccess" enum:"None,Read,ReadWrite"`
@@ -202,6 +204,18 @@ func (s *sharing) register(api huma.API) {
 		Summary: "Change who can open one of the user's apps",
 		Errors:  []int{http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity},
 	}), s.set)
+	for _, op := range []struct {
+		id, method, summary string
+		from                string
+	}{
+		{"lookAtApp", http.MethodPost, "Start an app made in a Slack channel from a copy of its files, for its owner to look at before others may open it", model.NewCopy},
+		{"stopLookingAtApp", http.MethodDelete, "Have an app made in a Slack channel run in its folder again", ""},
+	} {
+		huma.Register(api, tagged(huma.Operation{
+			OperationID: op.id, Method: op.method, Path: "/api/workspaces/{name}/sharing/look", Summary: op.summary,
+			Errors: []int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict}, Security: authn.SessionOnly,
+		}), func(ctx context.Context, in *nameInput) (*sharingOutput, error) { return s.look(ctx, in, op.from) })
+	}
 	huma.Register(api, tagged(huma.Operation{
 		OperationID: "searchDirectory", Method: http.MethodGet, Path: "/api/directory",
 		Summary: "People and the caller's own groups matching a search",
@@ -271,7 +285,7 @@ func (s *sharing) output(ctx context.Context, app *model.App) (*sharingOutput, e
 		v.Exposes = exposes(app, t)
 	}
 	if t != nil && model.MadeInChannel(app, t) {
-		v.Runs, v.LookFirst = runs(app), mustLook(app)
+		v.Runs, v.Look = runs(app), lookAt(app)
 	}
 	if v.APIAccess != model.APIAccessNone {
 		v.ActsAsOwner = reasons.Msg(reasons.MsgAPIAccessActsAsOwner)
@@ -295,46 +309,96 @@ func (s *sharing) output(ctx context.Context, app *model.App) (*sharingOutput, e
 	return &sharingOutput{Body: v}, nil
 }
 
-// runs names what app runs: its settings and the copy of its files. Empty
-// while it does not run, or runs what it was before its last change.
+// What SharingView.Look says.
+const (
+	lookStart = "Start"
+	lookCopy  = "Copy"
+	lookApp   = "App"
+)
+
+// lookAt is SharingView.Look for app, which was made in a Slack channel.
+// Empty also for one that others may open already without a copy, as an
+// earlier version left it: it starts only once it is its owner's alone.
+func lookAt(app *model.App) string {
+	switch {
+	case app.File == "" || app.Source != nil:
+		return lookApp
+	case !app.Sharing.OwnerOnly():
+		return ""
+	case app.FixedFiles == model.NewCopy:
+		return lookCopy
+	}
+	return lookStart
+}
+
+// runs names what app runs for its owner to look at: its settings and the
+// copy of its files. Empty while it does not run, or runs what it was before
+// its last change, or runs in its folder, which its agent goes on changing.
 func runs(app *model.App) string {
-	if app.Status.Phase != "Running" || app.Status.ObservedVersion != app.Version {
+	if app.Status.Phase != "Running" || app.Status.ObservedVersion != app.Version ||
+		lookAt(app) != lookApp && (lookAt(app) != lookCopy || app.Status.Files.Copy == "") {
 		return ""
 	}
 	return strconv.FormatInt(app.Version, 10) + "-" + app.Status.Files.Copy
 }
 
-// mustLook reports whether an app made in a Slack channel can run for its
-// owner to look at before others are let in. One that others may open already
-// without a copy, as an earlier version left it, starts only once it is its
-// owner's alone. An image has no files to copy, and runs for everyone.
-func mustLook(app *model.App) bool {
-	return app.FixedFiles == "" && (app.Sharing.OwnerOnly() || app.File == "" || app.Source != nil)
-}
-
 // fixedFor is the copy of its files that app, made in a Slack channel from
 // t, runs from once next lets others open it: what its owner saw, which
-// runs says (SharingView.Runs). It refuses when that is not what runs now,
-// or when the app cannot be kept as it is.
-func fixedFor(app *model.App, t *model.Template, next model.Sharing, seen string) (string, error) {
+// runs says (SharingView.Runs). It refuses when that is not what runs now.
+func (s *sharing) fixedFor(ctx context.Context, app *model.App, t *model.Template, next model.Sharing, seen string) (string, error) {
 	now := runs(app)
-	switch {
-	case !mustLook(app):
+	switch look := lookAt(app); {
+	case look == "":
 		return "", problem.New(http.StatusConflict, reasons.Msg(reasons.MsgShareChannelTakeBack))
+	case look == lookStart:
+		return "", problem.New(http.StatusConflict, reasons.Msg(reasons.MsgShareChannelLookFirst))
 	case now == "":
 		return "", problem.New(http.StatusConflict, reasons.Msg(reasons.MsgShareChannelNotRunning))
 	case seen != now:
 		return "", problem.New(http.StatusConflict, reasons.Msg(reasons.MsgShareChannelChanged))
 	}
-	if app.Status.Files.NoCopy != "" {
-		return "", problem.FieldError("access", reasons.MsgShareChannelNoCopy, app.Status.Files.NoCopy)
-	}
 	shared := *app
 	shared.Sharing, shared.FixedFiles = next, app.Status.Files.Copy
-	if err := workspace.ChannelAppProblem(&shared, t); err != nil {
-		return "", problem.FieldError("access", reasons.MsgChannelAppRefused, err)
+	if err := s.ws.channelAppProblem(ctx, &shared, t); err != nil {
+		return "", err
 	}
 	return shared.FixedFiles, nil
+}
+
+// look has an app made in a Slack channel start from what from says
+// (App.FixedFiles): a new copy of its files, or its folder. Only its owner
+// opens it, so nobody else sees that.
+func (s *sharing) look(ctx context.Context, in *nameInput, from string) (*sharingOutput, error) {
+	if authn.NoTokens(ctx) != nil {
+		return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgShareChannelSessionOnly))
+	}
+	app, err := s.ws.authorizedEdit(ctx, in, authz.ActShareApp)
+	if err != nil {
+		return nil, err
+	}
+	t, err := s.template(ctx, app)
+	if err != nil {
+		return nil, err
+	}
+	if t == nil || !model.MadeInChannel(app, t) || lookAt(app) == lookApp {
+		return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgShareNoLook))
+	}
+	if lookAt(app) == "" {
+		return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgShareChannelTakeBack))
+	}
+	if from != "" && app.Paused && app.Held(s.now()) {
+		return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgRestoreHeld))
+	}
+	saved, err := s.ws.updateApp(ctx, app, func(a *model.App) {
+		a.FixedFiles = from
+		if from != "" {
+			a.Paused, a.StoppedByAdmin = false, false
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.output(ctx, saved)
 }
 
 // person describes one shared-with Identity; a deleted one shows by id and
@@ -411,9 +475,15 @@ func (s *sharing) set(ctx context.Context, in *sharingInput) (*sharingOutput, er
 		}
 	}
 	fixed := app.FixedFiles
-	if !next.OwnerOnly() && next.WiderThan(app.Sharing) && fixed == "" && t != nil && model.MadeInChannel(app, t) {
-		if fixed, err = fixedFor(app, t, next, b.Runs); err != nil {
-			return nil, err
+	if !next.OwnerOnly() && next.WiderThan(app.Sharing) && t != nil && model.MadeInChannel(app, t) {
+		// A Trusted agent's token is no person who looked at it.
+		if authn.NoTokens(ctx) != nil {
+			return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgShareChannelSessionOnly))
+		}
+		if fixed == "" || fixed == model.NewCopy {
+			if fixed, err = s.fixedFor(ctx, app, t, next, b.Runs); err != nil {
+				return nil, err
+			}
 		}
 	}
 	saved, err := s.ws.updateApp(ctx, app, func(a *model.App) { a.Sharing, a.FixedFiles = next, fixed })

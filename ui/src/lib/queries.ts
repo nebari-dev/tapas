@@ -68,7 +68,9 @@ import {
   getAgentAccess,
   revokeAgentAccess,
   serverInfo,
+  lookAtApp,
   setSharing,
+  stopLookingAtApp,
   startWorkspace,
   stopWorkspace,
   type EnvVar,
@@ -631,7 +633,7 @@ export function useSharing(name: string) {
     queryKey: keys.sharing(name),
     queryFn: async () => (await getSharing({ path: { name }, throwOnError: true })).data,
     // Whether the app runs, and as what, decides if it can be shared.
-    refetchInterval: (q) => (q.state.data?.lookFirst ? 3000 : false),
+    refetchInterval: (q) => (q.state.data?.look ? 3000 : false),
   })
 }
 
@@ -640,6 +642,19 @@ export function useSetSharing(name: string) {
   return useMutation({
     mutationFn: async (body: SharingInputBody) => (await setSharing({ path: { name }, body, throwOnError: true })).data,
     onSuccess: (view) => qc.setQueryData(keys.sharing(name), view),
+    onError: () => qc.invalidateQueries({ queryKey: keys.sharing(name) }),
+  })
+}
+
+/** Starts an app made in a Slack channel from a copy of its files to look at, or has it run in its folder again. */
+export function useLook(name: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (start: boolean) => (await (start ? lookAtApp : stopLookingAtApp)({ path: { name }, throwOnError: true })).data,
+    onSuccess: (view) => {
+      qc.setQueryData(keys.sharing(name), view)
+      return qc.invalidateQueries({ queryKey: keys.workspace(name) })
+    },
     onError: () => qc.invalidateQueries({ queryKey: keys.sharing(name) }),
   })
 }

@@ -3,6 +3,7 @@ package podcmd
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +14,7 @@ import (
 	"github.com/nebari-dev/javo/internal/cli/exitcode"
 )
 
-func TestAppFilesSaysWhatItCopiedOrWhyNot(t *testing.T) {
+func TestAppFilesSaysWhatTheAppHasOrWhyNot(t *testing.T) {
 	volume, home, term := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "term")
 	if err := os.MkdirAll(filepath.Join(volume, "votes"), 0o755); err != nil {
 		t.Fatal(err)
@@ -29,18 +30,14 @@ func TestAppFilesSaysWhatItCopiedOrWhyNot(t *testing.T) {
 		err = root.Execute()
 		return stderr.String(), err
 	}
-	if _, err := run("--store"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(volume, appfiles.Store)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := run("--home="+home, "--app=a1", "--file=votes/app.py"); err != nil {
-		t.Fatal(err)
-	}
-	said, err := os.ReadFile(term)
-	if f, ok := appfiles.Read(string(said)); err != nil || !ok || f.Folder != "votes" {
-		t.Fatalf("it said %q, %v", said, err)
+	for _, copies := range []bool{false, true} {
+		if _, err := run("--home="+home, "--app=a1", "--file=votes/app.py", fmt.Sprintf("--save=%v", copies)); err != nil {
+			t.Fatal(err)
+		}
+		said, err := os.ReadFile(term)
+		if f, ok := appfiles.Read(string(said)); err != nil || !ok || f.Folder != "votes" || (f.Copy != "") != copies {
+			t.Fatalf("it said %q, %v", said, err)
+		}
 	}
 
 	why, err := run("--home="+home, "--app=a1", "--file=app.py")

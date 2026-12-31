@@ -696,8 +696,8 @@ func (s *Workspaces) planCreate(ctx context.Context, u authz.Principal, b appReq
 			// The store gives it the channel's id.
 			made := *app
 			made.Channel = ch
-			if err := workspace.ChannelAppProblem(&made, &tpl); err != nil {
-				return nil, store.AppExtras{}, problem.FieldError("file", reasons.MsgChannelAppRefused, err)
+			if err := s.channelAppProblem(ctx, &made, &tpl); err != nil {
+				return nil, store.AppExtras{}, err
 			}
 		}
 		extras := len(bindings) > 0 || b.secrets != (store.RepoSecrets{}) || (app.Source != nil && app.Source.Previews != nil)

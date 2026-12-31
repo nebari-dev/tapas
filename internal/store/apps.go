@@ -210,7 +210,7 @@ var appKind = rowKind[model.App]{
 	},
 	prepare: func(a *model.App) {
 		a.ApplyDefaults()
-		if a.Sharing.OwnerOnly() {
+		if a.Sharing.OwnerOnly() && a.FixedFiles != model.NewCopy {
 			a.FixedFiles = ""
 		}
 	},

@@ -498,9 +498,26 @@ type HomeStatus struct {
 	VolumeGID int64 `json:"volumeGID,omitempty"`
 	// Backup is the state of the home's backups to the bucket, Restore
 	// that of the restore Spec.Restore asks for.
-	Backup     *HomeBackup        `json:"backup,omitempty"`
-	Restore    *HomeRestore       `json:"restore,omitempty"`
+	Backup  *HomeBackup  `json:"backup,omitempty"`
+	Restore *HomeRestore `json:"restore,omitempty"`
+	// Channel is set on a Channel alone: its volumes.
+	Channel    *ChannelVolumes    `json:"channel,omitempty"`
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// ChannelVolumes is what a Channel has besides the claim HomeStatus.ClaimName,
+// which holds only Folders, where the apps made there are: PrivateClaimName
+// holds the rest of the home of the agent that works there.
+// +kubebuilder:object:generate=true
+type ChannelVolumes struct {
+	PrivateClaimName string `json:"privateClaimName"`
+	// Folders are the names of the folders, at the top of the home.
+	Folders []string `json:"folders"`
+	// Ready is set once each claim holds what is its own. A Channel's
+	// HomeStatus.Prepared stays false then: a version before this one readies
+	// the claim it knows, which drops this field, and once this version is
+	// back it moves what that one's agent wrote there.
+	Ready bool `json:"ready,omitempty"`
 }
 
 // Home records which claim holds a user's files and how it is migrating. One

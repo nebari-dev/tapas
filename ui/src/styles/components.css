@@ -229,6 +229,7 @@
 .banner .b-body{flex:1;min-width:0;overflow-wrap:anywhere}
 .banner .b-title{font-weight:600}
 .b-actions{display:flex;gap:8px;flex:none}
+.b-text .b-actions{flex-wrap:wrap;margin-top:12px}
 
 /* Timeline */
 .tl{list-style:none;margin:0;padding:0}

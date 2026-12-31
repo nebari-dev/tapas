@@ -52,12 +52,14 @@ describe('Sharing tab', () => {
   })
 
   describe('an app made in a Slack channel', () => {
-    const looks = (runs: string) => view({ lookFirst: true, runs, link: 'https://apps.example.com/u/alice/sales-app/' })
-    const start = (now: { runs: string }, put: (call: Call) => object) =>
-      open(looks(now.runs), {
-        'GET /api/workspaces/sales-app/sharing': () => ({ body: looks(now.runs) }),
+    const looks = ({ look = 'Copy', runs }: { look?: string; runs: string }) => view({ look, runs, link: 'https://apps.example.com/u/alice/sales-app/' })
+    const start = (now: { look?: string; runs: string }, put: (call: Call) => object) =>
+      open(looks(now), {
+        'GET /api/workspaces/sales-app/sharing': () => ({ body: looks(now) }),
         'GET /api/directory': { body: { people: [{ id: bob.id, displayName: 'Bob', email: bob.email }], groups: [] } },
         'PUT /api/workspaces/sales-app/sharing': put,
+        'POST /api/workspaces/sales-app/sharing/look': () => ({ body: looks(Object.assign(now, { look: 'Copy', runs: '' })) }),
+        'DELETE /api/workspaces/sales-app/sharing/look': () => ({ body: looks(Object.assign(now, { look: 'Start', runs: '' })) }),
       })
     const picker = () => screen.findByRole('combobox', { name: 'Add people or groups' })
     const look = async () => {
@@ -97,15 +99,34 @@ describe('Sharing tab', () => {
       expect((await picker()).hasAttribute('disabled')).toBe(false)
     })
 
-    it('waits on the same page until it runs again', async () => {
-      const now = { runs: '' }
+    it('starts a copy to look at, and waits on the same page until it runs', async () => {
+      const now = { look: 'Start', runs: '' }
       start(now, () => ({ body: view() }))
       await openSharing()
-      expect(await screen.findByText(/once it runs/)).toBeTruthy()
+      expect((await picker()).hasAttribute('disabled')).toBe(true)
+      await userEvent.click(screen.getByRole('button', { name: 'Start a copy to look at' }))
+      expect(await screen.findByText('The copy is starting')).toBeTruthy()
       expect(screen.queryByRole('link', { name: 'Open the app' })).toBeNull()
       now.runs = '5-c2'
       expect(await screen.findByRole('link', { name: 'Open the app' }, { timeout: 5000 })).toBeTruthy()
     }, 10_000)
+
+    it('goes back to its own files when its owner does not share it after all', async () => {
+      start({ runs: '3-c1' }, () => ({ body: view() }))
+      await openSharing()
+      await look()
+      expect((await picker()).hasAttribute('disabled')).toBe(false)
+      await userEvent.click(screen.getByRole('button', { name: 'Stop looking' }))
+      expect(await screen.findByRole('button', { name: 'Start a copy to look at' })).toBeTruthy()
+      expect((await picker()).hasAttribute('disabled')).toBe(true)
+    })
+
+    it('has no copy to start when it is an image', async () => {
+      start({ look: 'App', runs: '' }, () => ({ body: view() }))
+      await openSharing()
+      expect(await screen.findByText('You can share this app once it runs')).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /copy|Stop looking/ })).toBeNull()
+    })
   })
 
   it('adds a person picked from the directory with a PUT', async () => {

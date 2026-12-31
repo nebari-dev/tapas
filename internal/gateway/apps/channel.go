@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nebari-dev/javo/internal/authz"
+	"github.com/nebari-dev/javo/internal/controller/workspace"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/model"
@@ -15,6 +16,19 @@ import (
 	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
 )
+
+// channelAppProblem refuses app, made from t in a Slack channel, where it
+// could not run from its own files alone.
+func (s *Workspaces) channelAppProblem(ctx context.Context, app *model.App, t *model.Template) error {
+	c, err := s.db.Channels().Get(ctx, app.Channel)
+	if err != nil {
+		return problem.Internal("read channel", err)
+	}
+	if err := workspace.ChannelAppProblem(app, t, c.Folders()); err != nil {
+		return problem.FieldError("file", reasons.MsgChannelAppRefused, err)
+	}
+	return nil
+}
 
 // StartChannel makes, or starts again, the caller's app that works for the
 // Slack channel place ("<workspace>/<channel>"), within what they may run,
@@ -66,7 +80,7 @@ func (s *Workspaces) StartChannel(ctx context.Context, place string) (model.Chan
 	}
 	// Only a controller that gives the app the channel's volume, and not
 	// the person's home, makes that volume.
-	if !ch.Status.Prepared {
+	if !ch.Ready() {
 		return ch, nil, nil
 	}
 	have, err := s.db.Apps().List(ctx, u.ID, false)

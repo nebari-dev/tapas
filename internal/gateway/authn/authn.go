@@ -551,6 +551,16 @@ var sessionOnlyRoutes = []struct {
 	{anyMethod(IsQuestionsRoute), reasons.MsgQuestionsSessionOnly},
 	{anyMethod(IsJobStateRead), reasons.MsgJobStateSessionOnly},
 	{anyMethod(IsNoticesRoute), reasons.MsgNoticesSessionOnly},
+	{anyMethod(IsShareLook), reasons.MsgShareChannelSessionOnly},
+}
+
+// IsShareLook is true for /api/workspaces/<name>/sharing/look, where a person
+// has an app an agent made in a Slack channel start for them to look at. The
+// path is cleaned first, as IsPlanDecision does.
+func IsShareLook(p string) bool {
+	rest, ok := strings.CutPrefix(path.Clean("/"+p), "/api/workspaces/")
+	name, tail, _ := strings.Cut(rest, "/")
+	return ok && name != "" && tail == "sharing/look"
 }
 
 // NoticesRoute is where a person reads what workflows told them.

@@ -78,6 +78,10 @@ type Inputs struct {
 	// (App.File), and ChannelApps the ids of every app of that channel;
 	// empty for an app that was made in none.
 	ChannelFiles, ChannelApps []string
+	// ChannelFolders are the folders of App's channel's work volume, and
+	// WorkClaim is the claim of that (model.Channel).
+	ChannelFolders []string
+	WorkClaim      string
 	// EnvFiles are the files of the environment picked for the app; nil
 	// when none is.
 	EnvFiles *model.EnvironmentFiles
@@ -125,7 +129,7 @@ func Plan(in Inputs) (workload.Spec, error) {
 	if err := madeProblem(in); err != nil {
 		return workload.Spec{}, err
 	}
-	if err := ChannelAppProblem(ws, t); err != nil {
+	if err := ChannelAppProblem(ws, t, in.ChannelFolders); err != nil {
 		return workload.Spec{}, err
 	}
 	s, err := planRun(in, at)
@@ -150,8 +154,13 @@ func Plan(in Inputs) (workload.Spec, error) {
 	if err := addEnvironment(&s, ws, t, in, at); err != nil {
 		return workload.Spec{}, &EnvironmentError{Err: err}
 	}
-	if model.MadeInChannel(ws, t) && usesChannelFiles(ws) && ws.Command != "" && runsPixi(in, s.Main.Image) {
-		s.Steps = append(s.Steps, appEnvStep(s.Main))
+	if model.MadeInChannel(ws, t) && usesChannelFiles(ws) && ws.FixedFiles != "" && ws.Command != "" && runsPixi(in, s.Main.Image) {
+		s.Steps = append(s.Steps, appEnvStep(s.Main, func(command []string) []string {
+			if !locksIn(ws, t, in.Images.LockAgents) {
+				return command
+			}
+			return at.lockAgent(lockedAs(ws, in.Maker), nil, command)
+		}))
 	}
 	if at.host != nil {
 		at.onHost(&s)
@@ -168,11 +177,10 @@ func Plan(in Inputs) (workload.Spec, error) {
 			return workload.Spec{}, errors.New("an app of a channel waits for its network policy: that needs --runner-image and the gateway's address in the cluster")
 		}
 		s.Pull(in.Images.Runner.PullSecrets)
-		first := []workload.Unit{heldStep(in)}
 		if !model.MadeInChannel(ws, t) {
-			first = append(first, hideCopies(&s, in))
+			addWork(&s, in)
 		}
-		s.Steps = append(first, s.Steps...)
+		s.Steps = append([]workload.Unit{heldStep(in)}, s.Steps...)
 	}
 	return s, nil
 }
@@ -300,13 +308,13 @@ func planRun(in Inputs, at places) (workload.Spec, error) {
 	app.Command, app.Args, app.Ready = p.command, p.args, ready
 	addSourceVolumes(&s, ws, t)
 	if WithoutOwnerFiles(ws) || t.Spec.Build != nil || made {
-		// An app made in a channel gets a copy of its folder there,
+		// An app made in a channel gets its folder there and no more,
 		// a preview runs a stranger's pull request, an app with editors
 		// their code, and nginx serving a built site never needs the home.
 		scratchHome(&s)
 	}
 	if made && usesChannelFiles(ws) && ws.FixedFiles == "" {
-		addKept(&s, ws, t)
+		addOwnFolder(&s, ws, t)
 	}
 	return s, nil
 }

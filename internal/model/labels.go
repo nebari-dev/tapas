@@ -189,12 +189,12 @@ const (
 	// NetworkPolicyContainer names the first step of an app of a channel: it
 	// ends once the pod's network policy is in force.
 	NetworkPolicyContainer = "network-policy"
-	// AppFilesContainer names the step that gives an app of a channel a copy
-	// of its own folder, and in the pod of the channel's agent makes the
-	// folder the copies are kept in (internal/appfiles).
+	// AppFilesContainer names the step that sees to the files of an app made
+	// in a channel (internal/appfiles).
 	AppFilesContainer = "app-files"
-	// AppEnvContainer names the step that makes the environment such an app
-	// has beside its file again from its lock file.
+	// AppEnvContainer names the step that makes the environment beside the
+	// file of such an app again from its lock file, for one that runs from a
+	// copy.
 	AppEnvContainer = "app-env"
 	// SampleCopyContainer is the init container that copies a template's
 	// sample into the home; its failure is reported as SampleMissing.

@@ -264,16 +264,18 @@ type AppStatus struct {
 	Size string `json:"-"`
 }
 
-// AppFiles is the copy of its own folder that an app made in a Slack channel
-// started from (internal/appfiles): the SHA-256 of all of it, and the
-// folder's path from the top of the channel's volume.
+// AppFiles is what an app made in a Slack channel started from
+// (internal/appfiles): its folder, as a path from the top of the channel's
+// volume, and the SHA-256 of the copy of it, for an app that runs from one.
 type AppFiles struct {
 	Copy   string `json:"copy,omitempty"`
 	Folder string `json:"folder,omitempty"`
-	// NoCopy is why there is no Copy, in words that follow "it cannot be
-	// shared:". The app runs all the same.
-	NoCopy string `json:"noCopy,omitempty"`
 }
+
+// NewCopy is App.FixedFiles of an app that its owner is about to share: each
+// start makes a copy of its folder and runs from that, so its owner looks at
+// what others would get.
+const NewCopy = "new"
 
 // App is one person's running JupyterLab or web app: one row of the apps
 // table. The zero time means "not set".
@@ -399,9 +401,9 @@ type App struct {
 	Channel string
 	// FixedFiles is the copy of its folder (AppFiles.Copy) that an app made
 	// in a Slack channel starts from while others may open it: the one its
-	// owner shared. Its agent goes on changing the folder, which nobody
-	// sees until the owner stops sharing the app, which empties this
-	// (store), and shares it again.
+	// owner looked at. It is NewCopy while they look, and empty for an app
+	// that runs in its folder, as any does that only its owner opens. Its
+	// agent goes on changing the folder, which nobody else sees.
 	FixedFiles string
 	// Version counts spec changes; the gateway saves with the version it read.
 	Version int64

@@ -250,4 +250,11 @@ func TestTheFixedCopyIsKeptWhileOthersMayOpenTheApp(t *testing.T) {
 			t.Errorf("nobody else may open it (%s), and it keeps %q", sh.Access, app.FixedFiles)
 		}
 	}
+	// Its owner looks at a copy while nobody else may open it.
+	if share(model.Sharing{Access: model.AccessPrivate}, model.NewCopy); app.FixedFiles != model.NewCopy {
+		t.Errorf("while they look it starts from %q", app.FixedFiles)
+	}
+	if c, err := s.Channels().Get(ctx, c.ID); err != nil || c.Closed() {
+		t.Errorf("looking closed the channel: %v", err)
+	}
 }
