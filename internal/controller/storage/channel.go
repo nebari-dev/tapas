@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -200,7 +202,8 @@ func (r *ChannelReconciler) step(ctx context.Context, c *model.Channel) (*blocke
 		return nil, err
 	}
 	home, work := c.Home(), c.Work()
-	if busy, err := r.busy(ctx, c, home.Status.ClaimName, work.Status.ClaimName); err != nil {
+	jobName := prepareJobNameFor(work.Status.ClaimName + "-" + c.Status.Channel.Move)
+	if busy, err := r.busy(ctx, c, jobName, home.Status.ClaimName, work.Status.ClaimName); err != nil {
 		return nil, err
 	} else if busy != "" {
 		// An app an earlier version started: the app controller stops it.
@@ -214,7 +217,7 @@ func (r *ChannelReconciler) step(ctx context.Context, c *model.Channel) (*blocke
 		},
 	}
 	res, err := preparer{Client: r.Client, Reader: r.Reader}.run(ctx, owner, "channel", model.RoleHomePrepare, func() *batchv1.Job {
-		key := client.ObjectKey{Namespace: c.Namespace, Name: prepareJobNameFor(home.Status.ClaimName)}
+		key := client.ObjectKey{Namespace: c.Namespace, Name: jobName}
 		job := homePrepareJob(r.Image, key, c.Owner, home.Status.ClaimName, uid, gid, podstorage.CoLocate(r.Backends, &home, cs))
 		withWork(job, work.Status.ClaimName, uid, gid, c.Folders())
 		return job
@@ -256,17 +259,20 @@ func withWork(job *batchv1.Job, claim string, uid, gid int64, folders []string) 
 		c.Args = append(c.Args, "--folder="+f)
 	}
 	*job.Spec.ActiveDeadlineSeconds = channelPrepareDeadline
+	// One pod at a time: by default another starts while the one before it is
+	// still ending, and both would move files.
+	job.Spec.PodReplacementPolicy = ptr.To(batchv1.Failed)
 }
 
 // busy names a pod that has one of claims and may still write there, "" for
-// none. The Job's own does not count.
-func (r *ChannelReconciler) busy(ctx context.Context, c *model.Channel, claims ...string) (string, error) {
+// none. Those of the Job called job do not count; those of an earlier move do.
+func (r *ChannelReconciler) busy(ctx context.Context, c *model.Channel, job string, claims ...string) (string, error) {
 	var pods corev1.PodList
 	if err := r.Reader.List(ctx, &pods, client.InNamespace(c.Namespace)); err != nil {
 		return "", err
 	}
 	for _, p := range pods.Items {
-		if p.Labels[model.LabelHome] == c.ID || p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
+		if p.Labels[batchv1.JobNameLabel] == job || p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
 			continue
 		}
 		for _, v := range p.Spec.Volumes {
@@ -309,7 +315,7 @@ func (r *ChannelReconciler) bind(ctx context.Context, c *model.Channel, cs *mode
 	}
 	c.Status.Mode, c.Status.ClaimName, c.Status.StorageClassName = backend.Mode(), work.Status.ClaimName, class
 	c.Status.Prepared, c.Status.PrepareAttempts = false, 0
-	c.Status.Channel = &model.ChannelVolumes{PrivateClaimName: home.Status.ClaimName, Folders: folders}
+	c.Status.Channel = &model.ChannelVolumes{PrivateClaimName: home.Status.ClaimName, Folders: folders, Move: strings.ToLower(rand.Text()[:8])}
 	return nil, nil
 }
 

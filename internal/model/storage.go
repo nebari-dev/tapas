@@ -513,6 +513,9 @@ type ChannelVolumes struct {
 	PrivateClaimName string `json:"privateClaimName"`
 	// Folders are the names of the folders, at the top of the home.
 	Folders []string `json:"folders"`
+	// Move names the move that makes it so, a new word each time this field
+	// is made: the Job of an earlier one may still be there.
+	Move string `json:"move,omitempty"`
 	// Ready is set once each claim holds what is its own. A Channel's
 	// HomeStatus.Prepared stays false then: a version before this one readies
 	// the claim it knows, which drops this field, and once this version is

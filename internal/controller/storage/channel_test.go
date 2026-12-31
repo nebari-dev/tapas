@@ -114,6 +114,9 @@ func TestAChannelGetsVolumesOfItsOwn(t *testing.T) {
 	if v := pod.Volumes; len(v) != 2 || v[0].PersistentVolumeClaim.ClaimName != names[0] || v[1].PersistentVolumeClaim.ClaimName != names[1] || len(pod.Containers[0].VolumeMounts) != 2 {
 		t.Errorf("the job mounts %+v", v)
 	}
+	if p := jobs[0].Spec.PodReplacementPolicy; p == nil || *p != batchv1.Failed {
+		t.Errorf("two pods of the job may move files at once: %v", p)
+	}
 	if args := pod.Containers[0].Args; !slices.Contains(args, "--folder=projects") || !slices.Contains(args, "--folder=samples") {
 		t.Errorf("the job runs %q", args)
 	}
@@ -169,9 +172,14 @@ func TestAnEarlierChannelsPrivateFilesMoveBeforeItsAppsStart(t *testing.T) {
 		t.Errorf("the second claim is of class %s, not the first one's", *class)
 	}
 	must(t, env(t).k8s.Delete(ctx, pod, client.GracePeriodSeconds(0)))
-	for range 2 {
+	moved := map[types.UID]bool{}
+	for range 3 {
 		reconcileChannel(t, r, c.ID)
-		jobs := channelJobs(t, c)
+		// The finished Job of the move before is still there.
+		jobs := slices.DeleteFunc(channelJobs(t, c), func(j batchv1.Job) bool { return moved[j.UID] })
+		if got := getChannel(t, c.ID); got.Ready() {
+			t.Fatal("ready with no move, so what the earlier version wrote stays with the apps")
+		}
 		if len(jobs) != 1 || !slices.Contains(jobs[0].Spec.Template.Spec.Containers[0].Args, "--folder=votes") {
 			t.Fatalf("jobs %+v", jobs)
 		}
@@ -185,9 +193,25 @@ func TestAnEarlierChannelsPrivateFilesMoveBeforeItsAppsStart(t *testing.T) {
 		if got.Status.Prepared || got.Status.PrepareAttempts != 0 {
 			t.Errorf("an earlier version would take it as it is: %+v", got.Status)
 		}
-		must(t, env(t).k8s.Delete(ctx, &jobs[0], client.PropagationPolicy(metav1.DeletePropagationBackground)))
+		moved[jobs[0].UID] = true
 		earlier()
 	}
+	// A pod of an earlier move, on a node that is cut off, may still write.
+	reconcileChannel(t, r, c.ID)
+	job := slices.DeleteFunc(channelJobs(t, c), func(j batchv1.Job) bool { return moved[j.UID] })[0]
+	mover := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: homeNS, Name: "mover-" + c.ID, Labels: job.Spec.Template.Labels}, Spec: job.Spec.Template.Spec}
+	mover.Labels[batchv1.JobNameLabel] = job.Name
+	must(t, env(t).k8s.Create(ctx, mover))
+	reconcileChannel(t, r, c.ID)
+	if got := getChannel(t, c.ID); strings.Contains(fmt.Sprint(got.Status.Conditions), mover.Name) {
+		t.Errorf("it waits for its own Job: %+v", got.Status)
+	}
+	earlier()
+	reconcileChannel(t, r, c.ID)
+	if got := getChannel(t, c.ID); !strings.Contains(fmt.Sprint(got.Status.Conditions), mover.Name) {
+		t.Errorf("two moves at once: %+v", got.Status)
+	}
+	must(t, env(t).k8s.Delete(ctx, mover, client.GracePeriodSeconds(0)))
 }
 
 // A channel nobody asked for long goes, its app first, then its volume, then

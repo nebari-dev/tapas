@@ -1,10 +1,17 @@
 package prepare
 
 import (
+	"crypto/rand"
 	"errors"
+	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	stdsync "sync"
 	"testing"
 	"time"
 )
@@ -62,6 +69,17 @@ func want(t *testing.T, where, root string, want map[string]string) {
 			t.Errorf("%s has %s: %q", where, name, text)
 		}
 	}
+}
+
+var asideWord = regexp.MustCompile(`\.before-[a-z2-7]{8}`)
+
+// plain is got without the random word in the names that made room.
+func plain(got map[string]string) map[string]string {
+	out := map[string]string{}
+	for name, text := range got {
+		out[asideWord.ReplaceAllString(name, ".before")] = text
+	}
+	return out
 }
 
 // oldChannel is the volume of a channel that has one, as v0.5.98 left it.
@@ -172,7 +190,7 @@ func TestSplitAgainKeepsBoth(t *testing.T) {
 		t.Fatal(err)
 	}
 	want(t, "work", work, wantWork)
-	got := files(t, private)
+	got := plain(files(t, private))
 	for name, text := range map[string]string{
 		".pi/agent/sessions/a.jsonl": "private words", ".pi/agent/sessions/b.jsonl": "more", "notes.txt": "newer", "notes.txt.before": "private notes",
 		"chat-uploads": "now a file", "chat-uploads.before/plan.pdf": "private file",
@@ -218,5 +236,176 @@ func TestSplitDeletesNothingItCouldNotCopy(t *testing.T) {
 	}
 	if got := files(t, work); got["a"] != "one" || got["b"] != "two" {
 		t.Errorf("left %v", got)
+	}
+}
+
+// Two movers at once: one on a node that is cut off, and the one that is
+// started in its place.
+func TestTwoSplitsAtOnceLoseNothing(t *testing.T) {
+	t.Parallel()
+	text := func(i int) string { return strings.Repeat(fmt.Sprintf("%07d\n", i), 1<<13+i) }
+	for round := range 14 {
+		work, private := t.TempDir(), t.TempDir()
+		for i := range 24 {
+			put(t, work, fmt.Sprintf(".pi/%02d", i), text(i))
+			if i%2 == 0 { // of an earlier move
+				put(t, private, fmt.Sprintf(".pi/%02d", i), "older")
+			}
+		}
+		steps := 0
+		second := make(chan error, 1)
+		start := stdsync.OnceFunc(func() { go func() { second <- Split(work, private, folders) }() })
+		err := split(work, private, folders, func() error {
+			if steps++; steps == 2+3*round {
+				start()
+			}
+			return nil
+		})
+		start()
+		err2 := <-second
+		older := 0
+		onWork, onPrivate := files(t, work), files(t, private)
+		for _, held := range onPrivate {
+			if held == "older" {
+				older++
+			}
+		}
+		if older != 12 {
+			t.Errorf("round %d: %d older files are left (%v, %v)", round, older, err, err2)
+		}
+		for i := range 24 {
+			if name := fmt.Sprintf(".pi/%02d", i); onWork[name] != text(i) && onPrivate[name] != text(i) {
+				t.Fatalf("round %d: %s is on neither volume (%v, %v)", round, name, err, err2)
+			}
+		}
+		if err := Split(work, private, folders); err != nil {
+			t.Fatalf("round %d, once more: %v", round, err)
+		}
+		if got := files(t, work); len(got) != len(folders) {
+			t.Errorf("round %d: left %d entries", round, len(got))
+		}
+	}
+}
+
+// What the agent calls like a mover's own folder is a name like any other,
+// and is there after the next move too.
+func TestSplitIsNotFooledByItsOwnNames(t *testing.T) {
+	word := moving + rand.Text()
+	for name, make := range map[string]func(work string) error{
+		"a link to a conversation": func(work string) error { return os.Symlink(".pi/a.jsonl", filepath.Join(work, word)) },
+		"a link by the old name":   func(work string) error { return os.Symlink(".pi/a.jsonl", filepath.Join(work, ".tapas-moving")) },
+		"a link to a folder":       func(work string) error { return os.Symlink(".pi", filepath.Join(work, word)) },
+		"a folder": func(work string) error {
+			at := filepath.Join(work, word)
+			old := time.Now().Add(-24 * time.Hour)
+			return errors.Join(os.Mkdir(at, 0o755), os.WriteFile(filepath.Join(at, movingFile), []byte("x"), 0o644), os.Chtimes(at, old, old))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			work, private := t.TempDir(), t.TempDir()
+			put(t, work, ".pi/a.jsonl", "the conversation")
+			if err := make(work); err != nil {
+				t.Fatal(err)
+			}
+			var first map[string]string
+			for range 3 {
+				if err := Split(work, private, folders); err != nil {
+					t.Fatal(err)
+				}
+				got := files(t, private)
+				if first == nil {
+					first = got
+				}
+				if got[".pi/a.jsonl"] != "the conversation" || len(got) != 5 || !maps.Equal(got, first) {
+					t.Errorf("private has %q", got)
+				}
+			}
+		})
+	}
+}
+
+// What a mover that was cut off left goes, and what one that is still at
+// work writes stays.
+func TestSplitTidiesOnlyAfterMoversThatAreGone(t *testing.T) {
+	work, private := t.TempDir(), t.TempDir()
+	gone, busy := moving+rand.Text(), moving+rand.Text()
+	put(t, private, gone+"/"+movingFile, "half")
+	put(t, private, busy+"/"+movingFile, "half")
+	old := time.Now().Add(-staleAfter - time.Hour)
+	if err := os.Chtimes(filepath.Join(private, gone), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := Split(work, private, nil); err != nil {
+		t.Fatal(err)
+	}
+	want(t, "private", private, map[string]string{busy + "/" + movingFile: "half"})
+}
+
+// The version before is put back while the files move, and its agent writes.
+// What it wrote stays, and the next move takes it.
+func TestSplitDeletesNothingWrittenMeanwhile(t *testing.T) {
+	for at := 3; at <= 6; at++ {
+		work, private := t.TempDir(), t.TempDir()
+		put(t, work, ".pi/a.jsonl", "old words")
+		put(t, work, ".pi/s/c.jsonl", "others")
+		n := 0
+		err := split(work, private, folders, func() error {
+			if n++; n == at {
+				put(t, work, ".pi/b.jsonl", "new words")
+				put(t, work, ".pi/a.jsonl", "old words, and more")
+			}
+			return nil
+		})
+		got := files(t, private)
+		for name, text := range files(t, work) {
+			got["work/"+name] = text
+		}
+		all := slices.Collect(maps.Values(got))
+		if !slices.Contains(all, "new words") || !slices.Contains(all, "old words, and more") {
+			t.Errorf("at step %d: %v, and there is %q", at, err, got)
+		}
+		if err := Split(work, private, folders); err != nil {
+			t.Fatal(err)
+		}
+		want(t, "work", work, map[string]string{"projects": "/", "samples": "/", "votes": "/"})
+		if got := files(t, private); got[".pi/a.jsonl"] != "old words, and more" || got[".pi/b.jsonl"] != "new words" || got[".pi/s/c.jsonl"] != "others" {
+			t.Errorf("at step %d, after the next move: %q", at, got)
+		}
+	}
+}
+
+// Files with more names than one, as package managers make them, take no
+// more room than before, also when the move was cut off.
+func TestSplitKeepsHardLinks(t *testing.T) {
+	cut := errors.New("cut off")
+	for stop := range 8 {
+		work, private := t.TempDir(), t.TempDir()
+		put(t, work, ".cache/a", "one")
+		if err := errors.Join(os.Link(filepath.Join(work, ".cache/a"), filepath.Join(work, ".cache/b")), os.Link(filepath.Join(work, ".cache/a"), filepath.Join(work, "c"))); err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		if err := split(work, private, folders, func() error {
+			if n++; n > stop {
+				return cut
+			}
+			return nil
+		}); err != nil && !errors.Is(err, cut) {
+			t.Fatal(err)
+		}
+		if err := Split(work, private, folders); err != nil {
+			t.Fatal(err)
+		}
+		var all []os.FileInfo
+		for _, name := range []string{".cache/a", ".cache/b", "c"} {
+			fi, err := os.Stat(filepath.Join(private, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			all = append(all, fi)
+		}
+		if !os.SameFile(all[0], all[1]) || !os.SameFile(all[0], all[2]) {
+			t.Errorf("cut off at step %d: more files than before", stop)
+		}
 	}
 }
