@@ -38,6 +38,18 @@ An app with [API access](/using/api/) also lets them call the Tapas API as you; 
 
 **A shared app sees your files read-only.** While an app is shared at any level above Private, it can read your home folder and group folders but not change them, so nobody you share it with can change the files your other apps and jobs run. Its caches (`~/.cache`) and `/tmp` stay writable. Changing an app's sharing between Private and any other level restarts it. Give an app that must write files to others a private copy, or keep it private.
 
+## Apps made in a Slack channel
+
+An app that an agent made for you in a Slack channel is private until you share it. The Sharing tab says that it comes from a channel, and which folder it can read: a copy of its own, never the channel's conversations, uploads or other apps.
+
+**Others get what you saw.** Start the app, look at it, and share it. From then on it runs from the copy you shared. Asking the agent in the channel for a change, or a change to the app's files, shows nobody anything new. If the app changed between your look and your press, Tapas refuses to share it and asks you to look again.
+
+**To show a change:** stop sharing the app, ask for the change in the channel, look at the app, and share it again.
+
+An app that runs a container image can be shared only with the image named by its digest (`name@sha256:...`), because whoever can push a tag could change what others see.
+
+What such an app writes to its files is gone when it restarts.
+
 ## A known limitation: apps share one address
 
 On most installs every app is served from the same web address, with each app under its own path. Browsers keep pages apart by address, not by path, so a shared app's page can act as whoever opens it there: for example, it could drive their own JupyterLab or terminal while they have it open. Admins who open an app shared with them take the same risk. Share apps only with people who trust you, and keep apps that hold secrets private. Giving every app an address of its own (a subdomain) removes this; that will be added to the standard setup.

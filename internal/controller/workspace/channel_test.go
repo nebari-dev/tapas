@@ -55,14 +55,14 @@ func TestAChannelsAppHasNothingOfThePersons(t *testing.T) {
 			s.Kind, s.APIToken, s.Category, s.PodFiles = kind, true, model.CategoryAgents, true
 		})
 	}
-	made := func(name, tpl string) model.App {
-		app, err := fx.db.Apps().Create(bg, model.Actor{Person: gina, Channel: c.ID}, &model.App{Namespace: fx.ns, Name: name, Owner: gina, Template: tpl})
+	made := func(name, tpl, file string) model.App {
+		app, err := fx.db.Apps().Create(bg, model.Actor{Person: gina, Channel: c.ID}, &model.App{Namespace: fx.ns, Name: name, Owner: gina, Template: tpl, File: file})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return app
 	}
-	answers, page := made("answers", "tpl-"+model.KindChannel), made("page", "tpl-streamlit")
+	answers, page := made("answers", "tpl-"+model.KindChannel, ""), made("page", "tpl-streamlit", "page/app.py")
 	reconcileNow(t, fx.rec, page.ID)
 	if fx.exists(&corev1.Pod{}, page.ObjectName()) {
 		t.Fatal("a pod before the channel's volume is ready")

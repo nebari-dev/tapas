@@ -9674,6 +9674,11 @@
               "null"
             ]
           },
+          "runs": {
+            "description": "The runs that getSharing answered: an app made in a Slack channel is opened to others only while it still runs that",
+            "maxLength": 128,
+            "type": "string"
+          },
           "users": {
             "description": "Identity names",
             "items": {
@@ -9747,6 +9752,9 @@
               "SignedIn",
               "Public"
             ],
+            "type": "string"
+          },
+          "runs": {
             "type": "string"
           },
           "tooOpen": {

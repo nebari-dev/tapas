@@ -197,6 +197,10 @@ func hostProblem(in Inputs) error {
 	switch {
 	case in.App.Source != nil:
 		return &executor.UnsupportedError{Why: "the app runs from a repository, which is cloned by an image, and nothing here runs images"}
+	case in.App.Channel != "":
+		// Processes of one machine share its files: nothing would keep the
+		// app from the channel's conversations.
+		return &executor.UnsupportedError{Why: "the app was made in a Slack channel, and only a container keeps it to its own files"}
 	case in.NebiURL != "":
 		return &executor.UnsupportedError{Why: "the app gets Nebi access, whose CLI comes from the platform's image, and nothing here runs images"}
 	case in.Images.Runner.Ref == "":

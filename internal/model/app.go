@@ -250,6 +250,9 @@ type AppStatus struct {
 	// Commit is the commit of the repository the running pod cloned, for an
 	// app with a Source.
 	Commit string `json:"commit,omitempty"`
+	// Files is what the running pod of an app made in a Slack channel
+	// started from.
+	Files AppFiles `json:"files,omitzero"`
 	// Conditions use the types Scheduled, HomeReady, ImageReady, Started and Ready.
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 	// ObservedVersion is the Version of the spec the controller last acted on.
@@ -259,6 +262,14 @@ type AppStatus struct {
 	// write moves the phase to Running, to stamp the usage interval; it is not
 	// stored on the row.
 	Size string `json:"-"`
+}
+
+// AppFiles is the copy of its own folder that an app made in a Slack channel
+// started from (internal/appfiles): the SHA-256 of all of it, and the
+// folder's path from the top of the channel's volume.
+type AppFiles struct {
+	Copy   string `json:"copy,omitempty"`
+	Folder string `json:"folder,omitempty"`
 }
 
 // App is one person's running JupyterLab or web app: one row of the apps
@@ -383,6 +394,12 @@ type App struct {
 	// one's volume where others have their owner's home, and nothing else of
 	// the owner's. Empty on every other app. It never changes.
 	Channel string
+	// FixedFiles is the copy of its folder (AppFiles.Copy) that an app made
+	// in a Slack channel starts from while others may open it: the one its
+	// owner shared. Its agent goes on changing the folder, which nobody
+	// sees until the owner stops sharing the app, which empties this
+	// (store), and shares it again.
+	FixedFiles string
 	// Version counts spec changes; the gateway saves with the version it read.
 	Version int64
 	// CreatedAt orders lists newest first.
@@ -396,6 +413,12 @@ type App struct {
 // ObjectName is the name of the app's Pod and Service: unique per owner and
 // short name (see naming.ObjectName), also in a namespace shared by everyone.
 func (a *App) ObjectName() string { return naming.ObjectName(a.Owner, a.Name) }
+
+// MadeInChannel reports whether a, from template t, was made in a Slack
+// channel by the agent that works there, and is not that agent itself.
+func MadeInChannel(a *App, t *Template) bool {
+	return a.Channel != "" && t.Spec.Kind != KindChannel
+}
 
 // ApplyDefaults fills what an unset field means: sharing names owner only.
 func (a *App) ApplyDefaults() {

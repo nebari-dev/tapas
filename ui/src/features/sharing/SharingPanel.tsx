@@ -50,7 +50,8 @@ function SharingForm({ name, displayName, view }: { name: string; displayName: s
   const send = (body: SharingInputBody, done?: { message: string; added?: string }) => {
     setSaved('')
     setJustAdded('')
-    save.mutate(body, {
+    // Others get an app made in a Slack channel as this page showed it (SharingView.runs).
+    save.mutate(view.runs ? { ...body, runs: view.runs } : body, {
       onSuccess: () => {
         if (!done) return
         setSaved(done.message)

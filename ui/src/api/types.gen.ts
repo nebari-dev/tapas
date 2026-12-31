@@ -4066,6 +4066,10 @@ export type SharingInputBody = {
      */
     groups: Array<string> | null;
     /**
+     * The runs that getSharing answered: an app made in a Slack channel is opened to others only while it still runs that
+     */
+    runs?: string;
+    /**
      * Identity names
      */
     users: Array<string> | null;
@@ -4080,6 +4084,7 @@ export type SharingView = {
     levels: Array<AccessLevel> | null;
     link: string;
     maxAccess: 'Private' | 'Restricted' | 'SignedIn' | 'Public';
+    runs?: string;
     tooOpen?: string;
     users: Array<Person> | null;
 };

@@ -38,6 +38,12 @@ Each app pod records what it mounts (home, group folders, read-only or not, the 
 
 A person's chat sets its agent up when its pod starts, from the platform's files and settings (the agent's models, `mcp.enabled`, `ai.agent.appTools`, `ai.agent.skills`, Frames). After an upgrade, or a change to one of those, each chat restarts once nobody has used it for about ten minutes, so a reply in progress is never cut off, and its next conversation is set up the new way (new tools such as Report a gap included). Terminal agents (pi, Claude Code) are set up again only when they next start, as they may be working with no one connected.
 
+**Apps made in a Slack channel restart once** after the upgrade that gave them files of their own, and from then on each sees only a copy of its own folder. Three things to tell their owners:
+
+- One that was shared before does not start until its owner stops sharing it, looks at it, and shares it again.
+- One whose file is not in a folder of its own does not start. Its page says why; ask in the channel to move it.
+- What an app writes to its files is gone when it restarts. What it wrote before is still in its folder.
+
 ## Defaults that changed
 
 - **The Audit page is on.** `config.audit.page.enabled` is now true when unset, so platform admins get **Admin > Audit** with no setting. With `config.audit.read.url` set, auditors get it too. To keep it off, set `config.audit.page.enabled: false`. See [Audit](/admin/audit/).

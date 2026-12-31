@@ -125,8 +125,8 @@ func channelOf(r sqlcgen.Channel) (model.Channel, error) {
 
 // closeChannel closes the channel of next, an app, when actor is not that
 // channel's own agent and changes more of the app than whether it runs, its
-// size and who opens it. The app writes the volume the channel's agent
-// reads, so what a private chat puts in it could be read there. Every write
+// size and who opens it. The channel's agent reads the app's log, so what a
+// private chat puts in the app could be read there. Every write
 // of an app's spec passes here (appKind.guard), so no route can forget it.
 func closeChannel(ctx context.Context, q *sqlcgen.Queries, actor model.Actor, next, old *model.App) error {
 	if next.Channel == "" || actor.Channel == next.Channel || reflect.DeepEqual(inChannel(next), inChannel(old)) {
@@ -139,7 +139,7 @@ func closeChannel(ctx context.Context, q *sqlcgen.Queries, actor model.Actor, ne
 // inChannel is a without what anyone may change of an app of a channel.
 func inChannel(a *model.App) model.App {
 	c := *a
-	c.Size, c.Resources, c.Sharing = "", nil, model.Sharing{}
+	c.Size, c.Resources, c.Sharing, c.FixedFiles = "", nil, model.Sharing{}, ""
 	c.Paused, c.StoppedByAdmin, c.RestartRequestedAt = false, false, time.Time{}
 	c.IdleStopMinutes, c.StoppedIdleAfter = 0, 0
 	c.RestoreHold, c.ReleaseAt, c.TokenRevoked = "", time.Time{}, ""

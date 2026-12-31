@@ -51,6 +51,18 @@ describe('Sharing tab', () => {
     expect(screen.queryByRole('tab', { name: 'Sharing' })).toBeNull()
   })
 
+  it('says which version of an app made in a Slack channel the page showed', async () => {
+    const api = open(view({ runs: '3-c1' }), {
+      'GET /api/directory': { body: { people: [{ id: bob.id, displayName: 'Bob', email: bob.email }], groups: [] } },
+      'PUT /api/workspaces/sales-app/sharing': { body: view({ users: [bob] }) },
+    })
+    await openSharing()
+    await userEvent.type(await screen.findByRole('combobox', { name: 'Add people or groups' }), 'bo')
+    await screen.findByRole('option', { name: /Bob/ })
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    await waitFor(() => expect(api.calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ runs: '3-c1' }))
+  })
+
   it('adds a person picked from the directory with a PUT', async () => {
     const api = open(view(), {
       'GET /api/directory': { body: { people: [{ id: bob.id, displayName: 'Bob', email: bob.email }], groups: [] } },

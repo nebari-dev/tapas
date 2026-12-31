@@ -14,6 +14,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/config"
+	"github.com/nebari-dev/javo/internal/controller/workspace"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
@@ -92,6 +93,9 @@ type SharingView struct {
 	// Exposes says what the people the app is shared with get through it;
 	// empty when it cannot be shared.
 	Exposes string `json:"exposes,omitempty"`
+	// Runs names what the owner of an app made in a Slack channel sees when
+	// they open it now; empty for any other app, and while it does not run.
+	Runs string `json:"runs,omitempty"`
 	// APIAccess is the app's API access (see Workspace.apiAccess).
 	APIAccess string `json:"apiAccess" enum:"None,Read,ReadWrite"`
 	// ActsAsOwner says that the app calls the API as its owner, so anyone it
@@ -115,6 +119,7 @@ type sharingInput struct {
 		Access string   `json:"access" enum:"Private,Restricted,SignedIn,Public"`
 		Users  []string `json:"users" maxItems:"200" doc:"Identity names"`
 		Groups []string `json:"groups" maxItems:"50" doc:"Group values as the identity provider reports them"`
+		Runs   string   `json:"runs,omitempty" maxLength:"128" doc:"The runs that getSharing answered: an app made in a Slack channel is opened to others only while it still runs that"`
 	}
 }
 
@@ -217,8 +222,24 @@ func (s *sharing) template(ctx context.Context, app *model.App) (*model.Template
 	return &t, nil
 }
 
-// exposes is what sharing an app from t hands the people it is shared with.
-func exposes(t *model.Template) reasons.MessageCode {
+// exposes is what sharing app, from t, hands the people it is shared with.
+func exposes(app *model.App, t *model.Template) string {
+	if model.MadeInChannel(app, t) && app.Source == nil {
+		if app.File == "" {
+			return reasons.Msg(reasons.MsgShareExposesChannelImage)
+		}
+		folder := app.Status.Files.Folder
+		if folder == "" {
+			// Its step has not found it yet, and it cannot be shared before.
+			return reasons.Msg(reasons.MsgShareExposesChannelApp, "its own")
+		}
+		return reasons.Msg(reasons.MsgShareExposesChannelApp, "~/"+folder)
+	}
+	return reasons.Msg(exposesOwn(t))
+}
+
+// exposesOwn is exposes for an app that has its owner's files.
+func exposesOwn(t *model.Template) reasons.MessageCode {
 	switch {
 	case t.Spec.Build != nil:
 		// The pod serves the built files and never mounts the home.
@@ -243,7 +264,10 @@ func (s *sharing) output(ctx context.Context, app *model.App) (*sharingOutput, e
 		v.APIAccess = model.APIAccessOf(app, t)
 	}
 	if max != model.AccessPrivate {
-		v.Exposes = reasons.Msg(exposes(t))
+		v.Exposes = exposes(app, t)
+	}
+	if t != nil && model.MadeInChannel(app, t) {
+		v.Runs = runs(app)
 	}
 	if v.APIAccess != model.APIAccessNone {
 		v.ActsAsOwner = reasons.Msg(reasons.MsgAPIAccessActsAsOwner)
@@ -265,6 +289,35 @@ func (s *sharing) output(ctx context.Context, app *model.App) (*sharingOutput, e
 		v.Groups = append(v.Groups, Group{Value: g, Label: path.Base(g)})
 	}
 	return &sharingOutput{Body: v}, nil
+}
+
+// runs names what app runs: its settings and the copy of its files. Empty
+// while it does not run, or runs what it was before its last change.
+func runs(app *model.App) string {
+	if app.Status.Phase != "Running" || app.Status.ObservedVersion != app.Version {
+		return ""
+	}
+	return strconv.FormatInt(app.Version, 10) + "-" + app.Status.Files.Copy
+}
+
+// fixedFor is the copy of its files that app, made in a Slack channel from
+// t, runs from once next lets others open it: what its owner saw, which
+// runs says (SharingView.Runs). It refuses when that is not what runs now,
+// or when the app cannot be kept as it is.
+func fixedFor(app *model.App, t *model.Template, next model.Sharing, seen string) (string, error) {
+	now := runs(app)
+	switch {
+	case now == "":
+		return "", problem.New(http.StatusConflict, reasons.Msg(reasons.MsgShareChannelNotRunning))
+	case seen != now:
+		return "", problem.New(http.StatusConflict, reasons.Msg(reasons.MsgShareChannelChanged))
+	}
+	shared := *app
+	shared.Sharing, shared.FixedFiles = next, app.Status.Files.Copy
+	if err := workspace.ChannelAppProblem(&shared, t); err != nil {
+		return "", problem.FieldError("access", reasons.MsgChannelAppRefused, err)
+	}
+	return shared.FixedFiles, nil
 }
 
 // person describes one shared-with Identity; a deleted one shows by id and
@@ -340,7 +393,13 @@ func (s *sharing) set(ctx context.Context, in *sharingInput) (*sharingOutput, er
 			return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgModelAccessShareOwnerOnly))
 		}
 	}
-	saved, err := s.ws.updateApp(ctx, app, func(a *model.App) { a.Sharing = next })
+	fixed := app.FixedFiles
+	if !next.OwnerOnly() && next.WiderThan(app.Sharing) && fixed == "" && t != nil && model.MadeInChannel(app, t) {
+		if fixed, err = fixedFor(app, t, next, b.Runs); err != nil {
+			return nil, err
+		}
+	}
+	saved, err := s.ws.updateApp(ctx, app, func(a *model.App) { a.Sharing, a.FixedFiles = next, fixed })
 	if err != nil {
 		return nil, err
 	}

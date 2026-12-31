@@ -129,6 +129,12 @@ const (
 	MsgShareTooOpen               MessageCode = "ShareTooOpen"       // arg: highest allowed level in plain words
 	MsgShareTargetUnknown         MessageCode = "ShareTargetUnknown" // arg: the name that matched nobody
 	MsgShareNeedsAppsHost         MessageCode = "ShareNeedsAppsHost"
+	MsgShareExposesChannelApp     MessageCode = "ShareExposesChannelApp"
+	MsgShareExposesChannelImage   MessageCode = "ShareExposesChannelImage"
+	MsgShareChannelNotRunning     MessageCode = "ShareChannelNotRunning"
+	MsgShareChannelChanged        MessageCode = "ShareChannelChanged"
+	MsgChannelAppShared           MessageCode = "ChannelAppShared"
+	MsgChannelAppRefused          MessageCode = "ChannelAppRefused" // arg: why (workspace.AppFilesError)
 	MsgEditorsOnly                MessageCode = "EditorsOnly"
 	MsgEditorsOwnerOnly           MessageCode = "EditorsOwnerOnly"
 	MsgPublishNeedsOwner          MessageCode = "PublishNeedsOwner"
@@ -872,6 +878,12 @@ var messages = map[MessageCode]string{
 	MsgShareExposesApp:            "People you share with use this app as it runs. It runs as you, with your home folder and shared folders, so they see whatever it shows and can make it do whatever its code allows, such as reading or changing your files.",
 	MsgShareExposesSite:           "People you share with can see every page and file of this site. The site cannot see your home folder.",
 	MsgShareTargetUnknown:         "Nobody is called %q. Check the spelling.",
+	MsgShareExposesChannelApp:     "An agent made this app in a Slack channel. People outside that channel will see what it shows, which may come from the channel, and can make it do whatever its code allows. It can read a copy of one folder, %s, and nothing else kept for the channel. What the agent changes later stays unseen until you stop sharing the app, look at it and share it again.",
+	MsgShareExposesChannelImage:   "An agent made this app in a Slack channel. People outside that channel will see what it shows, and can make it do whatever its image allows. It can read no folder of the channel. What the agent changes later stays unseen until you stop sharing the app, look at it and share it again.",
+	MsgChannelAppRefused:          "An app made in a Slack channel runs from its own files alone, and this one cannot: %s.",
+	MsgShareChannelNotRunning:     "An agent made this app in a Slack channel, so others get it exactly as you saw it. Start it, wait until it runs, look at it, and share it then.",
+	MsgShareChannelChanged:        "This app changed since you opened this page. Reload the page, look at the app again, and share it then.",
+	MsgChannelAppShared:           "Others can open this app, so you cannot change it: only the person who owns it can. Changes you make to its files are not shown. Ask them to stop sharing it on its page, then make the change here, and they can look at it and share it again.",
 	MsgShareNeedsAppsHost:         "Sharing needs apps served on a separate host from this page, so a shared app cannot act as you here. Ask an admin to set one up.",
 	MsgEditorsOnly:                "Only the app's owner and the people who can edit it can change it.",
 	MsgEditorsOwnerOnly:           "Only the owner can change who can edit an app.",

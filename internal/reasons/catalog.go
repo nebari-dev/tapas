@@ -41,16 +41,19 @@ const (
 	TemplateInvalid    Code = "TemplateInvalid"
 	SampleMissing      Code = "SampleMissing"
 	NetworkPolicyLate  Code = "NetworkPolicyLate"
-	SizeUnknown        Code = "SizeUnknown"
-	SizeTooBig         Code = "SizeTooBig"
-	AppUnreachable     Code = "AppUnreachable"
-	Starting           Code = "Starting"
-	Ready              Code = "Ready"
-	Stopped            Code = "Stopped"
-	StoppedIdle        Code = "StoppedIdle"
-	StoppedByAdmin     Code = "StoppedByAdmin"
-	RestoreHeld        Code = "RestoreHeld"
-	SecretsUnreadable  Code = "SecretsUnreadable"
+	// AppFilesUnavailable: an app made in a Slack channel has no folder of
+	// its own to start from, or no copy its owner shared.
+	AppFilesUnavailable Code = "AppFilesUnavailable"
+	SizeUnknown         Code = "SizeUnknown"
+	SizeTooBig          Code = "SizeTooBig"
+	AppUnreachable      Code = "AppUnreachable"
+	Starting            Code = "Starting"
+	Ready               Code = "Ready"
+	Stopped             Code = "Stopped"
+	StoppedIdle         Code = "StoppedIdle"
+	StoppedByAdmin      Code = "StoppedByAdmin"
+	RestoreHeld         Code = "RestoreHeld"
+	SecretsUnreadable   Code = "SecretsUnreadable"
 	// AgentLockUnavailable: an app or job a coding agent made cannot start
 	// in that agent's lock, and is not started outside it.
 	AgentLockUnavailable Code = "AgentLockUnavailable"
@@ -374,6 +377,11 @@ var catalog = []Reason{
 		Todo:  "Ask again in a few minutes. If it happens again, tell a cluster admin.",
 		Blame: "The platform: the cluster's network policy was not in force in time.",
 		Who:   "Cluster admins.", Blamed: PartyPlatform},
+	{Code: AppFilesUnavailable, Title: "Its own files could not be used",
+		What:  "An agent made this app in a Slack channel, so it runs from a copy of its own folder and sees nothing else kept for the channel. There is no such folder, or no copy that you shared, so it was not started. The evidence says which.",
+		Todo:  "If you had shared it, stop sharing it, open it to see what it shows now, and share it again. Otherwise ask the agent in the channel to make the app in a folder of its own.",
+		Blame: "The app: where its files are, or what became of them. Nothing else of yours is affected.",
+		Who:   "You, on the app's page, or the agent in the channel.", Blamed: PartyUser},
 	{Code: SizeUnknown, Title: "Size not available",
 		What:  "This app is set to a size that this cluster does not offer, for example because an admin removed it.",
 		Todo:  "Pick one of the offered sizes for the app. It starts as soon as the size is changed.",
