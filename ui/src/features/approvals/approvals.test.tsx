@@ -74,8 +74,8 @@ const post = plan({
     summary: 'Chat: post_message',
     destructive: true,
     changes: [
-      { field: 'channel', from: '', to: '"c-1"' },
-      { field: 'text', from: '', to: '"hello"' },
+      { field: 'channel', from: '', to: 'c-1' },
+      { field: 'text', from: '', to: 'hello' },
     ],
   },
 })
@@ -204,7 +204,7 @@ describe('Approvals inbox', () => {
           params: { arguments: `{"to":"bob@example.org","text":"${text}"}` },
           summary: 'Gmail: send_message',
           destructive: false,
-          changes: [{ field: 'text', from: '', to: `"${text}"` }],
+          changes: [{ field: 'text', from: '', to: text }],
         },
       })
     const a = send('m1', 'Notes from the sync')
@@ -269,7 +269,7 @@ describe('Approvals inbox', () => {
     expect(within(details).getByText('Connector').nextElementSibling?.textContent).toBe('Chat')
     expect(within(details).queryByText('App')).toBeNull()
     // The raw values, as they are sent.
-    expect(within(details).getByLabelText('Changes').textContent).toContain('"hello"')
+    expect(within(details).getByLabelText('Changes').textContent).toContain('hello')
     await userEvent.click(within(card).getByRole('button', { name: 'Post message' }))
     await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Post message in Chat?' })).getByRole('button', { name: 'Post message' }))
     await waitFor(() => expect(calls.count('POST', '/api/plans/p4/approve')).toBe(1))
@@ -296,7 +296,7 @@ describe('Approvals inbox', () => {
       planned: {
         ...post.planned,
         destructive: false,
-        changes: [{ field: 'text', from: '', to: '"pay\u200b to\u202eeve  now"' }],
+        changes: [{ field: 'text', from: '', to: 'pay\u200b to\u202eeve  now' }],
       },
     }
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans': { body: [hidden] } })
@@ -316,10 +316,12 @@ describe('Approvals inbox', () => {
         targetName: 'GitHub',
         destructive: false,
         changes: [
-          { field: 'body', from: '', to: JSON.stringify(body) },
-          { field: 'issue_labels', from: '', to: '["enhancement","ui"]' },
-          { field: 'title', from: '', to: '"Add a copy button"' },
-          { field: 'options', from: '', to: '{"draft":true}' },
+          { field: 'body', from: '', to: body },
+          { field: 'issue_labels › #1', from: '', to: 'enhancement' },
+          { field: 'issue_labels › #2', from: '', to: '"ui"' },
+          { field: 'title', from: '', to: 'Add a copy button' },
+          { field: 'options › draft', from: '', to: 'true' },
+          { field: 'milestone (no value)', from: '', to: '' },
         ],
       },
     }
@@ -327,9 +329,11 @@ describe('Approvals inbox', () => {
     renderApp('/approvals')
     const card = await screen.findByRole('article', { name: 'Create issue in GitHub?' })
     const values = within(card).getByRole('group', { name: 'Values sent' })
-    expect([...values.querySelectorAll('dt')].map((dt) => dt.textContent)).toEqual(['Title', 'Issue labels', 'Body', 'Options'])
+    expect([...values.querySelectorAll('dt')].map((dt) => dt.textContent)).toEqual(['Title', 'Issue labels › #1', 'Issue labels › #2', 'Options › draft', 'Milestone (no value)', 'Body'])
     expect(within(values).getByText('Title').nextElementSibling?.textContent).toBe('Add a copy button')
-    expect(within(values).getByText('Issue labels').nextElementSibling?.textContent).toBe('enhancement, ui')
+    expect(within(values).getByText('Issue labels › #1').nextElementSibling?.textContent).toBe('enhancement')
+    // A value is text as it is sent, never read as anything else.
+    expect(within(values).getByText('Issue labels › #2').nextElementSibling?.textContent).toBe('"ui"')
     const text = within(values).getByText('Body').nextElementSibling as HTMLElement
     expect(within(text).getByRole('heading', { name: 'Problem' })).toBeTruthy()
     expect(within(text).getByText('no').tagName).toBe('SPAN')
@@ -337,7 +341,7 @@ describe('Approvals inbox', () => {
     expect(text.querySelector('br')).toBeTruthy()
     expect(text.querySelector('img')).toBeNull()
     expect(within(text).getByText('Picture: shot (https://evil.example.org/x.png)')).toBeTruthy()
-    expect(within(values).getByText('Options').nextElementSibling?.textContent).toBe('{\n  "draft": true\n}')
+    expect(within(values).getByText('Options › draft').nextElementSibling?.textContent).toBe('true')
     expect(within(card).getByRole('button', { name: 'Create issue' })).toBeTruthy()
   })
 

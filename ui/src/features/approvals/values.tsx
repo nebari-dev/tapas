@@ -9,16 +9,16 @@ type Change = NonNullable<Plan['planned']['changes']>[number]
 
 /**
  * One value a connector call sends, as the card shows it: a short one beside
- * its label, long text formatted the way the service will show it, anything
- * nested as indented JSON. The raw values are under Details.
+ * its label, long text formatted the way the service will show it. The raw
+ * values are under Details.
  */
 export interface Field {
-  /** The argument's name as sent. */
+  /** Where the value is, as the server names it: issue_labels › #1. */
   key: string
-  /** The name in words: issue_number is "Issue number". */
+  /** The same in words: issue_number is "Issue number". */
   label: string
   text: string
-  kind: 'short' | 'text' | 'code'
+  kind: 'short' | 'text'
   /** The value that names the thing made or changed (a title, a subject): shown first, in bold. */
   lead: boolean
 }
@@ -39,38 +39,19 @@ export function labelOf(key: string): string {
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : key
 }
 
-const scalar = (v: unknown) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
-
-/** One value in words: text as it is, yes or no, a list of plain values with commas; undefined for anything nested. */
-function plain(v: unknown): string | undefined {
-  if (typeof v === 'string') return v === '' ? '(empty)' : v
-  if (typeof v === 'number') return String(v)
-  if (typeof v === 'boolean') return v ? 'Yes' : 'No'
-  if (v === null) return 'None'
-  if (Array.isArray(v) && v.every(scalar)) return v.length ? v.map(String).join(', ') : 'None'
-  return undefined
-}
-
 /**
- * The values of a connector call (one change per argument, its value as
- * JSON), for the card: the one that names the thing first, then the short
- * ones, then long text and nested values. Hidden characters show as escapes.
+ * The values of a connector call (one change per value, laid out by the
+ * server as they are sent), for the card: the one that names the thing
+ * first, then the short ones, then long text. Hidden characters show as
+ * escapes.
  */
 export function fieldsOf(changes: Change[] | null | undefined): Field[] {
   let led = false
   const fields = (changes ?? []).map((c): Field => {
-    let v: unknown
-    try {
-      v = JSON.parse(c.to)
-    } catch {
-      // Not JSON: shown as it is.
-      v = c.to
-    }
+    const text = c.to
     const base = { key: c.field, label: visibleText(labelOf(c.field)) }
-    const text = plain(v)
-    if (text === undefined) return { ...base, text: visibleLines(JSON.stringify(v, null, 2)), kind: 'code', lead: false }
     if (text.includes('\n') || text.length > SHORT) return { ...base, text: visibleLines(text), kind: 'text', lead: false }
-    const lead = !led && typeof v === 'string' && v !== '' && LEAD.test(c.field)
+    const lead = !led && text !== '' && LEAD.test(c.field)
     if (lead) led = true
     return { ...base, text: visibleText(text), kind: 'short', lead }
   })
@@ -107,7 +88,7 @@ export function Fields({ fields }: { fields: Field[] }) {
       {fields.map((f) => (
         <div key={f.key} className={f.kind === 'short' ? (f.lead ? 'lead' : undefined) : 'wide'}>
           <dt>{f.label}</dt>
-          <dd tabIndex={f.kind === 'short' ? undefined : 0}>{f.kind === 'text' ? <Formatted text={f.text} /> : f.kind === 'code' ? <pre>{f.text}</pre> : f.text}</dd>
+          <dd tabIndex={f.kind === 'short' ? undefined : 0}>{f.kind === 'text' ? <Formatted text={f.text} /> : f.text}</dd>
         </div>
       ))}
     </dl>

@@ -128,7 +128,7 @@ func TestAConnectorWriteIsAppliedOnceAfterApproval(t *testing.T) {
 	args := got.Planned.Params["arguments"]
 	if got.State != plans.Pending || got.Planned.Action != "connector-call" || got.Planned.Target != "fake__post" ||
 		got.Planned.Summary != "Fake: post" || args != `{"channel":"c-1","text":"hello"}` || len(got.Planned.Changes) != 2 ||
-		got.Planned.Changes[0].Field != "channel" || got.Planned.Changes[0].To != `"c-1"` {
+		got.Planned.Changes[0].Field != "channel" || got.Planned.Changes[0].To != "c-1" {
 		t.Fatalf("plan %+v", got)
 	}
 	proposed := rows(t, f, "connector.call")

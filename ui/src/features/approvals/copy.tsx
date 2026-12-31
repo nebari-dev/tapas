@@ -431,8 +431,8 @@ export function describe(plan: Plan): Request {
           verb: 'send the report',
           afterFailure: 'It was not sent.',
           past: 'You sent it.',
-          // One at a time, in the report's order. fieldsOf reads JSON and this is plain text; two chats have one name.
-          values: (p.changes ?? []).flatMap((c, i) => fieldsOf([{ ...c, to: JSON.stringify(c.to) }]).map((f) => ({ ...f, key: `${c.field} ${i}` }))),
+          // One at a time, in the report's order. Two chats have one name.
+          values: (p.changes ?? []).flatMap((c, i) => fieldsOf([c]).map((f) => ({ ...f, key: `${c.field} ${i}` }))),
         }
       }
       case 'delete':

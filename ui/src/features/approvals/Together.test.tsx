@@ -23,7 +23,7 @@ const send = (id: string, text: string) =>
       params: { arguments: `{"to":"bob@example.org","text":"${text}"}` },
       summary: 'Gmail: send_message',
       destructive: false,
-      changes: [{ field: 'text', from: '', to: `"${text}"` }],
+      changes: [{ field: 'text', from: '', to: text }],
     },
   }) as Plan
 

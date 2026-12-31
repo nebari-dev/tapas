@@ -73,7 +73,7 @@ func TestPlanningACallShowsItsExactArguments(t *testing.T) {
 		pl.Params["arguments"] != `{"channel":"c-1","text":"hello","blocks":[{"type":"section"}]}` {
 		t.Fatalf("planned %+v", pl)
 	}
-	want := []actions.Change{{Field: "channel", To: `"c-1"`}, {Field: "text", To: `"hello"`}, {Field: "blocks", To: `[{"type":"section"}]`}}
+	want := []actions.Change{{Field: "channel", To: "c-1"}, {Field: "text", To: "hello"}, {Field: "blocks › #1 › type", To: "section"}}
 	if len(pl.Changes) != len(want) {
 		t.Fatalf("changes %+v", pl.Changes)
 	}
