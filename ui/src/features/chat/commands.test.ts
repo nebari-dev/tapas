@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allCommands, CHAT_COMMANDS, chatCommands, matchCommands, matchModels, menuQuery, outcomeOf, type CommandContext, type SlashCommand } from './commands'
+import { allCommands, CHAT_COMMANDS, chatCommands, matchCommands, matchModels, menuQuery, outcomeOf, reportedReply, type CommandContext, type SlashCommand } from './commands'
 
 const full: CommandContext = { open: true, conversation: 'c-1', models: ['anthropic/claude-sonnet', 'openai/gpt-5'], memory: true, gaps: true }
 const bare: CommandContext = { open: false, models: ['one/model'], memory: false, gaps: false }
@@ -94,6 +94,23 @@ describe('/report', () => {
     expect(outcomeOf('/report I need PDF export', { ...full, open: false, conversation: undefined })).toEqual({
       send: 'Report a gap: I need PDF export\n\nFile it only with report_gap, for me to approve on its card. Never post it anywhere else: no GitHub issue, no Slack message, no other tool.',
     })
+  })
+
+  it('sends what is written about a reply as the report, naming the reply', () => {
+    const reply = { id: 'a1', starts: 'Here is the sales chart.' }
+    const report =
+      'Report a gap: the chart is empty\n\nIt is about your reply that starts "Here is the sales chart." (a1).\n\nAttach this chat (c-1).\n\nFile it only with report_gap, for me to approve on its card. Never post it anywhere else: no GitHub issue, no Slack message, no other tool.'
+    expect(outcomeOf('the chart is empty', { ...full, reply })).toEqual({ send: report })
+    expect(outcomeOf('/report the chart is empty', { ...full, reply })).toEqual({ send: report })
+    // A path is part of the report; the chat's own commands still run.
+    expect(outcomeOf('/usr/bin is missing', { ...full, reply })).toEqual({ send: expect.stringMatching(/^Report a gap: \/usr\/bin is missing\n/) })
+    expect(outcomeOf('/model gpt-5', { ...full, reply })).toMatchObject({ model: 'openai/gpt-5' })
+    expect(outcomeOf('the chart is empty', { ...full, gaps: false, reply })).toMatchObject({ keep: true })
+  })
+
+  it('names a reply by its first line, cut when it is long', () => {
+    expect(reportedReply('a1', '\n  It failed.\n\nMore about it.')).toEqual({ id: 'a1', starts: 'It failed.' })
+    expect(reportedReply('a1', 'x'.repeat(100)).starts).toBe(`${'x'.repeat(80)}...`)
   })
 
   it('asks what to report when nothing follows it, and is not offered while Report a gap is off', () => {

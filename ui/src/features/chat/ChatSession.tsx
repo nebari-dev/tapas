@@ -2,7 +2,6 @@
 // chunk, loaded when the composer first gets focus. useChat lives here, and
 // this view stays mounted through Home's transition, so the stream is never
 // owned by something that unmounts.
-import { usePromptInputController } from '@/components/ai-elements/prompt-input'
 import { useChat } from '@ai-sdk/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { DefaultChatTransport, type UIMessage } from 'ai'
@@ -29,6 +28,7 @@ import { tapasCode } from './highlight'
 import { replyRemarkPlugins } from './lineBreaks'
 import { MemoryNote, rememberText } from './MemoryNote'
 import { useConnectorsOff } from './connectors'
+import { reportedReply, type ReportedReply } from './commands'
 import { lastModel, modelChanges, noteAnswered, useChatModel } from './model'
 import { modelNames } from './modelNames'
 import { LimitNotice } from './LimitNotice'
@@ -73,6 +73,8 @@ interface Props {
   /** The first message, when Home just started this conversation; absent when it is reloaded. */
   first?: Outgoing
   onControls: (c: ChatControls) => void
+  /** Report a gap was pressed under a reply: the composer takes the report. */
+  onReport: (reply: ReportedReply) => void
 }
 
 const HEADERS = { 'X-Javo-Request': '1' }
@@ -314,16 +316,12 @@ export function Parts({
   )
 }
 
-/** Under a finished reply, while Report a gap is on: starts /report about it in the chat box. */
-function ReplyActions({ message }: { message: UIMessage }) {
+/** Under a finished reply, while Report a gap is on: the chat box then asks what went wrong with it. */
+function ReplyActions({ message, onReport }: { message: UIMessage; onReport: Props['onReport'] }) {
   const gaps = useGapsShown()
-  const { textInput } = usePromptInputController()
-  if (!gaps || !textOf(message)) return null
-  const report = () => {
-    textInput.setInput(`/report About your reply ${message.id}: `)
-    const box = document.querySelector<HTMLTextAreaElement>('.chat-composer textarea')
-    box?.focus()
-  }
+  const text = textOf(message)
+  if (!gaps || !text) return null
+  const report = () => onReport(reportedReply(message.id, text))
   return (
     <div className="reply-actions">
       <button type="button" className="reply-action" aria-label="Report a gap about this reply" onClick={report}>
@@ -333,7 +331,7 @@ function ReplyActions({ message }: { message: UIMessage }) {
   )
 }
 
-export default function ChatSession({ id, first, onControls }: Props) {
+export default function ChatSession({ id, first, onControls, onReport }: Props) {
   const fresh = first !== undefined
   const app = useChatApp()
   const ready = app.state.phase === 'ready'
@@ -609,7 +607,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
                     <Parts message={m} streaming={(streaming || awaited) && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />
                   </MessageContent>
                   {said && <MemoryNote said={said} live={!saved.current.has(m.id)} replied={!(m === lastAsked && (streaming || m.id.startsWith('pending-')))} />}
-                  {m.role === 'assistant' && !(streaming && m === last) && <ReplyActions message={m} />}
+                  {m.role === 'assistant' && !(streaming && m === last) && <ReplyActions message={m} onReport={onReport} />}
                 </Message>
               )
             })}

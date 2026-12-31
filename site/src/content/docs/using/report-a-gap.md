@@ -7,7 +7,7 @@ sidebar:
 
 When your administrator has turned it on, report a bug or ask for a feature from the chat. There is no form to fill in: the chat drafts the report for you, and you approve it before it is sent.
 
-1. Type `/report` and what went wrong, or what you need, for example `/report the sales chart stays empty when I pick a region`. To report about one reply, press **Report a gap** under it: the chat box starts the request for you.
+1. Type `/report` and what went wrong, or what you need, for example `/report the sales chart stays empty when I pick a region`. To report about one reply, press **Report a gap** under it, then write what went wrong in the chat box and send it. The X over the box cancels the report.
 2. The chat writes the report from what you said and the conversation: a **bug** (what happened, what you expected, the steps) or a **feature request** (the problem, the solution you propose, more context), with this conversation attached.
 3. It shows the report on a card. Read it, then press **Send report**, or tell the chat what to change. Nothing is sent until you do. The card then links **Your feedback**, where you can follow it.
 
