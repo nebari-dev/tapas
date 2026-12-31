@@ -24,18 +24,11 @@ const (
 // well again, and the file is not kept for long.
 func pause(n int64) time.Duration { return min(10*time.Minute<<(n-1), time.Hour) }
 
-// How long a file is tried again: one of the person's own direct messages
-// with the app, and one shared in a channel. The latter is what they asked
-// for by a message of their own in that thread, where they could see it: a
-// later try finishes that request, in the same conversation of theirs, and
-// gives nothing they had not asked for then. That they are still in the
-// channel is not known (Slack tells the members only to an app with more
-// scopes), so it is soon over; and each try fails for good once Slack no
-// longer says that the file is shared in that very channel (attachOne).
-const (
-	ownKept     = 7 * 24 * time.Hour
-	channelKept = 24 * time.Hour
-)
+// ownKept is how long a file of the person's own direct messages with the app
+// is tried again. One shared in a channel never is: it may have been changed
+// since, and the person gone from the channel, neither of which the app can
+// tell for sure. A new mention there gets it.
+const ownKept = 7 * 24 * time.Hour
 
 // earlier are the files of earlier messages to m's conversation id that could
 // not be saved then and may be now: as many as one message takes besides now,
@@ -49,26 +42,20 @@ func (h *Handler) earlier(ctx context.Context, m Message, id string, now []found
 	}
 	var out []found
 	for _, k := range kept {
+		if k.Channel != m.Channel {
+			// A channel's, kept by an earlier version.
+			h.forget(ctx, m, id, []found{{file: slackFile{ID: k.File}}})
+			continue
+		}
 		if len(now)+len(out) >= maxFiles {
 			break
 		}
 		if k.Next.After(at) || slices.ContainsFunc(now, func(f found) bool { return f.file.ID == k.File }) {
 			continue
 		}
-		out = append(out, found{file: slackFile{ID: k.File}, channel: k.Channel, sharer: k.Sharer, earlier: true, slow: k.Slow, tooLarge: k.TooLarge})
+		out = append(out, found{file: slackFile{ID: k.File}, channel: k.Channel, earlier: true, slow: k.Slow, tooLarge: k.TooLarge})
 	}
 	return out
-}
-
-// sharer is the name of who shared a file, as store.SlackFile.Sharer has them.
-func (h *Handler) sharer(ctx context.Context, token, who string) string {
-	if who == store.SlackFileOfApp {
-		return "an app"
-	}
-	if name, err := h.api.name(ctx, token, who); err == nil && name != "" {
-		return name
-	}
-	return who
 }
 
 // remember has the files of a that may be saved another time tried again with
@@ -80,14 +67,10 @@ func (h *Handler) remember(ctx context.Context, m Message, id string, a attached
 	}
 	now := h.c.Now()
 	for _, f := range a.passing {
-		kept := ownKept
-		if f.channel != m.Channel {
-			kept = channelKept
-		}
 		// The time of one kept already stays as it is.
 		err := h.c.DB.SlackFiles().Keep(context.WithoutCancel(ctx), store.SlackFile{
-			Conversation: id, File: f.file.ID, Person: m.Person, Channel: f.channel, Sharer: f.sharer,
-			Expires: now.Add(kept), Next: f.next, Slow: f.slow, TooLarge: f.tooLarge,
+			Conversation: id, File: f.file.ID, Person: m.Person, Channel: f.channel,
+			Expires: now.Add(ownKept), Next: f.next, Slow: f.slow, TooLarge: f.tooLarge,
 		}, now)
 		if err != nil {
 			slog.Error("slack.file_record", "err", err)

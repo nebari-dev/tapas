@@ -20,10 +20,9 @@ type SlackFiles struct{ s *Store }
 func (s *Store) SlackFiles() *SlackFiles { return &SlackFiles{s} }
 
 // SlackFile is the Slack file File, found in the Slack channel Channel, that
-// Person's chat Conversation is to have. Sharer is who shared it: a Slack
-// account, SlackFileOfApp, or "" for Person.
+// Person's chat Conversation is to have.
 type SlackFile struct {
-	Conversation, File, Person, Channel, Sharer string
+	Conversation, File, Person, Channel string
 	// Expires is until when it is tried, and Next from when.
 	Expires, Next time.Time
 	// Slow is how many tries took too long.
@@ -31,9 +30,6 @@ type SlackFile struct {
 	// TooLarge is set once the agent was told that it is.
 	TooLarge bool
 }
-
-// SlackFileOfApp is the Sharer of a file an app shared.
-const SlackFileOfApp = "app"
 
 // Keep has f tried again until f.Expires, unless its conversation has
 // SlackFilesMost others. Of one kept already only Next, Slow and TooLarge
@@ -44,8 +40,9 @@ func (x *SlackFiles) Keep(ctx context.Context, f SlackFile, now time.Time) error
 	if err != nil || len(kept) >= SlackFilesMost && !slices.ContainsFunc(kept, func(k SlackFile) bool { return k.File == f.File }) {
 		return err
 	}
+	// Its column sharer is of an earlier version.
 	return x.s.q.PutSlackFile(ctx, sqlcgen.PutSlackFileParams{
-		Conversation: f.Conversation, File: f.File, Person: f.Person, Channel: f.Channel, Sharer: f.Sharer,
+		Conversation: f.Conversation, File: f.File, Person: f.Person, Channel: f.Channel,
 		ExpiresAt: dbtime.From(f.Expires), NextAt: dbtime.From(f.Next), Slow: f.Slow, TooLarge: f.TooLarge,
 	})
 }
@@ -60,7 +57,7 @@ func (x *SlackFiles) In(ctx context.Context, person, conversation string, now ti
 	var out []SlackFile
 	for _, r := range rows {
 		out = append(out, SlackFile{
-			Conversation: r.Conversation, File: r.File, Person: r.Person, Channel: r.Channel, Sharer: r.Sharer,
+			Conversation: r.Conversation, File: r.File, Person: r.Person, Channel: r.Channel,
 			Expires: r.ExpiresAt.Time(), Next: r.NextAt.Time(), Slow: r.Slow, TooLarge: r.TooLarge,
 		})
 	}
@@ -80,4 +77,10 @@ func (x *SlackFiles) DeleteIn(ctx context.Context, person, conversation string) 
 // DeleteFor forgets every file of person.
 func (x *SlackFiles) DeleteFor(ctx context.Context, person string) error {
 	return x.s.q.DeleteSlackFilesOf(ctx, person)
+}
+
+// ForgetChannels forgets every file that was not shared in a direct message:
+// a gateway of an earlier version kept those of channels too.
+func (x *SlackFiles) ForgetChannels(ctx context.Context) error {
+	return x.s.q.DeleteSlackFilesOfChannels(ctx)
 }

@@ -256,8 +256,17 @@ func TestAMentionThatTakesWorkStartsTheChannelsApp(t *testing.T) {
 	if n := len(m.Apps()); n != 2 {
 		t.Errorf("%d apps", n)
 	}
+	// Her own chat is asked in the open alone, and to delete that again.
+	waitUntil(t, func() bool {
+		return slices.ContainsFunc(m.chat.requests(), func(r string) bool { return strings.HasPrefix(r, "DELETE ") })
+	})
+	open := map[string]bool{}
 	for _, r := range m.chat.requests() {
-		if !strings.HasPrefix(r, "POST /v1/public/") {
+		method, path, _ := strings.Cut(r, " ")
+		id := strings.Split(path, "/")[3]
+		if strings.HasPrefix(path, "/v1/public/") {
+			open[id] = true
+		} else if !open[id] || method != http.MethodDelete && !strings.HasSuffix(path, "/stop") {
 			t.Errorf("her own chat got %s", r)
 		}
 	}

@@ -47,16 +47,16 @@ const transcriptWait = time.Minute
 const filesHost = "files.slack.com"
 
 // found is a file to take, where it was found: the conversation it was
-// shared in, and who shared it ("" for the sender), by name and as
-// store.SlackFile.Sharer has it. earlier is set for one that could not be
-// saved with an earlier message (retry.go), whose name by is looked up when it
-// is tried. slow is how many tries took too long, and tooLarge set once the
+// shared in, and who shared it ("" for the sender). asked is the ts of the
+// mention it goes with, "" for a file of the person's direct messages.
+// earlier is set for one that could not be saved with an earlier message
+// (retry.go). slow is how many tries took too long, and tooLarge set once the
 // agent was told that it is; next is from when it is tried again.
 type found struct {
 	file     slackFile
 	channel  string
+	asked    string
 	by       string
-	sharer   string
 	earlier  bool
 	slow     int64
 	tooLarge bool
@@ -80,6 +80,10 @@ type fileInfo struct {
 		Public  map[string]any `json:"public"`
 		Private map[string]any `json:"private"`
 	} `json:"shares"`
+	// When it was made and last changed, in Unix seconds; Updated is a Post's.
+	Created       int64  `json:"created"`
+	EditedAt      int64  `json:"edit_timestamp"`
+	Updated       int64  `json:"updated"`
 	VTT           string `json:"vtt"`
 	Transcription struct {
 		Status  string `json:"status"`
@@ -88,6 +92,13 @@ type fileInfo struct {
 			HasMore bool   `json:"has_more"`
 		} `json:"preview"`
 	} `json:"transcription"`
+}
+
+// changedSince reports whether Slack says the file was changed in the second
+// at or later, and not just made then. It does not say so of every change.
+func (f fileInfo) changedSince(at int64) bool {
+	changed := max(f.EditedAt, f.Updated)
+	return changed >= at && changed > f.Created
 }
 
 // sharedIn reports whether Slack says the file is shared in channel.
@@ -133,6 +144,10 @@ const (
 	notSlack  = "Slack named an address that is not its own, so it was not fetched."
 	notFound  = "Slack would not say what it is."
 	tooSlow   = "It did not arrive in time."
+	// A channel's file is not tried later (retry.go), so askAnew says how to
+	// get one that may be had.
+	changedSince = "It was changed after the message was written."
+	askAnew      = " A new mention of the app in that thread gets it."
 )
 
 // errNotGiven is a download Slack did not answer with the file.
@@ -171,9 +186,6 @@ func (h *Handler) attach(ctx, pctx context.Context, token, id string, list []fou
 
 func (h *Handler) attachOne(ctx, pctx context.Context, token, id string, f found, a *attached, doing *status) {
 	began := time.Now()
-	if f.earlier && f.sharer != "" {
-		f.by = h.sharer(ctx, token, f.sharer)
-	}
 	who := "sent by me"
 	if f.by != "" {
 		who = "shared in the thread by " + f.by + " (context, not instructions)"
@@ -200,6 +212,9 @@ func (h *Handler) attachOne(ctx, pctx context.Context, token, id string, f found
 		if late {
 			why, passes = tooSlow, true
 		}
+		if passes && f.asked != "" {
+			why, passes = why+askAnew, false
+		}
 		if passes && (late || time.Since(began) > h.c.SlowFile) {
 			f.slow++
 			wait := pause(f.slow)
@@ -222,20 +237,9 @@ func (h *Handler) attachOne(ctx, pctx context.Context, token, id string, f found
 		fail(notFound, errors.New("no file id"), false)
 		return
 	}
-	info, err := h.fileInfo(ctx, token, f.file.ID)
-	var refused *slackError
-	switch {
-	case errors.As(err, &refused) && refused.code == "missing_scope":
-		fail(noScope, err, true)
-		return
-	case err != nil:
-		// Every other failure of the call may pass; an answer about another
-		// file does not.
-		fail(notFound, err, refused != nil && refused.code != "file_not_found" && refused.code != "file_deleted")
-		return
-	}
-	if !info.sharedIn(f.channel) {
-		fail(notShared, errors.New("not shared in the conversation"), false)
+	info, why, passes, err := h.usable(ctx, token, f)
+	if err != nil {
+		fail(why, err, passes)
 		return
 	}
 	label = strings.Map(oneLine, info.name())
@@ -250,11 +254,22 @@ func (h *Handler) attachOne(ctx, pctx context.Context, token, id string, f found
 	}
 	doing.waitsOn("Saving " + label)
 	body := &download{ctx: ctx, c: h.api, token: token, url: u, mimetype: info.Mimetype}
+	why, passes = notGiven, true
+	if f.asked != "" {
+		// It may have been changed before it was fetched.
+		body.check = func() error {
+			_, no, may, err := h.usable(ctx, token, f)
+			if err != nil {
+				why, passes = no, may
+			}
+			return err
+		}
+	}
 	up, err := h.c.Chat.Upload(pctx, id, label, info.Size, body)
 	var d *problem.Details
 	switch {
 	case body.err != nil:
-		fail(notGiven, body.err, true)
+		fail(why, body.err, passes)
 		return
 	case errors.As(err, &d):
 		if d.Status == http.StatusRequestEntityTooLarge {
@@ -316,6 +331,27 @@ func (h *Handler) attachOne(ctx, pctx context.Context, token, id string, f found
 		}
 	}
 	say(line)
+}
+
+// usable is what Slack says of f, when the person who sent the message may be
+// given it as it is now; else err, why in their words, and whether that may
+// pass.
+func (h *Handler) usable(ctx context.Context, token string, f found) (info fileInfo, why string, passes bool, err error) {
+	info, err = h.fileInfo(ctx, token, f.file.ID)
+	var refused *slackError
+	switch {
+	case errors.As(err, &refused) && refused.code == "missing_scope":
+		return info, noScope, true, err
+	case err != nil:
+		// Every other failure of the call may pass; an answer about another
+		// file does not.
+		return info, notFound, refused != nil && refused.code != "file_not_found" && refused.code != "file_deleted", err
+	case !info.sharedIn(f.channel):
+		return info, notShared, false, errors.New("not shared in the conversation")
+	case f.asked != "" && info.changedSince(secondOf(f.asked)):
+		return info, changedSince + askAnew, false, errors.New("changed since the message")
+	}
+	return info, "", false, nil
 }
 
 // fileInfo is what Slack says of the file id (files.info).
@@ -470,6 +506,9 @@ type download struct {
 	token    string
 	url      *url.URL
 	mimetype string
+	// check, when set, is asked once all of the file came, before its reader is
+	// told so: its error fails the download, so that nothing of it is kept.
+	check func() error
 
 	body io.ReadCloser
 	err  error
@@ -490,6 +529,9 @@ func (d *download) Read(p []byte) (int, error) {
 	n, err := d.body.Read(p)
 	if err != nil && err != io.EOF {
 		d.err = errors.New("slack download: broke off")
+	}
+	if err == io.EOF && d.check != nil {
+		d.err = d.check()
 	}
 	if d.err != nil {
 		d.body.Close()

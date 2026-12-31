@@ -78,7 +78,7 @@ func TestWorkForAChannelIsAnsweredThere(t *testing.T) {
 	f.deliver(mentioned("U0001", "<@U0BOT> plot it", map[string]any{"thread_ts": "1700000000.000010"}), nil)
 	posts, ran := f.got()
 	if len(ran) != 0 || !slices.Equal(f.here.places, []string{"T0001/C0001"}) || len(f.here.asked) != 1 ||
-		f.here.asked[0].Public || !strings.Contains(f.here.asked[0].Text, "Carol: The export is broken") || f.here.ids[0] == f.openIDs[0] {
+		f.here.asked[0].Public || !strings.Contains(f.here.asked[0].Text, `"Carol": The export is broken`) || f.here.ids[0] == f.openIDs[0] {
 		t.Fatalf("ran %+v, here %+v", ran, f.here)
 	}
 	if len(posts) != 2 || posts[1].Channel != "C0001" || posts[1].Thread != "1700000000.000010" || f.shown[1].Markdown != "The app is up." {

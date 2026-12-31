@@ -49,6 +49,15 @@ func (q *Queries) DeleteSlackFilesOf(ctx context.Context, person string) error {
 	return err
 }
 
+const deleteSlackFilesOfChannels = `-- name: DeleteSlackFilesOfChannels :exec
+DELETE FROM slack_files WHERE channel NOT LIKE 'D%'
+`
+
+func (q *Queries) DeleteSlackFilesOfChannels(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteSlackFilesOfChannels)
+	return err
+}
+
 const listSlackFiles = `-- name: ListSlackFiles :many
 SELECT conversation, file, person, channel, sharer, expires_at, next_at, slow, too_large FROM slack_files WHERE conversation = $1 AND person = $2 AND expires_at >= $3 ORDER BY expires_at, file
 `

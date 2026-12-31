@@ -144,6 +144,10 @@ type History struct {
 	// Replying is a reply streaming now. Messages then end with the
 	// message it answers, and RouteStream replays the reply from its start.
 	Replying bool `json:"replying,omitempty"`
+	// Whole is set when Messages is all that was said: pi leaves out what it
+	// summed up (/compact, or by itself when the conversation got long). A
+	// bridge of an earlier version never says so.
+	Whole bool `json:"whole,omitempty"`
 }
 
 // Replying is the answer of RouteReplying: how many replies are running
@@ -369,7 +373,7 @@ func (b *Bridge) acquireNew(ctx context.Context, id string, create Starter, fres
 		b.mu.Lock()
 	}
 	defer b.mu.Unlock()
-	_, saved := sessionFile(b.cfg.Sessions, id)
+	_, public, saved := b.saved(id)
 	if _, open := b.convs[id]; fresh && (saved || open) {
 		return nil, errExists
 	}
@@ -382,11 +386,14 @@ func (b *Bridge) acquireNew(ctx context.Context, id string, create Starter, fres
 		delete(b.convs, id)
 	}
 	start := b.cfg.Start
-	if !saved {
-		if create == nil {
-			return nil, errNotFound
-		}
+	switch {
+	case public:
+		start = b.cfg.StartPublic
+	case !saved:
 		start = create
+	}
+	if start == nil {
+		return nil, errNotFound
 	}
 	if len(b.convs) >= b.cfg.Max && !b.evictLocked() {
 		return nil, errTooMany
@@ -395,9 +402,19 @@ func (b *Bridge) acquireNew(ctx context.Context, id string, create Starter, fres
 	if err != nil {
 		return nil, err
 	}
-	c := &conv{pi: p, refs: 1, public: fresh, used: b.cfg.Now()}
+	c := &conv{pi: p, refs: 1, public: fresh || public, used: b.cfg.Now()}
 	b.convs[id] = c
 	return c, nil
+}
+
+// saved is the file the conversation id is saved in, and whether it is a
+// public one.
+func (b *Bridge) saved(id string) (path string, public, ok bool) {
+	if path, ok = sessionFile(b.cfg.Sessions, id); ok {
+		return path, false, true
+	}
+	path, ok = sessionFile(PublicSessions(b.cfg.Sessions), id)
+	return path, ok, ok
 }
 
 // release ends a hold acquire gave.
@@ -440,7 +457,8 @@ func (b *Bridge) stopLocked(id string) {
 }
 
 // Reap stops pi for every conversation no request holds and unused for
-// longer than Idle.
+// longer than Idle, and deletes the public conversations nobody did
+// (PublicKept).
 func (b *Bridge) Reap() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -448,6 +466,12 @@ func (b *Bridge) Reap() {
 		if c.refs == 0 && b.cfg.Now().Sub(c.used) > b.cfg.Idle {
 			b.stopLocked(id)
 		}
+	}
+	err := sweepPublic(b.cfg.Sessions, b.cfg.Now().Add(-PublicKept), func(id string) bool {
+		return b.convs[id] != nil || b.closing[id] != nil
+	})
+	if err != nil {
+		b.cfg.Log.Warn("deleting old public conversations failed", "error", err)
 	}
 }
 
@@ -615,14 +639,14 @@ func (b *Bridge) get(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, CodePiFailed, "The chat did not return the conversation.")
 		return
 	}
-	h := History{ID: id, Messages: Messages(data.Messages)}
+	h := History{ID: id, Messages: Messages(data.Messages), Whole: whole(data.Messages)}
 	b.mu.Lock()
 	replying := c.run
 	b.mu.Unlock()
 	if replying != nil {
 		h.Messages, h.Replying = upTo(h.Messages, replying.prompt, replying.base), true
 	}
-	if path, ok := sessionFile(b.cfg.Sessions, id); ok {
+	if path, _, ok := b.saved(id); ok {
 		h.Messages = withRecords(h.Messages, records(path))
 	}
 	writeJSON(w, http.StatusOK, h)
@@ -864,7 +888,7 @@ func (b *Bridge) remove(w http.ResponseWriter, r *http.Request) {
 	held := make(chan struct{})
 	b.closing[id] = held
 	b.mu.Unlock()
-	path, saved := sessionFile(b.cfg.Sessions, id)
+	path, _, saved := b.saved(id)
 	var err error
 	if saved {
 		err = os.Remove(path)

@@ -73,7 +73,7 @@ func (f *fixture) press1(user, author string, e element, state map[string]any) {
 	f.t.Helper()
 	b, _ := json.Marshal(map[string]any{
 		"type": "block_actions", "team": map[string]any{"id": "T0001"}, "user": map[string]any{"id": user, "team_id": "T0001"},
-		"channel": map[string]any{"id": "D0001"}, "message": map[string]any{"ts": "ts-9", "thread_ts": "1700000000.000100", "user": author},
+		"channel": map[string]any{"id": "D0001"}, "message": map[string]any{"ts": "1700000000.000900", "thread_ts": "1700000000.000100", "user": author},
 		"actions": []any{map[string]any{"action_id": e.Action, "value": e.Value, "type": "button"}},
 		"state":   map[string]any{"values": state},
 	})
@@ -96,7 +96,7 @@ func TestAChoiceIsAnsweredWithOnePress(t *testing.T) {
 	if len(ran) != 2 || ran[1].Person != f.alice || ran[1].Text != "Blue <b>" || f.ids[0] != f.ids[1] {
 		t.Fatalf("ran %+v in %v", ran, f.ids)
 	}
-	if got := f.updates; !strings.Contains(strings.Join(got, "|"), "ts-9 Which colour?\n*Blue &lt;b&gt;*") {
+	if got := f.updates; !strings.Contains(strings.Join(got, "|"), "1700000000.000900 Which colour?\n*Blue &lt;b&gt;*") {
 		t.Errorf("the question became %q", got)
 	}
 	// Pressed twice, it is answered once.

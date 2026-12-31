@@ -245,16 +245,57 @@ type event struct {
 	ChannelType string      `json:"channel_type"`
 	Channel     string      `json:"channel"`
 	User        string      `json:"user"`
-	BotID       string      `json:"bot_id"`
-	AppID       string      `json:"app_id"`
 	Team        string      `json:"team"`
 	UserTeam    string      `json:"user_team"`
 	Text        string      `json:"text"`
 	TS          string      `json:"ts"`
 	ThreadTS    string      `json:"thread_ts"`
 	Files       []slackFile `json:"files"`
-	// BotProfile is there when an app posted it, for a person too.
+	appMarks
+}
+
+// appMarks are what Slack puts on a message an app posted, for a person too:
+// some of them, as it seems fit.
+type appMarks struct {
+	BotID      string          `json:"bot_id,omitempty"`
+	AppID      string          `json:"app_id,omitempty"`
 	BotProfile json.RawMessage `json:"bot_profile,omitempty"`
+}
+
+// byApp reports whether an app posted the message with these marks: its
+// words are then not those of the person it is from.
+func (a appMarks) byApp() bool {
+	return a.BotID != "" || a.AppID != "" || len(a.BotProfile) > 0 && string(a.BotProfile) != "null"
+}
+
+// appsFile reports whether an app made one of files, a message's. Slack does
+// not say whose the words beside it are: a person shares such a file, from a
+// drive for one, and an app uploads one with words in a person's name.
+func appsFile(files []slackFile) bool {
+	return slices.ContainsFunc(files, func(f slackFile) bool { return f.BotID != "" || f.AppID != "" })
+}
+
+// notSure is said to who sent a message with a file of an app's, which is not
+// run.
+const notSure = "Your message has a file that an app put into Slack. An app can also post a message in your name, so I cannot tell that this one is yours and did nothing. Send your words again without that file, or upload the file yourself."
+
+// tellNotSure says notSure where m was sent, by the Slack user user; not to a
+// bot, or who may be one: the app's own uploads come here too.
+func (h *Handler) tellNotSure(ctx context.Context, m Message, user string) {
+	keys, err := h.keys.load()
+	if err != nil {
+		return
+	}
+	if bot, err := h.api.isBot(ctx, keys.token, user); err != nil || bot {
+		if err != nil {
+			slog.Warn("slack.sender_unread", "err", err)
+		}
+		return
+	}
+	if m.from.channel != "" {
+		m = m.open()
+	}
+	h.reply(ctx, m, notSure)
 }
 
 // written are the subtypes of the messages a person writes: a plain one,
@@ -380,7 +421,7 @@ func (h *Handler) start(m Message, user string, taken func()) {
 		ctx, stop := h.hold(m)
 		defer stop()
 		if h.handle(ctx, m, user, place, mayWait) {
-			h.done(m)
+			h.done(m, user)
 			return
 		}
 		if err := h.c.DB.SlackEvents().Release(context.Background(), m.event, m.holder); err != nil {
@@ -388,7 +429,7 @@ func (h *Handler) start(m Message, user string, taken func()) {
 		}
 	}, func() {
 		// Not begun again: it would panic again.
-		h.done(m)
+		h.done(m, user)
 		ctx, cancel := context.WithTimeout(context.Background(), replyTimeout)
 		defer cancel()
 		h.giveUp(ctx, m, user, askedBefore)
@@ -431,10 +472,16 @@ func (h *Handler) asked(ctx context.Context, m Message) {
 	}
 }
 
-// done records m's event as done.
-func (h *Handler) done(m Message) {
-	if err := h.c.DB.SlackEvents().Done(context.Background(), m.event, m.holder, h.c.Now()); err != nil {
+// done records the event of m, which the Slack user user sent, as done, and
+// ends what only it needed (forgetOpen): not when another gateway took the
+// event up, which needs that still.
+func (h *Handler) done(m Message, user string) {
+	held, err := h.c.DB.SlackEvents().Done(context.Background(), m.event, m.holder, h.c.Now())
+	if err != nil {
 		slog.Error("slack.event_record", "err", err)
+	}
+	if held {
+		h.forgetOpen(m, user)
 	}
 }
 
@@ -483,6 +530,10 @@ func (h *Handler) drain() {
 // the chat already is read there. One tried too often is not run again:
 // its sender is told. So with what a person pressed Post for (post.go).
 func (h *Handler) Resume(ctx context.Context) {
+	// Each time, as a gateway of an earlier version may still be there.
+	if err := h.c.DB.SlackFiles().ForgetChannels(ctx); err != nil {
+		slog.Error("slack.file_record", "err", err)
+	}
 	h.resumePosts(ctx)
 	evs, err := h.c.DB.SlackEvents().Claim(ctx, h.c.Now(), holdFor, maxTurns)
 	if err != nil {
@@ -498,7 +549,7 @@ func (h *Handler) Resume(ctx context.Context) {
 		tell := ""
 		switch {
 		case !ok:
-			h.done(m)
+			h.done(m, env.Event.User)
 			continue
 		case ev.Tries > maxEventTries:
 			tell = triedTooOften
@@ -512,7 +563,7 @@ func (h *Handler) Resume(ctx context.Context) {
 		slog.Warn("slack.event_not_run_again", "tries", ev.Tries, "asked", ev.Asked)
 		h.wg.Go("give up a message", func() {
 			h.giveUp(context.Background(), m, env.Event.User, tell)
-			h.done(m)
+			h.done(m, env.Event.User)
 		}, nil)
 	}
 }
@@ -520,6 +571,9 @@ func (h *Handler) Resume(ctx context.Context) {
 // giveUp tells the Slack user user why m is not answered.
 func (h *Handler) giveUp(ctx context.Context, m Message, user, why string) {
 	h.closeOpen(ctx, m)
+	if h.letBe(m) {
+		return
+	}
 	m, ok := h.direct(ctx, m, user)
 	if !ok {
 		return
@@ -625,7 +679,7 @@ func signed(key []byte, ts string, sig, body []byte) bool {
 }
 
 // message is the message env carries, when it is one to take: a new one a
-// person (not a bot) of the app's workspace sent to the app in a direct
+// person (not an app, for them or not) of the app's workspace sent to the app in a direct
 // message, one in a channel that mentions it, or one in a channel's thread
 // that mentions no one (unnamed).
 func (h *Handler) message(env envelope) (Message, bool) {
@@ -636,7 +690,7 @@ func (h *Handler) message(env envelope) (Message, bool) {
 	switch {
 	case env.Type != "event_callback", env.TeamID != h.c.TeamID, !eventIDPattern.MatchString(env.EventID):
 		return Message{}, false
-	case !direct && !inChannel, !slices.Contains(written, e.Subtype), e.BotID != "", e.AppID != "":
+	case !direct && !inChannel, !slices.Contains(written, e.Subtype), e.byApp():
 		return Message{}, false
 	case e.Team != "" && e.Team != h.c.TeamID, e.UserTeam != "" && e.UserTeam != h.c.TeamID:
 		return Message{}, false
@@ -697,6 +751,11 @@ func (m Message) turnOf(user string) store.SlackTurn {
 // WorkTimeout bounds the work, not the wait. False when ctx ended before m
 // was dealt with: its event is then to be handed on.
 func (h *Handler) handle(ctx context.Context, m Message, user string, place *place, mayWait bool) bool {
+	// Work on it that a gateway of an earlier release began is finished.
+	if appsFile(m.files) && !m.asked && m.at.Note == "" {
+		h.tellNotSure(ctx, m, user)
+		return ctx.Err() == nil
+	}
 	if m.from.channel != "" && m.at.Thread == "" {
 		turn := mayWait || h.begin(ctx, m, place)
 		// One that does not mention the app may not be for it: nothing is said.
@@ -707,13 +766,20 @@ func (h *Handler) handle(ctx context.Context, m Message, user string, place *pla
 		if turn && !h.await(ctx, m, place) {
 			return false
 		}
-		if h.toldBefore(ctx, m, user) {
+		// Its answer may have been written before its gateway stopped.
+		written := m.asked && m.at.Question != ""
+		if h.letBe(m) && !written || h.toldBefore(ctx, m, user) {
+			h.closeOpen(ctx, m)
 			return true
 		}
 		if turn {
 			if done, ok := h.openly(ctx, m, user); done || !ok {
 				return ok
 			}
+		}
+		if h.letBe(m) {
+			h.closeOpen(ctx, m)
+			return true
 		}
 	}
 	// Only what was asked in the open went to the chat so far.

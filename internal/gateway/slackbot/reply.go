@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"regexp"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -47,12 +46,10 @@ var names = regexp.MustCompile(`<(@|!subteam\^|!here|!channel|!everyone)`)
 // repliesUnnamed reports whether e, a message in a channel, is a reply in a
 // thread that mentions no one: one that mentions the app comes as an
 // app_mention too, and is taken as that, and one that mentions others is for
-// them. One without words, such as a file alone, asks nothing. One an app
-// posted for a person is not theirs: the app would answer itself.
+// them. One without words, such as a file alone, asks nothing, and one with a
+// file of an app's may be the app's own upload (appsFile).
 func repliesUnnamed(e event) bool {
-	return e.ThreadTS != "" && e.ThreadTS != e.TS && strings.TrimSpace(e.Text) != "" && !names.MatchString(e.Text) &&
-		(len(e.BotProfile) == 0 || string(e.BotProfile) == "null") &&
-		!slices.ContainsFunc(e.Files, func(f slackFile) bool { return f.BotID != "" || f.AppID != "" })
+	return e.ThreadTS != "" && e.ThreadTS != e.TS && strings.TrimSpace(e.Text) != "" && !names.MatchString(e.Text) && !appsFile(e.Files)
 }
 
 // at is the thread of m, a message in a channel by the Slack user user.

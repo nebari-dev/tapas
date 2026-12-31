@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/nebari-dev/javo/internal/gateway/authn"
@@ -136,6 +137,10 @@ const (
 	whyNotAllowed = "not allowed here"
 )
 
+// errNoThread is why nothing was asked in the open: the thread could not be
+// read.
+var errNoThread = errors.New("slackbot: the thread could not be read")
+
 // open is m, a mention, in the channel's thread it was sent in, or that it
 // starts: where everyone in the channel reads.
 func (m Message) open() Message {
@@ -209,12 +214,22 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 		// but it may say that the message is not for it.
 		asks.Text += " [" + strings.Map(oneLine, f.Name) + "]"
 	}
-	text, _, err := h.threaded(ctx, asks)
-	if err != nil {
-		if note != nil {
-			note.stop()
+	// Read only for a question that is still to be asked: an answer written
+	// already is posted however late.
+	text := func() (string, error) {
+		words, _, err := h.threaded(ctx, asks)
+		if err != nil {
+			err = errors.Join(errNoThread, err)
 		}
-		return stay(whyNoThread)
+		return words, err
+	}
+	if !m.asked {
+		if _, err := text(); err != nil {
+			if note != nil {
+				note.stop()
+			}
+			return stay(whyNoThread)
+		}
 	}
 	if note == nil {
 		// Its wait is for the agent alone.
@@ -241,8 +256,9 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 	if !m.at.Here {
 		wctx, cancel := context.WithTimeout(pctx, h.c.WorkTimeout)
 		// Its own conversation: what is private never gets into it.
-		answer, err = h.answer(wctx, wctx, m, conversationID(person+"\x00public", there.at1()), func() chat.Question {
-			return chat.Question{Text: text, Public: true, Unnamed: m.unnamed}
+		answer, err = h.answer(wctx, wctx, m, openID(person, m), func() (chat.Question, error) {
+			words, err := text()
+			return chat.Question{Text: words, Public: true, Unnamed: m.unnamed}, err
 		}, watch)
 		cancel()
 		if err == nil && answer.Here && !answer.Private && len(m.files) == 0 {
@@ -282,6 +298,8 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 	}
 	why := whyNotAnswer
 	switch {
+	case errors.Is(err, errNoThread):
+		why = whyNoThread
 	case errors.Is(err, errNotStarted):
 		why = whyNotStarted
 	case answer.Private:
@@ -290,6 +308,39 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 		why = whyAction
 	}
 	return stay(why)
+}
+
+// openID is the conversation m, a mention by person, is asked in the open in.
+func openID(person string, m Message) string {
+	return conversationID(person+"\x00public", m.open().at1())
+}
+
+// forgetFor is how long a chat app that is away or busy is asked again to
+// delete a conversation. What is left then, or when this gateway stops, the
+// chat app deletes itself after some days (chatbridge.PublicKept).
+const forgetFor = 5 * time.Minute
+
+// forgetOpen deletes the conversation m, whose event is done, was asked in the
+// open in, if it was: it has the channel's thread, and nothing reads it again.
+// Not before that: a gateway that takes the event up reads the answer there.
+func (h *Handler) forgetOpen(m Message, user string) {
+	if m.from.channel == "" || m.at == nil || !m.at.Public {
+		return
+	}
+	h.wg.Go("delete an open conversation", func() {
+		ctx, cancel := context.WithTimeout(h.working, forgetFor)
+		defer cancel()
+		_, person, err := h.sender(ctx, user)
+		if err == nil {
+			ctx, err = h.c.Persons.PersonContext(ctx, person)
+		}
+		if err == nil {
+			err = h.c.Chat.Forget(ctx, openID(person, m))
+		}
+		if err != nil {
+			slog.Warn("slack.open_conversation_kept", "err", err)
+		}
+	}, nil)
 }
 
 // at1 is m with its own message as the thread: each mention is asked in a
@@ -318,7 +369,7 @@ func quiet(s string) string {
 // offer asks, under the private answer to m, which they were shown all of,
 // whether to share it in the channel, when m's thread began with a mention there. sums are the SHA-256
 // of the files the person was sent with it, by path: those go with it.
-func (h *Handler) offer(ctx context.Context, m Message, answer chat.Answer, sums map[string]string) {
+func (h *Handler) offer(ctx, pctx context.Context, m Message, answer chat.Answer, sums map[string]string) {
 	ctx, cancel := context.WithTimeout(ctx, replyTimeout)
 	defer cancel()
 	keys, err := h.keys.load()
@@ -348,6 +399,7 @@ func (h *Handler) offer(ctx context.Context, m Message, answer chat.Answer, sums
 		h.reply(ctx, m, "This answer has characters that do not show, so I do not offer to share it in <#"+out.Channel+">.")
 		return
 	}
+	out.Used, out.Unsure = h.sources(ctx, pctx, m, m.at.Question, m.at.Used)
 	h.post(ctx, m, offerCard(out, m.Channel, keys.signing))
 }
 
@@ -377,7 +429,8 @@ var mayHide = regexp.MustCompile("[<\\[&|]|```|~~~|(?m:^[ \\t>*+.)0-9-]*[0-9]{2,
 
 // offerCard offers to share out, an answer shown above it, with buttons
 // stamped with key for the direct messages direct. A text Slack may not have
-// shown all of is on it as it is posted.
+// shown all of is on it as it is posted, and so are the private things its
+// conversation took, as far as the gateway knows, and whether it knows all.
 func offerCard(out outgoing, direct string, key []byte) message {
 	where := "<#" + out.Channel + ">"
 	said := "Only you see this answer. One press posts it in " + where + ", where everyone can read it."
@@ -398,6 +451,12 @@ func offerCard(out outgoing, direct string, key []byte) message {
 	}
 	if len(out.Files) > 0 {
 		blocks = append(blocks, lined("With the files you were sent here:\n"+strings.Join(namesOf(out.Files), "\n")))
+	}
+	if len(out.Used) > 0 {
+		blocks = append(blocks, footnote(mrkdwn("This conversation used your "+listed(out.Used)+" access.")))
+	}
+	if out.Unsure {
+		blocks = append(blocks, footnote(mrkdwn("I cannot tell everything this conversation used, so the answer may hold private things.")))
 	}
 	button := func(action, label string) map[string]any {
 		return map[string]any{"type": "button", "action_id": action, "text": plain(label), "value": stamp(key, action, direct, out.Offer+atOnce)}
@@ -425,6 +484,11 @@ func (h *Handler) shareAnswer(ctx context.Context, m Message, user, id, ts strin
 	if !ok {
 		return
 	}
+	// The card is as old as its ts, which Slack gives with the press.
+	if h.c.Now().Unix()-secondOf(ts) > int64(store.SlackPostsKept/time.Second) {
+		h.reply(ctx, m, "That answer is over a day old, so I shared nothing. Ask again to share a new one.")
+		return
+	}
 	p := sharePattern.FindStringSubmatch(id)
 	answer, err := h.c.Chat.Rejoin(pctx, conversationID(person, m), p[4], chat.Watch{})
 	if err != nil || answer.Text == "" && answer.Question == nil {
@@ -446,6 +510,7 @@ func (h *Handler) shareAnswer(ctx context.Context, m Message, user, id, ts strin
 	}
 	offer, now := strings.CutSuffix(id, atOnce)
 	out := outgoing{Text: answer.Text, Question: answer.Question, Channel: p[1], User: user, Offer: offer}
+	out.Used, out.Unsure = h.sources(ctx, pctx, m, p[4], nil)
 	if !anew {
 		out.Thread = p[2] + "." + p[3]
 	}

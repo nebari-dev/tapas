@@ -19,7 +19,7 @@ func TestSlackFiles(t *testing.T) {
 	const kept = 24 * time.Hour
 	keep := func(person, conversation, file string, at time.Time) {
 		t.Helper()
-		if err := x.Keep(ctx, store.SlackFile{Conversation: conversation, File: file, Person: person, Channel: "C1", Sharer: "U3", Expires: at.Add(kept)}, at); err != nil {
+		if err := x.Keep(ctx, store.SlackFile{Conversation: conversation, File: file, Person: person, Channel: "C1", Expires: at.Add(kept)}, at); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -30,7 +30,7 @@ func TestSlackFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, f := range files {
-			if f.Channel != "C1" || f.Sharer != "U3" || f.Person != person || f.Conversation != conversation {
+			if f.Channel != "C1" || f.Person != person || f.Conversation != conversation {
 				t.Errorf("got %+v", f)
 			}
 			ids = append(ids, f.File)
@@ -59,7 +59,7 @@ func TestSlackFiles(t *testing.T) {
 	}
 	// Kept again, it has how the last try went, and its time stays.
 	next := now.Add(time.Hour).Truncate(time.Millisecond).UTC()
-	if err := x.Keep(ctx, store.SlackFile{Conversation: "a1", File: "F2", Person: "alice", Channel: "C1", Sharer: "U3", Expires: now.Add(9 * kept), Next: next, Slow: 2, TooLarge: true}, now); err != nil {
+	if err := x.Keep(ctx, store.SlackFile{Conversation: "a1", File: "F2", Person: "alice", Channel: "C1", Expires: now.Add(9 * kept), Next: next, Slow: 2, TooLarge: true}, now); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := x.In(ctx, "alice", "a1", now); err != nil || len(got) != 1 || !got[0].Next.Equal(next) || got[0].Slow != 2 || !got[0].TooLarge || got[0].Expires.After(now.Add(kept)) {
@@ -91,5 +91,22 @@ func TestSlackFiles(t *testing.T) {
 	in("alice", "a1", now.Add(kept+2*time.Second))
 	if got := in("bob", "b1", now); got != nil {
 		t.Errorf("not swept: %q", got)
+	}
+}
+
+// Those of channels go, those of direct messages stay.
+func TestSlackFilesOfChannelsAreForgotten(t *testing.T) {
+	t.Parallel()
+	x, now := storetest.New(t).SlackFiles(), time.Now()
+	for file, channel := range map[string]string{"F1": "C0001", "F2": "G0001", "F3": "D0001"} {
+		if err := x.Keep(ctx, store.SlackFile{Conversation: "a1", File: file, Person: "alice", Channel: channel, Expires: now.Add(time.Hour)}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := x.ForgetChannels(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := x.In(ctx, "alice", "a1", now); err != nil || len(got) != 1 || got[0].File != "F3" {
+		t.Errorf("left %+v, %v", got, err)
 	}
 }

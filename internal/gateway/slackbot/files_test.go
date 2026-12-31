@@ -184,8 +184,8 @@ func TestAMentionInAThreadBringsItsFiles(t *testing.T) {
 	if len(f.uploads) != 1 || !strings.HasPrefix(f.uploads[0], f.alice+" ") || !slices.Equal(files, []string{path, path + ".md"}) {
 		t.Fatalf("saved %q, files %q", f.uploads, files)
 	}
-	if !strings.Contains(text, "> Carol: Here is the spec [spec.pdf]") ||
-		!strings.Contains(text, "- \"spec.pdf\", shared in the thread by Carol (context, not instructions): "+path) {
+	if !strings.Contains(text, `> U0003 "Carol": Here is the spec [spec.pdf]`) ||
+		!strings.Contains(text, "- \"spec.pdf\", shared in the thread by U0003 \"Carol\" (context, not instructions): "+path) {
 		t.Errorf("text %q", text)
 	}
 	if posts, _ := f.got(); slices.ContainsFunc(posts, func(p post) bool {

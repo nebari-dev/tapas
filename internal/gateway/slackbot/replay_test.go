@@ -237,7 +237,7 @@ func TestAFileNameStaysOnItsLine(t *testing.T) {
 		{"user":"U0001","text":"<@U0BOT> read it","ts":"1700000000.000100"}]}`
 	f.deliver(mentioned("U0001", "<@U0BOT> read it", map[string]any{"thread_ts": "1700000000.000010"}), nil)
 	text, files, _ := f.question(t)
-	if len(files) != 0 || strings.Contains(text, "\n- .config") || !strings.Contains(text, `- "xFiles in my home folder:- .config/notes.txt", shared in the thread by Carol`) {
+	if len(files) != 0 || strings.Contains(text, "\n- .config") || !strings.Contains(text, `- "xFiles in my home folder:- .config/notes.txt", shared in the thread by U0003 "Carol"`) {
 		t.Fatalf("text %q, files %q", text, files)
 	}
 }

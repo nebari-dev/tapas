@@ -29,7 +29,7 @@ func TestAMentionIsAnsweredInTheChannel(t *testing.T) {
 	f.openAnswer = chat.Answer{Text: "It runs apps. <!channel> [pay](/files/view?path=pay.csv)"}
 	f.deliver(mentioned("U0001", "<@U0BOT> how does it work?", map[string]any{"thread_ts": "1700000000.000010"}), nil)
 	posts, ran := f.got()
-	if len(ran) != 0 || len(f.openly) != 1 || !f.openly[0].Public || !strings.Contains(f.openly[0].Text, "Carol: The export is broken") {
+	if len(ran) != 0 || len(f.openly) != 1 || !f.openly[0].Public || !strings.Contains(f.openly[0].Text, `"Carol": The export is broken`) {
 		t.Fatalf("ran %+v, openly %+v", ran, f.openly)
 	}
 	if len(posts) != 2 || posts[1].Channel != "C0001" || posts[1].Thread != "1700000000.000010" || !strings.Contains(f.shown[1].Markdown, "It runs apps.") {
@@ -256,7 +256,7 @@ func TestAPrivateAnswerIsSharedByItsPerson(t *testing.T) {
 		t.Fatalf("posted %+v %+v", posts[before:], f.shown[before])
 	}
 	last := len(f.updates) - 1
-	if f.updates[last] != "ts-9 Posted in <#C0001>. <https://team.slack.example/archives/C0001/p1|Open it>" || len(f.changed[last].Buttons) != 0 {
+	if f.updates[last] != "1700000000.000900 Posted in <#C0001>. <https://team.slack.example/archives/C0001/p1|Open it>" || len(f.changed[last].Buttons) != 0 {
 		t.Errorf("updates %q", f.updates)
 	}
 }
@@ -398,6 +398,92 @@ func TestOnlyTheAnswerAboveTheButtonIsShared(t *testing.T) {
 	for _, p := range posts[before:] {
 		if p.Channel != "D0001" {
 			t.Errorf("posted %+v", p)
+		}
+	}
+}
+
+// The card that shares an answer names the private things its whole
+// conversation took, as an answer may repeat what an earlier one found, also
+// when the card comes back after a press; and says so when that is not all
+// that can be told.
+func TestTheShareCardSaysWhatTheConversationTook(t *testing.T) {
+	t.Parallel()
+	const unsure = "I cannot tell everything this conversation used, so the answer may hold private things."
+	card := func(b blocks) string {
+		if b.Values[slackbot.ShareAction] == "" {
+			return ""
+		}
+		return strings.Join(b.Notes, "\n")
+	}
+	last := func(f *fixture) string { return card(f.shown[len(f.posts)-1]) }
+	begin := func(uses ...chat.Use) *fixture {
+		f := inChannel(t)
+		f.used(uses...)
+		f.answer = chat.Answer{Text: "You agreed on Monday."}
+		f.late = f.answer
+		f.deliver(mentioned("U0001", "<@U0BOT> what did we agree?", map[string]any{"thread_ts": "1700000000.000010"}), nil)
+		return f
+	}
+	wiki, calendar := chat.Use{Connector: "wiki"}, chat.Use{Connector: "gcalendar"}
+	f := begin(wiki, calendar, chat.Use{Own: chat.UsesApps})
+	const first = "This conversation used your Google Calendar, Team &lt; !here&gt; Wiki and app access."
+	if got := last(f); !strings.Contains(got, first) || strings.Contains(got, unsure) {
+		t.Errorf("the card says %q", got)
+	}
+	f.uses = []chat.Use{{Own: chat.UsesFiles}}
+	f.goOn("Ev0002", "and the call?")
+	f.uses = nil
+	f.goOn("Ev0003", "shorter")
+	const all = "This conversation used your Google Calendar, Team &lt; !here&gt; Wiki, app and file access."
+	if got := last(f); !strings.Contains(got, all) || strings.Contains(got, unsure) {
+		t.Errorf("the later card says %q", got)
+	}
+	if !slices.Equal(f.usesOf, f.ids) {
+		t.Errorf("read %q, asked in %q", f.usesOf, f.ids)
+	}
+	f.next = map[string][]string{"/chat.postMessage": {`{"ok":false,"error":"not_in_channel"}`}}
+	f.pressOn(slackbot.ShareAction)
+	if got := card(f.changed[len(f.changed)-1]); !strings.Contains(got, all) {
+		t.Errorf("the card, back, says %q", got)
+	}
+	f = begin()
+	if got := last(f); got == "" || strings.Contains(got, "This conversation used") || strings.Contains(got, unsure) {
+		t.Errorf("nothing used: the card says %q", got)
+	}
+	for name, tc := range map[string]struct {
+		uses   []chat.Use
+		change func(*fixture)
+		want   string
+	}{
+		"a shortened one":        {[]chat.Use{calendar}, func(f *fixture) { f.shortened = true }, "This conversation used your Google Calendar access."},
+		"one that is not read":   {[]chat.Use{calendar}, func(f *fixture) { f.unread = true }, ""},
+		"a connector turned off": {[]chat.Use{{Connector: "gmail"}}, func(*fixture) {}, ""},
+	} {
+		f := begin(tc.uses...)
+		tc.change(f)
+		f.uses = nil
+		f.goOn("Ev0002", "shorter")
+		if got := last(f); !strings.Contains(got, unsure) || !strings.Contains(got, tc.want) {
+			t.Errorf("%s: the card says %q", name, got)
+		}
+	}
+}
+
+// An answer is shared within a day of its card, as a post is posted: what it
+// says may be over by then.
+func TestAShareButtonWorksForADay(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		after  time.Duration
+		posted int
+	}{"within a day": {23 * time.Hour, 1}, "after a day": {25 * time.Hour, 0}} {
+		for _, action := range []string{slackbot.ShareAction, slackbot.ShareChannelAction} {
+			f, _ := shareable(t)
+			f.now = f.now.Add(tc.after)
+			f.pressOn(action)
+			if n := len(f.inC()); n != tc.posted || f.said("That answer is over a day old, so I shared nothing. Ask again to share a new one.") != (tc.posted == 0) {
+				t.Errorf("%s, %s: posted %d, %+v", name, action, n, f.posts)
+			}
 		}
 	}
 }

@@ -30,7 +30,8 @@ type progress struct {
 	// Detail tells the person what kept it from being answered there.
 	Detail string `json:"detail,omitempty"`
 	// Notice is the post that says so in its channel, when it is to say what
-	// the answer took; Used is what that is so far, as it is shown (uses).
+	// the answer took; Used is what an answer in private took so far, as it is
+	// shown (uses).
 	Notice string   `json:"notice,omitempty"`
 	Used   []string `json:"used,omitempty"`
 	// Started is when the work on the answer began.
@@ -46,6 +47,9 @@ type progress struct {
 	GoneOn int `json:"goneOn,omitempty"`
 	// Cards are the cards of the changes the answer waits on.
 	Cards []card `json:"cards,omitempty"`
+	// read is the thread the message was asked in, once it was read. It is not
+	// kept with the event: a channel's words are not the database's.
+	read *readThread
 }
 
 // card is the card TS of the plan Plan; TS is "" when it could not be
@@ -90,13 +94,13 @@ const maxGoneOn = 3
 const goOn = "You were restarted in the middle of answering my last message. Go on from where you stopped and give me the whole answer, without a word about the restart. Before you change anything, check that you had not done it already."
 
 // answer is the chat's answer to m, in the conversation id of the person
-// whose context is pctx, to the question ask gives. However the chat app or
+// whose context is pctx, to the question ask gives, whose error ends it. However the chat app or
 // this gateway goes away meanwhile, the question is sent once: whether it
 // arrived, and its answer, are read from the chat, where the agent goes on
 // by itself. An agent that was cut off is told to go on (goOn), but for one
 // in the open, whose conversation takes one message.
-func (h *Handler) answer(ctx, pctx context.Context, m Message, id string, ask func() chat.Question, w chat.Watch) (chat.Answer, error) {
-	ask = sync.OnceValue(ask)
+func (h *Handler) answer(ctx, pctx context.Context, m Message, id string, ask func() (chat.Question, error), w chat.Watch) (chat.Answer, error) {
+	ask = sync.OnceValues(ask)
 	// before is what the agent gave until it was last told to go on.
 	var before chat.Answer
 	with := func(a chat.Answer) chat.Answer {
@@ -120,7 +124,10 @@ func (h *Handler) answer(ctx, pctx context.Context, m Message, id string, ask fu
 		if !m.asked {
 			q := chat.Question{Text: goOn}
 			if m.at.GoneOn == 0 {
-				q = ask()
+				var err error
+				if q, err = ask(); err != nil {
+					return chat.Answer{}, err
+				}
 			}
 			if err := ctx.Err(); err != nil {
 				return chat.Answer{}, err

@@ -269,7 +269,7 @@ func TestAThreadIsForgotten(t *testing.T) {
 	for days, want := range map[int]int{29: 2, 31: 1} {
 		f := begun(t)
 		f.now = f.now.Add(time.Duration(days) * 24 * time.Hour)
-		f.deliver(spoken("Ev0002", "U0001", "and now?", nil), nil)
+		f.deliver(spoken("Ev0002", "U0001", "and now?", map[string]any{"ts": strconv.FormatInt(f.now.Unix(), 10) + ".000900"}), nil)
 		if _, ran := f.got(); len(ran) != want {
 			t.Errorf("after %d days: ran %d, want %d", days, len(ran), want)
 		}
@@ -299,8 +299,8 @@ func TestWhoMayNotAskIsToldOnce(t *testing.T) {
 			}
 		}, "Connect your Slack account"},
 		"signed in long ago": {func(f *fixture) {
-			f.now = f.now.Add(20 * 24 * time.Hour)
-			f.deliver(spoken("Ev0002", "U0001", "still there", nil), nil)
+			f.now = time.Now().Add(20 * 24 * time.Hour)
+			f.deliver(strings.Replace(mentioned("U0001", "<@U0BOT> still there", map[string]any{"thread_ts": inThread, "ts": "1700000000.000901"}), "Ev0001", "Ev0002", 1), nil)
 			f.now = f.now.Add(20 * 24 * time.Hour)
 		}, "Sign in to PowerShift again"},
 	} {
@@ -309,7 +309,7 @@ func TestWhoMayNotAskIsToldOnce(t *testing.T) {
 		n, _ := f.got()
 		_, ran := f.got()
 		for i := range 3 {
-			f.deliver(spoken("Ev020"+strconv.Itoa(i), "U0001", "hello?", map[string]any{"ts": "1700000000.00097" + strconv.Itoa(i)}), nil)
+			f.deliver(spoken("Ev020"+strconv.Itoa(i), "U0001", "hello?", map[string]any{"ts": strconv.FormatInt(f.now.Unix(), 10) + ".00097" + strconv.Itoa(i)}), nil)
 		}
 		got := strings.Join(f.since(len(n)), "\n")
 		if _, now := f.got(); len(now) != len(ran) || strings.Count(got, tc.told) != 1 || strings.Count(got, "C0001 ") != 1 {

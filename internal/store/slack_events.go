@@ -138,10 +138,10 @@ func (x *SlackEvents) Release(ctx context.Context, id, holder string) error {
 }
 
 // Done records the event id as done at now and forgets its payload and progress, when
-// holder holds it. Its id is still remembered.
-func (x *SlackEvents) Done(ctx context.Context, id, holder string, now time.Time) error {
-	_, err := x.s.q.FinishSlackEvent(ctx, sqlcgen.FinishSlackEventParams{DoneAt: dbtime.NullTime{Time: dbtime.From(now), Valid: true}, EventID: id, Holder: holder})
-	return err
+// holder holds it, and reports whether it did. Its id is still remembered.
+func (x *SlackEvents) Done(ctx context.Context, id, holder string, now time.Time) (bool, error) {
+	n, err := x.s.q.FinishSlackEvent(ctx, sqlcgen.FinishSlackEventParams{DoneAt: dbtime.NullTime{Time: dbtime.From(now), Valid: true}, EventID: id, Holder: holder})
+	return n == 1, err
 }
 
 // Claim takes, for hold, at most limit events not done whose hold ran out
