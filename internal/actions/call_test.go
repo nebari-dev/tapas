@@ -27,9 +27,19 @@ func TestACallsArgumentsAreLaidOutByTheirStructure(t *testing.T) {
 			{Field: "guests › #2 › email", To: "carol@example.com"}, {Field: "room › Floor no", To: "2"}}},
 		"empty values": {`{"a":"","b":null,"c":[],"d":{},"e":[null]}`, []actions.Change{
 			{Field: "a (empty text)"}, {Field: "b (no value)"}, {Field: "c (empty list)"}, {Field: "d (nothing in it)"}, {Field: "e › #1 (no value)"}}},
-		"names that look like places": {`{"a › b":"1","a":{"b":"2"},"#1":"3","to: me":"4","a (no value)":"5","":"6","q\"":"7","\"x\"":"8"}`, []actions.Change{
-			{Field: `"a › b"`, To: "1"}, {Field: "a › b", To: "2"}, {Field: `"#1"`, To: "3"}, {Field: `"to: me"`, To: "4"},
-			{Field: `"a (no value)"`, To: "5"}, {Field: `""`, To: "6"}, {Field: `"q\""`, To: "7"}, {Field: `"\"x\""`, To: "8"}}},
+		// A text that reads as another kind of value says that it is text.
+		"text that reads as a value": {`{"a":"false","b":"12","c":"NULL","d":"-1.5e3","e":" true ","f":"12 apples","g":["5",5]}`, []actions.Change{
+			{Field: "a (text)", To: "false"}, {Field: "b (text)", To: "12"}, {Field: "c (text)", To: "NULL"}, {Field: "d (text)", To: "-1.5e3"},
+			{Field: "e (text)", To: " true "}, {Field: "f", To: "12 apples"}, {Field: "g › #1 (text)", To: "5"}, {Field: "g › #2", To: "5"}}},
+		// A bare name is letters of one script, digits, single spaces and _-.$
+		"plain names": {`{"send_to":"a","x-y.z $1":"a","Название":"a","名前かな":"a"}`, []actions.Change{
+			{Field: "send_to", To: "a"}, {Field: "x-y.z $1", To: "a"}, {Field: "Название", To: "a"}, {Field: "名前かな", To: "a"}}},
+		"names that pass for others": {`{"to： a":"a","to꞉":"a","toː":"a","a ＃1":"a","a ᐳ b":"a","tо":"a","a  b":"a","𝐭𝐨":"a"}`, []actions.Change{
+			{Field: `"to： a"`, To: "a"}, {Field: `"to꞉"`, To: "a"}, {Field: `"toː"`, To: "a"}, {Field: `"a ＃1"`, To: "a"}, {Field: `"a ᐳ b"`, To: "a"},
+			{Field: `"tо"`, To: "a"}, {Field: `"a  b"`, To: "a"}, {Field: `"𝐭𝐨"`, To: "a"}}},
+		"names that look like places": {`{"a › b":"p","a":{"b":"q"},"#1":"r","to: me":"s","a (no value)":"t","":"u","q\"":"v","\"x\"":"w"}`, []actions.Change{
+			{Field: `"a › b"`, To: "p"}, {Field: "a › b", To: "q"}, {Field: `"#1"`, To: "r"}, {Field: `"to: me"`, To: "s"},
+			{Field: `"a (no value)"`, To: "t"}, {Field: `""`, To: "u"}, {Field: `"q\""`, To: "v"}, {Field: `"\"x\""`, To: "w"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

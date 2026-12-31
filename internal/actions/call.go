@@ -2,9 +2,11 @@ package actions
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // maxCallText is the most characters the laid out arguments of a call may
@@ -15,8 +17,9 @@ const maxCallText = 1 << 20
 // CallChanges is the arguments of a ConnectorCall as one change per value,
 // in their order: Field is where the value is (guests › #1 › email) and To
 // the value whole, a text as it is and a number as it was written. One with
-// nothing to show says so in its Field, in brackets. A name that could read
-// as any of that is in quotes. It is the same for every tool, and false when
+// nothing to show says so in its Field, in brackets, as does a text that
+// reads as a number, a yes or no or nothing: private (text). A name that
+// could read as anything else than a name is in quotes (plainName). It is the same for every tool, and false when
 // args is not one object or would be too large to show.
 func CallChanges(args string) ([]Change, bool) {
 	l := &layout{dec: json.NewDecoder(strings.NewReader(args)), out: []Change{}}
@@ -91,6 +94,9 @@ func (l *layout) value(name string) bool {
 		if v == "" {
 			return l.add(" (empty text)", "")
 		}
+		if readsAsValue(v) {
+			return l.add(" (text)", v)
+		}
 		return l.add("", v)
 	case json.Number:
 		return l.add("", v.String())
@@ -108,11 +114,61 @@ func (l *layout) add(note, to string) bool {
 	return l.size <= maxCallText
 }
 
-// named is a field's name, in quotes when it has what CallChanges or a card
-// writes around names.
+// readsAsValue reports whether the text s, shown, reads as a value that is
+// no text: a number, true, false or null.
+func readsAsValue(s string) bool {
+	s = strings.ToLower(strings.TrimSpace(s))
+	_, err := strconv.ParseFloat(s, 64)
+	return err == nil || errors.Is(err, strconv.ErrRange) || s == "true" || s == "false" || s == "null"
+}
+
+// named is a field's name, in quotes unless it is plain.
 func named(name string) string {
-	if name != "" && strings.TrimSpace(name) == name && !strings.ContainsAny(name, "›#:()\"\n") {
+	if plainName(name) {
 		return name
 	}
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(name) + `"`
+}
+
+// plainName reports whether name can only read as a name: letters, digits,
+// single spaces inside it, and _ - . and $. Its letters are all of one
+// script, so none is there for how it looks beside the others (a Cyrillic o
+// among Latin letters); Japanese mixes its own. Letters that only modify
+// others, some of which look like a colon, are not plain.
+func plainName(name string) bool {
+	if name == "" || strings.TrimSpace(name) != name || strings.Contains(name, "  ") {
+		return false
+	}
+	var script string
+	for _, r := range name {
+		if r == ' ' || strings.ContainsRune("_-.$", r) || unicode.Is(unicode.Nd, r) {
+			continue
+		}
+		if !unicode.In(r, unicode.Lu, unicode.Ll, unicode.Lt, unicode.Lo) {
+			return false
+		}
+		s := scriptOf(r)
+		if s == "" || script != "" && s != script || s == "Latin" && unicode.Is(unicode.Lo, r) {
+			return false
+		}
+		script = s
+	}
+	return true
+}
+
+// scriptOf is the script r is written in, Japanese's three as one with
+// Chinese's; "" for a letter of none, such as a mathematical bold one.
+func scriptOf(r rune) string {
+	if r <= unicode.MaxASCII {
+		return "Latin"
+	}
+	if unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana) {
+		return "Han"
+	}
+	for name, table := range unicode.Scripts {
+		if name != "Common" && name != "Inherited" && unicode.Is(table, r) {
+			return name
+		}
+	}
+	return ""
 }

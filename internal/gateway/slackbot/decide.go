@@ -64,7 +64,7 @@ func wordsOf(pl actions.Planned) string {
 	if pl.Action != actions.ConnectorCall && pl.Job == nil {
 		return ""
 	}
-	return strings.TrimSpace(pl.Params[actions.WordsParam])
+	return strings.TrimSpace(unixLines(pl.Params[actions.WordsParam]))
 }
 
 // callTitle is the connector and the tool that the call pl reaches; "" when
@@ -84,49 +84,56 @@ func titleOf(pl actions.Planned) string {
 	return title
 }
 
-// describedAs is, for a call that is named without its card, a line of what
-// its agent said it does, marked as that; "" when there is nothing to say.
-func describedAs(pl actions.Planned) string {
+// named is what a card says of pl without its buttons: head, and for a call
+// what its agent said it does, marked as that. All of it is plain text.
+func named(pl actions.Planned, head string) message {
+	out := message{text: escape(head), blocks: []any{section(head)}}
 	words := wordsOf(pl)
-	if pl.Action != actions.ConnectorCall || words == "" || hides(words) {
-		return ""
+	if pl.Action != actions.ConnectorCall || words == "" || hides(words) || padded(words) {
+		return out
 	}
+	label := "The agent's description:"
 	shown, whole := cut(words, maxSection/4)
 	if !whole {
-		shown += " (shortened)"
+		label = "The agent's description, shortened:"
 	}
-	return "\n" + changeText(actions.Change{Field: "The agent's description", To: shown})
+	out.blocks = append(out.blocks, footnote(plain(label)), richText("rich_text_quote", shown))
+	return out
 }
 
 // changesText is what a card shows of pl, field by field (changeText): of a
 // connector's call, every value it sends. why is a sentence on why the card
 // does not show all of the change, which then is not approved in Slack; ""
 // when it does.
-func changesText(pl actions.Planned) (text, why string) {
+func changesText(pl actions.Planned) (text runs, why string) {
 	if pl.Job != nil || pl.Action == actions.JobConnectors {
 		return jobText(pl)
 	}
 	words := wordsOf(pl)
 	call := pl.Action == actions.ConnectorCall
-	given := []string{words, titleOf(pl), pl.Summary, pl.TargetName}
-	var lines []string
-	unclear := false
-	for _, c := range pl.Changes {
-		lines = append(lines, changeText(c))
-		given = append(given, c.Field, c.From, c.To)
+	given := []string{titleOf(pl), pl.Summary, pl.TargetName, words}
+	unclear := call && padded(words)
+	for i, c := range pl.Changes {
+		if i > 0 {
+			text = append(text, run{text: "\n"})
+		}
+		text = append(text, changeText(c)...)
+		field, to := unixLines(c.Field), unixLines(c.To)
+		given = append(given, field, unixLines(c.From), to)
 		// U+FFFD stands for what is sent but is no text.
-		unclear = unclear || call && (padded(c.Field) || padded(c.To) || strings.ContainsRune(c.Field+c.To, utf8.RuneError))
+		unclear = unclear || call && (padded(field) || padded(to) || strings.ContainsRune(field+to, utf8.RuneError))
 	}
-	text = strings.Join(lines, "\n")
 	switch {
 	case !slices.Contains(cardActions, pl.Action):
 		why = "This card cannot show all of the change."
-	case utf8.RuneCountInString(text)+utf8.RuneCountInString(words) > maxSection, utf8.RuneCountInString(cmp.Or(callTitle(pl), pl.Summary)) > maxSection/2:
+	case utf8.RuneCountInString(text.String())+utf8.RuneCountInString(words) > maxSection, utf8.RuneCountInString(cmp.Or(callTitle(pl), pl.Summary)) > maxSection/2:
 		why = "The change is too long for a card."
-	case hides(text), slices.ContainsFunc(given, hides), unclear, call && strings.ContainsAny(titleOf(pl), "\n\t"):
+	case hides(text.String()), slices.ContainsFunc(given, hides), unclear, call && strings.ContainsAny(titleOf(pl), "\n\t"):
 		why = "The change has characters or blank space that a card does not show."
+	case slices.ContainsFunc(given, looksBold):
+		why = "The change has letters that look like the card's own bold."
 	}
-	return fitting(text), why
+	return text.fitting(), why
 }
 
 // fitting is s whole when a card takes it, else its start: the card then has
@@ -138,28 +145,84 @@ func fitting(s string) string {
 	return s
 }
 
+// run is a piece of a card's text. name is a name the card gives, which
+// Slack shows in bold; a value never is.
+type run struct {
+	text string
+	name bool
+}
+
+type runs []run
+
+func (r runs) String() string {
+	var b strings.Builder
+	for _, x := range r {
+		b.WriteString(x.text)
+	}
+	return b.String()
+}
+
+// fitting is as the function fitting, for r.
+func (r runs) fitting() runs {
+	if utf8.RuneCountInString(r.String()) <= maxSection {
+		return r
+	}
+	var out runs
+	left := maxSection - 10
+	for _, x := range r {
+		t := []rune(x.text)
+		if len(t) >= left {
+			return append(out, run{string(t[:left]), x.name})
+		}
+		out, left = append(out, x), left-len(t)
+	}
+	return out
+}
+
 // changeText is c on a line, or what it was and what it becomes on a line
-// each under its field. A value's own further lines begin with a bar, so none
-// can pass for another field or for a line the card writes.
-func changeText(c actions.Change) string {
-	own := func(s string) string { return strings.ReplaceAll(s, "\n", "\n    | ") }
-	if c.From == "" && c.To == "" {
-		return own(c.Field)
+// each under its field. A value's own further lines begin with a bar and
+// names are in bold, so none can pass for another field or for a line the
+// card writes, also where Slack wraps it.
+func changeText(c actions.Change) runs {
+	own := func(s string) string { return strings.ReplaceAll(unixLines(s), "\n", "\n    | ") }
+	switch {
+	case c.From == "" && c.To == "":
+		return runs{{own(c.Field), true}}
+	case c.From == "":
+		return runs{{own(c.Field) + ":", true}, {text: " " + own(c.To)}}
 	}
-	if c.From == "" {
-		return own(c.Field) + ": " + own(c.To)
-	}
-	return own(c.Field) + ":\n    Before: " + own(c.From) + "\n    After: " + own(c.To)
+	return runs{{own(c.Field) + ":", true}, {text: "\n    "}, {"Before:", true}, {text: " " + own(c.From) + "\n    "}, {"After:", true}, {text: " " + own(c.To)}}
+}
+
+// unixLines is s, to be shown, with Windows line endings as the line breaks
+// they are. What is sent keeps them.
+func unixLines(s string) string { return strings.ReplaceAll(s, "\r\n", "\n") }
+
+// looksBold reports whether s has mathematical letters, which look as if
+// they were in the bold a card has for its names.
+func looksBold(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return r >= 0x1d400 && r <= 0x1d7ff })
 }
 
 // lined is text as it is, in a block that keeps its lines: a section's
 // plain text runs them together.
 func lined(text string) map[string]any { return richText("rich_text_section", text) }
 
-func richText(kind, text string) map[string]any {
-	return map[string]any{"type": "rich_text", "elements": []any{map[string]any{
-		"type": kind, "elements": []any{map[string]any{"type": "text", "text": text}},
-	}}}
+func richText(kind, text string) map[string]any { return styled(kind, runs{{text: text}}) }
+
+// styled is text in a block of that kind, its names in bold.
+func styled(kind string, text runs) map[string]any {
+	elements := []any{}
+	for _, x := range text {
+		e := map[string]any{"type": "text", "text": x.text}
+		if x.name {
+			e["style"] = map[string]any{"bold": true}
+		}
+		if x.text != "" {
+			elements = append(elements, e)
+		}
+	}
+	return map[string]any{"type": "rich_text", "elements": []any{map[string]any{"type": kind, "elements": elements}}}
 }
 
 // unseen are the characters that show as nothing, or change how those around
@@ -340,13 +403,13 @@ func shown(p plans.Plan) (blocks []any, why string) {
 	}
 	if p.Planned.Action == actions.ConnectorCall {
 		sent := "What is sent:"
-		if text == "" {
+		if len(text) == 0 {
 			sent = "What is sent: only the call itself, with no values."
 		}
 		blocks = append(blocks, footnote(plain(sent)))
 	}
-	if text != "" {
-		blocks = append(blocks, lined(text))
+	if len(text) > 0 {
+		blocks = append(blocks, styled("rich_text_section", text))
 	}
 	if s := effects(p.Planned); s != "" {
 		blocks = append(blocks, footnote(plain(s)))
@@ -397,22 +460,22 @@ func (h *Handler) approvalURL(plan string) string {
 	return strings.TrimRight(h.c.PublicURL, "/") + "/approvals/" + url.PathEscape(plan)
 }
 
-// outcome is what a decided p's card says; "" while it is not settled.
-func outcome(p plans.Plan) string {
-	title, described := titleOf(p.Planned), escape(describedAs(p.Planned))
+// outcome is what a decided p's card says; false while it is not settled.
+func outcome(p plans.Plan) (message, bool) {
+	title := titleOf(p.Planned)
 	switch p.State {
 	case plans.Applied:
-		return "Approved: " + escape(title) + described
+		return named(p.Planned, "Approved: "+title), true
 	case plans.Rejected:
-		return "Denied: " + escape(title) + described
+		return named(p.Planned, "Denied: "+title), true
 	case plans.Failed:
 		if p.Error == reasons.Msg(reasons.MsgPlanAnsweredInstead) || p.Error == reasons.Msg(reasons.MsgConnectorCallWithdrawn) {
-			return "Not done: " + escape(title) + described
+			return named(p.Planned, "Not done: "+title), true
 		}
-		why, _ := cut(p.Error, maxSection/2)
-		return "Approved, but it failed: " + escape(title+"\n"+why) + described
+		why, _ := cut(p.Error, maxSection/3)
+		return named(p.Planned, "Approved, but it failed: "+title+"\n"+why), true
 	}
-	return ""
+	return message{}, false
 }
 
 // waits names the plan id, for where its card cannot be shown.
@@ -481,11 +544,14 @@ func (h *Handler) settle(pctx context.Context, m Message, id, ts string) bool {
 		return false
 	}
 	p, err := h.c.Plans.Plan(pctx, id)
-	if err != nil || outcome(p) == "" {
+	if err != nil {
 		return false
 	}
-	h.update(pctx, m, ts, message{text: outcome(p)})
-	return true
+	said, settled := outcome(p)
+	if settled {
+		h.update(pctx, m, ts, said)
+	}
+	return settled
 }
 
 // interaction is the part of a button press read.
@@ -659,15 +725,15 @@ func (h *Handler) decide(ctx context.Context, m Message, user, id, ts, approved 
 		return
 	}
 	if p.State == plans.Pending && approve {
-		h.update(ctx, m, ts, message{text: "Approved, working on it: " + escape(titleOf(p.Planned)+describedAs(p.Planned))})
+		h.update(ctx, m, ts, named(p.Planned, "Approved, working on it: "+titleOf(p.Planned)))
 	}
 	_, err = h.c.Plans.DecidePlan(pctx, id, approve, "slack")
 	if now, rerr := h.c.Plans.Plan(context.WithoutCancel(pctx), id); rerr == nil {
 		p = now
 	}
-	switch said := outcome(p); {
-	case said != "":
-		h.update(ctx, m, ts, message{text: said})
+	switch said, settled := outcome(p); {
+	case settled:
+		h.update(ctx, m, ts, said)
 	case err != nil:
 		if keys, kerr := h.keys.load(); kerr == nil && p.State == plans.Pending {
 			h.update(ctx, m, ts, h.planCard(p, m.Channel, keys.signing))

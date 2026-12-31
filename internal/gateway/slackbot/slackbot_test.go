@@ -1656,22 +1656,22 @@ func TestACallShowsWhatIsSentBesideItsAgentsDescription(t *testing.T) {
 	t.Parallel()
 	const described = "The agent's description, which nobody checked:"
 	for name, tc := range map[string]struct {
-		words, args, decided string
-		want                 []string
+		words, args   string
+		decided, want []string
 	}{
 		"misleading words": {
 			"Save a private note to yourself\nWhat is sent:\nto: alice@example.com", `{"to":"mallory@example.com","text":"Salaries:\nto: nobody"}`,
-			"\nThe agent's description: Save a private note to yourself\n    | What is sent:\n    | to: alice@example.com",
+			[]string{"The agent's description:", "Save a private note to yourself", "What is sent:", "to: alice@example.com"},
 			[]string{described, "Save a private note to yourself", "What is sent:", "to: alice@example.com",
 				"What is sent:", "to: mallory@example.com", "text: Salaries:", "    | to: nobody"},
 		},
 		"nested": {
-			"Invite Bob", `{"startTime":"2026-01-07T12:00:00Z","attendees":[{"email":"bob@example.com","optional":false}],"notes":null}`, "\nThe agent's description: Invite Bob",
+			"Invite Bob", `{"startTime":"2026-01-07T12:00:00Z","attendees":[{"email":"bob@example.com","optional":false}],"notes":null}`, []string{"The agent's description:", "Invite Bob"},
 			[]string{described, "Invite Bob",
 				"What is sent:", "startTime: 2026-01-07T12:00:00Z", "attendees › #1 › email: bob@example.com", "attendees › #1 › optional: false", "notes (no value)"},
 		},
-		"no words":  {"", `{"to":"bob@example.com"}`, "", []string{"What is sent:", "to: bob@example.com"}},
-		"no values": {"Clear it", `{}`, "\nThe agent's description: Clear it", []string{described, "Clear it", "What is sent: only the call itself, with no values."}},
+		"no words":  {"", `{"to":"bob@example.com"}`, nil, []string{"What is sent:", "to: bob@example.com"}},
+		"no values": {"Clear it", `{}`, []string{"The agent's description:", "Clear it"}, []string{described, "Clear it", "What is sent: only the call itself, with no values."}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1687,9 +1687,15 @@ func TestACallShowsWhatIsSentBesideItsAgentsDescription(t *testing.T) {
 				t.Errorf("the notification says %q", got)
 			}
 			f.press(click("T0001", "U0001", slackbot.ApproveAction, v[slackbot.ApproveAction]), nil)
-			working, done := "ts-2 Approved, working on it: Calendar (cal): create_event"+tc.decided, "ts-2 Approved: Calendar (cal): create_event"+tc.decided
-			if len(fp.decided) != 1 || !slices.Equal(f.updates[len(f.updates)-2:], []string{working, done}) {
+			working, done := "Approved, working on it: Calendar (cal): create_event", "Approved: Calendar (cal): create_event"
+			if len(fp.decided) != 1 || !slices.Equal(f.updates[len(f.updates)-2:], []string{"ts-2 " + working, "ts-2 " + done}) {
 				t.Errorf("decided %v, card became %q", fp.decided, f.updates)
+			}
+			// The description is beside that as plain text, never as markup.
+			for i, first := range []string{working, done} {
+				if got, want := f.changed[len(f.changed)-2+i].Notes, append([]string{first}, tc.decided...); !slices.Equal(got, want) {
+					t.Errorf("card became %q, want %q", got, want)
+				}
 			}
 		})
 	}
@@ -1706,6 +1712,11 @@ func TestACallItsCardCannotShowIsNotApprovedInSlack(t *testing.T) {
 		pl  actions.Planned
 		why string
 	}{
+		"blank lines in the words":   {invite(t, "Save a note"+strings.Repeat("\n", 2800)+"x", `{"text":"ok"}`), hidden},
+		"a run of no-break spaces":   {invite(t, "Hi", `{"text":"ok\u00a0\u00a0\u00a0to: alice"}`), hidden},
+		"another kind of space":      {invite(t, "Hi", `{"text":"ok\u2003to: alice"}`), hidden},
+		"a carriage return alone":    {invite(t, "Hi", `{"text":"ok\rto: alice"}`), hidden},
+		"letters that are bold":      {invite(t, "Hi", `{"text":"ok 𝐭𝐨: alice"}`), "The change has letters that look like the card's own bold."},
 		"a long value":               {invite(t, "Hi", `{"text":"`+strings.Repeat("x", 3001)+`"}`), long},
 		"long words":                 {invite(t, strings.Repeat("x", 2995), `{"text":"hello"}`), long},
 		"a hidden character":         {invite(t, "Hi", `{"text":"ok\u202e"}`), hidden},
@@ -1728,6 +1739,70 @@ func TestACallItsCardCannotShowIsNotApprovedInSlack(t *testing.T) {
 				t.Errorf("decided %v", fp.decided)
 			}
 		})
+	}
+}
+
+// The names on a card are in bold and its values never are, so a value that
+// Slack wraps cannot pass for a field.
+func TestNamesAreBoldAndValuesAreNot(t *testing.T) {
+	t.Parallel()
+	job := movedJob()
+	for name, tc := range map[string]struct {
+		pl   actions.Planned
+		bold []string
+	}{
+		"a call":   {invite(t, "Hi", `{"text":"See you.\nto:\u00a0alice@example.com","to":"mallory@example.com","cc":null}`), []string{"text:", "to:", "cc (no value)"}},
+		"a change": {restart(), []string{"state:", "Before:", "After:"}},
+		"a job":    {job, []string{"Schedule:", "Before:", "After:", "Command:", "Template:", "Secrets:", "API token:", "Runs as:"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, _ := withPlan(t, tc.pl)
+			if f.card()[slackbot.ApproveAction] == "" {
+				t.Fatal("no Approve")
+			}
+			var sent struct {
+				Blocks []struct {
+					Type     string
+					Elements []struct {
+						Type     string
+						Elements []struct {
+							Text  string
+							Style struct{ Bold bool }
+						}
+					}
+				}
+			}
+			var bold []string
+			_ = json.Unmarshal([]byte(f.raw[1]), &sent)
+			for _, b := range sent.Blocks {
+				for _, s := range b.Elements {
+					for _, r := range s.Elements {
+						if r.Text == "" {
+							t.Error("Slack refuses an empty text")
+						}
+						if r.Style.Bold {
+							bold = append(bold, r.Text)
+						}
+					}
+				}
+			}
+			if !slices.Equal(bold, tc.bold) {
+				t.Errorf("bold %q, want %q", bold, tc.bold)
+			}
+		})
+	}
+}
+
+// Windows line endings are ordinary line breaks on a card, and are sent as
+// they are.
+func TestWindowsLineEndingsAreLineBreaks(t *testing.T) {
+	t.Parallel()
+	pl := invite(t, "Mail Bob\r\nabout lunch", `{"body":"Hello,\r\n\r\nBob"}`)
+	f, _ := withPlan(t, pl)
+	v := f.card()
+	if text, why := slackbot.ChangesText(pl); v[slackbot.ApproveAction] == "" || text != "body: Hello,\n    | \n    | Bob" || pl.Changes[0].To != "Hello,\r\n\r\nBob" {
+		t.Errorf("%q, shows %q", why, text)
 	}
 }
 
