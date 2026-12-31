@@ -212,7 +212,8 @@ func TestRemoveFolder(t *testing.T) {
 // Remove deletes one real file and says what it was. A folder, a link, a
 // missing file and a file behind a link are not found, and stay.
 func TestRemoveDeletesOnlyARealFile(t *testing.T) {
-	eachHome(t, editHome(), func(t *testing.T, h testHome) {
+	home := map[string][]byte{"notes/a.py": []byte("abc"), "notes/sub/keep.txt": []byte("keep")}
+	eachHome(t, home, func(t *testing.T, h testHome) {
 		h.link("notes/link.py")
 		h.link("out")
 		l := listerOf(h)
@@ -221,7 +222,9 @@ func TestRemoveDeletesOnlyARealFile(t *testing.T) {
 				t.Errorf("Remove(%q): err = %v, want ErrNotFound", rel, err)
 			}
 		}
-		assertNothingWritten(t, h, editHome())
+		if tree := h.tree(); !maps.EqualFunc(tree, home, bytes.Equal) {
+			t.Fatalf("a refused delete changed the home: %q", tree)
+		}
 		info, err := l.Remove(context.Background(), owner, "notes/a.py")
 		if err != nil || info.Name != "a.py" || info.Size != 3 {
 			t.Fatalf("Remove = %+v, %v", info, err)
