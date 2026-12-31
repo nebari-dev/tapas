@@ -283,8 +283,8 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 		up = Upstream{BaseURL: up.BaseURL, Model: m, Client: up.Client}
 	}
 	body, model, stream := rewrite(body, up)
-	// text, typed and skipLearning are for learning from the exchange; recall
-	// below changes body only when it adds the note.
+	// text, typed and skipLearning are for learning from the exchange; the
+	// block below changes body only when it adds a note.
 	text, typed, skipLearning := "", false, false
 	if p.memoryFor(r) {
 		var msgs []json.RawMessage
@@ -297,8 +297,15 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 			if text != "" && !skipLearning {
 				if mems := p.recall(r.Context(), person, text); len(mems) > 0 {
 					if with := withNote(msgs, mems); len(with) != len(msgs) || !sameFirst(with, msgs) {
-						body["messages"], _ = json.Marshal(with)
+						msgs = with
+						body["messages"], _ = json.Marshal(msgs)
 					}
+				}
+			}
+			// Also for a text too long to learn from: the agent is told it is not saved.
+			if !summarization(msgs) {
+				if note := rememberNote(text); note != "" {
+					body["messages"], _ = json.Marshal(addNote(msgs, note))
 				}
 			}
 		}

@@ -11,6 +11,7 @@ import { useMemories } from '../../lib/queries'
 import { useAgentStatus } from '../ai/ai'
 import { useGapsShown } from '../gaps/queries'
 import { useDefaultChatModel } from './model'
+import { tooLongToRemember } from './remember'
 import { useChatStatus } from './queries'
 
 export interface SlashCommand {
@@ -148,11 +149,14 @@ export function outcomeOf(typed: string, ctx: CommandContext): Outcome {
       if (!found) return { note: `There is no model named ${args}. Pick one from the list.`, keep: true }
       return { note: `${found} answers from your next message.`, model: found }
     }
-    case 'remember':
+    case 'remember': {
       if (!ctx.memory) return { note: 'Memory is off for you, so nothing can be saved.', keep: true }
       if (!args) return { note: 'Write what to remember after /remember.', keep: true }
+      const tooLong = tooLongToRemember(args)
+      if (tooLong) return { note: `${tooLong} Shorten it to save it.`, keep: true }
       // The gateway saves a message that starts so (internal/ai/agentproxy).
       return { send: `remember: ${args}` }
+    }
     case 'report':
       if (!ctx.gaps) return { note: 'Reporting a gap is not turned on here.', keep: true }
       if (!args) return { note: 'Write what went wrong, or what you need, after /report.', keep: true }
