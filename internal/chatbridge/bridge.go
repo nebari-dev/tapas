@@ -144,6 +144,10 @@ type History struct {
 	// Replying is a reply streaming now. Messages then end with the
 	// message it answers, and RouteStream replays the reply from its start.
 	Replying bool `json:"replying,omitempty"`
+	// Whole is set when Messages is all that was said: pi leaves out what it
+	// summed up (/compact, or by itself when the conversation got long). A
+	// bridge of an earlier version never says so.
+	Whole bool `json:"whole,omitempty"`
 }
 
 // Replying is the answer of RouteReplying: how many replies are running
@@ -635,7 +639,7 @@ func (b *Bridge) get(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, CodePiFailed, "The chat did not return the conversation.")
 		return
 	}
-	h := History{ID: id, Messages: Messages(data.Messages)}
+	h := History{ID: id, Messages: Messages(data.Messages), Whole: whole(data.Messages)}
 	b.mu.Lock()
 	replying := c.run
 	b.mu.Unlock()

@@ -140,6 +140,13 @@ type fixture struct {
 	stuck map[string]chan struct{}
 	// uses are the private things it uses after those.
 	uses []chat.Use
+	// took are the uses so far, which the conversation's history has;
+	// shortened is a history that lost its start, and unread one that cannot
+	// be read.
+	took              []chat.Use
+	shortened, unread bool
+	// usesOf are the conversations whose uses were read.
+	usesOf []string
 	// alice and bob are the people's names.
 	alice, bob string
 	// open answers a mention in the channel with openAnswer; without it the
@@ -250,6 +257,9 @@ func (c fakeChat) Ask(ctx context.Context, id string, q chat.Question, w chat.Wa
 	for _, u := range c.f.uses {
 		w.Uses(u)
 	}
+	c.f.mu.Lock()
+	c.f.took = append(c.f.took, c.f.uses...)
+	c.f.mu.Unlock()
 	if hold != nil {
 		select {
 		case <-hold:
@@ -283,6 +293,17 @@ func (c fakeChat) Rejoin(ctx context.Context, _, question string, w chat.Watch) 
 		w.Plan(plan)
 	}
 	return answer, err
+}
+
+// Used is what the conversation took so far.
+func (c fakeChat) Used(_ context.Context, id, _ string) ([]chat.Use, bool, error) {
+	c.f.mu.Lock()
+	defer c.f.mu.Unlock()
+	c.f.usesOf = append(c.f.usesOf, id)
+	if c.f.unread {
+		return nil, false, chat.ErrAway
+	}
+	return c.f.took, !c.f.shortened, nil
 }
 
 // Forget deletes a conversation.

@@ -93,3 +93,20 @@ func TestSlackFiles(t *testing.T) {
 		t.Errorf("not swept: %q", got)
 	}
 }
+
+// Those of channels go, those of direct messages stay.
+func TestSlackFilesOfChannelsAreForgotten(t *testing.T) {
+	t.Parallel()
+	x, now := storetest.New(t).SlackFiles(), time.Now()
+	for file, channel := range map[string]string{"F1": "C0001", "F2": "G0001", "F3": "D0001"} {
+		if err := x.Keep(ctx, store.SlackFile{Conversation: "a1", File: file, Person: "alice", Channel: channel, Expires: now.Add(time.Hour)}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := x.ForgetChannels(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := x.In(ctx, "alice", "a1", now); err != nil || len(got) != 1 || got[0].File != "F3" {
+		t.Errorf("left %+v, %v", got, err)
+	}
+}

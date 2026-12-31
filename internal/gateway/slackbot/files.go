@@ -237,24 +237,9 @@ func (h *Handler) attachOne(ctx, pctx context.Context, token, id string, f found
 		fail(notFound, errors.New("no file id"), false)
 		return
 	}
-	info, err := h.fileInfo(ctx, token, f.file.ID)
-	var refused *slackError
-	switch {
-	case errors.As(err, &refused) && refused.code == "missing_scope":
-		fail(noScope, err, true)
-		return
-	case err != nil:
-		// Every other failure of the call may pass; an answer about another
-		// file does not.
-		fail(notFound, err, refused != nil && refused.code != "file_not_found" && refused.code != "file_deleted")
-		return
-	}
-	if !info.sharedIn(f.channel) {
-		fail(notShared, errors.New("not shared in the conversation"), false)
-		return
-	}
-	if f.asked != "" && info.changedSince(secondOf(f.asked)) {
-		fail(changedSince+askAnew, errors.New("changed since the message"), false)
+	info, why, passes, err := h.usable(ctx, token, f)
+	if err != nil {
+		fail(why, err, passes)
 		return
 	}
 	label = strings.Map(oneLine, info.name())
@@ -269,11 +254,22 @@ func (h *Handler) attachOne(ctx, pctx context.Context, token, id string, f found
 	}
 	doing.waitsOn("Saving " + label)
 	body := &download{ctx: ctx, c: h.api, token: token, url: u, mimetype: info.Mimetype}
+	why, passes = notGiven, true
+	if f.asked != "" {
+		// It may have been changed before it was fetched.
+		body.check = func() error {
+			_, no, may, err := h.usable(ctx, token, f)
+			if err != nil {
+				why, passes = no, may
+			}
+			return err
+		}
+	}
 	up, err := h.c.Chat.Upload(pctx, id, label, info.Size, body)
 	var d *problem.Details
 	switch {
 	case body.err != nil:
-		fail(notGiven, body.err, true)
+		fail(why, body.err, passes)
 		return
 	case errors.As(err, &d):
 		if d.Status == http.StatusRequestEntityTooLarge {
@@ -335,6 +331,27 @@ func (h *Handler) attachOne(ctx, pctx context.Context, token, id string, f found
 		}
 	}
 	say(line)
+}
+
+// usable is what Slack says of f, when the person who sent the message may be
+// given it as it is now; else err, why in their words, and whether that may
+// pass.
+func (h *Handler) usable(ctx context.Context, token string, f found) (info fileInfo, why string, passes bool, err error) {
+	info, err = h.fileInfo(ctx, token, f.file.ID)
+	var refused *slackError
+	switch {
+	case errors.As(err, &refused) && refused.code == "missing_scope":
+		return info, noScope, true, err
+	case err != nil:
+		// Every other failure of the call may pass; an answer about another
+		// file does not.
+		return info, notFound, refused != nil && refused.code != "file_not_found" && refused.code != "file_deleted", err
+	case !info.sharedIn(f.channel):
+		return info, notShared, false, errors.New("not shared in the conversation")
+	case f.asked != "" && info.changedSince(secondOf(f.asked)):
+		return info, changedSince + askAnew, false, errors.New("changed since the message")
+	}
+	return info, "", false, nil
 }
 
 // fileInfo is what Slack says of the file id (files.info).
@@ -489,6 +506,9 @@ type download struct {
 	token    string
 	url      *url.URL
 	mimetype string
+	// check, when set, is asked once all of the file came, before its reader is
+	// told so: its error fails the download, so that nothing of it is kept.
+	check func() error
 
 	body io.ReadCloser
 	err  error
@@ -509,6 +529,9 @@ func (d *download) Read(p []byte) (int, error) {
 	n, err := d.body.Read(p)
 	if err != nil && err != io.EOF {
 		d.err = errors.New("slack download: broke off")
+	}
+	if err == io.EOF && d.check != nil {
+		d.err = d.check()
 	}
 	if d.err != nil {
 		d.body.Close()

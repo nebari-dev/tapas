@@ -33,6 +33,18 @@ const threadFor = time.Hour
 // errLate is why a message that came too late has no thread read.
 var errLate = errors.New("slackbot: too late to read the thread")
 
+// late reports whether m, a message in a channel, is reached too late to have
+// its thread read.
+func (h *Handler) late(m Message) bool {
+	return h.c.Now().Unix()-secondOf(m.from.ts) > int64(threadFor/time.Second)
+}
+
+// letBe reports whether m is a late reply without a mention that nothing was
+// said of yet: it is not answered, and nothing is said.
+func (h *Handler) letBe(m Message) bool {
+	return m.unnamed && m.at.Thread == "" && h.late(m)
+}
+
 // secondOf is the second of the Slack timestamp ts.
 func secondOf(ts string) int64 {
 	s, _, _ := strings.Cut(ts, ".")
@@ -158,29 +170,48 @@ const maxUsed = 3
 
 // withUse is used, the private things an answer took, with u: a connector by
 // the name its admin gave it, when it is on and the person in pctx may use
-// it, for others read it and u is the agent's word.
-func (h *Handler) withUse(ctx, pctx context.Context, used []string, u chat.Use) []string {
+// it, for others read it and u is the agent's word. named is false when it
+// has no such name.
+func (h *Handler) withUse(ctx, pctx context.Context, used []string, u chat.Use) (with []string, named bool) {
 	name := u.Own
 	if u.Connector != "" {
 		c, err := h.c.DB.Connectors().BySlug(ctx, u.Connector)
 		if err != nil || !h.mayUse(pctx, c) {
-			return used
+			return used, false
 		}
 		name = c.Name
 	}
 	if slices.Contains(used, name) {
-		return used
+		return used, true
 	}
-	return append(used, name)
+	return append(used, name), true
 }
 
 // uses keeps that the answer to m in private took u, for the channel it was
-// asked in (tellUsed) and for the card that shares it (offerCard).
+// asked in (tellUsed) and for the card that shares it (sources).
 func (h *Handler) uses(ctx, pctx context.Context, m Message, u chat.Use) {
-	if used := h.withUse(ctx, pctx, m.at.Used, u); len(used) > len(m.at.Used) {
+	if used, _ := h.withUse(ctx, pctx, m.at.Used, u); len(used) > len(m.at.Used) {
 		m.at.Used = used
 		h.keep(ctx, m)
 	}
+}
+
+// sources are the private things the conversation of m, in private, took up to
+// its answer to question, for the card that shares that; unsure when there may
+// be more. used are those known already.
+func (h *Handler) sources(ctx, pctx context.Context, m Message, question string, used []string) (all []string, unsure bool) {
+	uses, whole, err := h.c.Chat.Used(pctx, conversationID(m.Person, m), question)
+	if err != nil {
+		slog.Warn("slack.uses_unread", "person", m.Person, "err", err)
+	}
+	all, unsure = slices.Clone(used), !whole
+	for _, u := range uses {
+		var named bool
+		if all, named = h.withUse(ctx, pctx, all, u); !named {
+			unsure = true
+		}
+	}
+	return all, unsure
 }
 
 // listed is used as a sentence names it, in Slack's markup. By name: the
@@ -242,7 +273,7 @@ func (h *Handler) threaded(ctx context.Context, m Message) (string, []found, err
 	if t := m.at.read; t != nil {
 		return m.Text + t.text, t.files, nil
 	}
-	if h.c.Now().Unix()-secondOf(m.from.ts) > int64(threadFor/time.Second) {
+	if h.late(m) {
 		return m.Text, nil, errLate
 	}
 	keys, err := h.keys.load()
@@ -280,8 +311,10 @@ func (h *Handler) threaded(ctx context.Context, m Message) (string, []found, err
 		if t.User != "" {
 			who = t.User
 			switch {
-			case t.byApp(t.Files):
+			case t.byApp():
 				who += ", by an app"
+			case appsFile(t.Files):
+				who += ", maybe by an app"
 			case t.User == m.user:
 				who += ", me"
 			}
@@ -377,6 +410,17 @@ func (c *client) name(ctx context.Context, token, user string) (string, error) {
 		}
 	}
 	return "", err
+}
+
+// isBot reports whether user is an app's bot (users.info).
+func (c *client) isBot(ctx context.Context, token, user string) (bool, error) {
+	var out struct {
+		User struct {
+			IsBot bool `json:"is_bot"`
+		} `json:"user"`
+	}
+	err := c.call(ctx, token, "users.info", url.Values{"user": {user}}, &out)
+	return out.User.IsBot, err
 }
 
 // zone is the time zone user's Slack is set to (users.info), nil when it
