@@ -20,9 +20,10 @@ import (
 // it. The work volume holds the folders the agent makes apps in.
 //
 // While only its owner opens an app it has its own folder of the work volume,
-// as it is there. The kubelet follows a link that an agent puts in the
-// folder's place, but not out of the volume: at worst the app has another
-// folder that the same agent made. Before others may open the app it runs from
+// as it is there. When a container restarts in its pod, the kubelet follows a
+// link that an agent put in the folder's place since, but not out of the
+// volume: at worst the app has all of the work volume, which is the folders
+// that the same agent made and the saved copies. Before others may open the app it runs from
 // a copy of the folder, in an empty home, with nothing of either volume: what
 // they get stays as its owner looked at it, and what they write fills nothing.
 

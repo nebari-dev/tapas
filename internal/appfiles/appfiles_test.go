@@ -169,6 +169,23 @@ func TestAnAppHasItsFolderAsItIs(t *testing.T) {
 	}
 }
 
+// On NFS with root squash the node cannot pass through a private folder.
+func TestAPrivateFolderOnTheWayIsOpenedToTheNode(t *testing.T) {
+	p := newPlace(t)
+	at := func(name string) string { return filepath.Join(p.volume, name) }
+	for name, mode := range map[string]os.FileMode{"projects/agent/votes/static": 0o700, "projects/agent/votes": 0o700, "projects/agent": 0o750, "projects": 0o700} {
+		if err := os.Chmod(at(name), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.mustStart(p.spec())
+	for name, mode := range map[string]os.FileMode{"projects/agent/votes/static": 0o700, "projects/agent/votes": 0o711, "projects/agent": 0o751, "projects": 0o711} {
+		if fi, err := os.Stat(at(name)); err != nil || fi.Mode().Perm() != mode {
+			t.Errorf("%s: %v, %v, want %o", name, fi.Mode(), err, mode)
+		}
+	}
+}
+
 func TestACopyIsOfTheFolderAndNothingElse(t *testing.T) {
 	p := newPlace(t)
 	if err := os.Chmod(filepath.Join(p.volume, "projects/agent/votes/server.py"), 0o755); err != nil {

@@ -34,8 +34,8 @@ import (
 
 // Store is the folder at the top of a channel's work volume that holds the
 // saved copies, a folder per app id. The channel's agent does not see the top
-// of that volume. A copy that was changed all the same is found by its name,
-// and starts nothing.
+// of that volume, but an app may be led there (workspace, channelfiles.go). A
+// copy that was changed is found by its name, and starts nothing.
 const Store = ".tapas-copies"
 
 // goneAfter is how old the copy of an app that is not among Spec.Live is when
@@ -143,7 +143,11 @@ func Give(s Spec) (model.AppFiles, error) {
 	}
 	defer dir.Close()
 	f := model.AppFiles{Folder: folder}
-	if s.Save {
+	if !s.Save {
+		if err := openToNode(volume, folder); err != nil {
+			return model.AppFiles{}, err
+		}
+	} else {
 		if f.Copy, err = s.save(volume, dir, folder); err != nil {
 			return model.AppFiles{}, err
 		}
@@ -151,6 +155,24 @@ func Give(s Spec) (model.AppFiles, error) {
 	}
 	s.tidy(volume, f.Copy)
 	return f, err
+}
+
+// openToNode lets whoever is not its owner pass through folder and those
+// around it, though not list or read them. The node mounts the folder, and on
+// NFS with root squash its root is nobody: an agent's private folder (mode
+// 0700) on the way would keep the app from starting with no reason given.
+func openToNode(volume *os.Root, folder string) error {
+	const pass = 0o011
+	for p := folder; p != "."; p = path.Dir(p) {
+		fi, err := volume.Lstat(p)
+		if err == nil && fi.IsDir() && fi.Mode()&pass != pass {
+			err = volume.Chmod(p, fi.Mode()|pass)
+		}
+		if err != nil {
+			return fmt.Errorf("%q cannot be mounted, as only its owner may open it (chmod 755 helps): %w", p, err)
+		}
+	}
+	return nil
 }
 
 // folder opens the app's own folder and names it.
