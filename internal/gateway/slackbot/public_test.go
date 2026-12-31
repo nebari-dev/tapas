@@ -29,7 +29,7 @@ func TestAMentionIsAnsweredInTheChannel(t *testing.T) {
 	f.openAnswer = chat.Answer{Text: "It runs apps. <!channel> [pay](/files/view?path=pay.csv)"}
 	f.deliver(mentioned("U0001", "<@U0BOT> how does it work?", map[string]any{"thread_ts": "1700000000.000010"}), nil)
 	posts, ran := f.got()
-	if len(ran) != 0 || len(f.openly) != 1 || !f.openly[0].Public || !strings.Contains(f.openly[0].Text, "Carol: The export is broken") {
+	if len(ran) != 0 || len(f.openly) != 1 || !f.openly[0].Public || !strings.Contains(f.openly[0].Text, `"Carol": The export is broken`) {
 		t.Fatalf("ran %+v, openly %+v", ran, f.openly)
 	}
 	if len(posts) != 2 || posts[1].Channel != "C0001" || posts[1].Thread != "1700000000.000010" || !strings.Contains(f.shown[1].Markdown, "It runs apps.") {
