@@ -498,6 +498,38 @@ func (r *targets) CallTool(ctx context.Context, t client.Target, bearer, name st
 	return r.Forwarder.CallTool(ctx, t, bearer, name, args)
 }
 
+// asking is a connector whose form an approval does not answer.
+type asking struct {
+	client.Forwarder
+	failed bool
+}
+
+func (a asking) CallTool(_ context.Context, to client.Target, _, _ string, _ json.RawMessage) (*sdk.CallToolResult, error) {
+	q := "Remove it for all 40 guests?"
+	to.Asked.Store(&q)
+	return &sdk.CallToolResult{IsError: a.failed, Content: []sdk.Content{&sdk.TextContent{Text: "declined"}}}, nil
+}
+
+// What a connector asked that the approval did not answer is told to the
+// person, and to them alone.
+func TestAQuestionTheApprovalDoesNotAnswerIsToldToThePerson(t *testing.T) {
+	t.Parallel()
+	// Some servers answer a declined form with an error, others do not.
+	for _, failed := range []bool{true, false} {
+		f := newFixture(t, options{forwarder: asking{&client.Client{HTTP: &http.Client{}}, failed}})
+		pl, err := as(f, writer()).Plan(ctx, proposal(`{}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = as(f, owner()).Apply(ctx, pl.Proposal)
+		var r *broker.Refusal
+		if !errors.As(err, &r) || r.Said != "Fake asked something that your approval does not answer, so it was left unanswered. Check Fake, and make the change there if it was not made. It asked: Remove it for all 40 guests?" ||
+			strings.Contains(r.Error(), "guests") {
+			t.Fatalf("refused %#v", err)
+		}
+	}
+}
+
 // Only the call that applies an approved plan tells the connector it was
 // approved; a read the agent makes on its own does not.
 func TestOnlyAnApprovedCallIsMarkedApproved(t *testing.T) {
