@@ -1268,6 +1268,44 @@ describe('a conversation that goes wrong, or is reloaded mid-reply', () => {
     expect(calls.count('GET', `/api/chat/conversations/${CONV}/stream`)).toBe(1)
   })
 
+  it('stops saying it reconnects once the connection is back, while the reply still streams', async () => {
+    api(running, {
+      [`GET /api/chat/conversations/${CONV}`]: [conv([asked, answered]), conv([asked, answered, { ...asked, id: 'u2', parts: [{ type: 'text', text: 'And churros?' }] }], true)],
+      [`POST /api/chat/conversations/${CONV}/messages`]: () => {
+        throw new TypeError('Failed to fetch')
+      },
+    })
+    const enc = new TextEncoder()
+    let answer!: (r: Response) => void
+    let go!: ReadableStreamDefaultController<Uint8Array>
+    const send = (...chunks: object[]) => chunks.forEach((c) => go.enqueue(enc.encode(`data: ${JSON.stringify(c)}\n\n`)))
+    const fetchMock = globalThis.fetch as unknown as (input: Request) => Promise<Response>
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(new URL(String(input), window.location.origin), init)
+      if (new URL(req.url).pathname.endsWith('/stream')) return new Promise<Response>((resolve) => void (answer = resolve))
+      return fetchMock(req)
+    }) as typeof fetch
+
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.type(await composer(), 'And churros?{Enter}')
+    // The reply's stream has not answered yet.
+    expect(await screen.findByText('Reconnecting to your chat app.')).toBeTruthy()
+    await waitFor(() => expect(answer).toBeTruthy())
+    expect(screen.getByText('Reconnecting to your chat app.')).toBeTruthy()
+    answer(new Response(new ReadableStream<Uint8Array>({ start: (c) => void (go = c) }), { headers: { 'Content-Type': 'text/event-stream', 'X-Vercel-Ai-Ui-Message-Stream': 'v1' } }))
+    // Connected, before the reply says anything, and while it is written.
+    await waitFor(() => expect(screen.queryByText('Reconnecting to your chat app.')).toBeNull())
+    send({ type: 'start', messageId: 'm1' }, { type: 'text-start', id: 't1' }, { type: 'text-delta', id: 't1', delta: 'Fried dough.' })
+    expect(await (await log()).findByText('Fried dough.')).toBeTruthy()
+    expect(screen.queryByText('Reconnecting to your chat app.')).toBeNull()
+    expect(screen.getByRole('button', { name: /^Stop/ })).toBeTruthy()
+    send({ type: 'text-end', id: 't1' }, { type: 'finish', finishReason: 'stop' })
+    go.close()
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Stop/ })).toBeNull())
+    expect(screen.queryByText('Reconnecting to your chat app.')).toBeNull()
+  })
+
   it('says a conversation could not load, and loads it on ask', async () => {
     api(running, {
       [`GET /api/chat/conversations/${CONV}`]: [{ status: 502, body: { title: 'Your chat app did not answer. Try again in a moment.', reason: 'ChatUnavailable' } }, conv([asked, answered])],

@@ -486,16 +486,19 @@ export default function ChatSession({ id, first, onControls, onReport }: Props) 
   // fails too. Each message sent gets one try of its own.
   const dropped = error !== undefined && !restarting && failureOf(error, reason).action === 'reconnect'
   const triedReconnect = useRef(false)
-  const [reconnecting, setReconnecting] = useState(false)
+  const [retrying, setRetrying] = useState(false)
+  const streaming = status === 'submitted' || status === 'streaming'
+  // reconnect() ends with the reply it follows, but the connection is back
+  // once that reply streams.
+  const reconnecting = retrying && !streaming
   useEffect(() => {
     if (!dropped || triedReconnect.current) return
     triedReconnect.current = true
-    setReconnecting(true)
-    void reconnect().finally(() => setReconnecting(false))
+    setRetrying(true)
+    void reconnect().finally(() => setRetrying(false))
   }, [dropped, reconnect])
 
   const failed = app.state.phase === 'failed'
-  const streaming = status === 'submitted' || status === 'streaming'
   // A reply can leave a new memory: the gateway learns from the turn in the
   // background, so the list is read again when the reply ends and once more
   // after the learning has had time to finish.
@@ -545,8 +548,8 @@ export default function ChatSession({ id, first, onControls, onReport }: Props) 
       void follow()
     },
     reconnect: () => {
-      setReconnecting(true)
-      void reconnect().finally(() => setReconnecting(false))
+      setRetrying(true)
+      void reconnect().finally(() => setRetrying(false))
     },
     retry: () => {
       clearError()
