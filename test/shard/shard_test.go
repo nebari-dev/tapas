@@ -142,7 +142,36 @@ func TestAFailingTestFailsTheShard(t *testing.T) {
 	}
 }
 
-// run runs every shard of count and returns each one's output and whether it passed.
+// A go test that is killed with the shell around it (out of memory, say)
+// leaves no status: the shard must not pass for want of a failure.
+func TestAPartKilledBeforeItEndsFailsTheShard(t *testing.T) {
+	dir := newModule(t, []string{"a", "big"}, "example.com/m/a 1\nexample.com/m/big 60\nexample.com/m/big TestAlpha 30\nexample.com/m/big TestInbig 30\n")
+	write(t, dir, "big/alpha_test.go", "package big\n\nimport \"testing\"\n\nfunc TestAlpha(t *testing.T) {}\n")
+	realGo, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, killed := range map[string]string{"the whole packages": "example.com/m/a", "one part": "^Test[A]"} {
+		t.Run(name, func(t *testing.T) {
+			bin := t.TempDir()
+			fake := "#!/bin/sh\ncase \"$*\" in \"test \"*'" + killed + "'*) kill -9 $PPID; exit 0 ;; esac\nexec '" + realGo + "' \"$@\"\n"
+			if err := os.WriteFile(filepath.Join(bin, "go"), []byte(fake), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			cmd := shardCmd(dir, "1", "1", "./...")
+			cmd.Env = append(cmd.Env, "PATH="+bin+":"+os.Getenv("PATH"))
+			out, err := cmd.CombinedOutput()
+			if err == nil {
+				t.Fatalf("the shard passed with a part killed:\n%s", out)
+			}
+			if !strings.Contains(string(out), "::error::2 of 3 go test runs ended") {
+				t.Errorf("it does not say a run is missing:\n%s", out)
+			}
+		})
+	}
+}
+
+// runShards runs every shard of count and returns each one's output and whether it passed.
 func runShards(t *testing.T, dir string, count int) (outs []string, passed []bool) {
 	t.Helper()
 	for i := 1; i <= count; i++ {

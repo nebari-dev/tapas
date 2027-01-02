@@ -168,10 +168,22 @@ while read -r pkg re; do
   run "$json/$i.json" "$@" -run "$re" "$pkg" &
   pids="$pids $!"
 done < "$json/parts"
-for p in $pids; do wait "$p"; done
+started=0
+for p in $pids; do
+  wait "$p" || status=1
+  started=$((started + 1))
+done
+ended=0
 for f in "$json"/*.status; do
+  [ -f "$f" ] || continue
+  ended=$((ended + 1))
   [ "$(cat "$f")" = 0 ] || status=1
 done
+# One that was killed (out of memory, say) left no status.
+if [ "$ended" -ne "$started" ]; then
+  echo "::error::$ended of $started go test runs ended" >&2
+  status=1
+fi
 echo "::group::test times"
 cat "$json"/*.json | jq -r 'select((.Action == "pass" or .Action == "fail") and .Package != null and .Elapsed != null and (.Test == null or (.Test | contains("/") | not))) | if .Test == null then "\(.Package) \(.Elapsed)" else "\(.Package) \(.Test) \(.Elapsed)" end'
 echo "::endgroup::"
