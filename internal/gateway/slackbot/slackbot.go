@@ -779,7 +779,11 @@ func (h *Handler) handle(ctx context.Context, m Message, user string, place *pla
 			if ctx.Err() != nil {
 				return false
 			}
-			h.endThere(ctx, m, user, tooMany, nil)
+			h.endThere(ctx, m, user, notNow, nil)
+			if !m.unnamed {
+				// How many wait, private ones too, is theirs to know.
+				h.whisper(ctx, m, user, tooMany)
+			}
 			return true
 		}
 		if done, ok := h.openly(ctx, m, user); done || !ok {

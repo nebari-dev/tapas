@@ -11,6 +11,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/gateway/slackbot"
 	"github.com/nebari-dev/javo/internal/model"
 )
 
@@ -211,6 +212,19 @@ func TestWhatFailedIsTriedOnceMore(t *testing.T) {
 	}
 }
 
+// What ran out of time is not asked again: the person waited long enough.
+func TestWhatTookTooLongIsNotTriedAgain(t *testing.T) {
+	t.Parallel()
+	f := inChannel(t, func(c *slackbot.Config) { c.WorkTimeout = 300 * time.Millisecond })
+	f.open, f.openErr = true, errors.New("closed")
+	f.openWork = func(chat.Watch) { time.Sleep(400 * time.Millisecond) }
+	f.deliver(mentioned("U0001", "<@U0BOT> when?", nil), nil)
+	f.ends("", saidCannotAnswer)
+	if len(f.openIDs) != 1 {
+		t.Errorf("asked %d times", len(f.openIDs))
+	}
+}
+
 // A second try is not begun anew by a gateway that takes it up: its answer is
 // read where it was asked.
 func TestASecondTryIsTakenUp(t *testing.T) {
@@ -240,7 +254,7 @@ func TestWhyNothingStartedIsToldToItsPersonAlone(t *testing.T) {
 	for name, tc := range map[string]struct {
 		err  error
 		told bool
-	}{"in our words": {problem.New(409, "No machine has room"), true}, "an error of ours": {errors.New("dial 10.0.0.1"), false}} {
+	}{"waited for in full": {problem.New(504, "No machine has room in time"), true}, "in our words": {problem.New(409, "No machine has room"), true}, "an error of ours": {errors.New("dial 10.0.0.1"), false}} {
 		f := workingHere(t)
 		f.here.noStart = tc.err
 		f.deliver(mentioned("U0001", "<@U0BOT> build it", map[string]any{"thread_ts": inThread}), nil)
@@ -272,7 +286,9 @@ func TestWhatTheThreadTakesNotIsToldToItsPerson(t *testing.T) {
 	}
 }
 
-// With too many of theirs waiting, the thread says so.
+// With too many of theirs waiting, the thread says only that it cannot be taken
+// now: how many wait, private ones too, is for them alone. A reply that did
+// not mention the app ends without a word.
 func TestTooManyWaitingIsSaidInTheThread(t *testing.T) {
 	t.Parallel()
 	f := inChannel(t)
@@ -284,14 +300,26 @@ func TestTooManyWaitingIsSaidInTheThread(t *testing.T) {
 	}
 	waitFor(t, func() bool { return f.count("Up next") == 20 })
 	f.deliver(mentioned("U0001", "<@U0BOT> and this?", nil), noWait)
-	waitFor(t, func() bool { return f.count("You have 20 messages waiting") == 1 })
-	f.mu.Lock()
-	for _, p := range f.posts {
-		if strings.HasPrefix(p.Text, "You have 20 messages waiting") && p.Channel != "C0001" {
-			t.Errorf("told %+v", p)
+	told := func() (n int) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for _, a := range f.asked {
+			if strings.HasPrefix(a, "/chat.postEphemeral ") && strings.Contains(a, "You have 20 messages waiting") {
+				n++
+			}
 		}
+		return n
 	}
-	f.mu.Unlock()
+	waitFor(t, func() bool { return told() == 1 })
+	if f.count("I cannot take this now. Mention me here again in a few minutes.") != 1 || f.count("You have 20 messages waiting") != 0 {
+		t.Errorf("posted %+v", f.posts)
+	}
+	posts, _ := f.got()
+	f.deliver(spoken("Ev0002", "U0001", "hello?", map[string]any{"thread_ts": "1700000000.000100"}), noWait)
+	time.Sleep(200 * time.Millisecond)
+	if now, _ := f.got(); len(now) != len(posts) || told() != 1 {
+		t.Errorf("a reply: posted %+v", now[len(posts):])
+	}
 	close(f.hold)
 	f.h.Wait()
 }

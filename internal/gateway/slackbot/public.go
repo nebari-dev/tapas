@@ -164,6 +164,7 @@ const (
 	notStarted   = "I could not start a computer for this channel. Mention me here again in a few minutes, and tell an admin if it stays so."
 	noThread     = "I could not read this thread, so I did not answer. The Slack app may need to be invited to this channel. Then mention me here again."
 	tooLate      = "I got to this message over an hour after you wrote it, and by then I do not read a thread any more. Mention me here again."
+	notNow       = "I cannot take this now. Mention me here again in a few minutes."
 	notPosted    = "I could not post my answer in this channel. The Slack app may need to be invited to it, or allowed to post."
 )
 
