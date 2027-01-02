@@ -104,7 +104,7 @@ YAML
       k describe pod -l "app=$JOB" | tail -20 >&2
       return 1
     fi
-    sleep 2
+    sleep 0.5
   done
 }
 
