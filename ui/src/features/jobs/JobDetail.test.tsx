@@ -82,6 +82,20 @@ describe('Job page: connector calls', () => {
     expect((await screen.findByRole('status', { name: "This job's connector calls are refused" })).textContent).toContain(words)
   })
 
+  it('says when an ended approval ended, and what to do', async () => {
+    open({ ...voidGrantJobDetail, connectors: { ...voidGrantJobDetail.connectors, voidReason: 'approval-ended', until: '2027-01-31T18:00:00Z' } })
+    const banner = await screen.findByRole('status', { name: "This job's connector calls are refused" })
+    expect(banner.textContent).toContain('The approval of its connector calls ended on Sun, 31 Jan 2027, 18:00 UTC.')
+    expect(banner.textContent).toContain('ask your coding agent to propose it again')
+    expect(within(screen.getByRole('region', { name: 'Connector calls' })).getByText(/Ended on Sun, 31 Jan 2027, 18:00 UTC\./)).toBeTruthy()
+  })
+
+  it('says when an approval that holds ends', async () => {
+    open({ ...grantJobDetail, connectors: { ...grantJobDetail.connectors, until: '2027-01-31T18:00:00Z' } })
+    const card = await screen.findByRole('region', { name: 'Connector calls' })
+    expect(within(card).getByText(/Ends on Sun, 31 Jan 2027, 18:00 UTC\./)).toBeTruthy()
+  })
+
   it('removes the access with a DELETE, only after a confirm', async () => {
     const api = open(grantJobDetail, {
       [`GET ${PATH}`]: [{ body: grantJobDetail }, { body: { ...grantJobDetail, connectors: undefined } }],

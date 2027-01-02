@@ -92,6 +92,15 @@ func mailGrant(t *testing.T, conns map[string]store.Connector) model.JobConnecto
 	return g
 }
 
+// endingOn is grant with an end date.
+func endingOn(grant grantOf, until time.Time) grantOf {
+	return func(t *testing.T, conns map[string]store.Connector) model.JobConnectors {
+		g := grant(t, conns)
+		g.Until = &until
+		return g
+	}
+}
+
 func newWithCalls(t *testing.T) *withCalls { return newWithGrant(t, searchGrant) }
 
 func newWithGrant(t *testing.T, grant grantOf) *withCalls {
@@ -193,6 +202,12 @@ func TestJobDetailShowsTheConnectorCallsAndWhetherTheGrantHolds(t *testing.T) {
 		}, false, connectors.VoidJobChanged,
 			jobsapi.JobCallView{Tool: "github__search_issues", Mode: "read"},
 			jobsapi.JobRuleView{Template: "max-calls-per-run", Tool: "github__search_issues", Title: "At most 5 calls a run", Description: "github__search_issues is called at most 5 times in one run"}, false},
+		{"an approval that ends later", endingOn(searchGrant, time.Date(2099, 1, 31, 18, 0, 0, 0, time.UTC)), func(*testing.T, *withCalls) {}, true, "",
+			jobsapi.JobCallView{Tool: "github__search_issues", Mode: "read"},
+			jobsapi.JobRuleView{Template: "max-calls-per-run", Tool: "github__search_issues", Title: "At most 5 calls a run", Description: "github__search_issues is called at most 5 times in one run"}, false},
+		{"an approval that ended", endingOn(searchGrant, time.Date(2026, 12, 2, 18, 0, 0, 0, time.UTC)), func(*testing.T, *withCalls) {}, false, connectors.VoidEnded,
+			jobsapi.JobCallView{Tool: "github__search_issues", Mode: "read"},
+			jobsapi.JobRuleView{Template: "max-calls-per-run", Tool: "github__search_issues", Title: "At most 5 calls a run", Description: "github__search_issues is called at most 5 times in one run"}, false},
 		{"mail only to the owner, with derived examples", mailGrant, func(*testing.T, *withCalls) {}, true, "",
 			jobsapi.JobCallView{Tool: "gmail__send_message", Mode: "write"},
 			jobsapi.JobRuleView{Template: "recipient-is-owner", Tool: "gmail__send_message", Title: "Mail only to the owner", Description: "gmail__send_message sends only to the job's owner"}, true},
@@ -223,7 +238,7 @@ func TestJobDetailShowsTheConnectorCallsAndWhetherTheGrantHolds(t *testing.T) {
 			want := &jobsapi.JobConnectorsView{
 				Calls: []jobsapi.JobCallView{tc.wantCall}, Rules: []jobsapi.JobRuleView{tc.wantRule}, Examples: []jobsapi.JobExampleView{},
 				ApprovedBy: apitest.AliceID, ApprovedAt: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC),
-				Valid: tc.wantValid, VoidReason: tc.wantReason,
+				Valid: tc.wantValid, VoidReason: tc.wantReason, Until: f.job.Connectors.Until,
 			}
 			// The examples exactly as approved.
 			for _, ex := range f.job.Connectors.Examples {

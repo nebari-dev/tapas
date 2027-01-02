@@ -39,6 +39,47 @@ describe('A job-connectors plan on its approval page', () => {
     expect(within(job).getByText('Run on demand')).toBeTruthy()
   })
 
+  it('says when the approval ends, and that one without an end date lasts until access is removed', async () => {
+    open({ until: '2027-01-31T18:00:00Z' })
+    let job = within(await screen.findByRole('article', { name: QUESTION })).getByRole('group', { name: 'The job' })
+    expect(within(job).getByText('Approval ends')).toBeTruthy()
+    expect(within(job).getByText('Sun, 31 Jan 2027, 18:00 UTC')).toBeTruthy()
+    cleanup()
+    open()
+    job = within(await screen.findByRole('article', { name: QUESTION })).getByRole('group', { name: 'The job' })
+    expect(within(job).getByText('Never. You can remove access at any time.')).toBeTruthy()
+  })
+
+  it('says when the approval before the change ends, when that changes', async () => {
+    const ends = async (until: string | undefined, had: { until?: string }) => {
+      open({ until, had: { calls: [], rules: [], ...had } })
+      const job = within(await screen.findByRole('article', { name: QUESTION })).getByRole('group', { name: 'The job' })
+      const text = within(job).getByText('Approval ends').nextElementSibling?.textContent
+      cleanup()
+      return text
+    }
+    const [jan, feb] = ['2027-01-31T18:00:00Z', '2027-02-28T18:00:00Z']
+    expect(await ends(feb, { until: jan })).toBe('BeforeSun, 31 Jan 2027, 18:00 UTCAfterSun, 28 Feb 2027, 18:00 UTC')
+    expect(await ends(feb, {})).toBe('BeforeNeverAfterSun, 28 Feb 2027, 18:00 UTC')
+    expect(await ends(undefined, { until: jan })).toBe('BeforeSun, 31 Jan 2027, 18:00 UTCAfterNever. You can remove access at any time.')
+    expect(await ends(jan, { until: jan })).toBe('Sun, 31 Jan 2027, 18:00 UTC')
+  })
+
+  it('shows each general limit as the rule words it', async () => {
+    const rule = {
+      template: 'argument-limits',
+      tool: 'fake__post',
+      title: 'Limits on fake__post',
+      description: 'Only to channel "C1" (channel). Values are compared exactly, letter case included.',
+    }
+    open({ rules: [rule] })
+    const card = await screen.findByRole('article', { name: QUESTION })
+    const rules = items(card, 'Rules enforced on these calls')
+    expect(rules[0].textContent).toContain('Limits on fake__post')
+    expect(rules[0].textContent).toContain('Only to channel "C1" (channel).')
+    expect(within(card).queryByText(/Its arguments are not checked/)).toBeNull()
+  })
+
   it('says that it does not show everything of a plan stored without the settings', async () => {
     open({ settings: undefined })
     const card = await screen.findByRole('article', { name: QUESTION })
@@ -66,7 +107,7 @@ describe('A job-connectors plan on its approval page', () => {
     const card = await screen.findByRole('article', { name: QUESTION })
     expect(within(card).getByText('Syncs your records.')).toBeTruthy()
     const job = within(card).getByRole('group', { name: 'The job' })
-    expect(within(job).getAllByRole('term').map((e) => e.textContent)).toEqual(['Schedule', 'Command', 'Variable REGION'])
+    expect(within(job).getAllByRole('term').map((e) => e.textContent)).toEqual(['Schedule', 'Command', 'Variable REGION', 'Approval ends'])
     expect(within(job).getByText('Before').nextElementSibling?.textContent).toBe('Every day at 05:00 (UTC)')
     expect(within(job).getByText('After').nextElementSibling?.textContent).toBe('Every day at 06:00 (UTC)')
     expect(within(job).getByText('eu')).toBeTruthy()
