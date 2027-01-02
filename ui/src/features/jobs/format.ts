@@ -1,5 +1,5 @@
 import cronstrue from 'cronstrue'
-import type { Engine, RunView, ScheduleView, Template } from '../../api'
+import type { Engine, JobView, RunView, ScheduleView, Template } from '../../api'
 import type { Status } from '../../components/Pill'
 
 /** Whether the locale (the reader's when not given) tells time on a 12 hour clock. */
@@ -69,6 +69,9 @@ function inZone(iso: string, timeZone: string, withDate: boolean): string {
 export function when(iso: string | undefined, timeZone = 'UTC'): string {
   return iso ? inZone(iso, timeZone, true) : ''
 }
+
+/** Whether the job starts no run by itself: its schedule is paused or, for a copy that events start, it is. */
+export const isPaused = (job: Pick<JobView, 'paused' | 'schedule'>): boolean => !!(job.paused || job.schedule?.paused)
 
 /** "05:00 UTC" style text for the same instant. */
 export function whenUtc(iso: string): string {

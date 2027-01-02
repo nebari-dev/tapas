@@ -8,11 +8,12 @@ import { CodeBlock } from '../../components/CodeBlock'
 import { Confirm } from '../../components/Confirm'
 import { ago } from '../../lib/ago'
 import { ApiError, problemText } from '../../lib/http'
+import { isPaused, when } from '../jobs/format'
 
 /**
  * On the page of an installed copy whose version starts on events: its
- * signed address, made, replaced, turned on or removed here, the secret
- * shown once. Hidden where events are off and for anyone but the owner (the
+ * signed address, made, given a new secret, turned on or removed here, the
+ * secret shown once. Hidden where events are off and for anyone but the owner (the
  * address route answers 404).
  */
 export function EventAddress({ job }: { job: JobDetail }) {
@@ -23,7 +24,7 @@ export function EventAddress({ job }: { job: JobDetail }) {
   const path = { name: job.name }
   const view = useQuery({ queryKey: key, queryFn: async () => (await getJobEventAddress({ path, throwOnError: true })).data, enabled: on, retry: false })
   const [shown, setShown] = useState<NewEventAddress>()
-  const [asking, setAsking] = useState<'replace' | 'remove'>()
+  const [asking, setAsking] = useState<'make' | 'remove'>()
   const reread = () => qc.invalidateQueries({ queryKey: key })
   const make = useMutation({
     mutationFn: async () => (await setJobEventAddress({ path, throwOnError: true })).data,
@@ -65,8 +66,9 @@ export function EventAddress({ job }: { job: JobDetail }) {
       )}
       {address && !shown && <CodeBlock text={address.url} label="Copy address" />}
       {address && !address.approved && <p className="tight">An API token made this address {ago(address.createdAt)}. It takes no events until you turn it on.</p>}
-      {address?.approved && !shown && <p className="tight muted small">Takes events. Made {ago(address.createdAt)}.</p>}
-      {address && job.schedule?.paused && <p className="tight small">Events still start runs while the schedule is paused. To stop them, remove the address.</p>}
+      {address?.approved && !isPaused(job) && !shown && <p className="tight muted small">Takes events. Made {ago(address.createdAt)}.</p>}
+      {address?.approved && isPaused(job) && <p className="tight small">Takes no events while the workflow is paused. Their sender is told to try again later.</p>}
+      {address?.oldSecretUntil && <p className="tight small">The old secret works until {when(address.oldSecretUntil, job.schedule?.timeZone)}.</p>}
       {error !== undefined && <span className="errmsg">{problemText(error)}</span>}
       {view.isSuccess && (
         <div className="row wrap">
@@ -75,8 +77,8 @@ export function EventAddress({ job }: { job: JobDetail }) {
               Turn on
             </Button>
           )}
-          <Button icon={address ? RefreshCw : Webhook} disabled={make.isPending} onClick={() => (address ? setAsking('replace') : make.mutate())}>
-            {address ? 'Replace' : 'Make address'}
+          <Button icon={address ? RefreshCw : Webhook} disabled={make.isPending} onClick={() => (address ? setAsking('make') : make.mutate())}>
+            {address ? (address.approved ? 'New secret' : 'Replace') : 'Make address'}
           </Button>
           {address && (
             <Button icon={Trash2} onClick={() => setAsking('remove')}>
@@ -102,11 +104,15 @@ export function EventAddress({ job }: { job: JobDetail }) {
           }}
         />
       )}
-      {asking === 'replace' && (
+      {asking === 'make' && address && (
         <Confirm
-          title="Replace the event address?"
-          body="The old address stops at once. Give the new address and secret to whatever sends the events."
-          confirm="Replace address"
+          title={address.approved ? 'Make a new secret?' : 'Replace the event address?'}
+          body={
+            address.approved
+              ? 'The address stays and the old secret works for 24 more hours. Give the new secret to whatever sends the events before then. If someone else has the old one, remove the address instead: that stops it at once.'
+              : 'The address that waits is gone, and you get one of your own that works at once. Give it and its secret to whatever sends the events.'
+          }
+          confirm={address.approved ? 'Make new secret' : 'Replace address'}
           cancel="Keep it"
           icon={RefreshCw}
           busy={make.isPending}

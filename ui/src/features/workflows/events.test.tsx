@@ -66,31 +66,66 @@ describe('An installed copy that starts on events', () => {
     expect(await within(card).findByRole('button', { name: 'Make address' })).toBeTruthy()
   })
 
-  it('says pausing does not stop events, only on a paused copy', async () => {
+  it('says a paused copy takes no events, and that of no other', async () => {
     open(onEvents, { [`GET ${route}`]: { body: { address } } })
     const { unmount } = renderApp('/jobs/weekly-mailer')
     const card = await screen.findByRole('region', { name: 'Event address' })
-    expect(await within(card).findByText(/Events still start runs while the schedule is paused. To stop them, remove the address./)).toBeTruthy()
+    expect(await within(card).findByText(/Takes no events while the workflow is paused/)).toBeTruthy()
     unmount()
     open({ ...onEvents, schedule: { ...onEvents.schedule, paused: false } }, { [`GET ${route}`]: { body: { address } } })
     renderApp('/jobs/weekly-mailer')
     const running = await screen.findByRole('region', { name: 'Event address' })
-    await within(running).findByText(address.url)
-    expect(within(running).queryByText(/still start runs/)).toBeNull()
+    expect(await within(running).findByText(/^Takes events/)).toBeTruthy()
+    expect(within(running).queryByText(/Takes no events/)).toBeNull()
   })
 
-  it('replaces the address only after asking, since the old one stops', async () => {
-    const api = open(onEvents, {
+  it('can be paused and resumed with no schedule', async () => {
+    const onDemand = { ...onEvents, schedule: undefined, nextRuns: [] }
+    const api = open(onDemand, {
       [`GET ${route}`]: { body: { address } },
+      'POST /api/jobs/weekly-mailer/pause': { body: { ...onDemand, paused: true } },
+      'POST /api/jobs/weekly-mailer/resume': { body: onDemand },
+    })
+    const { unmount } = renderApp('/jobs/weekly-mailer')
+    await userEvent.click(await screen.findByRole('button', { name: 'Pause' }))
+    await waitFor(() => expect(api.calls.some((c) => c.path === '/api/jobs/weekly-mailer/pause')).toBe(true))
+    unmount()
+    const paused = open({ ...onDemand, paused: true }, { [`GET ${route}`]: { body: { address } }, 'POST /api/jobs/weekly-mailer/resume': { body: onDemand } })
+    renderApp('/jobs/weekly-mailer')
+    await userEvent.click(await screen.findByRole('button', { name: 'Resume' }))
+    await waitFor(() => expect(paused.calls.some((c) => c.path === '/api/jobs/weekly-mailer/resume')).toBe(true))
+  })
+
+  it('makes a new secret after asking, keeps the address and says until when the old secret works', async () => {
+    const running = { ...onEvents, schedule: { ...onEvents.schedule, paused: false } }
+    const changed = { ...address, oldSecretUntil: '2026-12-31T09:00:00Z' }
+    const api = open(running, {
+      [`GET ${route}`]: [{ body: { address } }, { body: { address: changed } }],
+      [`POST ${route}`]: { body: { ...changed, secret: 'new-secret', notice: 'Copy the secret now.' } },
+    })
+    renderApp('/jobs/weekly-mailer')
+    const card = await screen.findByRole('region', { name: 'Event address' })
+    await userEvent.click(await within(card).findByRole('button', { name: 'New secret' }))
+    expect(await screen.findByText(/old secret works for 24 more hours/)).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Keep it' }))
+    expect(api.calls.some((c) => c.method === 'POST' && c.path === route)).toBe(false)
+    await userEvent.click(within(card).getByRole('button', { name: 'New secret' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Make new secret' }))
+    expect(await within(card).findByText('new-secret')).toBeTruthy()
+    expect(within(card).getByText(address.url)).toBeTruthy()
+    expect(await within(card).findByText(/The old secret works until/)).toBeTruthy()
+  })
+
+  it('replaces an address that waits with one of your own after asking', async () => {
+    const api = open(onEvents, {
+      [`GET ${route}`]: { body: { address: { ...address, approved: false } } },
       [`POST ${route}`]: { body: { ...address, id: 'h-2', url: 'https://hub.example.com/hooks/events/h-2', secret: 'new-secret', notice: 'Copy the secret now.' } },
     })
     renderApp('/jobs/weekly-mailer')
     const card = await screen.findByRole('region', { name: 'Event address' })
     await userEvent.click(await within(card).findByRole('button', { name: 'Replace' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Keep it' }))
-    expect(api.calls.some((c) => c.method === 'POST' && c.path === route)).toBe(false)
-    await userEvent.click(within(card).getByRole('button', { name: 'Replace' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Replace address' }))
+    await waitFor(() => expect(api.calls.some((c) => c.method === 'POST' && c.path === route)).toBe(true))
     expect(await within(card).findByText('new-secret')).toBeTruthy()
   })
 
