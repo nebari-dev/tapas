@@ -66,7 +66,11 @@ var actions = map[string]mapping{
 	"ai.settings.reset":  {},
 	"ai.settings.update": {},
 
-	"app.admin_open":       {},
+	"app.admin_open": {},
+	// An agent's request to an app of its person's (proxy.ServeAgent): a row
+	// when it is sent and one when it ended; the method, path and status stay
+	// in the row.
+	"app.agent_use":        {outcome: "outcome", outcomes: same("sent", "ok", "no_answer")},
 	"app.create":           {},
 	"app.delete":           {},
 	"app.editors.set":      {}, // nothing is exported from its detail until decided safe
@@ -139,9 +143,12 @@ var actions = map[string]mapping{
 	"device.deny":    {},
 
 	"file.create": {bytes: "bytes"},
-	"file.read":   {bytes: "bytes"},
-	"file.save":   {bytes: "bytes"},
-	"file.upload": {bytes: "bytes"},
+	"file.delete": {bytes: "bytes"},
+	// A folder's size is not counted.
+	"file.delete_folder": {},
+	"file.read":          {bytes: "bytes"},
+	"file.save":          {bytes: "bytes"},
+	"file.upload":        {bytes: "bytes"},
 
 	"folder.create": {},
 	"folder.delete": {},
@@ -189,6 +196,11 @@ var actions = map[string]mapping{
 	"session.create":     {},
 	"session.delete":     {},
 	"session.delete_for": {count: "sessions"},
+
+	// A post in a Slack channel (slackbot): what became of a person's press.
+	// The channel and the files' names stay in the row.
+	"slack_post.cancel": {},
+	"slack_post.post":   {outcome: "outcome", outcomes: same("posted", "without_files", "refused", "changed", "unconfirmed")},
 
 	"storage.probe":    {},
 	"storage.retry":    {},

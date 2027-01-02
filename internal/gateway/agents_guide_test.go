@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/agenthelper"
 	"github.com/nebari-dev/javo/internal/connectors/policy"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/reasons"
@@ -53,6 +54,9 @@ func checkGuideCalls(t *testing.T, guide string, prose bool, allowed func(method
 			viaHelper, method, path := m[1] != "", m[2], m[3]
 			if path == "/api/openapi.json" {
 				continue // the document itself
+			}
+			if strings.HasPrefix(path, agenthelper.OpenRoute) {
+				continue // an app's own paths (TestTheChatsAgentUploadsAFileToItsPersonsApp)
 			}
 			found++
 			runs := viaHelper || curl != "" || (prose && method != "")
@@ -134,6 +138,7 @@ func TestAgentsGuideTeachesScheduledWorkWithConnectors(t *testing.T) {
 	guide := strings.Join(strings.Fields(string(raw)), " ")
 	want := []struct{ name, text string }{
 		{"the plan action", actions.JobConnectors},
+		{"what the job does, for the person who approves it", "words:process.argv[3]"},
 		{"the helper address", "http://127.0.0.1:7690/mcp"},
 		{"the refused-call reason", string(reasons.ConnectorCallRefused)},
 		{"the lapsed-connection reason", string(reasons.ConnectorNotConnected)},

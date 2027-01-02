@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync/atomic"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -58,11 +59,18 @@ func (b *Broker) withToken(ctx context.Context, caller connectors.Caller, conn c
 func (b *Broker) forward(ctx context.Context, c *call) *sdk.CallToolResult {
 	var res *sdk.CallToolResult
 	var err error
+	var asked atomic.Pointer[string]
 	c.bearer, err = b.withToken(ctx, c.caller, c.conn, c.bearer, c.via, func(bearer string) error {
-		res, err = b.c.Forwarder.CallTool(ctx, client.Target{URL: c.conn.URL, Approved: c.phase == phaseApply, Declined: c.atOnce, Header: c.via.Header}, bearer, c.tool, c.args)
+		c.sent = true
+		res, err = b.c.Forwarder.CallTool(ctx, client.Target{URL: c.conn.URL, Approved: c.phase == phaseApply, Declined: c.atOnce, Asked: &asked, Header: c.via.Header}, bearer, c.tool, c.args)
 		return err
 	})
-	if err != nil && (c.phase == phaseApply || c.atOnce != nil || c.job != nil && c.job.listed.Mode == string(connectors.ToolWrite)) {
+	// Before err: a server may answer the declined form with one.
+	if q := asked.Load(); q != nil {
+		return errorResult(c, outcomeToolError, c.conn.Name+" asked something that your approval does not answer, so it was left unanswered. Check "+
+			c.conn.Name+", and make the change there if it was not made. It asked: "+*q)
+	}
+	if err != nil && c.writes() {
 		return b.mayHaveActed(c, err)
 	}
 	if err != nil {
@@ -151,18 +159,37 @@ func (b *Broker) failed(c *call, err error) *sdk.CallToolResult {
 	return errorResult(c, outcomeOf(err), upstreamText(err))
 }
 
+// writes is whether c, being forwarded, may change something: an approved
+// call, one made at once, or a job's listed write.
+func (c *call) writes() bool {
+	return c.phase == phaseApply || c.atOnce != nil || c.job != nil && c.job.listed.Mode == string(connectors.ToolWrite)
+}
+
+// panicked is the end of a call whose handling panicked. A change the
+// connector was sent may have been made, so nobody is told to try again.
+func (b *Broker) panicked(c *call) *sdk.CallToolResult {
+	if c.sent && c.writes() {
+		return errorResult(c, outcomeUpstreamError, "Something went wrong on our side"+checkFirst(c))
+	}
+	return errorResult(c, outcomeUpstreamError, serverError)
+}
+
+// checkFirst ends the sentence that says why c's change may have been made.
+func checkFirst(c *call) string {
+	return ", so the change may have been made. Check " + c.conn.Name + " before you ask for it again."
+}
+
 // mayHaveActed is the end of an approved call, or one made at once, the connector received but
 // whose answer took too long or was too large: it may have made the
 // change, and a second approval could make it twice, so the person is told
 // to check first. A job's listed write is answered the same way: its
 // script may otherwise retry it. Other errors are answered by failed.
 func (b *Broker) mayHaveActed(c *call, err error) *sdk.CallToolResult {
-	check := ", so the change may have been made. Check " + c.conn.Name + " before you ask for it again."
 	switch {
 	case errors.Is(err, client.ErrTimeout):
-		return errorResult(c, outcomeOf(err), "The connector did not answer in time"+check)
+		return errorResult(c, outcomeOf(err), "The connector did not answer in time"+checkFirst(c))
 	case errors.Is(err, client.ErrTooLarge):
-		return errorResult(c, outcomeOf(err), "The connector's answer was too large to read"+check)
+		return errorResult(c, outcomeOf(err), "The connector's answer was too large to read"+checkFirst(c))
 	}
 	return b.failed(c, err)
 }

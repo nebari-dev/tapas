@@ -429,6 +429,45 @@ func TestConnectorsScopeAllowsTheRunRoutes(t *testing.T) {
 	}
 }
 
+// A channel token may use what is named for it (ChannelRoutes) and nothing
+// else, reads included: a route added later is refused until it is named.
+func TestChannelScopeAllowsOnlyWhatIsNamed(t *testing.T) {
+	for _, tc := range []struct {
+		method, path string
+		want         bool
+	}{
+		{"GET", "/api/templates", true},
+		{"HEAD", "/api/templates", true},
+		{"GET", "/api/sizes", true},
+		{"POST", "/api/ai/openai/v1/chat/completions", true},
+		{"GET", "/api/ai/openai/v1/models", true},
+		{"POST", "/api/templates", false},
+		{"GET", "/api/templates/x", false},
+		{"GET", "/api/ai/openai/v1/../../../jobs", false},
+		{"GET", "/api//templates", false},
+		{"GET", "/api/ai/openai/v1x", false},
+		{"GET", "/api/me", false},
+		{"GET", "/api/jobs", false},
+		{"GET", "/api/files", false},
+		{"GET", "/api/secret-names", false},
+		{"GET", "/api/memories", false},
+		{"GET", "/api/chat/conversations", false},
+		{"GET", "/api/connectors", false},
+		{"POST", "/api/plans", false},
+		{"POST", "/mcp", false},
+		{"GET", "/code/alice/clock.git/info/refs", false},
+		{"GET", "/", false},
+		{"GET", "", false},
+	} {
+		if got := token.ScopeChannel.Allows(tc.method, tc.path); got != tc.want {
+			t.Errorf("%s %s: %v, want %v", tc.method, tc.path, got, tc.want)
+		}
+	}
+	if !token.ScopeChannel.Valid() || token.ScopeChannel.Personal() || token.ScopeChannel.Elevated() || token.ScopeChannel.AtLeast(token.ScopeRead) {
+		t.Error("a channel token is one a person may pick, or ranks with those")
+	}
+}
+
 // Personal is true for the four scopes a person may pick and false for the
 // one only the jobs controller mints.
 func TestPersonalScopes(t *testing.T) {

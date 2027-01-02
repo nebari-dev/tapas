@@ -40,6 +40,19 @@ Tapas decides this from what the change is and whom it affects, never from what 
 - What was done this way shows on **Activity** as done, and in the audit log.
 - An agent on your computer, a job, or an app that is not a coding agent asks for every change, as before.
 
+## A video of how something works
+
+Ask in plain words, here or in Slack: "show me how approvals work in a video". It works for a feature, an app of yours, a workflow or an idea. Pi finds out how the thing works, writes a short film of drawn screens with a spoken line for each step, looks at the pictures, and gives you an MP4 (1920x1080, about 30 seconds, 60 at most). In Slack it is posted under the answer; ask to show it to the channel, and you get the post on a card and press Post.
+
+- The film is made in a job of yours, not in the chat, and the job is deleted when it is done. The first video takes longer.
+- It looks plain. Attach a logo, or name a colour or a dark look, and pi uses it.
+- The voice speaks English. In another language, pi makes the film without a voice.
+- The film's page stays in your home folder, in `videos/<name>` of the folder pi works in, so you can ask for changes.
+
+## Skills
+
+A skill is a folder with a `SKILL.md`, instructions pi reads when a request fits them. Everyone has the platform's, such as `demo-video`, and the ones your admin added. Your own go in `~/.pi/agent/skills/<name>/SKILL.md` (for Claude Code, `~/.claude/skills`); one with the name of a shared skill takes its place for you. The chat, pi and Claude Code read them. When pi answers in the open in a Slack channel, it has none.
+
 ## Commands
 
 Type `/` at the start of a message to see the commands you can run. The list narrows as you type. Use Up and Down to choose, Enter or Tab to pick, and Escape to close it.
@@ -47,7 +60,7 @@ Type `/` at the start of a message to see the commands you can run. The list nar
 - `/new` starts a new chat. `/clear` does the same.
 - `/compact [instructions]` summarizes the conversation so far, so pi has room to go on. Add instructions to say what the summary should keep, such as `/compact keep the API design`.
 - `/name <title>` renames the conversation. The sidebar and the header show the new title.
-- `/model <model>` picks the model that answers from your next message, where your admin allows more than one. After `/model` and a space, the list shows the models.
+- `/model <model>` picks the model that answers in this chat from your next message, where your admin allows more than one. Your other chats keep theirs. New chats start on your default, which you set in **Settings > Model**. After `/model` and a space, the list shows the models.
 - `/remember <what>` saves something to your memory, as a message that starts with `remember:` does, where memory is on.
 - `/frames` lists the Frames you may read, and `/frame <name>` reads one into the conversation, so pi keeps it in mind. Both are there only where Frames is on. To create or change a Frame, ask pi in plain words: the change waits for your approval.
 
@@ -67,6 +80,21 @@ pi mcp remove apps                                                  # back to yo
 ```
 
 Your server is kept when the chat app restarts. Restart the chat app (Apps) for a change to apply.
+
+## Use your apps from the chat
+
+Ask the chat to do something in a web app of yours, such as "upload this to the videos app". It sends the app the requests the app's page would send, and the app sees you, as when you open it yourself. It needs no approval, and no password or key of yours.
+
+- **Only apps you own.** An app someone shared with you stays yours to open in the browser.
+- **Not** terminals, notebooks, code editors, coding agents or previews of pull requests.
+- **A shell or editor you run on a general template** (Custom, Container image or a backend) is not recognised as one: the chat can use it over plain HTTP, and so run what that app runs. Do not keep such an app running if the chat should not have it, or lower the chat's API access as below.
+- The app must be running. An app that works only over a live connection, such as a Streamlit form, cannot be used this way.
+- Each request is recorded before the app gets it, and again when it ended. The [Audit log](/admin/audit/) page shows your admins which app was used, when, and whether it answered. The path in the app and its answer's status are kept only in Tapas's database.
+- An agent that asks far too often, or keeps too many requests open, is told to wait.
+
+This is the chat's alone: your other apps, jobs and API tokens cannot do it. To take it away from the chat, lower the chat app's API access.
+
+The chat acts on what it reads, so a file or page with hidden instructions could try to have it use one of your apps. Keep that in mind for an app whose own page deletes or sends things.
 
 ## Files
 

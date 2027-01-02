@@ -72,7 +72,7 @@ func shippedNames(t *testing.T) []string {
 // processes of testHost, a Mac; "" for one whose apps can.
 var asProcesses = map[string]string{
 	"backend-go": "", "backend-node": "", "bokeh": "", "claude-code": "", "custom": "", "dash": "",
-	"fastapi": "", "gradio": "", "herdr": "", "jupyterlab": "", "marimo": "", "panel": "", "pi": "", "chat": "",
+	"fastapi": "", "gradio": "", "herdr": "", "jupyterlab": "", "marimo": "", "panel": "", "pi": "", "chat": "", "channel": "",
 	"streamlit": "", "terminal": "", "voila": "", "vscode": "", "whybook": "",
 
 	"pluto": "locked for Linux only",
@@ -86,6 +86,7 @@ var asProcesses = map[string]string{
 	"jobs-julia":   "only runs jobs",
 	"jobs-python":  "only runs jobs",
 	"jobs-r":       "only runs jobs",
+	"jobs-render":  "only runs jobs",
 }
 
 func TestWhichShippedTemplatesRunAsProcesses(t *testing.T) {
@@ -130,7 +131,9 @@ var hostVariants = map[string]func(*Inputs){
 	"plain": func(*Inputs) {},
 	"file":  func(in *Inputs) { in.App.File = "work/app.py" },
 	"sample": func(in *Inputs) {
-		in.App.Sample, in.App.File = true, SampleFileOf(in.Template)
+		if in.Template.Spec.Sample != nil {
+			in.App.Sample, in.App.File = true, SampleFileOf(in.Template)
+		}
 	},
 	"command": func(in *Inputs) { in.App.Command = "python {{.Home}}/serve.py --host 0.0.0.0 --port {{.Port}}" },
 	"variables, secrets and API access": func(in *Inputs) {
@@ -433,7 +436,8 @@ func TestWhatAHostCannotRunIsRefused(t *testing.T) {
 		"from a repository": {func(in *Inputs) {
 			in.App.Source = &model.Source{URL: "https://example.com/org/repo"}
 		}, "repository"},
-		"Nebi access": {func(in *Inputs) { in.NebiURL = "https://nebi.example.com" }, "Nebi"},
+		"Slack channel": {func(in *Inputs) { in.App.Channel, in.App.File = "c-1", "votes/app.py" }, "Slack channel"},
+		"Nebi access":   {func(in *Inputs) { in.NebiURL = "https://nebi.example.com" }, "Nebi"},
 		"a home that is no folder": {func(in *Inputs) {
 			in.Layout = podstorage.Build("alice", podstorage.Input{UID: 1000, GID: 100})
 		}, "home"},
@@ -582,7 +586,7 @@ func TestTmuxKeepsItsSocketInTheWorkloadOnAHost(t *testing.T) {
 // locked for the machine, runs nothing there.
 func TestWhatRunsWithoutContainersCountsJobsToo(t *testing.T) {
 	t.Parallel()
-	for name, runs := range map[string]bool{"jobs-python": true, "jupyterlab": true, "container": false, "rstudio": false, "jobs-julia": false} {
+	for name, runs := range map[string]bool{"jobs-python": true, "jupyterlab": true, "container": false, "rstudio": false, "jobs-julia": false, "jobs-render": false} {
 		tpl := shippedTemplate(t, name)
 		var no *executor.UnsupportedError
 		if err := RunsWithoutContainers(tpl, "osx-arm64"); (err == nil) != runs || err != nil && !errors.As(err, &no) {

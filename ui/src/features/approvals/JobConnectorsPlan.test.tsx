@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mockApi, renderApp } from '../../test/api'
@@ -21,22 +21,71 @@ const items = (card: HTMLElement, name: string) => within(within(card).getByRole
 
 describe('A job-connectors plan on its approval page', () => {
   it('shows the schedule, the command, the secrets and that the job runs as you', async () => {
-    open({ secrets: ['WAREHOUSE_PASSWORD', 'SLACK_TOKEN'] })
+    const { settings } = jobConnectorsPlan.planned.job
+    open({ settings: settings.map((s) => (s.field === 'Secrets' ? { ...s, to: 'WAREHOUSE_PASSWORD, SLACK_TOKEN' } : s)) })
     const card = await screen.findByRole('article', { name: QUESTION })
     const job = within(card).getByRole('group', { name: 'The job' })
-    expect(within(job).getByText(/At 06:00( AM)? \(UTC\)/)).toBeTruthy()
+    expect(within(job).getByText('Every day at 06:00 (UTC)')).toBeTruthy()
     expect(within(job).getByText('python sync.py')).toBeTruthy()
-    expect(within(job).getByText('WAREHOUSE_PASSWORD')).toBeTruthy()
-    expect(within(job).getByText('SLACK_TOKEN')).toBeTruthy()
+    expect(within(job).getByText('WAREHOUSE_PASSWORD, SLACK_TOKEN')).toBeTruthy()
     expect(within(within(card).getByRole('list', { name: 'What happens' })).getByText('Runs as you')).toBeTruthy()
     expect(within(card).getByRole('button', { name: 'Create job' })).toBeTruthy()
   })
 
   it('says a job with no secrets has none, and one with no schedule runs on demand', async () => {
-    open({ schedule: undefined })
+    open({ schedule: undefined, settings: undefined })
     const job = within(await screen.findByRole('article', { name: QUESTION })).getByRole('group', { name: 'The job' })
     expect(within(job).getByText('None')).toBeTruthy()
     expect(within(job).getByText('Run on demand')).toBeTruthy()
+  })
+
+  it('says that it does not show everything of a plan stored without the settings', async () => {
+    open({ settings: undefined })
+    const card = await screen.findByRole('article', { name: QUESTION })
+    expect(within(card).getByText(/does not show everything the job is set to/)).toBeTruthy()
+    cleanup()
+    open({ settings: [{ field: 'Command', from: '', to: 'python sync.py' }] })
+    expect(within(await screen.findByRole('article', { name: QUESTION })).queryByText(/does not show/)).toBeNull()
+  })
+
+  it('shows what the job does in the words of its agent, and each setting, from what to what', async () => {
+    const planned = {
+      ...jobConnectorsPlan.planned,
+      params: { ...jobConnectorsPlan.planned.params, words: 'Syncs your records.' },
+      job: {
+        ...jobConnectorsPlan.planned.job,
+        settings: [
+          { field: 'Schedule', from: 'Every day at 05:00 (UTC)', to: 'Every day at 06:00 (UTC)' },
+          { field: 'Command', from: '', to: 'python sync.py' },
+          { field: 'Variable REGION', from: '', to: 'eu' },
+        ],
+        unshown: ['one of its settings'],
+      },
+    }
+    open({}, { [`GET /api/plans/${ID}`]: { body: { ...jobConnectorsPlan, planned } } })
+    const card = await screen.findByRole('article', { name: QUESTION })
+    expect(within(card).getByText('Syncs your records.')).toBeTruthy()
+    const job = within(card).getByRole('group', { name: 'The job' })
+    expect(within(job).getAllByRole('term').map((e) => e.textContent)).toEqual(['Schedule', 'Command', 'Variable REGION'])
+    expect(within(job).getByText('Before').nextElementSibling?.textContent).toBe('Every day at 05:00 (UTC)')
+    expect(within(job).getByText('After').nextElementSibling?.textContent).toBe('Every day at 06:00 (UTC)')
+    expect(within(job).getByText('eu')).toBeTruthy()
+    expect(within(card).getByText(/does not show one of its settings/)).toBeTruthy()
+  })
+
+  it('shows a schedule there are no words for as it is stored, before and after', async () => {
+    const stored = 'As stored: */7 9 * * * (Europe/London)'
+    open({ schedule: '*/7 9 * * * Europe/London', unshown: ['its schedule'], settings: [{ field: 'Schedule', from: 'Every Monday at 09:00 (Europe/London)', to: stored }] })
+    const job = within(await screen.findByRole('article', { name: QUESTION })).getByRole('group', { name: 'The job' })
+    expect(job.textContent).toContain('Every Monday at 09:00 (Europe/London)')
+    expect(job.textContent).toContain(stored)
+  })
+
+  it('shows a new schedule there are no words for as it is stored', async () => {
+    const stored = 'As stored: */7 9 * * * (Europe/London)'
+    open({ schedule: '*/7 9 * * * Europe/London', unshown: ['its schedule'], settings: [{ field: 'Schedule', from: '', to: stored }] })
+    const job = within(await screen.findByRole('article', { name: QUESTION })).getByRole('group', { name: 'The job' })
+    expect(within(job).getByText(stored)).toBeTruthy()
   })
 
   it('lists each call with its connector and mode, and each rule in the words of Tapas', async () => {
@@ -62,6 +111,25 @@ describe('A job-connectors plan on its approval page', () => {
     const listed = items(await screen.findByRole('article', { name: QUESTION }), 'Calls it may make')
     expect(listed[0].textContent).toContain('through the shared account')
     expect(listed[1].textContent).not.toContain('shared')
+  })
+
+  it('tells two connectors of one name apart, in the question and in the calls', async () => {
+    open({
+      calls: [
+        { connector: 'fake', connectorName: 'Fake', tool: 'fake__echo', mode: 'read' },
+        { connector: 'fake2', connectorName: 'fake', tool: 'fake2__echo', mode: 'read' },
+      ],
+    })
+    const card = await screen.findByRole('article', { name: 'Create the job nightly-sync and let it call Fake and fake (fake2)?' })
+    const calls = items(card, 'Calls it may make')
+    expect(calls[0].textContent).toContain('in FakeReads')
+    expect(calls[1].textContent).toContain('in fake (fake2)')
+  })
+
+  it('shows the short name of a connector that has the name of another not on the page', async () => {
+    open({ calls: [{ connector: 'fake2', connectorName: 'Fake', tool: 'fake2__echo', mode: 'read' }] })
+    const card = await screen.findByRole('article', { name: 'Create the job nightly-sync and let it call Fake (fake2)?' })
+    expect(items(card, 'Calls it may make')[0].textContent).toContain('in Fake (fake2)')
   })
 
   it('warns that a write call covered only by a call limit has unchecked arguments', async () => {

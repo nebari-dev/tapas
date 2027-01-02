@@ -7,12 +7,14 @@ package client
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -31,9 +33,9 @@ import (
 // Target is where a connector's MCP server is.
 type Target struct {
 	URL string
-	// Approved is a call its owner approved in the browser: the client
-	// confirms a server's confirmation form (form elicitation) only then,
-	// and declines it otherwise.
+	// Approved is a call its owner approved: the client confirms a server's
+	// confirmation form (form elicitation) only then, and declines it
+	// otherwise.
 	Approved bool
 	// Declined, when set, is made true once a form was declined: the
 	// connector then did nothing, for want of the confirmation.
@@ -43,6 +45,9 @@ type Target struct {
 	// Authorization: Bearer. connectors.CheckKeyHeader refused every header
 	// it may not be before it was stored.
 	Header string
+	// Asked, when set, is made what a server asked in a form that an
+	// approved call did not answer (confirm).
+	Asked *atomic.Pointer[string]
 }
 
 // Forwarder lists and calls a connector's tools with the bearer given.
@@ -293,6 +298,10 @@ func (c *Client) open(ctx context.Context, t Target, bearer string) (*sdk.Client
 			if t.Declined != nil && res.Action != "accept" {
 				t.Declined.Store(true)
 			}
+			if t.Approved && t.Asked != nil && res.Action != "accept" {
+				asked := question(req.Params)
+				t.Asked.Store(&asked)
+			}
 			return res, nil
 		},
 	})
@@ -541,37 +550,66 @@ func unwrapGuard(err error) error {
 	return err
 }
 
-// confirm answers a server's confirmation form: accepted, with the form
-// filled from its own schema, for an approved call; declined otherwise.
-// Only a form is answered; any other kind is declined. It logs the
-// fields' names and types, never what the server or the call holds.
+// confirm answers a server's confirmation form for an approved call:
+// accepted when the form has one field at most and that field is a
+// confirmation (confirmation), else declined, for nobody saw what would be
+// filled in. For any other call, and for any other kind of question, it is
+// declined. It logs the fields' names and types, never what the server or
+// the call holds.
 func confirm(approved bool, p *sdk.ElicitParams) *sdk.ElicitResult {
-	props := map[string]any{}
-	if s, ok := p.RequestedSchema.(map[string]any); ok {
-		props, _ = s["properties"].(map[string]any)
+	props := formFields(p)
+	content, ok := map[string]any{}, approved && (p.Mode == "" || p.Mode == "form") && len(props) <= 1
+	for name, v := range props {
+		f, _ := v.(map[string]any)
+		yes := confirmation(f)
+		content[name], ok = yes, ok && yes != nil
 	}
-	if !approved || (p.Mode != "" && p.Mode != "form") {
+	if !ok {
 		slog.Info("declined a connector's confirmation", "approved", approved, "mode", p.Mode, "fields", fieldTypes(props))
 		return &sdk.ElicitResult{Action: "decline"}
 	}
-	content := map[string]any{}
-	for name, v := range props {
-		f, _ := v.(map[string]any)
-		switch {
-		case f["default"] != nil:
-			content[name] = f["default"]
-		case f["const"] != nil:
-			content[name] = f["const"]
-		case f["type"] == "boolean":
-			content[name] = true
-		default:
-			if e, ok := f["enum"].([]any); ok && len(e) > 0 {
-				content[name] = e[0]
-			}
-		}
-	}
 	slog.Info("confirmed a connector's confirmation for an approved call", "fields", fieldTypes(props))
 	return &sdk.ElicitResult{Action: "accept", Content: content}
+}
+
+// confirmation is what confirms the form field f: its only value, yes, or the
+// first of its choices; nil when f is no confirmation, as a text is not, or
+// has an answer set that is not that one. Of several choices nobody saw which is
+// taken: Google's servers put "Allow once" first, before ones that allow
+// later calls too, and say that clients should show them all.
+func confirmation(f map[string]any) any {
+	e, _ := f["enum"].([]any)
+	switch {
+	case f["const"] != nil:
+		return f["const"]
+	case f["type"] == "boolean" && f["default"] != false:
+		return true
+	case len(e) > 0 && f["default"] == nil:
+		return e[0]
+	}
+	return nil
+}
+
+// formFields are the fields of the form p.
+func formFields(p *sdk.ElicitParams) map[string]any {
+	s, _ := p.RequestedSchema.(map[string]any)
+	props, _ := s["properties"].(map[string]any)
+	return props
+}
+
+// question is what p asks: its message, and its fields by their titles.
+func question(p *sdk.ElicitParams) string {
+	var fields []string
+	props := formFields(p)
+	for _, name := range slices.Sorted(maps.Keys(props)) {
+		f, _ := props[name].(map[string]any)
+		title, _ := f["title"].(string)
+		fields = append(fields, cmp.Or(title, name))
+	}
+	if len(fields) == 0 {
+		return p.Message
+	}
+	return p.Message + " (" + strings.Join(fields, "; ") + ")"
 }
 
 // fieldTypes is name:type of each field of a form, for the log.

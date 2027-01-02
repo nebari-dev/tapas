@@ -47,7 +47,7 @@ func (g *giving) end() bool {
 func (h *Handler) giveWay(pctx context.Context, m Message, id string) *giving {
 	ctx, cancel := context.WithCancel(pctx)
 	g := &giving{stop: cancel, ended: make(chan struct{})}
-	go func() {
+	go guarded("watch over an answer", func() {
 		defer close(g.ended)
 		if h.c.Plans == nil {
 			return
@@ -76,7 +76,7 @@ func (h *Handler) giveWay(pctx context.Context, m Message, id string) *giving {
 			g.gave = true
 			return
 		}
-	}()
+	}, nil)
 	return g
 }
 

@@ -26,7 +26,7 @@ type effector interface {
 // only while nobody but its owner opens it (authn.Authenticator.Agents).
 func askerOf(ctx context.Context) consent.Asker {
 	tok, ok := authn.APIToken(ctx)
-	return consent.Asker{OwnAgent: ok && tok.App != nil && tok.Scope == token.ScopeReadWrite &&
+	return consent.Asker{OwnAgent: ok && tok.App != nil && (tok.Scope == token.ScopeReadWrite || tok.Scope == token.ScopeChannel) &&
 		authn.AgentCapsOf(ctx) != (authn.AgentCaps{})}
 }
 

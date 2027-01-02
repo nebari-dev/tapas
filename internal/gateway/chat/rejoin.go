@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -25,10 +26,14 @@ var ErrNotAsked = errors.New("chat: the conversation does not have the question"
 // message sent then may have reached it; Rejoin tells.
 var ErrAway = errors.New("chat: the chat app is away")
 
+// errStarting is ErrAway for a chat app whose pod is being started.
+var errStarting = fmt.Errorf("%w: it starts", ErrAway)
+
 // rejoinFor is how long Rejoin waits for a chat app that does not answer,
-// asking it every rejoinEvery.
+// asking it every rejoinEvery. A new version with new tools installs them
+// before the app is back, which took 3 minutes in the runs measured.
 const (
-	rejoinFor   = 2 * time.Minute
+	rejoinFor   = 10 * time.Minute
 	rejoinEvery = time.Second
 )
 
@@ -52,7 +57,7 @@ func (a *API) Rejoin(ctx context.Context, id, question string, w Watch) (Answer,
 		answer, again, err := a.rejoin(ctx, id, question, w)
 		switch {
 		case !again:
-			return answer, err
+			return a.stillOpen(ctx, answer, err)
 		case err == nil:
 			// The app answered: what it said is out of date by now.
 			since = time.Now()
@@ -71,6 +76,7 @@ func (a *API) Rejoin(ctx context.Context, id, question string, w Watch) (Answer,
 func (a *API) rejoin(ctx context.Context, id, question string, w Watch) (answer Answer, again bool, err error) {
 	h, t, err := a.conversation(ctx, id)
 	if err != nil {
+		w.away(err)
 		var d *problem.Details
 		if !errors.As(err, &d) {
 			return Answer{}, false, err
@@ -111,6 +117,45 @@ func (a *API) rejoin(ctx context.Context, id, question string, w Watch) (answer 
 		return answer, true, nil
 	}
 	return answer, false, err
+}
+
+// Used are the private things the conversation id gave its agent up to the end
+// of the reply to question, the question's Digest: what an earlier reply found
+// may be in a later one. all is false when there may be more: pi summed up a
+// part of it, or its chat app does not say, or it does not have that reply.
+func (a *API) Used(ctx context.Context, id, question string) (uses []Use, all bool, err error) {
+	h, _, err := a.conversation(ctx, id)
+	if err != nil {
+		return nil, false, err
+	}
+	asked, end := false, len(h.Messages)
+	for i, m := range h.Messages {
+		if m.Role != "user" {
+			continue
+		}
+		if asked {
+			asked, end = false, i
+		}
+		if digest(textOf(m)) == question {
+			asked, end = true, len(h.Messages)
+		}
+	}
+	found := asked && !h.Replying || end < len(h.Messages)
+	made := map[string]bool{}
+	for _, m := range h.Messages[:end] {
+		if m.Role == "user" {
+			clear(made)
+			continue
+		}
+		for _, p := range m.Parts {
+			tool, _ := p["toolName"].(string)
+			input, _ := json.Marshal(p["input"])
+			if u, ok := useOf(tool, input, made); ok && p["state"] == "output-available" && !slices.Contains(uses, u) {
+				uses = append(uses, u)
+			}
+		}
+	}
+	return uses, h.Whole && found, nil
 }
 
 // conversation is the conversation id as the caller's chat app has it.
@@ -170,8 +215,8 @@ func written(msgs []chatbridge.Message, w Watch) (Answer, error) {
 					typ := "tool-" + p["state"].(string)
 					say(map[string]any{"type": typ, "toolCallId": p["toolCallId"], "toolMetadata": p["toolMetadata"]})
 				}
-				// A question ends the reply.
-				whole = ended && p["toolName"] == AskTool
+				// A question ends the reply, and so does leaving the message.
+				whole = ended && (p["toolName"] == AskTool || p["toolName"] == NotForMeTool)
 			case chatbridge.NotePart, chatbridge.NoAnswerPart:
 				whole = true
 			}
@@ -180,5 +225,5 @@ func written(msgs []chatbridge.Message, w Watch) (Answer, error) {
 	if whole || stopped {
 		say(map[string]any{"type": "finish"})
 	}
-	return collect(strings.NewReader(stream.String()), Watch{Plan: w.Plan})
+	return collect(strings.NewReader(stream.String()), Watch{Plan: w.Plan, Uses: w.Uses})
 }

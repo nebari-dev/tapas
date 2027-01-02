@@ -117,6 +117,19 @@ type Source struct {
 	// PATH, or the step fails with ExitProgramMissing and says so in its
 	// termination message.
 	Program string
+	// Spare says Default is removed again when the home is nearly full:
+	// after a failed install by the step itself, after a run by SpareCommand.
+	Spare bool
+}
+
+// spareScript is the file of the platform's files that removes a spare
+// environment (Source.Spare).
+const spareScript = "spare-env.sh"
+
+// SpareCommand is command run in a spare environment, which is removed
+// afterwards when the home is nearly full; files is the platform's files.
+func SpareCommand(files string, command []string) []string {
+	return append([]string{"sh", path.Join(files, spareScript), "run"}, command...)
 }
 
 const (
@@ -523,6 +536,11 @@ func addAt(s *workload.Spec, image string, toolsImage podspec.Image, src Source,
 	run := script
 	if src.Folder != "" {
 		run = folderScript
+	}
+	if src.Spare && src.Files == nil && src.Folder == "" {
+		// Every other pod keeps its spec.
+		run = `trap '[ $? = 0 ] || sh "${JAVO_ENV_DEFAULT%/envs/*}/` + spareScript + `" tidy "${dir:-}"' EXIT
+` + run
 	}
 	s.Steps = append(s.Steps, tools, workload.Unit{
 		Name: InstallContainer, Image: image,

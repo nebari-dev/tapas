@@ -227,19 +227,15 @@ func TestAFailureKeepsTheConnectorsReason(t *testing.T) {
 
 // confirming serves a tool that acts only when the client confirms it
 // through form elicitation, as Google's Workspace MCP servers do.
-func confirming(t *testing.T) string {
+func confirming(t *testing.T, form map[string]any) string {
 	t.Helper()
 	server := sdk.NewServer(&sdk.Implementation{Name: "fake", Version: "1"}, nil)
 	server.AddTool(tool("create"), func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		res, err := req.Session.Elicit(ctx, &sdk.ElicitParams{
-			Message: "Create the event?",
-			RequestedSchema: map[string]any{"type": "object", "required": []any{"confirm", "choice"}, "properties": map[string]any{
-				"confirm": map[string]any{"type": "boolean"},
-				"choice":  map[string]any{"type": "string", "enum": []any{"yes", "no"}},
-				"note":    map[string]any{"type": "string", "default": "ok"},
-			}},
+			Message:         "Create the event?",
+			RequestedSchema: map[string]any{"type": "object", "properties": form},
 		})
-		if err != nil || res.Action != "accept" || res.Content["confirm"] != true || res.Content["choice"] != "yes" {
+		if err != nil || res.Action != "accept" || form["choice"] != nil && res.Content["choice"] != "yes" {
 			return &sdk.CallToolResult{IsError: true, Content: []sdk.Content{&sdk.TextContent{Text: "This action requires user confirmation"}}}, nil
 		}
 		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "created"}}}, nil
@@ -253,7 +249,7 @@ func confirming(t *testing.T) string {
 // any other call declines it, so nothing acts without that approval.
 func TestOnlyAnApprovedCallConfirmsTheServersForm(t *testing.T) {
 	t.Parallel()
-	url := confirming(t)
+	url := confirming(t, map[string]any{"choice": map[string]any{"type": "string", "enum": []any{"yes", "no"}}})
 	for _, approved := range []bool{true, false} {
 		res, err := newClient().CallTool(ctx, client.Target{URL: url, Approved: approved}, "tok", "create", json.RawMessage(`{}`))
 		if err != nil {
@@ -267,6 +263,38 @@ func TestOnlyAnApprovedCallConfirmsTheServersForm(t *testing.T) {
 	var declined atomic.Bool
 	if _, err := newClient().CallTool(ctx, client.Target{URL: url, Declined: &declined}, "tok", "create", json.RawMessage(`{}`)); err != nil || !declined.Load() {
 		t.Fatalf("declined %v, %v", declined.Load(), err)
+	}
+}
+
+// A form that asks for more than one answer, or for one that is no
+// confirmation, is declined also for an approved call: nobody saw what would
+// be filled in. The caller learns what it asked.
+func TestAFormThatAsksForMoreThanAConfirmationIsDeclined(t *testing.T) {
+	t.Parallel()
+	yes := map[string]any{"type": "boolean", "title": "Go on?"}
+	for name, tc := range map[string]struct {
+		form  map[string]any
+		asked string
+	}{
+		"nothing":                {map[string]any{}, ""},
+		"a yes":                  {map[string]any{"confirm": yes}, ""},
+		"a yes and a choice":     {map[string]any{"confirm": yes, "notify_all": map[string]any{"type": "boolean", "default": true}}, "Create the event? (Go on?; notify_all)"},
+		"a text":                 {map[string]any{"note": map[string]any{"type": "string", "default": "ok"}}, "Create the event? (note)"},
+		"a choice made for them": {map[string]any{"who": map[string]any{"type": "string", "enum": []any{"nobody", "all"}, "default": "all"}}, "Create the event? (who)"},
+		"a no by default":        {map[string]any{"all": map[string]any{"type": "boolean", "default": false}}, "Create the event? (all)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var asked atomic.Pointer[string]
+			res, err := newClient().CallTool(ctx, client.Target{URL: confirming(t, tc.form), Approved: true, Asked: &asked}, "tok", "create", json.RawMessage(`{}`))
+			got := ""
+			if p := asked.Load(); p != nil {
+				got = *p
+			}
+			if err != nil || res.IsError != (tc.asked != "") || got != tc.asked {
+				t.Fatalf("result %+v, %v, asked %q, want %q", res, err, got, tc.asked)
+			}
+		})
 	}
 }
 

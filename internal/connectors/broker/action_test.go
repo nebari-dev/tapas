@@ -73,7 +73,7 @@ func TestPlanningACallShowsItsExactArguments(t *testing.T) {
 		pl.Params["arguments"] != `{"channel":"c-1","text":"hello","blocks":[{"type":"section"}]}` {
 		t.Fatalf("planned %+v", pl)
 	}
-	want := []actions.Change{{Field: "channel", To: `"c-1"`}, {Field: "text", To: `"hello"`}, {Field: "blocks", To: `[{"type":"section"}]`}}
+	want := []actions.Change{{Field: "channel", To: "c-1"}, {Field: "text", To: "hello"}, {Field: "blocks › #1 › type", To: "section"}}
 	if len(pl.Changes) != len(want) {
 		t.Fatalf("changes %+v", pl.Changes)
 	}
@@ -496,6 +496,44 @@ func (r *targets) CallTool(ctx context.Context, t client.Target, bearer, name st
 	r.seen = append(r.seen, t)
 	r.mu.Unlock()
 	return r.Forwarder.CallTool(ctx, t, bearer, name, args)
+}
+
+// asking is a connector whose form an approval does not answer.
+type asking struct {
+	client.Forwarder
+	failed bool
+	err    error
+}
+
+func (a asking) CallTool(_ context.Context, to client.Target, _, _ string, _ json.RawMessage) (*sdk.CallToolResult, error) {
+	q := "Remove it for all 40 guests?"
+	to.Asked.Store(&q)
+	if a.err != nil {
+		return nil, a.err
+	}
+	return &sdk.CallToolResult{IsError: a.failed, Content: []sdk.Content{&sdk.TextContent{Text: "declined"}}}, nil
+}
+
+// What a connector asked that the approval did not answer is told to the
+// person, and to them alone.
+func TestAQuestionTheApprovalDoesNotAnswerIsToldToThePerson(t *testing.T) {
+	t.Parallel()
+	// Some servers answer a declined form with a tool error or an error of
+	// the protocol, others with neither.
+	fwd := &client.Client{HTTP: &http.Client{}}
+	for _, a := range []asking{{fwd, true, nil}, {fwd, false, nil}, {fwd, false, errors.New("declined")}, {fwd, false, client.ErrTimeout}} {
+		f := newFixture(t, options{forwarder: a})
+		pl, err := as(f, writer()).Plan(ctx, proposal(`{}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = as(f, owner()).Apply(ctx, pl.Proposal)
+		var r *broker.Refusal
+		if !errors.As(err, &r) || r.Said != "Fake asked something that your approval does not answer, so it was left unanswered. Check Fake, and make the change there if it was not made. It asked: Remove it for all 40 guests?" ||
+			strings.Contains(r.Error(), "guests") {
+			t.Fatalf("refused %#v", err)
+		}
+	}
 }
 
 // Only the call that applies an approved plan tells the connector it was

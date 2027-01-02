@@ -22,8 +22,18 @@ type progress struct {
 	// Public is set once a mention was asked in the open (public.go); it is
 	// what the rest is about until Thread is set.
 	Public bool `json:"public,omitempty"`
+	// Here is set once a mention asked in the open went on to the channel's
+	// own agent (channel.go).
+	Here bool `json:"here,omitempty"`
 	// Why says why a mention is answered in private (reasons in public.go).
 	Why string `json:"why,omitempty"`
+	// Detail tells the person what kept it from being answered there.
+	Detail string `json:"detail,omitempty"`
+	// Notice is the post that says so in its channel, when it is to say what
+	// the answer took; Used is what an answer in private took so far, as it is
+	// shown (uses).
+	Notice string   `json:"notice,omitempty"`
+	Used   []string `json:"used,omitempty"`
 	// Started is when the work on the answer began.
 	Started time.Time `json:"started,omitzero"`
 	// Note is the note posted for the message.
@@ -37,6 +47,9 @@ type progress struct {
 	GoneOn int `json:"goneOn,omitempty"`
 	// Cards are the cards of the changes the answer waits on.
 	Cards []card `json:"cards,omitempty"`
+	// read is the thread the message was asked in, once it was read. It is not
+	// kept with the event: a channel's words are not the database's.
+	read *readThread
 }
 
 // card is the card TS of the plan Plan; TS is "" when it could not be
@@ -81,13 +94,13 @@ const maxGoneOn = 3
 const goOn = "You were restarted in the middle of answering my last message. Go on from where you stopped and give me the whole answer, without a word about the restart. Before you change anything, check that you had not done it already."
 
 // answer is the chat's answer to m, in the conversation id of the person
-// whose context is pctx, to the question ask gives. However the chat app or
+// whose context is pctx, to the question ask gives, whose error ends it. However the chat app or
 // this gateway goes away meanwhile, the question is sent once: whether it
 // arrived, and its answer, are read from the chat, where the agent goes on
 // by itself. An agent that was cut off is told to go on (goOn), but for one
 // in the open, whose conversation takes one message.
-func (h *Handler) answer(ctx, pctx context.Context, m Message, id string, ask func() chat.Question, w chat.Watch) (chat.Answer, error) {
-	ask = sync.OnceValue(ask)
+func (h *Handler) answer(ctx, pctx context.Context, m Message, id string, ask func() (chat.Question, error), w chat.Watch) (chat.Answer, error) {
+	ask = sync.OnceValues(ask)
 	// before is what the agent gave until it was last told to go on.
 	var before chat.Answer
 	with := func(a chat.Answer) chat.Answer {
@@ -95,6 +108,7 @@ func (h *Handler) answer(ctx, pctx context.Context, m Message, id string, ask fu
 			a.Text = before.Text
 		}
 		a.Files = append(slices.Clone(before.Files), a.Files...)
+		a.Posts = append(slices.Clone(before.Posts), a.Posts...)
 		a.ImagesByPath = a.ImagesByPath || before.ImagesByPath
 		return a
 	}
@@ -110,7 +124,10 @@ func (h *Handler) answer(ctx, pctx context.Context, m Message, id string, ask fu
 		if !m.asked {
 			q := chat.Question{Text: goOn}
 			if m.at.GoneOn == 0 {
-				q = ask()
+				var err error
+				if q, err = ask(); err != nil {
+					return chat.Answer{}, err
+				}
 			}
 			if err := ctx.Err(); err != nil {
 				return chat.Answer{}, err
@@ -130,7 +147,7 @@ func (h *Handler) answer(ctx, pctx context.Context, m Message, id string, ask fu
 				continue
 			}
 		}
-		if !errors.Is(err, chat.ErrReplyBroken) || ctx.Err() != nil || m.at.GoneOn == maxGoneOn || m.at.Public && m.at.Thread == "" {
+		if !errors.Is(err, chat.ErrReplyBroken) || ctx.Err() != nil || m.at.GoneOn == maxGoneOn || m.at.Public && !m.at.Here && m.at.Thread == "" {
 			return with(answer), err
 		}
 		slog.Warn("slack.answer_gone_on", "person", m.Person)

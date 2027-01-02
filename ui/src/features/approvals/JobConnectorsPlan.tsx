@@ -1,6 +1,6 @@
 import { Ban, CircleCheck, TriangleAlert } from 'lucide-react'
 import type { JobPlan } from '../../api'
-import { visibleText } from '../../lib/visibleText'
+import { visibleLines, visibleText } from '../../lib/visibleText'
 import { cronText } from '../jobs/format'
 
 /** One call a job may make: the full tool name, its mode, the connector's name when the server gave it, and whether it goes through the connector's shared account. */
@@ -40,6 +40,13 @@ const modeOf = (c: GrantCall): 'read' | 'write' => (c.mode === 'read' ? 'read' :
 function split(full: string): { connector: string; tool: string } {
   const i = full.indexOf('__')
   return i < 0 ? { connector: '', tool: full } : { connector: full.slice(0, i), tool: full.slice(i + 2) }
+}
+
+/** A call's connector by name, with its short name, which no other has, beside it when the two differ. */
+export function connectorLabel(c: GrantCall): string {
+  const slug = split(c.tool).connector
+  const name = c.connectorName || slug
+  return !slug || name.toLowerCase() === slug.toLowerCase() ? name : `${name} (${slug})`
 }
 
 /**
@@ -110,7 +117,7 @@ export function ConnectorGrant({ calls, rules, examples }: { calls: GrantCall[];
               <li key={c.tool}>
                 <span className="jc-call">
                   <code>{visibleText(t.tool)}</code>
-                  <span className="muted">in {visibleText(c.connectorName || t.connector)}</span>
+                  <span className="muted">in {visibleText(connectorLabel(c))}</span>
                   {c.shared && <span className="muted">through the shared account</span>}
                   <span className={`jc-mode ${modeOf(c)}`}>{MODES[c.mode] ?? visibleText(c.mode)}</span>
                 </span>
@@ -154,40 +161,57 @@ export function ConnectorGrant({ calls, rules, examples }: { calls: GrantCall[];
   )
 }
 
+/** A setting's value; what the job runs is code. */
+function Value({ field, children }: { field: string; children: string }) {
+  return field === 'Command' ? <code>{visibleLines(children)}</code> : <span>{visibleLines(children)}</span>
+}
+
 /**
  * A job-connectors plan on its approval card: the schedule, the command, the
  * secrets, each call and rule with examples, and that the script file's
- * contents are not part of the approval. All words are Tapas's own.
+ * contents are not part of the approval. All words are Tapas's own but `words`, its agent's.
  */
-export function JobConnectorsPlan({ job }: { job: JobPlan }) {
-  const secrets = job.secrets ?? []
+export function JobConnectorsPlan({ job, words }: { job: JobPlan; words?: string }) {
+  // All the job is set to, as the server words it; missing on a plan stored before it did.
+  const settings = job.settings?.length
+    ? job.settings
+    : [
+        { field: 'Schedule', from: '', to: job.schedule ? scheduleText(job.schedule) : 'Run on demand' },
+        { field: 'Command', from: '', to: job.command },
+        { field: 'Secrets', from: '', to: job.secrets?.join(', ') || 'None' },
+      ]
+  // A schedule with no words is there as it is stored.
+  const unshown = (job.unshown ?? []).filter((u) => u !== 'its schedule')
   return (
     <div className="jc">
+      {words && <p className="jc-note">{visibleText(words)}</p>}
       <dl className="values" role="group" aria-label="The job">
-        <div>
-          <dt>Schedule</dt>
-          <dd>{job.schedule ? scheduleText(job.schedule) : 'Run on demand'}</dd>
-        </div>
-        <div>
-          <dt>Command</dt>
-          <dd>
-            <code>{visibleText(job.command)}</code>
-          </dd>
-        </div>
-        <div>
-          <dt>Secrets</dt>
-          <dd>
-            {secrets.length === 0
-              ? 'None'
-              : secrets.map((s, i) => (
-                  <span key={s}>
-                    {i > 0 && ', '}
-                    <code>{s}</code>
-                  </span>
-                ))}
-          </dd>
-        </div>
+        {settings.map((s) => (
+          <div key={s.field}>
+            <dt>{visibleText(s.field)}</dt>
+            <dd>
+              {s.from ? (
+                <>
+                  <div>
+                    <span className="jc-when">Before</span>
+                    <Value field={s.field}>{s.from}</Value>
+                  </div>
+                  <div>
+                    <span className="jc-when">After</span>
+                    <Value field={s.field}>{s.to}</Value>
+                  </div>
+                </>
+              ) : (
+                <Value field={s.field}>{s.to}</Value>
+              )}
+            </dd>
+          </div>
+        ))}
       </dl>
+      {!job.settings?.length && (
+        <p className="jc-note">This page does not show everything the job is set to: the plan was made before that was kept. Ask the agent to propose it again to see it all.</p>
+      )}
+      {unshown.length > 0 && <p className="jc-note">This page does not show {unshown.join(' and ')}. Ask the agent about it before you approve.</p>}
       <ConnectorGrant calls={job.calls ?? []} rules={job.rules ?? []} examples={job.examples ?? []} />
       <p className="jc-note">
         This approval covers the command, not the contents of the files it runs. If a script changes later, the job keeps these calls.

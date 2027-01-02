@@ -45,6 +45,12 @@ type Homes interface {
 	// Save writes a text file: over version (FileInfo.Version) of it, or as
 	// a new file when version is "".
 	Save(ctx context.Context, userID, path string, data []byte, version string) (files.FileInfo, error)
+	// Remove deletes one file, never a folder or a link, and returns what
+	// it was.
+	Remove(ctx context.Context, userID, path string) (files.FileInfo, error)
+	// DeleteFolder deletes a folder, never a link, and what it holds; a
+	// missing one is files.ErrNotFound.
+	DeleteFolder(ctx context.Context, userID, path string) error
 	// Unpack writes the files of archive, a gzipped tar, into the folder
 	// path, within limits; replace lets it replace a folder.
 	Unpack(ctx context.Context, userID, path string, archive io.Reader, limits files.UploadLimits, replace bool) (files.Unpacked, error)
@@ -101,6 +107,8 @@ func RegisterFiles(api huma.API, listings *Listings, nss *namespaces.Finder, st 
 	}
 	registerRawFile(api, lister, nss, st)
 	registerSaveFile(api, lister, nss, st)
+	registerDeleteFile(api, lister, nss, st)
+	registerDeleteFolder(api, lister, nss, st)
 	registerArchiveUpload(api, lister, nss, st)
 	registerWarm(api, listings, nss, st)
 	huma.Register(api, huma.Operation{
@@ -467,12 +475,127 @@ func registerSaveFile(api huma.API, lister Homes, nss *namespaces.Finder, st *AP
 	api.OpenAPI().Paths["/api/files/raw"].Put.RequestBody.Required = false
 }
 
-// audit records that the caller read or wrote a file of their home, and how
+type deleteInput struct {
+	Team string `query:"team" maxLength:"63" doc:"Team whose home the file is in; needed only when namespaces are per team and the user is in several"`
+	Path string `query:"path" maxLength:"4096" doc:"File relative to the home folder"`
+}
+
+// registerDeleteFile adds DELETE /api/files/raw?path=, which deletes one
+// file of the signed-in user's home, whatever it holds now: the web UI asks
+// the person first.
+func registerDeleteFile(api huma.API, lister Homes, nss *namespaces.Finder, st *API) {
+	huma.Register(api, huma.Operation{
+		OperationID: "deleteRawFile", Method: http.MethodDelete, Path: "/api/files/raw",
+		Summary: "Delete one file of the user's home", Tags: []string{"files"},
+		Description:   "Deletes the file for good. A folder or a symlink is not deleted: it answers 404, as a missing file does.",
+		DefaultStatus: http.StatusNoContent,
+		Errors: []int{http.StatusForbidden, http.StatusBadRequest, http.StatusUnauthorized, http.StatusNotFound,
+			http.StatusConflict, http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
+	}, func(ctx context.Context, in *deleteInput) (*struct{}, error) {
+		if err := st.member(ctx); err != nil {
+			return nil, err
+		}
+		if lister == nil {
+			return nil, problem.Unavailable()
+		}
+		rel, err := cleanPath(in.Path)
+		if err != nil {
+			return nil, err
+		}
+		if rel == "" {
+			return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgFileNotFound))
+		}
+		who := authn.User(ctx)
+		ns, err := homeNamespace(nss, who, in.Team)
+		if err != nil {
+			return nil, err
+		}
+		info, err := lister.Remove(files.WithNamespace(ctx, ns), who.ID, rel)
+		if err != nil {
+			return nil, HomeError(err, who.ID, "delete home file", rel, reasons.MsgFileNotFound, reasons.MsgServerError)
+		}
+		st.audit(ctx, "file.delete", ns, int(info.Size))
+		return nil, nil
+	})
+}
+
+type deleteFolderInput struct {
+	Team string `query:"team" maxLength:"63" doc:"Team whose home the folder is in; needed only when namespaces are per team and the user is in several"`
+	Path string `query:"path" maxLength:"4096" doc:"Folder relative to the home folder, below its top level"`
+}
+
+// platformFolders are the platform's own in a home, wherever they are:
+// they and what is in them are not deleted through the API.
+var platformFolders = []string{".javo", ".config/javo"}
+
+// keptFolder answers why the folder rel, a path from cleanPath, may not be
+// deleted; nil when it may. A home on a Mac may ignore case, so this does.
+func keptFolder(rel string) error {
+	low := strings.ToLower(rel)
+	for _, p := range platformFolders {
+		if strings.HasPrefix(low, p+"/") || low == p && strings.Contains(p, "/") {
+			return problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgFolderPlatform))
+		}
+	}
+	if !strings.Contains(rel, "/") {
+		return problem.New(http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgFolderTopLevel))
+	}
+	return nil
+}
+
+// registerDeleteFolder adds DELETE /api/files/folder?path=, which deletes a
+// folder of the signed-in user's home and all it holds. The folders at the
+// top of the home stay: jobs, samples, deployed apps and settings live in
+// them, and Tapas looks for them there.
+func registerDeleteFolder(api huma.API, lister Homes, nss *namespaces.Finder, st *API) {
+	huma.Register(api, huma.Operation{
+		OperationID: "deleteHomeFolder", Method: http.MethodDelete, Path: "/api/files/folder",
+		Summary: "Delete a folder of the user's home and what it holds", Tags: []string{"files"},
+		Description: "Deletes the folder and everything in it for good. A folder at the top of the home and the " +
+			"platform's own folders (.javo, .config/javo) are refused with 422. A file or a symlink is not deleted: " +
+			"it answers 404, as a missing folder does.",
+		DefaultStatus: http.StatusNoContent,
+		Errors: []int{http.StatusForbidden, http.StatusBadRequest, http.StatusUnauthorized, http.StatusNotFound,
+			http.StatusConflict, http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
+	}, func(ctx context.Context, in *deleteFolderInput) (*struct{}, error) {
+		if err := st.member(ctx); err != nil {
+			return nil, err
+		}
+		if lister == nil {
+			return nil, problem.Unavailable()
+		}
+		rel, err := cleanPath(in.Path)
+		if err != nil {
+			return nil, err
+		}
+		if err := keptFolder(rel); err != nil {
+			return nil, err
+		}
+		who := authn.User(ctx)
+		ns, err := homeNamespace(nss, who, in.Team)
+		if err != nil {
+			return nil, err
+		}
+		if err := lister.DeleteFolder(files.WithNamespace(ctx, ns), who.ID, rel); err != nil {
+			return nil, HomeError(err, who.ID, "delete home folder", rel, reasons.MsgFolderNotFound, reasons.MsgServerError)
+		}
+		// How much the folder held is not counted, so the row has no bytes.
+		st.auditDetail(ctx, "file.delete_folder", ns, nil)
+		return nil, nil
+	})
+}
+
+// audit records that the caller read, wrote or deleted a file of their home, and how
 // many bytes: the file's path is not recorded. The call has already
 // happened, so a failure to record it is logged, not answered.
 func (s *API) audit(ctx context.Context, action, ns string, size int) {
-	who, via := store.ActorStrings(authn.Actor(ctx))
 	detail, _ := json.Marshal(map[string]int{"bytes": size})
+	s.auditDetail(ctx, action, ns, detail)
+}
+
+// auditDetail is audit with the row's whole detail, nil for none.
+func (s *API) auditDetail(ctx context.Context, action, ns string, detail json.RawMessage) {
+	who, via := store.ActorStrings(authn.Actor(ctx))
 	err := s.DB.Audit().Append(ctx, store.AuditEvent{
 		Actor: who, Via: via, Action: action, ObjectKind: "file",
 		ObjectNamespace: ns, ObjectOwner: who, Allowed: true, Detail: detail,

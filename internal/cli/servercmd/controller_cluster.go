@@ -70,7 +70,7 @@ func (o *controllerOptions) runOnCluster(ctx context.Context, common *commonFlag
 	if err != nil {
 		return err
 	}
-	egress.AllowNamespaces = o.egressAllowN
+	egress.AllowNamespaces, egress.Packages = o.egressAllowN, mirrorNamespace(platform.Environments.Mirror.URL, o.egressAllowN)
 	// Pods get the name servers this pod has (kubelet's --cluster-dns).
 	if egress.NameServers, err = namespace.ReadNameServers("/etc/resolv.conf"); err != nil {
 		return err
@@ -239,6 +239,11 @@ func (o *controllerOptions) setupStorage(mgr ctrl.Manager, feed *dbsource.Feed, 
 		return err
 	}
 	if err := (&storage.HomeReconciler{
+		Client: mgr.GetClient(), Reader: reader, Rows: r, Backends: wiring.StorageBackendsByMode(), UIDs: uids, Image: o.platformImage(),
+	}).SetupWithManager(mgr, feed); err != nil {
+		return err
+	}
+	if err := (&storage.ChannelReconciler{
 		Client: mgr.GetClient(), Reader: reader, Rows: r, Backends: wiring.StorageBackendsByMode(), UIDs: uids, Image: o.platformImage(),
 	}).SetupWithManager(mgr, feed); err != nil {
 		return err

@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -355,6 +357,10 @@ func (n *narrowing) ask(ctx context.Context, ws []window) []windowResult {
 		wg.Add(1)
 		go func() {
 			defer func() { <-sem; wg.Done() }()
+			defer caught("ask a connector for part of a range", func(err error) {
+				halt.Store(true)
+				out[i] = windowResult{w: w, err: err}
+			})
 			res, err := n.call(ctx, n.argsFor(w))
 			r := windowResult{w: w, res: res, err: err}
 			if _, limited := r.limited(); limited || r.failed() {
@@ -365,6 +371,17 @@ func (n *narrowing) ask(ctx context.Context, ws []window) []windowResult {
 	}
 	wg.Wait()
 	return out
+}
+
+// caught, deferred, logs a panic and gives it to then as an error. Out of a
+// goroutine of the broker's own nothing else would catch it.
+func caught(what string, then func(error)) {
+	if p := recover(); p != nil {
+		slog.Error("panic in the broker", "doing", what, "panic", p, "stack", string(debug.Stack()))
+		if then != nil {
+			then(fmt.Errorf("broker: %s: %v", what, p))
+		}
+	}
 }
 
 // argsFor is the call's arguments for w: its own times, the largest page.

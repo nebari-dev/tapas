@@ -21,6 +21,18 @@ function startHref(o: LoginOption, next: string): string {
   return next === '/' ? start : `${start}?next=${encodeURIComponent(next)}`
 }
 
+/** When this tab was last sent to the provider because its session ended. */
+const RETURNED_AT = 'tapas:signed-back-in-at'
+
+/** Whether that was in the last minute: the new session did not last, and trying again could loop. */
+function justReturned(): boolean {
+  try {
+    return Date.now() - Number(sessionStorage.getItem(RETURNED_AT) ?? 0) < 60_000
+  } catch {
+    return true // no storage to notice a loop with
+  }
+}
+
 function ProviderProblem({ option }: { option: LoginOption }) {
   const r = useReasonCopy(option.reason).data
   if (!r) return null
@@ -50,14 +62,19 @@ export function Login() {
   // Set by the app after a sign-out while agents can act for people: signing out does not stop them.
   const agentsStillAct = signedOut && params.get('agents') === '1'
   // One working provider and no password form: go to it at once. The
-  // provider's own session signs the person in without a click. Not right
-  // after signing out (the provider would sign them straight back in), and
-  // not while a problem is shown (that could loop).
+  // provider's own session signs the person in without a click, also when
+  // only the platform's session ended. Not right after signing out (the
+  // provider would sign them straight back in), and not while a problem is
+  // shown or the session ended again at once (that could loop).
   const only = !showForm && working.length === 1 && redirects.length === 1 ? working[0] : undefined
-  const auto = !!only && !signedOut && !params.get('error') && !state?.expired
+  const [loops] = useState(() => !!state?.expired && justReturned())
+  const auto = !!only && !signedOut && !params.get('error') && !loops
+  const expired = !!state?.expired
   useEffect(() => {
-    if (auto && only) window.location.assign(startHref(only, next))
-  }, [auto, only, next])
+    if (!auto || !only) return
+    if (expired) sessionStorage.setItem(RETURNED_AT, String(Date.now()))
+    window.location.assign(startHref(only, next))
+  }, [auto, only, next, expired])
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -90,7 +107,7 @@ export function Login() {
             {agentsStillAct && 'Agents you allowed can still act for you. Turn that off in Settings.'}
           </Banner>
         )}
-        {state?.expired && !signIn.isError && (
+        {expired && !auto && !options.isPending && !signIn.isError && (
           <Banner tone="info" title="Your session ended. Sign in again." />
         )}
         {linkError && (
