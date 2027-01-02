@@ -358,6 +358,36 @@ func TestAnAppNeverCallsWithASharedAccount(t *testing.T) {
 	}
 }
 
+// A visitor who disconnects their own account between the app's write and
+// their approval of it is refused, and nothing is sent: the shared account
+// they chose for their agents does not take its place.
+func TestAnAppsWriteIsNotMadeAfterItsPersonDisconnects(t *testing.T) {
+	t.Parallel()
+	f := sharedFixture(t)
+	b := appBrokerWith(t, f, &orgRules{}, f.vault)
+	if err := f.vault.Put(ctx, admin, f.conn, "bob", vault.Tokens{Access: bearer}); err != nil {
+		t.Fatal(err)
+	}
+	visitor := bobUsing(boardOf(f.conn), nil)
+	visitor.Principal = chooses(t, f, person("bob", "sales", "team"), "Team").Principal
+	browser := visitor
+	browser.App = nil
+	act := b.Action(func(context.Context) connectors.Caller { return browser })
+	pl, err := act.PlanFor(ctx, visitor, proposal(`{"text":"bye"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.vault.Delete(ctx, admin, f.conn, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if err := act.Apply(ctx, pl.Proposal); err == nil || kind(t, err) != broker.RefusedNotConnected {
+		t.Errorf("apply = %v, want not connected", err)
+	}
+	if calls := f.fake.Calls(); len(calls) != 0 {
+		t.Errorf("sent %+v", calls)
+	}
+}
+
 // An app's write is planned for the person using the app, recording the
 // app, so the org rules are told of it again when the person approves it
 // in the browser. A plan proposed any other way records no app, whatever
