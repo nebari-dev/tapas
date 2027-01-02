@@ -54,6 +54,17 @@ type Entry struct {
 	// vendor's page for its MCP server.
 	Setup string `json:"setup"`
 	Docs  string `json:"docs"`
+	// Destinations say which arguments of which tools name where a call
+	// acts, so a limit on one reads as plain words ("only to channel C1").
+	// They change no decision and are not copied into a connector.
+	Destinations []Destinations `json:"destinations,omitempty"`
+}
+
+// Destinations is, for each of Tools, the arguments that name where a call
+// acts, each with a noun for it ("recipient", "repository").
+type Destinations struct {
+	Tools     []string          `json:"tools"`
+	Arguments map[string]string `json:"arguments"`
 }
 
 // Endpoints are an entry's static OAuth addresses.
@@ -78,7 +89,43 @@ func (e Entry) Connector() connectors.Connector {
 
 func (e Entry) clone() Entry {
 	e.Scopes, e.ToolModes, e.AuthorizeParams = slices.Clone(e.Scopes), maps.Clone(e.ToolModes), maps.Clone(e.AuthorizeParams)
+	e.Destinations = slices.Clone(e.Destinations)
+	for i, d := range e.Destinations {
+		e.Destinations[i] = Destinations{Tools: slices.Clone(d.Tools), Arguments: maps.Clone(d.Arguments)}
+	}
 	return e
+}
+
+// nounPattern is a destination's noun: lowercase words.
+var nounPattern = regexp.MustCompile(`^[a-z]+( [a-z]+){0,3}$`)
+
+// checkDestinations refuses a group with no tools or no arguments, an
+// empty tool or argument name, a noun that is not one to four lowercase
+// words, and a tool's argument named twice.
+func checkDestinations(ds []Destinations) error {
+	seen := map[[2]string]bool{}
+	for i, d := range ds {
+		if len(d.Tools) == 0 || len(d.Arguments) == 0 {
+			return fmt.Errorf("destinations %d needs tools and arguments", i)
+		}
+		for arg, noun := range d.Arguments {
+			if arg == "" || !nounPattern.MatchString(noun) {
+				return fmt.Errorf("destinations %d: argument %q needs a name and a noun of lowercase words", i, arg)
+			}
+		}
+		for _, tool := range d.Tools {
+			if tool == "" {
+				return fmt.Errorf("destinations %d: a tool has no name", i)
+			}
+			for arg := range d.Arguments {
+				if seen[[2]string{tool, arg}] {
+					return fmt.Errorf("destinations: %s %s is named twice", tool, arg)
+				}
+				seen[[2]string{tool, arg}] = true
+			}
+		}
+	}
+	return nil
 }
 
 var idPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{1,40}$`)
@@ -154,6 +201,9 @@ func check(e Entry) error {
 	if err := checkParams(e.AuthorizeParams); err != nil {
 		return err
 	}
+	if err := checkDestinations(e.Destinations); err != nil {
+		return err
+	}
 	static := e.OAuth != Endpoints{}
 	switch e.OAuthEndpoints {
 	case EndpointsDiscovered:
@@ -202,4 +252,26 @@ func Get(id string) (Entry, bool) {
 		}
 	}
 	return Entry{}, false
+}
+
+// ToolDestinations is the noun for each argument of tool, by the tool's own
+// name, that names where a call of it acts, as the shipped entry id says;
+// nil when it says none.
+func ToolDestinations(id, tool string) map[string]string {
+	var out map[string]string
+	for _, e := range shipped() {
+		if e.ID != id {
+			continue
+		}
+		for _, d := range e.Destinations {
+			if !slices.Contains(d.Tools, tool) {
+				continue
+			}
+			if out == nil {
+				out = map[string]string{}
+			}
+			maps.Copy(out, d.Arguments)
+		}
+	}
+	return out
 }

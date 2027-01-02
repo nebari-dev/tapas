@@ -5,6 +5,7 @@ package jobs
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/connectors/policy"
@@ -14,10 +15,19 @@ import (
 
 // Grants is the broker's view of jobs' grants and runs, over the store: it
 // satisfies broker.Jobs (Q40).
-type Grants struct{ db *store.Store }
+type Grants struct {
+	db  *store.Store
+	now func() time.Time
+}
 
-// JobGrants returns the grants of the jobs in db.
-func JobGrants(db *store.Store) *Grants { return &Grants{db: db} }
+// JobGrants returns the grants of the jobs in db, with now the clock that
+// decides whether an approval has ended (nil is time.Now).
+func JobGrants(db *store.Store, now func() time.Time) *Grants {
+	if now == nil {
+		now = time.Now
+	}
+	return &Grants{db: db, now: now}
+}
 
 // Grant is the grant job jobID's run runID makes calls under, with Void
 // from GrantVoid as the job is now. It wraps store.ErrNotFound when there
@@ -38,7 +48,7 @@ func (g *Grants) Grant(ctx context.Context, jobID, runID string) (connectors.Job
 	if run.JobID != job.ID {
 		return connectors.JobGrant{}, fmt.Errorf("grant of job %s: run %s is another job's: %w", jobID, runID, store.ErrNotFound)
 	}
-	void, err := GrantVoid(ctx, g.db, &job)
+	void, err := GrantVoid(ctx, g.db, &job, g.now())
 	if err != nil {
 		return connectors.JobGrant{}, err
 	}

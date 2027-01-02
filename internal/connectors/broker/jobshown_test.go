@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/connectors"
@@ -32,7 +33,9 @@ func TestAJobPlanCarriesAllOfTheJob(t *testing.T) {
 	planned.Creates, planned.DisplayName = false, "Nightly"
 	planned.Settings = []actions.Change{{Field: "Schedule", From: "Every day at 05:00 (UTC)", To: "Every day at 06:00 (UTC)"}}
 	planned.Unshown = []string{"its schedule"}
+	until := time.Date(2027, 1, 31, 18, 0, 0, 0, time.UTC)
 	planned.Had = &model.JobConnectors{
+		Until:     &until,
 		Calls:     []model.JobConnectorCall{{Tool: "github__create_branch", ConnectorID: ghConn.ID, ConnectorURL: "https://old.example.com/mcp", Mode: "write"}, {Tool: "gone__post", ConnectorID: "conn-gone", ConnectorURL: "https://gone.example.com/mcp", Mode: "write"}},
 		Rules:     []model.JobRuleUse{{Template: "repo-in-orgs", Params: []byte(`{"tool":"github__create_branch","orgs":["other-org"]}`)}},
 		Described: []model.JobRule{{Template: "repo-in-orgs", Title: "github__create_branch only in other-org", Description: "d"}},
@@ -48,6 +51,7 @@ func TestAJobPlanCarriesAllOfTheJob(t *testing.T) {
 		t.Errorf("calls %+v, want only the merge unchecked", job.Calls)
 	}
 	want := &actions.JobPlanHad{
+		Until: &until,
 		Calls: []actions.JobPlanCall{
 			{Connector: "github", ConnectorName: "GitHub", Address: "https://old.example.com/mcp", Tool: "github__create_branch", Mode: "write"},
 			{Connector: "gone", ConnectorName: "gone", Address: "https://gone.example.com/mcp", Tool: "gone__post", Mode: "write", Unchecked: true},

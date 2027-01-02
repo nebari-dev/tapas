@@ -209,6 +209,14 @@ type UsedTool struct {
 	Tool    string // the full call name, <slug>__<tool>
 	Mode    string
 	Schema  json.RawMessage // the tool's input schema as the connector lists it
+	// Unlisted is set only to word a rule of a tool that is not listed
+	// here, such as a published workflow's before it is proposed: a
+	// template that compares its parameters with Schema then words the use
+	// without comparing. A call list that is approved never sets it.
+	Unlisted bool
+	// Destinations is the noun for each argument of the tool that names
+	// where a call acts, from the connector's catalogue entry; words only.
+	Destinations map[string]string
 }
 
 // Example is a call Tapas made up to show what a rule does: a call of Tool
