@@ -85,8 +85,11 @@ func (h *Handler) ShowQuestions(ctx context.Context) {
 	if err != nil || !conn.Enabled || !slackSignIn(conn) {
 		return
 	}
-	box := h.c.DB.Deliveries().BySlack(conn, h.c.TeamID)
-	if _, err := deliver.Pass(ctx, box, notices{h, keys, conn}, h.c.Now(), questionsAtOnce); err != nil && ctx.Err() == nil {
+	box := h.c.DB.Deliveries()
+	if err := box.QueueOld(ctx, conn, h.c.TeamID, questionsAtOnce); err != nil && ctx.Err() == nil {
+		slog.Error("slack.questions", "err", err)
+	}
+	if _, err := deliver.Pass(ctx, box.BySlack(conn, h.c.TeamID), notices{h, keys, conn}, h.c.Now, questionsAtOnce); err != nil && ctx.Err() == nil {
 		slog.Error("slack.notices", "err", err)
 	}
 }
@@ -102,9 +105,20 @@ type notices struct {
 
 func (notices) Name() string { return "slack" }
 
-// Send brings n to its person, who must be the one person the Slack account
+// Send brings each of ns to its person, in their direct messages with the
+// app and nowhere else: a notice may say what is private to them.
+func (c notices) Send(ctx context.Context, ns []deliver.Notice) error {
+	for _, n := range ns {
+		if err := c.send(ctx, n); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// send brings n to its person, who must be the one person the Slack account
 // n.To stands for, still let in, and allowed the connector.
-func (c notices) Send(ctx context.Context, n deliver.Notice) error {
+func (c notices) send(ctx context.Context, n deliver.Notice) error {
 	// Once posted it is recorded, also when the gateway stops now.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyTimeout)
 	defer cancel()
@@ -140,6 +154,11 @@ func (c notices) Send(ctx context.Context, n deliver.Notice) error {
 		_, _, err = h.api.post(ctx, c.keys.token, channel, "", h.noticeMessage(n))
 		return err
 	}
+	// A card posted already, by a gateway that could not record the notice
+	// or by one of an earlier version, is not posted again.
+	if first, err := h.c.DB.SlackQuestions().ToPost(ctx, id, h.c.Now(), replyTimeout); err != nil || !first {
+		return err
+	}
 	ts, _, err := h.api.post(ctx, c.keys.token, channel, "", h.workflowCard(view, channel, c.keys.signing))
 	if err != nil {
 		return err
@@ -155,7 +174,7 @@ func (h *Handler) noticeMessage(n deliver.Notice) message {
 		head = append(head, lead+":")
 	}
 	if n.From != "" {
-		head = append(head, n.From)
+		head = append(head, deliver.AskedBy(n.From))
 	}
 	var blocks []any
 	if len(head) > 0 {
@@ -204,7 +223,7 @@ func (h *Handler) endCard(ctx context.Context, token string, c store.SlackCard) 
 // workflowCard asks q of the person whose direct messages are channel, with
 // buttons stamped with key.
 func (h *Handler) workflowCard(q workflowrun.PersonQuestion, channel string, key []byte) message {
-	head := deliver.AskedBy(q.Owner, q.Workflow, q.OwnerIsYou)
+	head := deliver.AskedBy(deliver.Asker(q.Owner, q.Workflow, q.OwnerIsYou))
 	blocks := []any{footnote(plain(head)), section(q.Question)}
 	if q.Context != "" {
 		blocks = append(blocks, section(q.Context))

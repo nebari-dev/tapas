@@ -29,6 +29,27 @@ func (q *Queries) ClaimEndedSlackQuestion(ctx context.Context, arg ClaimEndedSla
 	return result.RowsAffected()
 }
 
+const claimSlackQuestion = `-- name: ClaimSlackQuestion :execrows
+INSERT INTO slack_questions (question_id, channel, ts, held_until, tries, ended) VALUES ($1, '', '', $2, 1, 0)
+ON CONFLICT (question_id) DO UPDATE SET held_until = excluded.held_until, tries = slack_questions.tries + 1
+WHERE slack_questions.ts = '' AND slack_questions.ended = 0 AND slack_questions.held_until < $3
+`
+
+type ClaimSlackQuestionParams struct {
+	QuestionID  string
+	HeldUntil   dbtime.Time
+	HeldUntil_2 dbtime.Time
+}
+
+// To post its card: one caller only, and never where one is posted.
+func (q *Queries) ClaimSlackQuestion(ctx context.Context, arg ClaimSlackQuestionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimSlackQuestion, arg.QuestionID, arg.HeldUntil, arg.HeldUntil_2)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const endSlackQuestion = `-- name: EndSlackQuestion :execrows
 UPDATE slack_questions SET ended = 1 WHERE question_id = $1
 `
@@ -39,6 +60,18 @@ func (q *Queries) EndSlackQuestion(ctx context.Context, questionID string) (int6
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const hasSlackCard = `-- name: HasSlackCard :one
+SELECT COUNT(*) FROM slack_questions WHERE question_id = $1 AND (ts <> '' OR ended = 1)
+`
+
+// Whether the question has a card, or ended without one.
+func (q *Queries) HasSlackCard(ctx context.Context, questionID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, hasSlackCard, questionID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const listEndedSlackQuestions = `-- name: ListEndedSlackQuestions :many
@@ -88,19 +121,21 @@ func (q *Queries) ListEndedSlackQuestions(ctx context.Context, arg ListEndedSlac
 	return items, nil
 }
 
-const postSlackQuestion = `-- name: PostSlackQuestion :exec
-INSERT INTO slack_questions (question_id, channel, ts, held_until, tries, ended) VALUES ($1, $2, $3, 0, 0, 0)
-ON CONFLICT (question_id) DO UPDATE SET channel = excluded.channel, ts = excluded.ts, held_until = 0, tries = 0
+const postSlackQuestion = `-- name: PostSlackQuestion :execrows
+UPDATE slack_questions SET channel = $1, ts = $2, held_until = 0, tries = 0 WHERE question_id = $3 AND ts = ''
 `
 
 type PostSlackQuestionParams struct {
-	QuestionID string
 	Channel    string
 	Ts         string
+	QuestionID string
 }
 
-// A card posted for a question.
-func (q *Queries) PostSlackQuestion(ctx context.Context, arg PostSlackQuestionParams) error {
-	_, err := q.db.ExecContext(ctx, postSlackQuestion, arg.QuestionID, arg.Channel, arg.Ts)
-	return err
+// The first card posted stays the recorded one.
+func (q *Queries) PostSlackQuestion(ctx context.Context, arg PostSlackQuestionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, postSlackQuestion, arg.Channel, arg.Ts, arg.QuestionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

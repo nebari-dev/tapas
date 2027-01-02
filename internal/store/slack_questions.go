@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/store/dbtime"
@@ -22,9 +23,29 @@ func (s *Store) SlackQuestions() *SlackQuestions { return &SlackQuestions{s} }
 // SlackCard is a card posted for a question.
 type SlackCard struct{ Question, Channel, TS string }
 
-// Posted records the card posted for a question.
+// ErrCardHeld means another gateway is posting the question's card now.
+var ErrCardHeld = errors.New("store: another gateway is posting the question's card")
+
+// ToPost claims the question for the caller alone to post its card, for hold,
+// on any replica of this version or the one before. It is false when the
+// question has its card already, and ErrCardHeld while another has the claim.
+func (x *SlackQuestions) ToPost(ctx context.Context, question string, now time.Time, hold time.Duration) (bool, error) {
+	n, err := x.s.q.ClaimSlackQuestion(ctx, sqlcgen.ClaimSlackQuestionParams{QuestionID: question, HeldUntil: dbtime.From(now.Add(hold)), HeldUntil_2: dbtime.From(now)})
+	if err != nil || n == 1 {
+		return n == 1, err
+	}
+	has, err := x.s.q.HasSlackCard(ctx, question)
+	if err == nil && has == 0 {
+		err = ErrCardHeld
+	}
+	return false, err
+}
+
+// Posted records the card posted for a question ToPost claimed. The first
+// one recorded stays.
 func (x *SlackQuestions) Posted(ctx context.Context, c SlackCard) error {
-	return x.s.q.PostSlackQuestion(ctx, sqlcgen.PostSlackQuestionParams{QuestionID: c.Question, Channel: c.Channel, Ts: c.TS})
+	_, err := x.s.q.PostSlackQuestion(ctx, sqlcgen.PostSlackQuestionParams{Channel: c.Channel, Ts: c.TS, QuestionID: c.Question})
+	return err
 }
 
 // ToEnd claims, each for one caller only and again after a longer wait

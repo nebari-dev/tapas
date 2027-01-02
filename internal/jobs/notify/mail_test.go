@@ -9,6 +9,7 @@ import (
 	"mime/quotedprintable"
 	"net"
 	"net/mail"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -139,7 +140,7 @@ func startMail(t *testing.T, db *store.Store, cm *corev1.ConfigMap) {
 	n, err := notify.New(notify.Config{
 		Store: db, Kube: kubefake.NewClientset(cm), Namespace: relNS,
 		ConfigMapName: "javo-notifications", SecretName: "javo-notifications",
-		Recipients: notify.NoRecipients{}, Interval: interval,
+		Interval:  interval,
 		PublicURL: "https://hub.example.com", Product: "PowerShift", MailAfter: time.Nanosecond,
 	})
 	if err != nil {
@@ -167,7 +168,7 @@ func askOf(t *testing.T, db *store.Store, person, text string, due time.Time) mo
 	t.Helper()
 	j, err := db.Jobs().Create(bg, model.Actor{Person: "alice"}, &model.Job{
 		Namespace: "javo-apps", Name: "trips-" + person, Owner: "alice",
-		Spec: model.JobSpec{DisplayName: "Trips", Template: "lab", Engine: model.EngineWorkflow, Source: model.JobSource{Path: "Workflows/trips/v1"}, Command: []string{"run"}},
+		Spec: model.JobSpec{DisplayName: "Trips <@here>\nevil.example/x", Template: "lab", Engine: model.EngineWorkflow, Source: model.JobSource{Path: "Workflows/trips/v1"}, Command: []string{"run"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -180,9 +181,9 @@ func askOf(t *testing.T, db *store.Store, person, text string, due time.Time) mo
 }
 
 // A question reaches a person without Slack by email, once, at their
-// verified address only: who asks, as the Slack card says it, its words as
-// plain text that links nothing and mentions nobody, its due date and the
-// link to answer it.
+// verified address only: who asks, its due date and the link to answer it.
+// What it asks is private and stays behind the link; the names in the mail
+// link nothing and mention nobody.
 func TestAQuestionReachesItsPersonByEmail(t *testing.T) {
 	db := storetest.New(t)
 	smtp := newSMTP(t)
@@ -190,17 +191,79 @@ func TestAQuestionReachesItsPersonByEmail(t *testing.T) {
 	carol := signIn(t, db, "carol", "")
 	askOf(t, db, carol.Name, "Ready?", time.Time{})
 	due := time.Date(2099, 1, 2, 15, 4, 0, 0, time.UTC)
-	q := askOf(t, db, bob.Name, "Approve <b>@here</b> at evil.example/x?", due)
+	q := askOf(t, db, bob.Name, "Is the merger off?", due)
 	startMail(t, db, mailConfig(smtp))
 
 	got := smtp.wait(t)
-	if got.to != "bob@example.com" || !strings.HasPrefix(got.subject, "Waiting for you: ") ||
-		!strings.HasPrefix(got.body, "alice's workflow Trips asks:\nApprove &lt;b&gt;@\u200bhere&lt;/b&gt; at evil[.]example/x?") ||
-		!strings.Contains(got.body, "Due 2 Jan 2099 15:04 UTC.") || !strings.Contains(got.body, "https://hub.example.com/questions/"+q.ID) || !strings.Contains(got.body, "PowerShift") {
+	line := "Waiting for you: alice's workflow Trips <@\u200bhere> evil[.]example/x has a question for you."
+	line = strings.NewReplacer("<", "&lt;", ">", "&gt;").Replace(line)
+	want := line + "\nDue 2 Jan 2099 15:04 UTC.\nOpen it in PowerShift: https://hub.example.com/questions/" + q.ID +
+		"\n\nTo stop these mails: https://hub.example.com/settings/notifications"
+	if got.to != "bob@example.com" || got.subject != line || strings.TrimSpace(got.body) != want {
+		t.Fatalf("mailed %+v, want %q", got, want)
+	}
+	time.Sleep(10 * interval)
+	if all := smtp.letters(); len(all) != 1 {
+		t.Fatalf("mailed %d times: %+v", len(all), all)
+	}
+}
+
+// Several notices that wait for one person go in one mail, whose subject
+// says how many.
+func TestWhatWaitsForAPersonGoesInOneMail(t *testing.T) {
+	db := storetest.New(t)
+	smtp := newSMTP(t)
+	bob := signIn(t, db, "bob", "bob@example.com")
+	first := askOf(t, db, bob.Name, "One?", time.Time{})
+	j := ownJob(t, db, bob.Name)
+	run := finish(t, db, j, "n-1", model.RunOutcomeFailed, "")
+	startMail(t, db, mailConfig(smtp))
+
+	got := smtp.wait(t)
+	if got.subject != "2 notices from PowerShift" || !strings.Contains(got.body, "/questions/"+first.ID) ||
+		!strings.Contains(got.body, "Nightly report failed.") || !strings.Contains(got.body, "/jobs/nightly/runs/"+run.ID) {
 		t.Fatalf("mailed %+v", got)
 	}
 	time.Sleep(10 * interval)
 	if all := smtp.letters(); len(all) != 1 {
 		t.Fatalf("mailed %d times: %+v", len(all), all)
+	}
+}
+
+// ownJob is owner's job nightly, which tells them when a run fails.
+func ownJob(t *testing.T, db *store.Store, owner string) model.Job {
+	t.Helper()
+	j, err := db.Jobs().Create(bg, model.Actor{Person: owner}, &model.Job{
+		Namespace: "javo-apps", Name: "nightly", Owner: owner,
+		Spec: model.JobSpec{DisplayName: "Nightly report", Template: "lab", Engine: "command", Command: []string{"run"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return j
+}
+
+// A failed run is mailed to the recipients the operator configured and to the
+// job's owner, who gets one mail also when the operator named them too.
+func TestAFailedRunIsMailedToItsOwnerOnce(t *testing.T) {
+	db := storetest.New(t)
+	smtp := newSMTP(t)
+	bob := signIn(t, db, "bob", "bob@example.com")
+	cm := mailConfig(smtp)
+	cm.Data["template.on-run-failed"] = "email:\n  subject: 'Ops: {{.job.displayName}}'\n  body: 'failed'\n"
+	cm.Data["trigger.on-run-failed"] = configMap("").Data["trigger.on-run-failed"]
+	cm.Data["subscriptions"] = "- recipients: ['email:ops@example.com', 'email:Bob@example.com']\n  triggers: [on-run-failed]\n"
+	run := finish(t, db, ownJob(t, db, bob.Name), "n-1", model.RunOutcomeFailed, "")
+	startMail(t, db, cm)
+	waitNotified(t, db, run.ID)
+	smtp.wait(t)
+	smtp.wait(t)
+	time.Sleep(10 * interval)
+	got := map[string][]string{}
+	for _, l := range smtp.letters() {
+		got[strings.ToLower(l.to)] = append(got[strings.ToLower(l.to)], l.subject)
+	}
+	if len(got) != 2 || !slices.Equal(got["ops@example.com"], []string{"Ops: Nightly report"}) || !slices.Equal(got["bob@example.com"], []string{"Nightly report failed."}) {
+		t.Fatalf("mailed %v", got)
 	}
 }

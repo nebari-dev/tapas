@@ -3,6 +3,8 @@ package store_test
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,18 +47,25 @@ func questionJobNamed(t *testing.T, db *store.Store, name string) model.Job {
 	return job
 }
 
+// take is everything box offers the email channel at at.
 func take(t *testing.T, box deliver.Outbox, at time.Time) []deliver.Notice {
 	t.Helper()
-	got, err := box.Take(context.Background(), at, 50)
-	if err != nil {
-		t.Fatal(err)
+	var got []deliver.Notice
+	for {
+		ns, err := box.Next(context.Background(), "email", at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ns) == 0 {
+			return got
+		}
+		got = append(got, ns...)
 	}
-	return got
 }
 
 func sent(t *testing.T, box deliver.Outbox, n deliver.Notice) {
 	t.Helper()
-	if err := box.Sent(context.Background(), n, "email"); err != nil {
+	if err := box.Sent(context.Background(), "email", []deliver.Notice{n}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -80,7 +89,7 @@ func TestAQuestionReachesItsPersonOnce(t *testing.T) {
 	at := q.CreatedAt.Add(mailGrace)
 	got := take(t, mail, at)
 	want := deliver.Notice{Kind: deliver.Waiting, Item: "question/" + q.ID, Person: bob.Name, To: "bob@example.com",
-		From: "alice's workflow Talk asks:", Words: q.Text, Link: "/questions/" + q.ID}
+		From: "alice's workflow Talk", Words: q.Text, Link: "/questions/" + q.ID}
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("offered %+v, want %+v", got, want)
 	}
@@ -124,9 +133,9 @@ func TestNoNoticeOnceTheQuestionEnded(t *testing.T) {
 	}
 }
 
-// A notice is deleted once it was due to go before a time, unless it is
-// still pending and its item still waits: a question still open keeps its
-// notice, for a channel that reaches its person later.
+// A notice is deleted once it was due to go before a time, unless its
+// question is still open: one pending is there for a channel that reaches
+// its person later, and one delivered is not queued again.
 func TestOldNoticesArePrunedButNotWhileTheirItemWaits(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -144,8 +153,8 @@ func TestOldNoticesArePrunedButNotWhileTheirItemWaits(t *testing.T) {
 		sent(t, mailbox(db), n)
 	}
 	later := mailed.CreatedAt.Add(31 * 24 * time.Hour)
-	if n, err := db.Deliveries().Prune(ctx, later); err != nil || n != 2 {
-		t.Fatalf("pruned %d, %v; want the answered and the delivered one", n, err)
+	if n, err := db.Deliveries().Prune(ctx, later); err != nil || n != 1 {
+		t.Fatalf("pruned %d, %v; want the answered one", n, err)
 	}
 	personWith(t, db, "carol", "carol@example.com") // signs in again, now with an address
 	got := take(t, mailbox(db), time.Now().Add(mailGrace))
@@ -179,7 +188,7 @@ func TestAQuestionIsRemindedOnceBeforeItIsDue(t *testing.T) {
 	}
 	got := take(t, mail, due.Add(-24*time.Hour+mailGrace))
 	want := deliver.Notice{Kind: deliver.Reminder, Item: "question/" + q.ID, Person: bob.Name, To: "bob@example.com", Words: q.Text, Link: "/questions/" + q.ID, DueAt: due}
-	if len(got) != 1 || got[0].Kind != want.Kind || got[0].Item != want.Item || got[0].From != "alice's workflow Talk asks:" || !got[0].DueAt.Equal(due) {
+	if len(got) != 1 || got[0].Kind != want.Kind || got[0].Item != want.Item || got[0].From != "alice's workflow Talk" || !got[0].DueAt.Equal(due) {
 		t.Fatalf("reminded %+v, want %+v", got, want)
 	}
 	sent(t, mail, got[0])
@@ -198,17 +207,17 @@ func TestAQuestionIsRemindedOnceBeforeItIsDue(t *testing.T) {
 }
 
 // A run that succeeds tells its owner when their job asked for it, once,
-// with a link to the run; a failed run, or a job that did not ask, tells
-// nobody this way.
-func TestASucceededRunTellsTheOwnerWhoAskedForIt(t *testing.T) {
+// with a link to the run; one that failed tells them unless the job asks not
+// to. A job that did not ask to hear of success tells nobody of it.
+func TestAnEndedRunTellsTheOwner(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	db := storetest.New(t)
 	alice := personWith(t, db, "alice", "alice@example.com")
-	job := func(name string, onSuccess bool) model.Job {
+	job := func(name string, notify model.JobNotify) model.Job {
 		j, err := db.Jobs().Create(ctx, model.Actor{Person: alice.Name}, &model.Job{
 			Namespace: "javo-apps", Name: name, Owner: alice.Name,
-			Spec: model.JobSpec{DisplayName: "Report " + name, Template: "lab", Engine: "command", Command: []string{"run"}, Notify: model.JobNotify{OnSuccess: onSuccess}},
+			Spec: model.JobSpec{DisplayName: "Report " + name, Template: "lab", Engine: "command", Command: []string{"run"}, Notify: notify},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -230,14 +239,26 @@ func TestASucceededRunTellsTheOwnerWhoAskedForIt(t *testing.T) {
 		}
 		return r
 	}
-	asked := job("asked", true)
-	run := record(asked, model.RunOutcomeSucceeded)
-	record(job("quiet", false), model.RunOutcomeSucceeded)
-	record(job("broken", true), model.RunOutcomeFailed)
+	off := false
+	asked := record(job("asked", model.JobNotify{OnSuccess: true}), model.RunOutcomeSucceeded)
+	record(job("quiet", model.JobNotify{}), model.RunOutcomeSucceeded)
+	broken := record(job("broken", model.JobNotify{}), model.RunOutcomeFailed)
+	slow := record(job("slow", model.JobNotify{OnSuccess: true}), model.RunOutcomeTimedOut)
+	record(job("hushed", model.JobNotify{OnFailure: &off}), model.RunOutcomeFailed)
+	record(job("stopped", model.JobNotify{OnSuccess: true}), model.RunOutcomeCancelled)
 	got := take(t, mailbox(db), time.Now().Add(mailGrace+time.Second))
-	want := deliver.Notice{Kind: deliver.Info, Item: "run/" + run.ID, Person: alice.Name, To: "alice@example.com",
-		Words: "Report asked succeeded.", Link: "/jobs/asked/runs/" + run.ID}
-	if len(got) != 1 || got[0] != want {
+	want := []deliver.Notice{
+		{Kind: deliver.Info, Item: "run/" + asked.ID, Words: "Report asked succeeded.", Link: "/jobs/asked/runs/" + asked.ID},
+		{Kind: deliver.Failed, Item: "run/" + broken.ID, Words: "Report broken failed.", Link: "/jobs/broken/runs/" + broken.ID},
+		{Kind: deliver.Failed, Item: "run/" + slow.ID, Words: "Report slow failed.", Link: "/jobs/slow/runs/" + slow.ID},
+	}
+	for i := range want {
+		want[i].Person, want[i].To = alice.Name, "alice@example.com"
+	}
+	byItem := func(a, b deliver.Notice) int { return strings.Compare(a.Item, b.Item) }
+	slices.SortFunc(got, byItem)
+	slices.SortFunc(want, byItem)
+	if !slices.Equal(got, want) {
 		t.Fatalf("offered %+v, want %+v", got, want)
 	}
 }
@@ -290,5 +311,167 @@ func TestMailGoesOnlyToSomeoneStillLetIn(t *testing.T) {
 	}
 	if got := take(t, db.Deliveries().ByEmail(mailGrace, time.Millisecond), q.CreatedAt.Add(time.Hour)); len(got) != 0 {
 		t.Fatalf("offered %+v to someone whose sign-in is too old", got)
+	}
+}
+
+// A failure is told also right after a success: only notices that say the
+// same are spaced out.
+func TestAFailureRightAfterASuccessIsTold(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	alice := personWith(t, db, "alice", "alice@example.com")
+	j, err := db.Jobs().Create(ctx, model.Actor{Person: alice.Name}, &model.Job{
+		Namespace: "javo-apps", Name: "often", Owner: alice.Name,
+		Spec: model.JobSpec{Template: "lab", Engine: "command", Command: []string{"run"}, Notify: model.JobNotify{OnSuccess: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(-time.Hour)
+	for i, outcome := range []string{model.RunOutcomeSucceeded, model.RunOutcomeFailed, model.RunOutcomeFailed} {
+		if _, err := db.Jobs().RecordRun(ctx, model.Run{JobID: j.ID, Trigger: "schedule", Handle: fmt.Sprintf("often-%d", i), Outcome: outcome, FinishTime: at.Add(time.Duration(i) * time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := take(t, mailbox(db), time.Now())
+	if len(got) != 2 || got[0].Kind != deliver.Info || got[1].Kind != deliver.Failed {
+		t.Fatalf("offered %+v, want the success and the first failure", got)
+	}
+}
+
+// Each channel waits on its own after it failed: while Slack refuses a
+// notice again and again, email is still offered it on time.
+func TestOneChannelsFailuresDoNotDelayAnother(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	bob := personWith(t, db, "bob", "bob@example.com")
+	q := ask(t, db, questionJob(t, db, false), bob.Name, time.Time{})
+	// The outbox's claims and waits are the same whatever lists it.
+	box := db.Deliveries().ByEmail(0, signInAge)
+	at := q.CreatedAt
+	for _, wait := range []time.Duration{0, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute} {
+		at = at.Add(wait + time.Millisecond)
+		if ns, err := box.Next(ctx, "slack", at); err != nil || len(ns) != 1 {
+			t.Fatalf("slack was offered %+v, %v", ns, err)
+		}
+	}
+	if ns, err := box.Next(ctx, "email", at); err != nil || len(ns) != 0 {
+		t.Fatalf("email was offered %+v, %v while slack was sending it", ns, err)
+	}
+	if ns, err := box.Next(ctx, "email", at.Add(time.Minute+time.Millisecond)); err != nil || len(ns) != 1 {
+		t.Fatalf("email was offered %+v, %v once slack had failed", ns, err)
+	}
+}
+
+// What waits for one person goes to them together, and nobody else's with it;
+// each message is claimed only as it is sent, so what comes later is free.
+func TestWhatWaitsForOnePersonGoesTogether(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	bob := personWith(t, db, "bob", "bob@example.com")
+	carol := personWith(t, db, "carol", "carol@example.com")
+	job := questionJob(t, db, false)
+	ask(t, db, job, bob.Name, time.Time{})
+	ask(t, db, job, carol.Name, time.Time{})
+	last := ask(t, db, job, bob.Name, time.Time{})
+	at := last.CreatedAt.Add(mailGrace)
+	first, err := mailbox(db).Next(ctx, "email", at)
+	if err != nil || len(first) != 2 || first[0].Person != bob.Name || first[1].Person != bob.Name {
+		t.Fatalf("offered %+v, %v, want bob's two", first, err)
+	}
+	if other, err := mailbox(db).Next(ctx, "another", at); err != nil || len(other) != 1 || other[0].Person != carol.Name {
+		t.Fatalf("another channel was offered %+v, %v, want carol's, which nobody is sending", other, err)
+	}
+}
+
+// Nobody is mailed who switched these mails off, until they switch them on.
+func TestNobodyIsMailedWhoSwitchedItOff(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	bob := personWith(t, db, "bob", "bob@example.com")
+	q := ask(t, db, questionJob(t, db, false), bob.Name, time.Time{})
+	people := db.People(store.IDRange{})
+	if on, err := people.Mail(ctx, bob.Name); err != nil || !on {
+		t.Fatalf("starts as %v, %v", on, err)
+	}
+	set := func(on bool) {
+		if err := people.SetMail(ctx, model.Actor{Person: bob.Name}, bob.Name, on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(false)
+	personWith(t, db, "bob", "bob@example.com") // signing in again keeps it off
+	if on, err := people.Mail(ctx, bob.Name); err != nil || on {
+		t.Fatalf("switched off, then %v, %v", on, err)
+	}
+	if got := take(t, mailbox(db), q.CreatedAt.Add(mailGrace)); len(got) != 0 {
+		t.Fatalf("offered %+v", got)
+	}
+	set(true)
+	if got := take(t, mailbox(db), q.CreatedAt.Add(mailGrace)); len(got) != 1 {
+		t.Fatalf("switched on, then offered %+v", got)
+	}
+}
+
+// A question asked before the outbox, or by the version before serving beside
+// this one, is in no outbox: it still goes to its person in Slack, once, as
+// it did before, and nobody is mailed or reminded of it.
+func TestAQuestionFromBeforeTheOutboxGoesToSlackOnly(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	bob := personWith(t, db, "bob", "bob@example.com")
+	conn := createConnector(t, db, "slack")
+	if _, err := db.ConnectorConnections().Put(ctx, model.Actor{Person: bob.Name}, store.ConnectorConnection{
+		ConnectorID: conn.ID, Subject: bob.Name, ConnectedBy: bob.Name, Resource: conn.URL, AccountTeam: "T0001", AccountUser: "U0002",
+	}, conn.SignInBinding(), sealedTokens("a", "r")); err != nil {
+		t.Fatal(err)
+	}
+	job := questionJob(t, db, false)
+	due := time.Now().Add(72 * time.Hour)
+	shown := ask(t, db, job, bob.Name, due)
+	q := ask(t, db, job, bob.Name, due)
+	if err := db.MigrateDownTo(ctx, 78); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if first, err := db.SlackQuestions().ToPost(ctx, shown.ID, time.Now(), time.Minute); err != nil || !first {
+		t.Fatal(first, err)
+	}
+	if err := db.SlackQuestions().Posted(ctx, store.SlackCard{Question: shown.ID, Channel: "D0001", TS: "ts-1"}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := db.Deliveries().QueueOld(ctx, conn, "T0001", 20); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, at := range []time.Time{time.Now().Add(mailGrace), due.Add(-time.Hour)} {
+		if got := take(t, mailbox(db), at); len(got) != 0 {
+			t.Fatalf("to be mailed: %+v", got)
+		}
+	}
+	got := take(t, db.Deliveries().BySlack(conn, "T0001"), due.Add(-time.Hour))
+	if len(got) != 1 || got[0].Item != "question/"+q.ID || got[0].Kind != deliver.Waiting || got[0].To != "U0002" || got[0].From != "alice's workflow Talk" {
+		t.Fatalf("to Slack: %+v, want the one without a card", got)
+	}
+}
+
+// A version before the outbox that answers a question knows nothing of its
+// notices: none is offered all the same.
+func TestNoNoticeOnceTheVersionBeforeEndedTheQuestion(t *testing.T) {
+	t.Parallel()
+	db := storetest.New(t)
+	bob := personWith(t, db, "bob", "bob@example.com")
+	q := ask(t, db, questionJob(t, db, false), bob.Name, time.Now().Add(72*time.Hour))
+	storetest.Exec(t, db, "UPDATE workflow_questions SET state = 'answered' WHERE id = ?", q.ID)
+	if got := take(t, mailbox(db), q.CreatedAt.Add(71*time.Hour)); len(got) != 0 {
+		t.Fatalf("offered %+v", got)
 	}
 }

@@ -9,37 +9,48 @@ import (
 	"github.com/nebari-dev/javo/internal/deliver"
 )
 
-// box offers its notices once each, as the database does to one caller.
+// box offers its notices once each, one at a time, as the database does to
+// one caller.
 type box struct {
 	waiting []deliver.Notice
 	sent    map[string]string // item: channel
 }
 
-func (b *box) Take(_ context.Context, _ time.Time, limit int) ([]deliver.Notice, error) {
-	n := min(limit, len(b.waiting))
+func (b *box) Next(_ context.Context, _ string, _ time.Time) ([]deliver.Notice, error) {
+	n := min(1, len(b.waiting))
 	out := b.waiting[:n]
 	b.waiting = b.waiting[n:]
 	return out, nil
 }
 
-func (b *box) Sent(_ context.Context, n deliver.Notice, channel string) error {
-	b.sent[n.Item] = channel
+func (b *box) Sent(ctx context.Context, channel string, ns []deliver.Notice) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for _, n := range ns {
+		b.sent[n.Item] = channel
+	}
 	return nil
 }
 
-// mail fails for the addresses in down.
+// mail fails for the addresses in down, and calls sending, if any, with each
+// it sends.
 type mail struct {
-	down map[string]bool
-	got  []string
+	down    map[string]bool
+	sending func()
+	got     []string
 }
 
 func (m *mail) Name() string { return "email" }
 
-func (m *mail) Send(_ context.Context, n deliver.Notice) error {
-	if m.down[n.To] {
+func (m *mail) Send(_ context.Context, ns []deliver.Notice) error {
+	if m.down[ns[0].To] {
 		return errors.New("refused")
 	}
-	m.got = append(m.got, n.To)
+	if m.sending != nil {
+		m.sending()
+	}
+	m.got = append(m.got, ns[0].To)
 	return nil
 }
 
@@ -54,12 +65,30 @@ func TestAPassRecordsWhatTheChannelTook(t *testing.T) {
 		{Kind: deliver.Reminder, Item: "question/q-3", To: "carol@example.com"},
 	}}
 	m := &mail{down: map[string]bool{"bob@example.com": true}}
-	n, err := deliver.Pass(context.Background(), b, m, time.Now(), 2)
+	n, err := deliver.Pass(context.Background(), b, m, time.Now, 2)
 	if err != nil || n != 1 || len(b.sent) != 1 || b.sent["question/q-1"] != "email" {
 		t.Fatalf("sent %d, recorded %v, %v", n, b.sent, err)
 	}
-	if n, _ := deliver.Pass(context.Background(), b, m, time.Now(), 2); n != 1 || b.sent["question/q-3"] != "email" {
+	if n, _ := deliver.Pass(context.Background(), b, m, time.Now, 2); n != 1 || b.sent["question/q-3"] != "email" {
 		t.Fatalf("second pass sent %d, recorded %v", n, b.sent)
+	}
+}
+
+// A process told to stop while it sends still records what was sent, so the
+// next one does not send it again; it starts on nothing more.
+func TestWhatWasSentIsRecordedAlsoAtShutdown(t *testing.T) {
+	t.Parallel()
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	b := &box{sent: map[string]string{}, waiting: []deliver.Notice{
+		{Kind: deliver.Waiting, Item: "question/q-1", To: "alice@example.com"},
+		{Kind: deliver.Waiting, Item: "question/q-2", To: "bob@example.com"},
+	}}
+	if _, err := deliver.Pass(ctx, b, &mail{sending: stop}, time.Now, 10); err != nil || b.sent["question/q-1"] != "email" {
+		t.Fatalf("recorded %v, %v", b.sent, err)
+	}
+	if len(b.waiting) != 1 {
+		t.Fatalf("%d left, want the second one untouched", len(b.waiting))
 	}
 }
 
@@ -91,10 +120,10 @@ func TestAReminderComesBeforeTheDueDate(t *testing.T) {
 // person's own.
 func TestAskedByNamesTheOwnersWorkflow(t *testing.T) {
 	t.Parallel()
-	if got := deliver.AskedBy("Alice", "Talk", false); got != "Alice's workflow Talk asks:" {
+	if got := deliver.AskedBy(deliver.Asker("Alice", "Talk", false)); got != "Alice's workflow Talk asks:" {
 		t.Errorf("someone else's: %q", got)
 	}
-	if got := deliver.AskedBy("Alice", "Talk", true); got != "Your workflow Talk asks:" {
+	if got := deliver.AskedBy(deliver.Asker("Alice", "Talk", true)); got != "Your workflow Talk asks:" {
 		t.Errorf("their own: %q", got)
 	}
 }

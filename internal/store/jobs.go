@@ -55,11 +55,8 @@ var jobKind = rowKind[model.Job]{
 		if err != nil || n == 0 {
 			return n, err
 		}
-		// Its open questions wait on nobody once it is gone, nobody is
-		// told about them, and its state goes with it.
-		if err := q.EndQuestionDeliveriesByJob(ctx, id); err != nil {
-			return 0, err
-		}
+		// Its open questions wait on nobody once it is gone, and its
+		// state goes with it.
 		if err := q.WithdrawQuestionsByJob(ctx, sqlcgen.WithdrawQuestionsByJobParams{AnsweredAt: nullTime(at), JobID: id}); err != nil {
 			return 0, err
 		}
@@ -555,21 +552,39 @@ func (j *Jobs) RecordRun(ctx context.Context, run model.Run) (model.Run, error) 
 		if out, err = readRun(ctx, q, run.ID); err != nil {
 			return err
 		}
-		if out.Outcome == model.RunOutcomeSucceeded && before != model.RunOutcomeSucceeded {
-			return tellSucceeded(ctx, q, out)
+		if out.Outcome == before {
+			return nil
 		}
-		return nil
+		return tellEnded(ctx, q, out, before)
 	})
 	return out, err
 }
 
-// tellSucceeded tells the owner of run's job that it succeeded, when the
-// job asks for that (spec.notify.onSuccess) and told them of no other run
-// within deliver.MinGap of this one.
-func tellSucceeded(ctx context.Context, q *sqlcgen.Queries, run model.Run) error {
+// failedRun says whether outcome is a run's failure.
+func failedRun(outcome string) bool {
+	return outcome == model.RunOutcomeFailed || outcome == model.RunOutcomeTimedOut || outcome == model.RunOutcomeLost
+}
+
+// tellEnded tells the owner of run's job that it failed, unless the job asks
+// not to (spec.notify.onFailure), or succeeded, when the job asks for that
+// (spec.notify.onSuccess); not when the job told them the same of another
+// run within deliver.MinGap of this one. before is its outcome until now.
+func tellEnded(ctx context.Context, q *sqlcgen.Queries, run model.Run, before string) error {
+	failed := failedRun(run.Outcome)
+	if !failed && run.Outcome != model.RunOutcomeSucceeded || failed && failedRun(before) {
+		return nil
+	}
 	job, err := readJob(ctx, q, run.JobID)
-	if err != nil || !job.Spec.Notify.OnSuccess {
+	if err != nil {
 		return err
+	}
+	kind, said, asked := deliver.Info, " succeeded.", job.Spec.Notify.OnSuccess
+	if failed {
+		on := job.Spec.Notify.OnFailure
+		kind, said, asked = deliver.Failed, " failed.", on == nil || *on
+	}
+	if !asked {
+		return nil
 	}
 	name := job.Spec.DisplayName
 	if name == "" {
@@ -580,12 +595,12 @@ func tellSucceeded(ctx context.Context, q *sqlcgen.Queries, run model.Run) error
 		at = now()
 	}
 	near, err := q.CountRunDeliveriesBetween(ctx, sqlcgen.CountRunDeliveriesBetweenParams{
-		JobID: job.ID, Kind: string(deliver.Info), SendAt: dbtime.From(at.Add(-deliver.MinGap)), SendAt_2: dbtime.From(at.Add(deliver.MinGap)),
+		JobID: job.ID, Kind: string(kind), SendAt: dbtime.From(at.Add(-deliver.MinGap)), SendAt_2: dbtime.From(at.Add(deliver.MinGap)),
 	})
 	if err != nil || near > 0 {
 		return err
 	}
-	return addDelivery(ctx, q, deliver.Notice{Kind: deliver.Info, Item: "run/" + run.ID, Person: job.Owner, Words: name + " succeeded.", Link: "/jobs/" + job.Name + "/runs/" + run.ID}, at)
+	return addDelivery(ctx, q, deliver.Notice{Kind: kind, Item: "run/" + run.ID, Person: job.Owner, Words: name + said, Link: "/jobs/" + job.Name + "/runs/" + run.ID}, at, false)
 }
 
 // mergeRun fills what a report leaves empty (handle, times, output

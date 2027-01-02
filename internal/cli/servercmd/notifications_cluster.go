@@ -11,10 +11,10 @@ import (
 	"github.com/nebari-dev/javo/internal/store"
 )
 
-// addNotifications registers the failure-notice runnable with mgr. Failure
-// notices go to the ConfigMap's own subscriptions only, not to the owner's
-// address; the notices that wait for people (internal/deliver) are mailed to
-// their verified address when the ConfigMap has an email service.
+// addNotifications registers with mgr the runnable that sends failure notices
+// to the ConfigMap's own subscriptions and mails what waits for people
+// (internal/deliver), a job's owner included, to their verified address when
+// the ConfigMap has an email service.
 func addNotifications(mgr ctrl.Manager, db *store.Store, f notificationFlags, platform config.Platform, publicURL string) error {
 	kube, err := kubernetes.NewForConfig(mgr.GetConfig())
 	if err != nil {
@@ -22,7 +22,7 @@ func addNotifications(mgr ctrl.Manager, db *store.Store, f notificationFlags, pl
 	}
 	n, err := notify.New(notify.Config{
 		Store: db, Kube: kube, Namespace: f.namespace,
-		ConfigMapName: f.configMap, SecretName: f.secret, Recipients: notify.NoRecipients{},
+		ConfigMapName: f.configMap, SecretName: f.secret,
 		PublicURL: publicURL, Product: platform.Branding.ShortName(), SignInAge: platform.API.Tokens.GroupsMaxAge.Duration,
 	})
 	if err != nil {

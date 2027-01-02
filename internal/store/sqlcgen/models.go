@@ -335,9 +335,17 @@ type Delivery struct {
 	DueAt     dbtime.NullTime
 	SendAt    dbtime.Time
 	HeldUntil dbtime.Time
-	Tries     int64
+	SlackOnly int64
 	State     string
 	Channel   string
+}
+
+type DeliveryTry struct {
+	Item      string
+	Kind      string
+	Channel   string
+	HeldUntil dbtime.Time
+	Tries     int64
 }
 
 type DeviceLogin struct {
@@ -547,6 +555,7 @@ type Person struct {
 	LastLoginAt   dbtime.Time
 	CreatedAt     dbtime.Time
 	ProviderRoles string
+	MailOff       int64
 }
 
 type PersonAgentBlock struct {

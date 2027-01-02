@@ -197,6 +197,34 @@ func (p *People) Revoked(ctx context.Context, name string) error {
 	return err
 }
 
+// Mail says whether the person is mailed what waits for them (deliver) when
+// nothing else brings it to them: true until they switch it off.
+func (p *People) Mail(ctx context.Context, name string) (bool, error) {
+	row, err := p.s.q.GetPersonByName(ctx, name)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrNotFound
+	}
+	return row.MailOff == 0, err
+}
+
+// SetMail switches those mails on or off.
+func (p *People) SetMail(ctx context.Context, actor model.Actor, name string, on bool) error {
+	off := int64(1)
+	if on {
+		off = 0
+	}
+	return p.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
+		n, err := q.SetPersonMailOff(ctx, sqlcgen.SetPersonMailOffParams{MailOff: off, Name: name})
+		if err == nil && n == 0 {
+			err = ErrNotFound
+		}
+		if err != nil {
+			return effect{}, err
+		}
+		return effect{audit: &auditRow{action: "person.mail.set", kind: "person", name: name, owner: name, detail: map[string]bool{"on": on}}}, nil
+	})
+}
+
 func personBySubject(ctx context.Context, q *sqlcgen.Queries, issuer, subject string) (sqlcgen.Person, error) {
 	row, err := q.GetPersonBySubject(ctx, sqlcgen.GetPersonBySubjectParams{Issuer: issuer, Subject: subject})
 	if errors.Is(err, sql.ErrNoRows) {

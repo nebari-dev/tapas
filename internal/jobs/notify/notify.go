@@ -1,7 +1,7 @@
-// Package notify tells a job's owner when a run fails, and is the email
-// channel of internal/deliver (mail.go). A leader-only runnable
-// looks, every Interval, for finished failed runs in the database whose
-// owner has not been told. For each it evaluates the operator's ConfigMap
+// Package notify tells the recipients an operator configured when a run
+// fails, and is the email channel of internal/deliver (mail.go), which tells
+// the job's owner. A leader-only runnable looks, every Interval, for finished
+// failed runs in the database they were not told of. For each it evaluates the operator's ConfigMap
 // trigger and sends the notice through the notifications-engine API, then
 // records the time in job_runs.notified_at, so a restart never sends twice. A
 // send error is shown on the job as the condition Notified=False and is not
@@ -12,6 +12,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/argoproj/notifications-engine/pkg/api"
@@ -36,25 +38,13 @@ import (
 // (trigger.on-run-failed); spec.notify.onFailure=false removes its recipients.
 const TriggerRunFailed = "on-run-failed"
 
-// emailService is the service name under which the owner's own address is
-// added as a recipient. It is skipped when the ConfigMap defines no such service.
+// emailService is the name of the ConfigMap's service that mails.
 const emailService = "email"
 
 const (
 	defaultInterval = 15 * time.Second
 	defaultMinGap   = deliver.MinGap
 )
-
-// RecipientResolver finds the verified email of a job's owner. Owners without
-// one (for example local users) are not mailed and see the failure in the app.
-type RecipientResolver interface {
-	EmailFor(ctx context.Context, ownerName string) (string, bool)
-}
-
-// NoRecipients resolves no owner, so only the ConfigMap's own subscriptions send.
-type NoRecipients struct{}
-
-func (NoRecipients) EmailFor(context.Context, string) (string, bool) { return "", false }
 
 // Config wires the notifier. Namespace holds the ConfigMap and Secret, which
 // Kube reads; Store holds the runs.
@@ -63,7 +53,6 @@ type Config struct {
 	Kube                      kubernetes.Interface
 	Namespace                 string
 	ConfigMapName, SecretName string
-	Recipients                RecipientResolver
 	// Interval is how often finished runs are looked at; zero means 15 seconds.
 	Interval time.Duration
 	// MinGap is the least time between two notices about one job; the
@@ -97,8 +86,8 @@ type Notifier struct {
 // New returns the notifier.
 func New(cfg Config) (*Notifier, error) {
 	switch {
-	case cfg.Store == nil || cfg.Kube == nil || cfg.Recipients == nil:
-		return nil, errors.New("notify: Store, Kube and Recipients are required")
+	case cfg.Store == nil || cfg.Kube == nil:
+		return nil, errors.New("notify: Store and Kube are required")
 	case cfg.Namespace == "" || cfg.ConfigMapName == "" || cfg.SecretName == "":
 		return nil, errors.New("notify: Namespace, ConfigMapName and SecretName are required")
 	}
@@ -169,8 +158,8 @@ func initGetVars(_ *api.Config, cm *corev1.ConfigMap, _ *corev1.Secret) (api.Get
 	return varsFor(serviceTypes(cm)), nil
 }
 
-// Sweep tells the owner of each finished failed run that has not been told,
-// then marks it. A run is marked whether or not anything was sent (onFailure
+// Sweep tells the configured recipients of each finished failed run they were
+// not told of, then marks it. A run is marked whether or not anything was sent (onFailure
 // off, no recipient, send error), so it is looked at once.
 func (n *Notifier) Sweep(ctx context.Context, factory api.Factory) error {
 	runs, err := n.Store.Jobs().UnnotifiedFailedRuns(ctx)
@@ -225,7 +214,11 @@ func (n *Notifier) Sweep(ctx context.Context, factory api.Factory) error {
 // fire. It returns the first send error, and whether anything was delivered.
 func (n *Notifier) notify(ctx context.Context, a api.API, job *model.Job, run model.Run) (sent bool, sendErr error) {
 	obj := objectOf(job, run)
-	for trigger, dests := range n.destinations(ctx, job, a.GetConfig()) {
+	all, err := n.destinations(ctx, job, a.GetConfig())
+	if err != nil {
+		return false, err
+	}
+	for trigger, dests := range all {
 		results, err := a.RunTrigger(trigger, obj)
 		if err != nil {
 			sendErr = errors.Join(sendErr, fmt.Errorf("trigger %s: %w", trigger, err))
@@ -292,21 +285,46 @@ func newestRun(obj map[string]any) map[string]any {
 }
 
 // destinations applies the job's notify setting to what the ConfigMap's
-// subscriptions produced: onFailure=false removes the failure recipients,
-// otherwise the owner's verified email is added. Nothing a user writes names
-// a recipient.
-func (n *Notifier) destinations(ctx context.Context, job *model.Job, cfg api.Config) services.Destinations {
+// subscriptions produced: onFailure=false removes the failure recipients.
+// The job's owner is told through the outbox (internal/deliver), so where
+// that reaches them by mail their own address is taken out here. Nothing a
+// user writes names a recipient.
+func (n *Notifier) destinations(ctx context.Context, job *model.Job, cfg api.Config) (services.Destinations, error) {
 	dests := cfg.GetGlobalDestinations(nil)
 	if on := job.Spec.Notify.OnFailure; on != nil && !*on {
 		delete(dests, TriggerRunFailed)
-		return dests.Dedup()
+		return dests.Dedup(), nil
 	}
-	if _, configured := cfg.Services[emailService]; configured {
-		if addr, ok := n.Recipients.EmailFor(ctx, job.Owner); ok {
-			dests[TriggerRunFailed] = append(dests[TriggerRunFailed], services.Destination{Service: emailService, Recipient: addr})
+	owner, err := n.Store.People(store.IDRange{}).ByName(ctx, job.Owner)
+	if errors.Is(err, store.ErrNotFound) {
+		return dests.Dedup(), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if owner.Email != "" && owner.LastLoginAt.After(time.Now().Add(-n.SignInAge)) {
+		for trigger, to := range dests {
+			dests[trigger] = withoutAddress(to, owner.Email)
 		}
 	}
-	return dests.Dedup()
+	return dests.Dedup(), nil
+}
+
+// withoutAddress is dests without the mail address addr; one email
+// destination may name several, separated by commas.
+func withoutAddress(dests []services.Destination, addr string) []services.Destination {
+	var out []services.Destination
+	for _, d := range dests {
+		if d.Service == emailService {
+			to := slices.DeleteFunc(strings.Split(d.Recipient, ","), func(a string) bool { return strings.EqualFold(strings.TrimSpace(a), addr) })
+			if len(to) == 0 {
+				continue
+			}
+			d.Recipient = strings.Join(to, ",")
+		}
+		out = append(out, d)
+	}
+	return out
 }
 
 func notifiedCondition(status metav1.ConditionStatus, code reasons.Code) metav1.Condition {

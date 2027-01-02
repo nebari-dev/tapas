@@ -123,7 +123,7 @@ func TestTranslateEveryAction(t *testing.T) {
 		"job.notice.tell", "job.question.answer", "job.question.ask", "job.question.decline", "job.question.overdue",
 		"job.review", "job.run", "job.set_env", "job.update",
 		"job.workflow_version",
-		"person.create", "secret.create", "secret.delete", "secret.set_note", "secret.set_value", "session.create", "session.delete",
+		"person.create", "person.mail.set", "secret.create", "secret.delete", "secret.set_note", "secret.set_value", "session.create", "session.delete",
 		"slack_post.cancel", "slack_post.post",
 		"storage.probe", "storage.retry", "storage.schedule", "template.delete", "template.put", "token.create", "token.revoke",
 		"workflow.import", "workflow.publish", "workflow.withdraw",

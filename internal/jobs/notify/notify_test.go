@@ -142,35 +142,22 @@ func finish(t *testing.T, db *store.Store, j model.Job, k8sJob, outcome, reason 
 	return r
 }
 
-// owners maps an owner name to a verified email.
-type owners map[string]string
-
-func (o owners) EmailFor(_ context.Context, name string) (string, bool) {
-	a, ok := o[name]
-	return a, ok
-}
-
 // interval is how often a started notifier looks for runs to tell about.
 const interval = 20 * time.Millisecond
 
 func start(t *testing.T, db *store.Store, cm *corev1.ConfigMap) {
 	t.Helper()
-	startWith(t, db, cm, notify.NoRecipients{})
-}
-
-func startWith(t *testing.T, db *store.Store, cm *corev1.ConfigMap, rec notify.RecipientResolver) {
-	t.Helper()
-	startCfg(t, db, cm, rec, 0)
+	startCfg(t, db, cm, 0)
 }
 
 // startCfg starts a notifier that sends at most one notice per job per gap
 // (zero: the default).
-func startCfg(t *testing.T, db *store.Store, cm *corev1.ConfigMap, rec notify.RecipientResolver, gap time.Duration) {
+func startCfg(t *testing.T, db *store.Store, cm *corev1.ConfigMap, gap time.Duration) {
 	t.Helper()
 	n, err := notify.New(notify.Config{
 		Store: db, Kube: kubefake.NewClientset(cm), Namespace: relNS,
 		ConfigMapName: "javo-notifications", SecretName: "javo-notifications",
-		Recipients: rec, Interval: interval, MinGap: gap,
+		Interval: interval, MinGap: gap,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -237,7 +224,7 @@ func TestNextFailedRunSendsAgain(t *testing.T) {
 	hook := newWebhook(t, http.StatusOK)
 	j := jobOf(t, db, "nightly", nil)
 	finish(t, db, j, "n-1", model.RunOutcomeFailed, string(reasons.RunTimedOut))
-	startCfg(t, db, configMap(hook.url), notify.NoRecipients{}, time.Millisecond)
+	startCfg(t, db, configMap(hook.url), time.Millisecond)
 	hook.wait(t)
 
 	second := finish(t, db, j, "n-2", model.RunOutcomeFailed, string(reasons.RunTimedOut))
@@ -258,7 +245,7 @@ func TestNotifyOncePerRunAcrossRestarts(t *testing.T) {
 		n, err := notify.New(notify.Config{
 			Store: db, Kube: kubefake.NewClientset(cm), Namespace: relNS,
 			ConfigMapName: "javo-notifications", SecretName: "javo-notifications",
-			Recipients: notify.NoRecipients{}, Interval: interval,
+			Interval: interval,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -363,41 +350,3 @@ func TestSendSuccessSetsNotifiedTrue(t *testing.T) {
 }
 
 func contains(s, sub string) bool { return strings.Contains(s, sub) }
-
-// The owner's verified email is added as a recipient next to the ConfigMap's
-// own subscriptions; here the "email" service is a webhook so it can be seen.
-func TestOwnerEmailIsAddedAsRecipient(t *testing.T) {
-	db := storetest.New(t)
-	hook := newWebhook(t, http.StatusOK)
-	cm := configMap(hook.url)
-	cm.Data["service.webhook.email"] = cm.Data["service.webhook.hook"]
-	cm.Data["template.on-run-failed"] += `  email:
-    method: POST
-    body: 'to={{.recipient}}'
-`
-	cm.Data["subscriptions"] = "" // only the owner is a recipient
-	j := jobOf(t, db, "nightly", nil)
-	finish(t, db, j, "n-1", model.RunOutcomeFailed, string(reasons.RunTimedOut))
-	startWith(t, db, cm, owners{"u-alice": "alice@example.com"})
-
-	if body := hook.wait(t); body != "to=alice@example.com" {
-		t.Fatalf("body %q", body)
-	}
-}
-
-func TestOwnerEmailNotAddedWhenOnFailureFalse(t *testing.T) {
-	db := storetest.New(t)
-	hook := newWebhook(t, http.StatusOK)
-	cm := configMap(hook.url)
-	cm.Data["service.webhook.email"] = cm.Data["service.webhook.hook"]
-	cm.Data["subscriptions"] = ""
-	j := jobOf(t, db, "quiet", ptr.To(false))
-	run := finish(t, db, j, "n-1", model.RunOutcomeFailed, string(reasons.RunTimedOut))
-	startWith(t, db, cm, owners{"u-alice": "alice@example.com"})
-
-	waitNotified(t, db, run.ID)
-	time.Sleep(5 * interval)
-	if n := hook.count(); n != 0 {
-		t.Fatalf("webhook called %d times", n)
-	}
-}

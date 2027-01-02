@@ -12,20 +12,21 @@ import (
 )
 
 const addDelivery = `-- name: AddDelivery :exec
-INSERT INTO deliveries (kind, item, person, origin, words, link, due_at, send_at, held_until, tries, state, channel)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, 0, 'pending', '')
+INSERT INTO deliveries (kind, item, person, origin, words, link, due_at, send_at, held_until, slack_only, state, channel)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, $9, 'pending', '')
 ON CONFLICT (item, kind) DO NOTHING
 `
 
 type AddDeliveryParams struct {
-	Kind   string
-	Item   string
-	Person string
-	Origin string
-	Words  string
-	Link   string
-	DueAt  dbtime.NullTime
-	SendAt dbtime.Time
+	Kind      string
+	Item      string
+	Person    string
+	Origin    string
+	Words     string
+	Link      string
+	DueAt     dbtime.NullTime
+	SendAt    dbtime.Time
+	SlackOnly int64
 }
 
 func (q *Queries) AddDelivery(ctx context.Context, arg AddDeliveryParams) error {
@@ -38,13 +39,13 @@ func (q *Queries) AddDelivery(ctx context.Context, arg AddDeliveryParams) error 
 		arg.Link,
 		arg.DueAt,
 		arg.SendAt,
+		arg.SlackOnly,
 	)
 	return err
 }
 
 const claimDelivery = `-- name: ClaimDelivery :execrows
-UPDATE deliveries SET held_until = $1, tries = tries + 1
-WHERE item = $2 AND kind = $3 AND state = 'pending' AND held_until < $4
+UPDATE deliveries SET held_until = $1 WHERE item = $2 AND kind = $3 AND state = 'pending' AND held_until < $4
 `
 
 type ClaimDeliveryParams struct {
@@ -93,37 +94,22 @@ func (q *Queries) CountRunDeliveriesBetween(ctx context.Context, arg CountRunDel
 	return count, err
 }
 
-const endDeliveries = `-- name: EndDeliveries :exec
-UPDATE deliveries SET state = 'ended' WHERE item = $1 AND state = 'pending'
-`
-
-func (q *Queries) EndDeliveries(ctx context.Context, item string) error {
-	_, err := q.db.ExecContext(ctx, endDeliveries, item)
-	return err
-}
-
-const endQuestionDeliveriesByJob = `-- name: EndQuestionDeliveriesByJob :exec
-UPDATE deliveries SET state = 'ended' WHERE state = 'pending'
-    AND item IN (SELECT 'question/' || q.id FROM workflow_questions q WHERE q.job_id = $1 AND q.state = 'open')
-`
-
-// The notices of a job's open questions, as it is deleted.
-func (q *Queries) EndQuestionDeliveriesByJob(ctx context.Context, jobID string) error {
-	_, err := q.db.ExecContext(ctx, endQuestionDeliveriesByJob, jobID)
-	return err
-}
-
 const listDeliveriesForEmail = `-- name: ListDeliveriesForEmail :many
-SELECT d.kind, d.item, d.person, d.origin, d.words, d.link, d.due_at, d.tries, p.email AS address FROM deliveries d
-JOIN people p ON p.name = d.person AND p.email <> '' AND p.last_login_at > $1
-WHERE d.state = 'pending' AND d.send_at <= $2 AND d.held_until < $3 AND (d.due_at IS NULL OR d.due_at > $4)
-ORDER BY d.send_at, d.item LIMIT $5
+SELECT d.kind, d.item, d.person, d.origin, d.words, d.link, d.due_at, COALESCE(t.tries, 0) AS tries, p.email AS address FROM deliveries d
+JOIN people p ON p.name = d.person AND p.email <> '' AND p.last_login_at > $1 AND p.mail_off = 0
+LEFT JOIN delivery_tries t ON t.item = d.item AND t.kind = d.kind AND t.channel = $2
+WHERE d.state = 'pending' AND d.slack_only = 0 AND d.send_at <= $3 AND d.held_until < $4 AND (t.held_until IS NULL OR t.held_until < $5)
+    AND (d.due_at IS NULL OR d.due_at > $6)
+    AND (d.item NOT LIKE 'question/%' OR EXISTS (SELECT 1 FROM workflow_questions q WHERE q.id = substr(d.item, 10) AND q.state = 'open'))
+ORDER BY d.person, d.send_at, d.item LIMIT $7
 `
 
 type ListDeliveriesForEmailParams struct {
 	LastLoginAt dbtime.Time
+	Channel     string
 	SendAt      dbtime.Time
 	HeldUntil   dbtime.Time
+	HeldUntil_2 dbtime.Time
 	DueAt       dbtime.NullTime
 	Limit       int32
 }
@@ -141,12 +127,16 @@ type ListDeliveriesForEmailRow struct {
 }
 
 // The same, for people with a verified email address whose last sign-in
-// is after $1 (a sign-in their provider revoked is at the epoch).
+// is after $1 (a sign-in their provider revoked is at the epoch) and who did
+// not switch these mails off, but for what goes by Slack only; each person's
+// together.
 func (q *Queries) ListDeliveriesForEmail(ctx context.Context, arg ListDeliveriesForEmailParams) ([]ListDeliveriesForEmailRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDeliveriesForEmail,
 		arg.LastLoginAt,
+		arg.Channel,
 		arg.SendAt,
 		arg.HeldUntil,
+		arg.HeldUntil_2,
 		arg.DueAt,
 		arg.Limit,
 	)
@@ -182,11 +172,14 @@ func (q *Queries) ListDeliveriesForEmail(ctx context.Context, arg ListDeliveries
 }
 
 const listDeliveriesForSlack = `-- name: ListDeliveriesForSlack :many
-SELECT d.kind, d.item, d.person, d.origin, d.words, d.link, d.due_at, d.tries, c.account_user AS address FROM deliveries d
+SELECT d.kind, d.item, d.person, d.origin, d.words, d.link, d.due_at, COALESCE(t.tries, 0) AS tries, c.account_user AS address FROM deliveries d
 JOIN connector_connections c ON c.subject = d.person AND c.connector_id = $1 AND c.account_team = $2
     AND c.status = $3 AND c.resource = $4 AND c.account_team <> '' AND c.account_user <> ''
-WHERE d.state = 'pending' AND d.send_at <= $5 AND d.held_until < $6 AND (d.due_at IS NULL OR d.due_at > $7)
-ORDER BY d.send_at, d.item LIMIT $8
+LEFT JOIN delivery_tries t ON t.item = d.item AND t.kind = d.kind AND t.channel = $5
+WHERE d.state = 'pending' AND d.send_at <= $6 AND d.held_until < $7 AND (t.held_until IS NULL OR t.held_until < $8)
+    AND (d.due_at IS NULL OR d.due_at > $9)
+    AND (d.item NOT LIKE 'question/%' OR EXISTS (SELECT 1 FROM workflow_questions q WHERE q.id = substr(d.item, 10) AND q.state = 'open'))
+ORDER BY d.send_at, d.item LIMIT $10
 `
 
 type ListDeliveriesForSlackParams struct {
@@ -194,8 +187,10 @@ type ListDeliveriesForSlackParams struct {
 	AccountTeam string
 	Status      string
 	Resource    string
+	Channel     string
 	SendAt      dbtime.Time
 	HeldUntil   dbtime.Time
+	HeldUntil_2 dbtime.Time
 	DueAt       dbtime.NullTime
 	Limit       int32
 }
@@ -212,17 +207,21 @@ type ListDeliveriesForSlackRow struct {
 	Address string
 }
 
-// The pending notices due to go, not held and not past their due date,
-// whose person has an active connection to a connector made with a Slack
-// account of a team; the oldest first.
+// The pending notices due to go, held by nobody, not waiting to be tried by
+// channel $5 again, not past their due date and whose question, if they are
+// about one, is open (whatever version of the platform ended it), for people
+// with an active connection to a connector made with a Slack account of a
+// team; the oldest first.
 func (q *Queries) ListDeliveriesForSlack(ctx context.Context, arg ListDeliveriesForSlackParams) ([]ListDeliveriesForSlackRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDeliveriesForSlack,
 		arg.ConnectorID,
 		arg.AccountTeam,
 		arg.Status,
 		arg.Resource,
+		arg.Channel,
 		arg.SendAt,
 		arg.HeldUntil,
+		arg.HeldUntil_2,
 		arg.DueAt,
 		arg.Limit,
 	)
@@ -257,26 +256,88 @@ func (q *Queries) ListDeliveriesForSlack(ctx context.Context, arg ListDeliveries
 	return items, nil
 }
 
-const pruneDeliveries = `-- name: PruneDeliveries :execrows
-DELETE FROM deliveries WHERE send_at < $1 AND (state <> 'pending' OR kind = $2)
+const listUnqueuedQuestionsForSlack = `-- name: ListUnqueuedQuestionsForSlack :many
+SELECT q.id, q.job_id, q.run_id, q.owner, q.person, q.asked_as, q.text, q.context, q.choices, q.correlation, q.due_at, q.state, q.answer, q.answered_at, q.woke_run, q.created_at FROM workflow_questions q
+JOIN connector_connections c ON c.subject = q.person AND c.connector_id = $1 AND c.account_team = $2
+    AND c.status = $3 AND c.resource = $4 AND c.account_team <> '' AND c.account_user <> ''
+WHERE q.state = 'open'
+    AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.item = 'question/' || q.id AND d.kind = 'waiting')
+    AND NOT EXISTS (SELECT 1 FROM slack_questions s WHERE s.question_id = q.id AND (s.ts <> '' OR s.ended = 1))
+ORDER BY q.created_at, q.id LIMIT $5
 `
 
-type PruneDeliveriesParams struct {
-	SendAt dbtime.Time
-	Kind   string
+type ListUnqueuedQuestionsForSlackParams struct {
+	ConnectorID string
+	AccountTeam string
+	Status      string
+	Resource    string
+	Limit       int32
 }
 
-// What was due to go before $1, but a pending notice whose item still
-// waits (any kind but $2): its item ending ends it first.
-func (q *Queries) PruneDeliveries(ctx context.Context, arg PruneDeliveriesParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, pruneDeliveries, arg.SendAt, arg.Kind)
+// The open questions that are in no outbox and not shown in Slack yet, whose
+// person's connection says which Slack account they have: asked before the
+// outbox, or by a version without it that serves beside this one.
+func (q *Queries) ListUnqueuedQuestionsForSlack(ctx context.Context, arg ListUnqueuedQuestionsForSlackParams) ([]WorkflowQuestion, error) {
+	rows, err := q.db.QueryContext(ctx, listUnqueuedQuestionsForSlack,
+		arg.ConnectorID,
+		arg.AccountTeam,
+		arg.Status,
+		arg.Resource,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkflowQuestion
+	for rows.Next() {
+		var i WorkflowQuestion
+		if err := rows.Scan(
+			&i.ID,
+			&i.JobID,
+			&i.RunID,
+			&i.Owner,
+			&i.Person,
+			&i.AskedAs,
+			&i.Text,
+			&i.Context,
+			&i.Choices,
+			&i.Correlation,
+			&i.DueAt,
+			&i.State,
+			&i.Answer,
+			&i.AnsweredAt,
+			&i.WokeRun,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pruneDeliveries = `-- name: PruneDeliveries :execrows
+DELETE FROM deliveries WHERE send_at < $1
+    AND (item NOT LIKE 'question/%' OR NOT EXISTS (SELECT 1 FROM workflow_questions q WHERE q.id = substr(item, 10) AND q.state = 'open'))
+`
+
+// What was due to go before $1, but what is about a question still open.
+func (q *Queries) PruneDeliveries(ctx context.Context, sendAt dbtime.Time) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneDeliveries, sendAt)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
 }
 
-const sentDelivery = `-- name: SentDelivery :execrows
+const sentDelivery = `-- name: SentDelivery :exec
 UPDATE deliveries SET state = 'sent', channel = $1 WHERE item = $2 AND kind = $3
 `
 
@@ -286,10 +347,29 @@ type SentDeliveryParams struct {
 	Kind    string
 }
 
-func (q *Queries) SentDelivery(ctx context.Context, arg SentDeliveryParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, sentDelivery, arg.Channel, arg.Item, arg.Kind)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+func (q *Queries) SentDelivery(ctx context.Context, arg SentDeliveryParams) error {
+	_, err := q.db.ExecContext(ctx, sentDelivery, arg.Channel, arg.Item, arg.Kind)
+	return err
+}
+
+const triedDelivery = `-- name: TriedDelivery :exec
+INSERT INTO delivery_tries (item, kind, channel, held_until, tries) VALUES ($1, $2, $3, $4, 1)
+ON CONFLICT (item, kind, channel) DO UPDATE SET held_until = excluded.held_until, tries = delivery_tries.tries + 1
+`
+
+type TriedDeliveryParams struct {
+	Item      string
+	Kind      string
+	Channel   string
+	HeldUntil dbtime.Time
+}
+
+func (q *Queries) TriedDelivery(ctx context.Context, arg TriedDeliveryParams) error {
+	_, err := q.db.ExecContext(ctx, triedDelivery,
+		arg.Item,
+		arg.Kind,
+		arg.Channel,
+		arg.HeldUntil,
+	)
+	return err
 }

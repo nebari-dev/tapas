@@ -272,3 +272,52 @@ func TestASucceededRunTellsItsOwnerInSlack(t *testing.T) {
 		t.Fatalf("sent to %q, want alice's account", a.asked)
 	}
 }
+
+// A question whose card is posted already, by a gateway that stopped before
+// it recorded the notice or by one of the version before, is not posted
+// again: the first card stays the one that says how it ended.
+func TestAQuestionWithACardIsNotPostedAgain(t *testing.T) {
+	t.Parallel()
+	a := workflowAsks(t)
+	q := a.ask(model.Question{Person: a.bob, Text: "Approve?", Choices: []string{"Approve", "Deny"}})
+	cards := a.db.SlackQuestions()
+	if first, err := cards.ToPost(ctx, q.ID, a.now, time.Minute); err != nil || !first {
+		t.Fatal(first, err)
+	}
+	// While the other gateway posts it, this one waits.
+	a.h.ShowQuestions(ctx)
+	if err := cards.Posted(ctx, store.SlackCard{Question: q.ID, Channel: "D0001", TS: "ts-first"}); err != nil {
+		t.Fatal(err)
+	}
+	a.now = a.now.Add(2 * time.Minute)
+	a.h.ShowQuestions(ctx)
+	if posts, _ := a.got(); len(posts) != 0 {
+		t.Fatalf("posted %+v, want no second card", posts)
+	}
+	if ns, err := a.db.Deliveries().ByEmail(0, 365*24*time.Hour).Next(ctx, "email", a.now.Add(time.Hour)); err != nil || len(ns) != 0 {
+		t.Fatalf("still to send: %+v, %v", ns, err)
+	}
+	if _, err := a.db.Questions().Close(ctx, model.Actor{Person: a.bob}, q.ID, a.bob, model.QuestionDeclined, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	a.h.ShowQuestions(ctx)
+	if len(a.updates) != 1 || !strings.Contains(a.updates[0], "ts-first") {
+		t.Fatalf("the first card was not changed: %+v", a.updates)
+	}
+}
+
+// What a notice says is private to its person: where Slack names any other
+// conversation than their direct messages, nothing is sent.
+func TestANoticeGoesToDirectMessagesOnly(t *testing.T) {
+	t.Parallel()
+	a := workflowAsks(t)
+	a.ask(model.Question{Person: a.bob, Text: "Approve?"})
+	for _, channel := range []string{"C0001", "G0001"} {
+		a.api["/conversations.open"] = `{"ok":true,"channel":{"id":"` + channel + `"}}`
+		a.now = a.now.Add(time.Hour)
+		a.h.ShowQuestions(ctx)
+	}
+	if posts, _ := a.got(); len(posts) != 0 {
+		t.Fatalf("posted %+v", posts)
+	}
+}

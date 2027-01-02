@@ -817,7 +817,7 @@ func TestUserRemoveStopsMailToThem(t *testing.T) {
 	if _, _, err := runUser(t, e, "remove", alice.Name); err != nil {
 		t.Fatal(err)
 	}
-	got, err := e.db.Deliveries().ByEmail(0, 7*24*time.Hour).Take(ctx, time.Now().Add(time.Second), 10)
+	got, err := e.db.Deliveries().ByEmail(0, 7*24*time.Hour).Next(ctx, "email", time.Now().Add(time.Second))
 	if err != nil || len(got) != 0 {
 		t.Fatalf("offered %+v, %v after the removal", got, err)
 	}

@@ -94,19 +94,13 @@ func (qs *Questions) Ask(ctx context.Context, actor model.Actor, q model.Questio
 
 // addQuestionDeliveries tells q's person that it, asked by job, waits for
 // them, and, when it has a due date, reminds them once before it
-// (deliver.RemindAt). Each says who asks as the person's question page does:
-// the owner's display name, else username, and the job's display name,
-// else its name.
+// (deliver.RemindAt).
 func addQuestionDeliveries(ctx context.Context, tx *sqlcgen.Queries, q model.Question, job model.Job) error {
-	owner := q.Owner
-	if p, err := tx.GetPersonByName(ctx, q.Owner); err == nil {
-		owner = cmpOr(p.DisplayName, p.Username, owner)
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	n, err := questionNotice(ctx, tx, q, job)
+	if err != nil {
 		return err
 	}
-	from := deliver.AskedBy(owner, cmpOr(job.Spec.DisplayName, job.Name), q.Owner == q.Person)
-	n := deliver.Notice{Kind: deliver.Waiting, Item: QuestionItem(q.ID), Person: q.Person, From: from, Words: q.Text, Link: "/questions/" + q.ID, DueAt: q.DueAt}
-	if err := addDelivery(ctx, tx, n, q.CreatedAt); err != nil {
+	if err := addDelivery(ctx, tx, n, q.CreatedAt, false); err != nil {
 		return err
 	}
 	at, ok := deliver.RemindAt(q.CreatedAt, q.DueAt)
@@ -114,7 +108,21 @@ func addQuestionDeliveries(ctx context.Context, tx *sqlcgen.Queries, q model.Que
 		return nil
 	}
 	n.Kind = deliver.Reminder
-	return addDelivery(ctx, tx, n, at)
+	return addDelivery(ctx, tx, n, at, false)
+}
+
+// questionNotice is the notice that q, asked by job, waits for its person. It
+// says who asks as the person's question page does: the owner's display
+// name, else username, and the job's display name, else its name.
+func questionNotice(ctx context.Context, tx *sqlcgen.Queries, q model.Question, job model.Job) (deliver.Notice, error) {
+	owner := q.Owner
+	if p, err := tx.GetPersonByName(ctx, q.Owner); err == nil {
+		owner = cmpOr(p.DisplayName, p.Username, owner)
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return deliver.Notice{}, err
+	}
+	from := deliver.Asker(owner, cmpOr(job.Spec.DisplayName, job.Name), q.Owner == q.Person)
+	return deliver.Notice{Kind: deliver.Waiting, Item: QuestionItem(q.ID), Person: q.Person, From: from, Words: q.Text, Link: "/questions/" + q.ID, DueAt: q.DueAt}, nil
 }
 
 // cmpOr is the first of vs that is not blank.
@@ -266,10 +274,6 @@ func closeQuestion(ctx context.Context, tx *sqlcgen.Queries, q model.Question, s
 	}
 	if n == 0 {
 		return effect{}, ErrConflict
-	}
-	// Nobody is told about it any more.
-	if err := tx.EndDeliveries(ctx, QuestionItem(q.ID)); err != nil {
-		return effect{}, err
 	}
 	eff := jobKind.effect(action, job, changes...)
 	eff.audit.detail = map[string]any{"question": q.ID, "person": q.Person, "woke_run": woke}

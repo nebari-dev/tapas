@@ -10,13 +10,22 @@ import (
 	"github.com/nebari-dev/javo/internal/store/sqlcgen"
 )
 
-// QuestionItem is the deliver.Notice item of the question id.
+// QuestionItem is the deliver.Notice item of the question id. The queries on
+// deliveries know its prefix too.
 func QuestionItem(id string) string { return questionItemPrefix + id }
 
 // ItemQuestion is the question an item names, if it names one.
 func ItemQuestion(item string) (string, bool) { return strings.CutPrefix(item, questionItemPrefix) }
 
 const questionItemPrefix = "question/"
+
+// deliveriesListed bounds what one look at the outbox reads: more than the
+// most questions that can wait for one person (MaxOpenQuestionsOfPerson).
+const deliveriesListed = 200
+
+// deliveryHold is how long a channel has a notice for itself to send it: no
+// channel takes longer, and one that failed leaves it to the others after.
+const deliveryHold = time.Minute
 
 // Deliveries is the deliveries table: the notices (deliver.Notice) that wait
 // for a channel to bring them to their person.
@@ -26,26 +35,31 @@ type Deliveries struct{ s *Store }
 func (s *Store) Deliveries() *Deliveries { return &Deliveries{s} }
 
 // BySlack is the outbox of the people with an active connection to the
-// connector c made with a Slack account of team: To is that account.
+// connector c made with a Slack account of team: To is that account. Each
+// notice is a message of its own.
 func (x *Deliveries) BySlack(c Connector, team string) deliver.Outbox {
-	return outbox{x.s, func(ctx context.Context, now time.Time, limit int) ([]sqlcgen.ListDeliveriesForSlackRow, error) {
+	return outbox{s: x.s, list: func(ctx context.Context, channel string, now time.Time) ([]sqlcgen.ListDeliveriesForSlackRow, error) {
+		at := dbtime.From(now)
 		return x.s.q.ListDeliveriesForSlack(ctx, sqlcgen.ListDeliveriesForSlackParams{
-			ConnectorID: c.ID, AccountTeam: team, Status: ConnectionActive, Resource: c.URL,
-			SendAt: dbtime.From(now), HeldUntil: dbtime.From(now), DueAt: nullTime(now), Limit: int32(limit),
+			ConnectorID: c.ID, AccountTeam: team, Status: ConnectionActive, Resource: c.URL, Channel: channel,
+			SendAt: at, HeldUntil: at, HeldUntil_2: at, DueAt: nullTime(now), Limit: deliveriesListed,
 		})
 	}}
 }
 
-// ByEmail is the outbox of the people with a verified email address whose
-// last sign-in is at most signInAge old, so still let in without a live
-// sign-in (as identity.GroupsStale says; a sign-in their provider revoked,
-// or a removal, moves it to the epoch): To is that address. A notice is
-// offered grace after it is due to go, so that a channel that reaches its
-// person at once delivers it first.
+// ByEmail is the outbox of the people with a verified email address who did
+// not switch these mails off (People.SetMail) and whose last sign-in is at
+// most signInAge old, so still let in without a live sign-in (as
+// identity.GroupsStale says; a sign-in their provider revoked, or a removal,
+// moves it to the epoch): To is that address. A notice is offered grace
+// after it is due to go, so that a channel that reaches its person at once
+// delivers it first. All that wait for one person go together.
 func (x *Deliveries) ByEmail(grace, signInAge time.Duration) deliver.Outbox {
-	return outbox{x.s, func(ctx context.Context, now time.Time, limit int) ([]sqlcgen.ListDeliveriesForSlackRow, error) {
+	return outbox{s: x.s, together: true, list: func(ctx context.Context, channel string, now time.Time) ([]sqlcgen.ListDeliveriesForSlackRow, error) {
+		at := dbtime.From(now)
 		rows, err := x.s.q.ListDeliveriesForEmail(ctx, sqlcgen.ListDeliveriesForEmailParams{
-			LastLoginAt: dbtime.From(now.Add(-signInAge)), SendAt: dbtime.From(now.Add(-grace)), HeldUntil: dbtime.From(now), DueAt: nullTime(now), Limit: int32(limit),
+			LastLoginAt: dbtime.From(now.Add(-signInAge)), Channel: channel,
+			SendAt: dbtime.From(now.Add(-grace)), HeldUntil: at, HeldUntil_2: at, DueAt: nullTime(now), Limit: deliveriesListed,
 		})
 		out := make([]sqlcgen.ListDeliveriesForSlackRow, len(rows))
 		for i, r := range rows {
@@ -55,51 +69,101 @@ func (x *Deliveries) ByEmail(grace, signInAge time.Duration) deliver.Outbox {
 	}}
 }
 
+// QueueOld queues, for Slack only, at most limit open questions that are in
+// no outbox and have no card, of the people BySlack reaches: those asked
+// before there was one, or by an earlier version that serves beside this
+// one. Nobody is mailed or reminded of them.
+func (x *Deliveries) QueueOld(ctx context.Context, c Connector, team string, limit int) error {
+	rows, err := x.s.q.ListUnqueuedQuestionsForSlack(ctx, sqlcgen.ListUnqueuedQuestionsForSlackParams{
+		ConnectorID: c.ID, AccountTeam: team, Status: ConnectionActive, Resource: c.URL, Limit: int32(limit),
+	})
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		q, err := questionOf(r)
+		if err != nil {
+			return err
+		}
+		job, err := readJob(ctx, x.s.q, q.JobID)
+		if err != nil {
+			return err
+		}
+		n, err := questionNotice(ctx, x.s.q, q, job)
+		if err != nil {
+			return err
+		}
+		if err := addDelivery(ctx, x.s.q, n, q.CreatedAt, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Prune deletes the notices that were due to go before before, and says how
-// many. A pending notice whose item still waits for its person (any kind
-// but deliver.Info) is kept: its item ending ends it, and a channel that
-// reaches the person later still delivers it.
+// many. One about a question still open is kept: a channel that reaches the
+// person later still delivers it, and a delivered one is not queued again.
 func (x *Deliveries) Prune(ctx context.Context, before time.Time) (int64, error) {
-	return x.s.q.PruneDeliveries(ctx, sqlcgen.PruneDeliveriesParams{SendAt: dbtime.From(before), Kind: string(deliver.Info)})
+	return x.s.q.PruneDeliveries(ctx, dbtime.From(before))
 }
 
-// outbox offers the notices list finds, claiming each: one not Sent is
-// offered again after a minute, then twice as long each time up to an hour
-// (retryHold), for as long as it is pending.
+// outbox offers the notices list finds, claiming each: together says whether
+// all of one person's go in one message, and list then has each person's in
+// a row. One not Sent is offered to the same channel again after a minute,
+// then twice as long each time up to an hour (retryHold), for as long as it
+// is pending.
 type outbox struct {
-	s    *Store
-	list func(ctx context.Context, now time.Time, limit int) ([]sqlcgen.ListDeliveriesForSlackRow, error)
+	s        *Store
+	together bool
+	list     func(ctx context.Context, channel string, now time.Time) ([]sqlcgen.ListDeliveriesForSlackRow, error)
 }
 
-func (o outbox) Take(ctx context.Context, now time.Time, limit int) ([]deliver.Notice, error) {
-	rows, err := o.list(ctx, now, limit)
+func (o outbox) Next(ctx context.Context, channel string, now time.Time) ([]deliver.Notice, error) {
+	rows, err := o.list(ctx, channel, now)
 	if err != nil {
 		return nil, err
 	}
 	var out []deliver.Notice
 	for _, r := range rows {
-		n, err := o.s.q.ClaimDelivery(ctx, sqlcgen.ClaimDeliveryParams{HeldUntil: dbtime.From(now.Add(retryHold(r.Tries))), Item: r.Item, Kind: r.Kind, HeldUntil_2: dbtime.From(now)})
+		if len(out) > 0 && (!o.together || r.Person != out[0].Person) {
+			break
+		}
+		n, err := o.s.q.ClaimDelivery(ctx, sqlcgen.ClaimDeliveryParams{HeldUntil: dbtime.From(now.Add(deliveryHold)), Item: r.Item, Kind: r.Kind, HeldUntil_2: dbtime.From(now)})
 		if err != nil {
-			return out, err
+			return nil, err
 		}
-		if n == 1 {
-			out = append(out, deliver.Notice{Kind: deliver.Kind(r.Kind), Item: r.Item, Person: r.Person, To: r.Address, From: r.Origin, Words: r.Words, Link: r.Link, DueAt: timeOf(r.DueAt)})
+		if n == 0 {
+			continue
 		}
+		if err := o.s.q.TriedDelivery(ctx, sqlcgen.TriedDeliveryParams{Item: r.Item, Kind: r.Kind, Channel: channel, HeldUntil: dbtime.From(now.Add(retryHold(r.Tries)))}); err != nil {
+			return nil, err
+		}
+		out = append(out, deliver.Notice{Kind: deliver.Kind(r.Kind), Item: r.Item, Person: r.Person, To: r.Address, From: r.Origin, Words: r.Words, Link: r.Link, DueAt: timeOf(r.DueAt)})
 	}
 	return out, nil
 }
 
-func (o outbox) Sent(ctx context.Context, n deliver.Notice, channel string) error {
-	_, err := o.s.q.SentDelivery(ctx, sqlcgen.SentDeliveryParams{Channel: channel, Item: n.Item, Kind: string(n.Kind)})
-	return err
+func (o outbox) Sent(ctx context.Context, channel string, ns []deliver.Notice) error {
+	return o.s.inTx(ctx, func(tx *sqlcgen.Queries) error {
+		for _, n := range ns {
+			if err := tx.SentDelivery(ctx, sqlcgen.SentDeliveryParams{Channel: channel, Item: n.Item, Kind: string(n.Kind)}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
-// addDelivery puts n in the outbox, to go from sendAt; an item has one
-// notice of each kind.
-func addDelivery(ctx context.Context, tx *sqlcgen.Queries, n deliver.Notice, sendAt time.Time) error {
-	return tx.AddDelivery(ctx, sqlcgen.AddDeliveryParams{
+// addDelivery puts n in the outbox, to go from sendAt, by Slack only if
+// slackOnly; an item has one notice of each kind.
+func addDelivery(ctx context.Context, tx *sqlcgen.Queries, n deliver.Notice, sendAt time.Time, slackOnly bool) error {
+	p := sqlcgen.AddDeliveryParams{
 		Kind: string(n.Kind), Item: n.Item, Person: n.Person, Origin: n.From, Words: n.Words, Link: n.Link, DueAt: nullTime(n.DueAt), SendAt: dbtime.From(sendAt),
-	})
+	}
+	if slackOnly {
+		p.SlackOnly = 1
+	}
+	return tx.AddDelivery(ctx, p)
 }
 
 // retryHold is how long what failed on its try'th try, counted from 0, is
