@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Power, RefreshCw, Trash2, Webhook } from 'lucide-react'
+import { KeyRound, Power, RefreshCw, Trash2, Webhook } from 'lucide-react'
 import { useId, useState } from 'react'
-import { approveJobEventAddress, getJobEventAddress, removeJobEventAddress, setJobEventAddress, type JobDetail, type NewEventAddress } from '../../api'
+import { approveJobEventAddress, endJobEventOldSecrets, getJobEventAddress, removeJobEventAddress, setJobEventAddress, type JobDetail, type NewEventAddress } from '../../api'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { CodeBlock } from '../../components/CodeBlock'
@@ -24,7 +24,7 @@ export function EventAddress({ job }: { job: JobDetail }) {
   const path = { name: job.name }
   const view = useQuery({ queryKey: key, queryFn: async () => (await getJobEventAddress({ path, throwOnError: true })).data, enabled: on, retry: false })
   const [shown, setShown] = useState<NewEventAddress>()
-  const [asking, setAsking] = useState<'make' | 'remove'>()
+  const [asking, setAsking] = useState<'make' | 'remove' | 'end'>()
   const reread = () => qc.invalidateQueries({ queryKey: key })
   const make = useMutation({
     mutationFn: async () => (await setJobEventAddress({ path, throwOnError: true })).data,
@@ -48,8 +48,20 @@ export function EventAddress({ job }: { job: JobDetail }) {
       void reread()
     },
   })
+  const endOld = useMutation({
+    mutationFn: async () => {
+      await endJobEventOldSecrets({ path, throwOnError: true })
+    },
+    onSuccess: () => {
+      // Its notice says how long the old secret works.
+      setShown((s) => s && { ...s, notice: '' })
+      setAsking(undefined)
+      void reread()
+    },
+  })
   if (!on || (view.error instanceof ApiError && view.error.status === 404)) return null
   const address = view.data?.address ?? undefined
+  const old = address?.oldSecretsUntil ?? []
   const error = (asking ? undefined : make.error) ?? approve.error ?? (view.isError ? view.error : undefined)
   return (
     <Card className="pad stack" role="region" aria-labelledby={titleId}>
@@ -61,14 +73,18 @@ export function EventAddress({ job }: { job: JobDetail }) {
         <>
           <CodeBlock text={shown.url} label="Copy address" />
           <CodeBlock text={shown.secret} label="Copy secret" />
-          <p className="tight small">{shown.notice}</p>
+          {shown.notice && <p className="tight small">{shown.notice}</p>}
         </>
       )}
       {address && !shown && <CodeBlock text={address.url} label="Copy address" />}
       {address && !address.approved && <p className="tight">An API token made this address {ago(address.createdAt)}. It takes no events until you turn it on.</p>}
       {address?.approved && !isPaused(job) && !shown && <p className="tight muted small">Takes events. Made {ago(address.createdAt)}.</p>}
       {view.isSuccess && isPaused(job) && <p className="tight small">This workflow is paused: events start no runs until you press Resume. Their sender is told to try again later.</p>}
-      {address?.oldSecretUntil && <p className="tight small">The old secret works until {when(address.oldSecretUntil, job.schedule?.timeZone)}.</p>}
+      {old.length > 0 && (
+        <p className="tight small">
+          {old.length === 1 ? 'The old secret still works, until' : `${old.length} old secrets still work, the last until`} {when(old[0], job.schedule?.timeZone)}.
+        </p>
+      )}
       {error !== undefined && <span className="errmsg">{problemText(error)}</span>}
       {view.isSuccess && (
         <div className="row wrap">
@@ -80,6 +96,11 @@ export function EventAddress({ job }: { job: JobDetail }) {
           <Button icon={address ? RefreshCw : Webhook} disabled={make.isPending} onClick={() => (address ? setAsking('make') : make.mutate())}>
             {address ? (address.approved ? 'New secret' : 'Replace') : 'Make address'}
           </Button>
+          {old.length > 0 && (
+            <Button icon={KeyRound} onClick={() => setAsking('end')}>
+              {old.length === 1 ? 'End old secret' : 'End old secrets'}
+            </Button>
+          )}
           {address && (
             <Button icon={Trash2} onClick={() => setAsking('remove')}>
               Remove
@@ -104,12 +125,29 @@ export function EventAddress({ job }: { job: JobDetail }) {
           }}
         />
       )}
+      {asking === 'end' && (
+        <Confirm
+          title={old.length > 1 ? 'End the old secrets?' : 'End the old secret?'}
+          body="Events signed with anything but the newest secret are refused from now on. Do this when someone else got hold of an old one, or once the sender uses the new one."
+          confirm={old.length > 1 ? 'End them now' : 'End it now'}
+          cancel="Keep it"
+          icon={KeyRound}
+          danger
+          busy={endOld.isPending}
+          error={endOld.error}
+          onConfirm={() => endOld.mutate()}
+          onCancel={() => {
+            endOld.reset()
+            setAsking(undefined)
+          }}
+        />
+      )}
       {asking === 'make' && address && (
         <Confirm
           title={address.approved ? 'Make a new secret?' : 'Replace the event address?'}
           body={
             address.approved
-              ? 'The address stays and the old secret works for 24 more hours. Give the new secret to whatever sends the events before then. If someone else has the old one, remove the address instead: that stops it at once.'
+              ? 'The address stays and the old secret works for 24 more hours. Give the new secret to whatever sends the events before then. If someone else has the old one, end it here as soon as you have the new one.'
               : 'The address that waits is gone, and you get one of your own that works at once. Give it and its secret to whatever sends the events.'
           }
           confirm={address.approved ? 'Make new secret' : 'Replace address'}

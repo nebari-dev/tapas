@@ -103,12 +103,13 @@ describe('An installed copy that starts on events', () => {
     await waitFor(() => expect(paused.calls.some((c) => c.path === '/api/jobs/weekly-mailer/resume')).toBe(true))
   })
 
-  it('makes a new secret after asking, keeps the address and says until when the old secret works', async () => {
+  it('makes a new secret after asking, keeps the address, and ends the old secrets at once when told to', async () => {
     const running = { ...onEvents, schedule: { ...onEvents.schedule, paused: false } }
-    const changed = { ...address, oldSecretUntil: '2026-12-31T09:00:00Z' }
+    const changed = { ...address, oldSecretsUntil: ['2026-12-31T09:00:00Z', '2026-12-30T09:00:00Z'] }
     const api = open(running, {
-      [`GET ${route}`]: [{ body: { address } }, { body: { address: changed } }],
+      [`GET ${route}`]: [{ body: { address } }, { body: { address: changed } }, { body: { address } }],
       [`POST ${route}`]: { body: { ...changed, secret: 'new-secret', notice: 'Copy the secret now.' } },
+      [`DELETE ${route}/old-secrets`]: { status: 204, body: undefined },
     })
     renderApp('/jobs/weekly-mailer')
     const card = await screen.findByRole('region', { name: 'Event address' })
@@ -120,7 +121,11 @@ describe('An installed copy that starts on events', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Make new secret' }))
     expect(await within(card).findByText('new-secret')).toBeTruthy()
     expect(within(card).getByText(address.url)).toBeTruthy()
-    expect(await within(card).findByText(/The old secret works until/)).toBeTruthy()
+    expect(await within(card).findByText(/2 old secrets still work, the last until/)).toBeTruthy()
+    await userEvent.click(within(card).getByRole('button', { name: 'End old secrets' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'End them now' }))
+    await waitFor(() => expect(api.calls.some((c) => c.method === 'DELETE' && c.path === `${route}/old-secrets`)).toBe(true))
+    await waitFor(() => expect(within(card).queryByText(/old secrets still work/)).toBeNull())
   })
 
   it('replaces an address that waits with one of your own after asking', async () => {
