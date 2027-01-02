@@ -1633,6 +1633,26 @@ describe('turning connectors off', () => {
     expect(screen.getByRole('menuitemcheckbox', { name: 'Slack' }).getAttribute('aria-checked')).toBe('true')
   })
 
+  it('lists a shared account the person chose by its name, and one that is gone as off', async () => {
+    const base = { catalogId: '', connectUrl: '', connected: false, state: 'not_connected' }
+    api(running, {
+      'GET /api/connectors': {
+        body: {
+          items: [
+            { ...base, id: 'c1', slug: 'github', name: 'GitHub', shared: [{ id: 's-1', name: 'Sales', account: '', state: 'connected' }], using: 's-1' },
+            { ...base, id: 'c2', slug: 'slack', name: 'Slack', shared: [], using: 's-9' },
+            { ...base, id: 'c3', slug: 'wiki', name: 'Wiki', shared: [{ id: 's-2', name: 'Team', account: '', state: 'connected' }], using: '' },
+          ],
+        },
+      },
+    })
+    renderApp('/chat')
+    await userEvent.click(await screen.findByRole('button', { name: 'Connectors: 1 of 2 on' }))
+    expect((await screen.findByRole('menuitemcheckbox', { name: /^GitHub/ })).textContent).toContain('Shared: Sales')
+    expect(screen.getByRole('menuitemcheckbox', { name: /^Slack/ }).getAttribute('aria-disabled')).toBe('true')
+    expect(screen.queryByRole('menuitemcheckbox', { name: /^Wiki/ })).toBeNull()
+  })
+
   it('keeps the choice across visits', async () => {
     setChatConnector('github', false)
     expect(JSON.parse(localStorage.getItem('tapas-chat-connectors-off') ?? '')).toEqual(['github'])

@@ -985,17 +985,17 @@ export function useCheckConnection() {
   })
 }
 
-/** Choose whether the person's calls to a connector use their own account or its shared one; the row takes the answer. */
+/** Choose the account the person's calls to a connector use: a shared one by its id, or '' for their own; the row takes the answer. */
 export function useChooseConnection() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ id, shared }: { id: string; shared: boolean }) =>
+    mutationFn: async ({ id, shared }: { id: string; shared: string }) =>
       (await chooseConnection({ path: { id }, body: { shared }, throwOnError: true })).data.connector,
     onSuccess: (chosen) => qc.setQueryData<MyConnector[]>(keys.myConnectors, (list) => list?.map((c) => (c.id === chosen.id ? chosen : c))),
   })
 }
 
-/** Finish a sign-in with what the vendor sent the browser back with: the connector, and whether it was an admin's for its shared account. */
+/** Finish a sign-in with what the vendor sent the browser back with: the connector, and whether it was an admin's for a shared account. */
 export function useCompleteSignIn() {
   const qc = useQueryClient()
   return useMutation({

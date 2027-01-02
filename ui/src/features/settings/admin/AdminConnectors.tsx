@@ -1,5 +1,5 @@
-import { ExternalLink, Link2, Pencil, Plus, RefreshCw, Save, Trash2 } from 'lucide-react'
-import { useId, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { ExternalLink, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import type { AdminConnector, CatalogEntry, ConnectorInput, SavedConnector } from '../../../api'
 import { Banner } from '../../../components/Banner'
 import { Button } from '../../../components/Button'
@@ -9,22 +9,20 @@ import { CopyButton } from '../../../components/CopyButton'
 import { Segmented } from '../../../components/Segmented'
 import { Switch } from '../../../components/Switch'
 import { ApiError, fieldErrors, problemText } from '../../../lib/http'
+import { visibleText } from '../../../lib/visibleText'
 import { ConnectorLogo } from '../../../components/KindLogo'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import {
-  useConnectShared,
   useConnectorCatalog,
   useConnectors,
   useCreateConnector,
   useDeleteConnector,
-  useDeleteShared,
   useIsAdmin,
   useRefreshConnectorTools,
   useReloadConnectors,
-  useSetShared,
   useUpdateConnector,
 } from './queries'
-import { when } from './format'
+import { groupsText, SharedAccounts } from './SharedAccounts'
 import { SettingsPage } from '../SettingsPage'
 
 const TOOL_MODES = [
@@ -253,132 +251,6 @@ function RefreshTools({ id, onFresh }: { id: string; onFresh: (c: AdminConnector
         </span>
       </div>
       {refresh.isError && <span className="hint err">{problemText(refresh.error)}</span>}
-    </div>
-  )
-}
-
-/** What the shared account holds and who added it, or that it needs attention. */
-function sharedLine(s: NonNullable<AdminConnector['shared']>): { text: string; tone: 'ok' | 'warn' } {
-  const what = s.credential === 'key' ? `A key, sent in ${s.header || 'Authorization as a bearer token'}` : 'A signed-in account'
-  const by = `${what}. Added by ${s.connectedBy} on ${when(s.connectedAt)}.`
-  if (s.state === 'connected') return { text: by, tone: 'ok' }
-  if (s.state === 'unavailable') return { text: `${by} The service did not answer the last try.`, tone: 'warn' }
-  return { text: `${by} The service no longer accepts it: connect it again or give a new key.`, tone: 'warn' }
-}
-
-/**
- * One account people in some groups use as themselves: an account an admin
- * signs in with, or a key the service gave. Saved on its own, not with the
- * connector's form, and never shown again once given.
- */
-function SharedAccount({ c }: { c: AdminConnector }) {
-  const ids = { head: useId(), groups: useId(), key: useId(), header: useId() }
-  const connect = useConnectShared()
-  const set = useSetShared()
-  const remove = useDeleteShared()
-  const { asking, trigger, ask, cancel, close } = useAsking()
-  const [groups, setGroups] = useState((c.shared?.groups ?? []).join(', '))
-  const [key, setKey] = useState('')
-  const [header, setHeader] = useState(c.shared?.header ?? '')
-  const errs = set.isError ? fieldErrors(set.error) : { fields: {} as Record<string, string>, other: [] as string[] }
-  const err = (f: string) => errs.fields[f] && <span className="hint err">{errs.fields[f]}</span>
-  const line = c.shared && sharedLine(c.shared)
-  const save = () => {
-    const body = { groups: words(groups), ...(key ? { key, header: header.trim() } : {}) }
-    set.mutate({ id: c.id, body }, { onSuccess: () => setKey('') })
-  }
-  // Enter in these fields must not save the connector's form around them.
-  const noSubmit = (e: KeyboardEvent) => e.key === 'Enter' && e.preventDefault()
-  const signIn = () => connect.mutate({ id: c.id, groups: words(groups) }, { onSuccess: (url) => window.location.assign(url) })
-  return (
-    <div className="field" role="group" aria-labelledby={ids.head}>
-      <span id={ids.head} className="field-label">
-        Shared account
-      </span>
-      <span className="hint">
-        One account that people in some groups use as themselves, for a team account or a service that only gives a key. Everyone in these groups
-        sees what this account can see.
-      </span>
-      {line && <span className={`small con-status ${line.tone}`}>{line.text}</span>}
-      {errs.other.length > 0 && <span className="hint err">{errs.other.join(' ')}</span>}
-      {connect.isError && <span className="hint err">{problemText(connect.error)}</span>}
-      <div className="field">
-        <label htmlFor={ids.groups}>Groups that share it</label>
-        <input
-          id={ids.groups}
-          className="input mono"
-          value={groups}
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(e) => setGroups(e.target.value)}
-          onKeyDown={noSubmit}
-        />
-        <span className="hint">Separated by commas, among the allowed groups. * means everyone allowed.</span>
-        {err('groups')}
-      </div>
-      <div className="field">
-        <label htmlFor={ids.key}>Key</label>
-        <input
-          id={ids.key}
-          className="input mono"
-          type="password"
-          value={key}
-          maxLength={4096}
-          autoComplete="off"
-          onChange={(e) => setKey(e.target.value)}
-          onKeyDown={noSubmit}
-        />
-        <span className="hint">
-          {c.shared ? 'Paste a new key to replace what it holds, or leave empty to keep it.' : 'From the service. Or connect an account below instead.'}
-        </span>
-        {err('key')}
-      </div>
-      <div className="field">
-        <label htmlFor={ids.header}>Header</label>
-        <input
-          id={ids.header}
-          className="input mono"
-          value={header}
-          placeholder="Authorization: Bearer"
-          maxLength={64}
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(e) => setHeader(e.target.value)}
-          onKeyDown={noSubmit}
-        />
-        <span className="hint">The header the service reads the key from, such as X-Api-Key. Leave empty to send it as a bearer token.</span>
-        {err('header')}
-      </div>
-      {asking ? (
-        <InlineConfirm
-          title="Remove the shared account?"
-          body="Calls that use it stop at once. People with their own account go on with it."
-          confirm="Remove"
-          icon={Trash2}
-          danger
-          busy={remove.isPending}
-          error={remove.isError ? remove.error : undefined}
-          onConfirm={() => remove.mutate(c.id, { onSuccess: close })}
-          onCancel={() => {
-            remove.reset()
-            cancel()
-          }}
-        />
-      ) : (
-        <div className="row con-refresh-row">
-          <Button icon={Save} disabled={set.isPending || (!c.shared && !key)} onClick={save}>
-            Save shared account
-          </Button>
-          <Button icon={Link2} disabled={connect.isPending} onClick={signIn}>
-            Connect shared account
-          </Button>
-          {c.shared && (
-            <Button ref={trigger} variant="ghost" icon={Trash2} onClick={ask}>
-              Remove shared account
-            </Button>
-          )}
-        </div>
-      )}
     </div>
   )
 }
@@ -612,7 +484,7 @@ function ConnectorForm({
             </span>
             {err('allowedGroups')}
           </div>
-          {existing && <SharedAccount c={existing} />}
+          {existing && <SharedAccounts c={existing} />}
           <ToolModes
             tools={cur?.tools}
             modes={d.modes}
@@ -701,11 +573,11 @@ function ConnectorRow({ c, onEdit, onError }: { c: AdminConnector; onEdit: () =>
             <b>{c.name}</b>
             <span className="mono faint small">{c.slug}</span>
             <span className={`small con-status ${conn.tone}`}>{conn.text}</span>
-            {c.shared && (
-              <span className={`small con-status ${c.shared.state === 'connected' ? 'ok' : 'warn'}`}>
-                Shared account for {(c.shared.groups ?? []).join(', ') || 'nobody yet'}
+            {(c.shared ?? []).map((a) => (
+              <span key={a.id} className={`small con-status ${a.confirmed && a.state === 'connected' ? 'ok' : 'warn'}`}>
+                {a.confirmed ? `Shared account ${visibleText(a.name)} for ${groupsText(a.groups)}` : `Shared account ${visibleText(a.name)} waits for you to confirm it`}
               </span>
-            )}
+            ))}
           </div>
         </div>
       </th>

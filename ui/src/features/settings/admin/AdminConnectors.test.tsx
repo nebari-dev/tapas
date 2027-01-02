@@ -533,99 +533,133 @@ describe('Connectors (admin)', () => {
     expect(await within(form).findByText(/You have not connected Team chat yet/)).toBeTruthy()
   })
 
-  describe('shared account', () => {
-    const shared = { credential: 'key', header: 'X-Api-Key', groups: ['team'], connectedBy: 'bob', connectedAt: '2026-12-01T10:00:00Z', state: 'connected' }
-    const withShared = { ...chat, shared }
+  describe('shared accounts', () => {
+    const sales = {
+      id: 's-1', name: 'Sales', account: 'sales@example.com', confirmed: false, credential: 'oauth', groups: ['team'],
+      connectedBy: 'bob', connectedAt: '2026-12-01T10:00:00Z', state: 'connected',
+    }
+    const bot = { ...sales, id: 's-2', name: 'Alerts bot', account: '', confirmed: true, credential: 'key', header: 'X-Api-Key', groups: ['*'] }
+    const withShared = (...shared: object[]) => ({ ...chat, shared })
+    const list = (...shared: object[]) => ({ body: { items: [withShared(...shared), wiki] } })
+    const at = '/api/admin/connectors/c-1/shared'
 
     const sharedGroup = async () => {
       await userEvent.click(await screen.findByRole('button', { name: 'Edit Team chat' }))
       const form = await screen.findByRole('form', { name: 'Team chat' })
-      return within(form).getByRole('group', { name: 'Shared account' })
+      return within(form).getByRole('group', { name: 'Shared accounts' })
     }
 
-    it('says in the list who may use the shared account', async () => {
-      api({ 'GET /api/admin/connectors': { body: { items: [withShared, wiki] } } })
+    it('says in the list which accounts are shared, with whom, and which wait', async () => {
+      api({ 'GET /api/admin/connectors': list(sales, bot) })
       renderApp('/admin/connectors')
       const rows = within(await screen.findByRole('table', { name: 'Connectors' })).getAllByRole('row').slice(1)
-      expect(rows[0].textContent).toContain('Shared account for team')
+      expect(rows[0].textContent).toContain('Shared account Sales waits for you to confirm it')
+      expect(rows[0].textContent).toContain('Shared account Alerts bot for everyone allowed')
       expect(rows[1].textContent).not.toContain('Shared account')
     })
 
-    it('gives a key for the shared account, sent in the header named, and never shows it again', async () => {
+    it('shows which account it is, and shares it only once the admin confirms', async () => {
       const m = api({
-        'GET /api/admin/connectors': [{ body: { items: [chat, wiki] } }, { body: { items: [withShared, wiki] } }],
-        'PUT /api/admin/connectors/c-1/shared': { body: withShared },
+        'GET /api/admin/connectors': [list(sales), list({ ...sales, confirmed: true })],
+        [`POST ${at}/s-1/confirm`]: { body: withShared({ ...sales, confirmed: true }) },
       })
       renderApp('/admin/connectors')
+      const item = within(await sharedGroup()).getByRole('listitem', { name: 'Sales' })
+      expect(item.textContent).toContain('sales@example.com')
+      expect(item.textContent).toContain('Nobody can use it until you confirm')
+      await userEvent.click(within(item).getByRole('button', { name: 'Confirm Sales' }))
+      const ask = within(item).getByRole('alertdialog', { name: 'Share Sales?' })
+      expect(ask.textContent).toContain('People it is shared with (team) can read and do all that sales@example.com can.')
+      expect(m.count('POST', `${at}/s-1/confirm`)).toBe(0)
+      await userEvent.click(within(ask).getByRole('button', { name: 'Confirm' }))
+      await vi.waitFor(() => expect(m.count('POST', `${at}/s-1/confirm`)).toBe(1))
+      await vi.waitFor(() => expect(within(item).queryByRole('button', { name: 'Confirm Sales' })).toBeNull())
+    })
+
+    it('says plainly when the service gave no name', async () => {
+      api({ 'GET /api/admin/connectors': list({ ...bot, confirmed: false }) })
+      renderApp('/admin/connectors')
+      const item = within(await sharedGroup()).getByRole('listitem', { name: 'Alerts bot' })
+      expect(item.textContent).toContain('The service did not say which account this is.')
+      await userEvent.click(within(item).getByRole('button', { name: 'Confirm Alerts bot' }))
+      expect(within(item).getByRole('alertdialog').textContent).toContain('Check where it came from first.')
+    })
+
+    it('adds one by its key, sent in the header named, and never shows it again', async () => {
+      const m = api({ 'GET /api/admin/connectors': [list(), list(bot)], [`POST ${at}`]: { body: withShared(bot) } })
+      renderApp('/admin/connectors')
       const g = await sharedGroup()
-      expect(g.textContent).toContain('Everyone in these groups sees what this account can see.')
-      await userEvent.type(within(g).getByLabelText('Groups that share it'), 'team')
+      await userEvent.click(within(g).getByRole('button', { name: 'Add shared account' }))
+      await userEvent.type(within(g).getByLabelText('What people see it as'), 'Alerts bot')
+      await userEvent.type(within(g).getByLabelText('Groups that may use it'), 'team, ops')
       await userEvent.type(within(g).getByLabelText('Key'), 'k-1')
       await userEvent.type(within(g).getByLabelText('Header'), 'X-Api-Key')
-      await userEvent.click(within(g).getByRole('button', { name: 'Save shared account' }))
-      await vi.waitFor(() => expect(m.count('PUT', '/api/admin/connectors/c-1/shared')).toBe(1))
-      expect(body(m, 'PUT')).toEqual({ groups: ['team'], key: 'k-1', header: 'X-Api-Key' })
-      expect(await within(g).findByText(/^A key, sent in X-Api-Key\. Added by bob on 1 Dec/)).toBeTruthy()
-      expect((within(g).getByLabelText('Key') as HTMLInputElement).value).toBe('')
+      await userEvent.click(within(g).getByRole('button', { name: 'Add key' }))
+      await vi.waitFor(() => expect(m.count('POST', at)).toBe(1))
+      expect(body(m, 'POST')).toEqual({ name: 'Alerts bot', groups: ['team', 'ops'], key: 'k-1', header: 'X-Api-Key' })
+      expect((await within(g).findByRole('listitem', { name: 'Alerts bot' })).textContent).toContain('A key, sent in X-Api-Key. Added by bob on 1 Dec')
+      expect(within(g).queryByLabelText('Key')).toBeNull()
     })
 
-    it('changes only the groups when no key is typed', async () => {
-      const m = api({
-        'GET /api/admin/connectors': { body: { items: [withShared, wiki] } },
-        'PUT /api/admin/connectors/c-1/shared': { body: withShared },
-      })
-      renderApp('/admin/connectors')
-      const g = await sharedGroup()
-      const groups = within(g).getByLabelText('Groups that share it') as HTMLInputElement
-      expect(groups.value).toBe('team')
-      await userEvent.type(groups, ', ops')
-      await userEvent.click(within(g).getByRole('button', { name: 'Save shared account' }))
-      await vi.waitFor(() => expect(m.count('PUT', '/api/admin/connectors/c-1/shared')).toBe(1))
-      expect(body(m, 'PUT')).toEqual({ groups: ['team', 'ops'] })
-    })
-
-    it('shows why a key was refused', async () => {
+    it('shows why one was refused', async () => {
       const refused = 'Name a header of up to 64 letters, digits and dashes.'
-      api({
-        'PUT /api/admin/connectors/c-1/shared': {
-          status: 422,
-          body: { status: 422, title: 'Unprocessable Entity', errors: [{ location: 'body.header', message: refused }] },
-        },
-      })
+      api({ [`POST ${at}`]: { status: 422, body: { status: 422, title: 'Unprocessable Entity', errors: [{ location: 'body.header', message: refused }] } } })
       renderApp('/admin/connectors')
       const g = await sharedGroup()
+      await userEvent.click(within(g).getByRole('button', { name: 'Add shared account' }))
+      await userEvent.type(within(g).getByLabelText('What people see it as'), 'Bot')
       await userEvent.type(within(g).getByLabelText('Key'), 'k-1')
       await userEvent.type(within(g).getByLabelText('Header'), 'Host')
-      await userEvent.click(within(g).getByRole('button', { name: 'Save shared account' }))
+      await userEvent.click(within(g).getByRole('button', { name: 'Add key' }))
       expect(await within(g).findByText(refused)).toBeTruthy()
     })
 
-    it('connects the shared account with the sign-in people use, for the groups typed', async () => {
+    it('signs in to a new one, or again to the same one, with the sign-in people use', async () => {
       const assign = vi.fn()
       vi.stubGlobal('location', { ...window.location, origin: window.location.origin, assign })
       const signIn = 'https://chat.example.org/oauth/authorize?state=s-1'
-      const m = api({ 'POST /api/admin/connectors/c-1/shared/connect': { body: { authorizeUrl: signIn } } })
+      const m = api({ 'GET /api/admin/connectors': list(sales), [`POST ${at}/connect`]: { body: { authorizeUrl: signIn } } })
       renderApp('/admin/connectors')
       const g = await sharedGroup()
-      await userEvent.type(within(g).getByLabelText('Groups that share it'), 'team')
-      await userEvent.click(within(g).getByRole('button', { name: 'Connect shared account' }))
+      await userEvent.click(within(g).getByRole('button', { name: 'Connect again Sales' }))
       await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(signIn))
-      expect(body(m, 'POST')).toEqual({ groups: ['team'] })
+      await userEvent.click(within(g).getByRole('button', { name: 'Add shared account' }))
+      const add = within(g).getByRole('group', { name: 'Add a shared account' })
+      await userEvent.type(within(add).getByLabelText('What people see it as'), 'Support')
+      await userEvent.type(within(add).getByLabelText('Groups that may use it'), 'team')
+      await userEvent.click(within(add).getByRole('button', { name: 'Sign in to the account' }))
+      await vi.waitFor(() => expect(assign).toHaveBeenCalledTimes(2))
+      expect(m.calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([{ connection: 's-1' }, { name: 'Support', groups: ['team'] }])
     })
 
-    it('removes the shared account only after asking', async () => {
-      const m = api({
-        'GET /api/admin/connectors': [{ body: { items: [withShared, wiki] } }, { body: { items: [chat, wiki] } }],
-        'DELETE /api/admin/connectors/c-1/shared': { status: 204 },
-      })
+    it('changes the groups, and takes a new key only as the same account', async () => {
+      const m = api({ 'GET /api/admin/connectors': list(bot), [`PUT ${at}/s-2`]: { body: withShared(bot) }, [`PUT ${at}/s-2/key`]: { body: withShared(bot) } })
+      renderApp('/admin/connectors')
+      const item = within(await sharedGroup()).getByRole('listitem', { name: 'Alerts bot' })
+      const groups = within(item).getByLabelText('Groups that may use it')
+      await userEvent.clear(groups)
+      await userEvent.type(groups, 'team, ops')
+      await userEvent.click(within(item).getByRole('button', { name: 'Save groups of Alerts bot' }))
+      await vi.waitFor(() => expect(m.count('PUT', `${at}/s-2`)).toBe(1))
+      await userEvent.click(within(item).getByRole('button', { name: 'New key for Alerts bot' }))
+      const ask = within(item).getByRole('alertdialog')
+      expect(ask.textContent).toContain('For another account, add a new shared account.')
+      await userEvent.type(within(ask).getByLabelText('New key'), 'k-2')
+      await userEvent.click(within(ask).getByRole('button', { name: 'It is the same account' }))
+      await vi.waitFor(() => expect(m.count('PUT', `${at}/s-2/key`)).toBe(1))
+      expect(m.calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([{ groups: ['team', 'ops'] }, { key: 'k-2', sameAccount: true }])
+    })
+
+    it('removes one only after asking', async () => {
+      const m = api({ 'GET /api/admin/connectors': [list(sales), list()], [`DELETE ${at}/s-1`]: { status: 204 } })
       renderApp('/admin/connectors')
       const g = await sharedGroup()
-      await userEvent.click(within(g).getByRole('button', { name: 'Remove shared account' }))
-      const ask = within(g).getByRole('alertdialog', { name: 'Remove the shared account?' })
-      expect(m.count('DELETE', '/api/admin/connectors/c-1/shared')).toBe(0)
+      await userEvent.click(within(g).getByRole('button', { name: 'Remove Sales' }))
+      const ask = within(g).getByRole('alertdialog', { name: 'Remove Sales?' })
+      expect(m.count('DELETE', `${at}/s-1`)).toBe(0)
       await userEvent.click(within(ask).getByRole('button', { name: 'Remove' }))
-      await vi.waitFor(() => expect(m.count('DELETE', '/api/admin/connectors/c-1/shared')).toBe(1))
-      await vi.waitFor(() => expect(within(g).queryByRole('button', { name: 'Remove shared account' })).toBeNull())
+      await vi.waitFor(() => expect(m.count('DELETE', `${at}/s-1`)).toBe(1))
+      await vi.waitFor(() => expect(within(g).queryByRole('listitem', { name: 'Sales' })).toBeNull())
     })
   })
 })

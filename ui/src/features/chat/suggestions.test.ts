@@ -14,6 +14,8 @@ const connector = (over: Partial<MyConnector>): MyConnector => ({
   status: 'active',
   state: 'connected',
   connectUrl: '/settings/connections',
+  shared: [],
+  using: '',
   tools: [{ name: 'github__list_issues', mode: 'read' }],
   ...over,
 })
@@ -78,6 +80,10 @@ describe('pickSuggestions', () => {
 describe('usableConnectors', () => {
   it('keeps a connected, working connector that is on and has a tool to read with', () => {
     expect(usableConnectors([connector({})], [])).toEqual([{ catalogId: 'github', name: 'GitHub' }])
+  })
+
+  it('drops one used with a shared account, which is not their own mail or calendar', () => {
+    expect(usableConnectors([connector({ shared: [{ id: 's-1', name: 'Sales', account: '', state: 'connected' }], using: 's-1' })], [])).toEqual([])
   })
 
   it('drops one that is not connected, needs connecting again, is turned off, or has no tool to read with', () => {

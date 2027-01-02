@@ -185,9 +185,9 @@ export type AdminConnector = {
     rev: string;
     scopes: Array<string> | null;
     /**
-     * Its shared connection, when it has one
+     * Its shared accounts, by name
      */
-    shared?: AdminShared;
+    shared: Array<AdminShared> | null;
     slug: string;
     toolModes: {
         [key: string]: string;
@@ -228,6 +228,14 @@ export type AdminOAuth = {
 };
 
 export type AdminShared = {
+    /**
+     * Which account it is, as the service named it; empty when the service did not say
+     */
+    account: string;
+    /**
+     * An admin confirmed that it is the right account; nobody can use it before
+     */
+    confirmed: boolean;
     connectedAt: string;
     /**
      * The admin who connected the account or gave the key
@@ -238,13 +246,21 @@ export type AdminShared = {
      */
     credential: 'oauth' | 'key';
     /**
-     * Groups whose members may use it, among those the connector is open to; * is everyone it is open to
+     * Groups whose members may choose it, among those the connector is open to; * is everyone it is open to
      */
     groups: Array<string> | null;
     /**
      * The header the key is sent in; empty: Authorization: Bearer
      */
     header?: string;
+    /**
+     * Names this account for as long as it is shared: approvals and the audit log hold it
+     */
+    id: string;
+    /**
+     * What an admin called it
+     */
+    name: string;
     /**
      * As a person's connection: needs_reconnect: the service refused it; connect again or give a new key
      */
@@ -1163,7 +1179,7 @@ export type CompleteInput = {
 export type CompleteOutputBody = {
     connector: MyConnector;
     /**
-     * The sign-in was an admin's, for the connector's shared connection
+     * The sign-in was an admin's, for a shared account
      */
     shared?: boolean;
 };
@@ -2459,13 +2475,16 @@ export type JobPlan = {
 
 export type JobPlanCall = {
     /**
+     * The shared account the call is made with; absent for the owner's own
+     */
+    account?: string;
+    /**
      * Where the connector is
      */
     address?: string;
     connector: string;
     connectorName: string;
     mode: string;
-    shared?: boolean;
     tool: string;
     /**
      * No rule checks what the job sends
@@ -2755,9 +2774,9 @@ export type MyConnector = {
     id: string;
     name: string;
     /**
-     * The connector's shared connection, when it has one open to you: everyone it is open to sees what its account can see
+     * The shared accounts open to you: accounts an admin connected, which are not yours. Everyone one is open to sees what it can see
      */
-    shared?: MyShared;
+    shared: Array<MyShared> | null;
     slug: string;
     /**
      * What the vendor last answered. connected: the last use or refresh worked. needs_reconnect: the vendor refused your grant; connect again. settings_changed: the connection was made with client settings the vendor no longer takes; connect again. unavailable: the vendor did not answer the last refresh; it may pass
@@ -2775,6 +2794,10 @@ export type MyConnector = {
      * Its tools, from the last snapshot an admin took
      */
     tools: Array<MyTool> | null;
+    /**
+     * The id of the shared account your agents' calls use, as you chose; empty: your own. One that is not in shared is gone or no longer open to you, and calls stop until you choose again
+     */
+    using: string;
 };
 
 export type MyListOutputBody = {
@@ -2783,9 +2806,14 @@ export type MyListOutputBody = {
 
 export type MyShared = {
     /**
-     * Your calls use it: you have no connection of your own, or you chose it
+     * Which account it is, as the service named it; empty when the service did not say
      */
-    inUse: boolean;
+    account: string;
+    id: string;
+    /**
+     * What an admin called it
+     */
+    name: string;
     /**
      * needs_reconnect: an admin must connect it again
      */
@@ -3031,6 +3059,10 @@ export type PlanCreateInputBody = {
 };
 
 export type Planned = {
+    /**
+     * The shared account a connector call is made with; absent for the person's own
+     */
+    account?: string;
     action: string;
     /**
      * The change was made at once, without waiting for the person
@@ -3220,6 +3252,10 @@ export type PolicyTry = {
      * A rule's id: the answer also says how each of its checks went
      */
     rule?: string;
+    /**
+     * The name of the shared account the call goes through; empty: the person's own
+     */
+    shared?: string;
     /**
      * The tool's name, without the connector's prefix
      */
@@ -3957,9 +3993,9 @@ export type SavedConnector = {
     rev: string;
     scopes: Array<string> | null;
     /**
-     * Its shared connection, when it has one
+     * Its shared accounts, by name
      */
-    shared?: AdminShared;
+    shared: Array<AdminShared> | null;
     slug: string;
     toolModes: {
         [key: string]: string;
@@ -4109,24 +4145,54 @@ export type SharedApp = {
 
 export type SharedConnectInput = {
     /**
-     * As SharedInput.groups
+     * The id of a shared account to sign in to again. Only the same account is taken; another one is added as new
+     */
+    connection?: string;
+    /**
+     * For a new one: groups whose members may choose it, among those the connector is open to; * is everyone it is open to; empty is nobody
+     */
+    groups?: Array<string> | null;
+    /**
+     * What people see it as, one of its own per connector; needed for a new one
+     */
+    name?: string;
+};
+
+export type SharedGroupsInput = {
+    /**
+     * Groups whose members may choose it, among those the connector is open to; * is everyone it is open to; empty is nobody
      */
     groups: Array<string> | null;
 };
 
-export type SharedInput = {
+export type SharedKeyInput = {
     /**
-     * Groups whose members may use it, among those the connector is open to; * is everyone it is open to; empty is nobody
+     * Groups whose members may choose it, among those the connector is open to; * is everyone it is open to; empty is nobody
      */
     groups: Array<string> | null;
     /**
-     * With key: the header to send it in, such as X-Api-Key; empty: Authorization: Bearer. Headers that carry sign-in, the host or the connection itself are refused
+     * The header to send the key in, such as X-Api-Key; empty: Authorization: Bearer. Headers that carry sign-in, the host or the connection itself are refused
      */
     header?: string;
     /**
-     * Write-only: a key the service gave, replacing the credential it holds; leave out to keep it
+     * Write-only: the key the service gave
      */
-    key?: string;
+    key: string;
+    /**
+     * What people see it as, one of its own per connector
+     */
+    name: string;
+};
+
+export type SharedKeyRenewal = {
+    /**
+     * Write-only: the new key
+     */
+    key: string;
+    /**
+     * You say that the key is of the same account: a key does not say whose it is, and what people chose and approved stays on it. For another account, add a new one (422 when false)
+     */
+    sameAccount: boolean;
 };
 
 export type SharedOutputBody = {
@@ -4644,9 +4710,9 @@ export type UsageRow = {
 
 export type UseInput = {
     /**
-     * true: the connector's shared connection; false: your own
+     * The id of a shared account; empty: your own
      */
-    shared: boolean;
+    shared: string;
 };
 
 export type VersionDetail = {
@@ -6740,8 +6806,8 @@ export type AdminUpdateConnectorResponses = {
 
 export type AdminUpdateConnectorResponse = AdminUpdateConnectorResponses[keyof AdminUpdateConnectorResponses];
 
-export type AdminDeleteSharedConnectionData = {
-    body?: never;
+export type AdminAddSharedKeyData = {
+    body: SharedKeyInput;
     path: {
         id: string;
     };
@@ -6749,7 +6815,7 @@ export type AdminDeleteSharedConnectionData = {
     url: '/api/admin/connectors/{id}/shared';
 };
 
-export type AdminDeleteSharedConnectionErrors = {
+export type AdminAddSharedKeyErrors = {
     /**
      * Unauthorized
      */
@@ -6776,63 +6842,16 @@ export type AdminDeleteSharedConnectionErrors = {
     500: ErrorModel;
 };
 
-export type AdminDeleteSharedConnectionError = AdminDeleteSharedConnectionErrors[keyof AdminDeleteSharedConnectionErrors];
+export type AdminAddSharedKeyError = AdminAddSharedKeyErrors[keyof AdminAddSharedKeyErrors];
 
-export type AdminDeleteSharedConnectionResponses = {
-    /**
-     * No Content
-     */
-    204: void;
-};
-
-export type AdminDeleteSharedConnectionResponse = AdminDeleteSharedConnectionResponses[keyof AdminDeleteSharedConnectionResponses];
-
-export type AdminSetSharedConnectionData = {
-    body: SharedInput;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/api/admin/connectors/{id}/shared';
-};
-
-export type AdminSetSharedConnectionErrors = {
-    /**
-     * Unauthorized
-     */
-    401: ErrorModel;
-    /**
-     * Forbidden
-     */
-    403: ErrorModel;
-    /**
-     * Not Found
-     */
-    404: ErrorModel;
-    /**
-     * Conflict
-     */
-    409: ErrorModel;
-    /**
-     * Unprocessable Entity
-     */
-    422: ErrorModel;
-    /**
-     * Internal Server Error
-     */
-    500: ErrorModel;
-};
-
-export type AdminSetSharedConnectionError = AdminSetSharedConnectionErrors[keyof AdminSetSharedConnectionErrors];
-
-export type AdminSetSharedConnectionResponses = {
+export type AdminAddSharedKeyResponses = {
     /**
      * OK
      */
     200: AdminConnector;
 };
 
-export type AdminSetSharedConnectionResponse = AdminSetSharedConnectionResponses[keyof AdminSetSharedConnectionResponses];
+export type AdminAddSharedKeyResponse = AdminAddSharedKeyResponses[keyof AdminAddSharedKeyResponses];
 
 export type AdminConnectSharedConnectionData = {
     body: SharedConnectInput;
@@ -6884,6 +6903,198 @@ export type AdminConnectSharedConnectionResponses = {
 };
 
 export type AdminConnectSharedConnectionResponse = AdminConnectSharedConnectionResponses[keyof AdminConnectSharedConnectionResponses];
+
+export type AdminDeleteSharedConnectionData = {
+    body?: never;
+    path: {
+        id: string;
+        shared: string;
+    };
+    query?: never;
+    url: '/api/admin/connectors/{id}/shared/{shared}';
+};
+
+export type AdminDeleteSharedConnectionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type AdminDeleteSharedConnectionError = AdminDeleteSharedConnectionErrors[keyof AdminDeleteSharedConnectionErrors];
+
+export type AdminDeleteSharedConnectionResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type AdminDeleteSharedConnectionResponse = AdminDeleteSharedConnectionResponses[keyof AdminDeleteSharedConnectionResponses];
+
+export type AdminSetSharedGroupsData = {
+    body: SharedGroupsInput;
+    path: {
+        id: string;
+        shared: string;
+    };
+    query?: never;
+    url: '/api/admin/connectors/{id}/shared/{shared}';
+};
+
+export type AdminSetSharedGroupsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type AdminSetSharedGroupsError = AdminSetSharedGroupsErrors[keyof AdminSetSharedGroupsErrors];
+
+export type AdminSetSharedGroupsResponses = {
+    /**
+     * OK
+     */
+    200: AdminConnector;
+};
+
+export type AdminSetSharedGroupsResponse = AdminSetSharedGroupsResponses[keyof AdminSetSharedGroupsResponses];
+
+export type AdminConfirmSharedConnectionData = {
+    body?: never;
+    path: {
+        id: string;
+        shared: string;
+    };
+    query?: never;
+    url: '/api/admin/connectors/{id}/shared/{shared}/confirm';
+};
+
+export type AdminConfirmSharedConnectionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type AdminConfirmSharedConnectionError = AdminConfirmSharedConnectionErrors[keyof AdminConfirmSharedConnectionErrors];
+
+export type AdminConfirmSharedConnectionResponses = {
+    /**
+     * OK
+     */
+    200: AdminConnector;
+};
+
+export type AdminConfirmSharedConnectionResponse = AdminConfirmSharedConnectionResponses[keyof AdminConfirmSharedConnectionResponses];
+
+export type AdminRenewSharedKeyData = {
+    body: SharedKeyRenewal;
+    path: {
+        id: string;
+        shared: string;
+    };
+    query?: never;
+    url: '/api/admin/connectors/{id}/shared/{shared}/key';
+};
+
+export type AdminRenewSharedKeyErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type AdminRenewSharedKeyError = AdminRenewSharedKeyErrors[keyof AdminRenewSharedKeyErrors];
+
+export type AdminRenewSharedKeyResponses = {
+    /**
+     * OK
+     */
+    200: AdminConnector;
+};
+
+export type AdminRenewSharedKeyResponse = AdminRenewSharedKeyResponses[keyof AdminRenewSharedKeyResponses];
 
 export type AdminRefreshConnectorToolsData = {
     body?: never;

@@ -208,11 +208,12 @@ export const DEFAULTS: Suggestion[] = withTones([
 /**
  * The connectors pi may use for the person now: connected, still accepted by
  * the vendor, not turned off in the composer (off, by slug), and with a tool
- * that reads, since that is all a suggestion asks of one.
+ * that reads, since that is all a suggestion asks of one. Not one they use a
+ * shared account for: a suggestion speaks of their own mail or calendar.
  */
 export function usableConnectors(all: MyConnector[], off: string[]): UsableConnector[] {
   return all
-    .filter((c) => c.connected && c.status !== 'needs_reauth' && !off.includes(c.slug) && (c.tools ?? []).some((t) => t.mode === 'read'))
+    .filter((c) => c.connected && !c.using && c.status !== 'needs_reauth' && !off.includes(c.slug) && (c.tools ?? []).some((t) => t.mode === 'read'))
     .map((c) => ({ catalogId: c.catalogId, name: c.name }))
 }
 

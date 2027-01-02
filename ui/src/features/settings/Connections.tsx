@@ -1,15 +1,16 @@
 import { Link2, RefreshCw, Unlink } from 'lucide-react'
-import { useState } from 'react'
-import type { MyConnector } from '../../api'
+import { useId, useState } from 'react'
+import type { MyConnector, MyShared } from '../../api'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { EmptyState } from '../../components/EmptyState'
 import { InlineConfirm, useAsking } from '../../components/InlineConfirm'
 import { ConnectorLogo } from '../../components/KindLogo'
-import { Segmented } from '../../components/Segmented'
 import { ApiError, problemText } from '../../lib/http'
 import { useCheckConnection, useChooseConnection, useConnectAccount, useDisconnectAccount, useMyConnectors } from '../../lib/queries'
+import { sharedInUse, UNNAMED_ACCOUNT } from '../../lib/sharedAccount'
+import { visibleText } from '../../lib/visibleText'
 import { SettingsPage } from './SettingsPage'
 import { brand, shortName } from '../../lib/brand'
 
@@ -32,11 +33,6 @@ type Status = { text: string; tone: 'ok' | 'warn' | 'off'; action?: 'connect' | 
 function statusOf(c: MyConnector): Status {
   switch (c.state) {
     case 'not_connected':
-      if (c.shared?.inUse) {
-        return c.shared.state === 'connected'
-          ? { text: 'Uses the shared account', tone: 'ok', action: 'connect' }
-          : { text: 'The shared account needs an admin to reconnect it', tone: 'warn', action: 'connect' }
-      }
       return { text: 'Not connected', tone: 'off', action: 'connect' }
     case 'connected': {
       const since = c.stateSince ?? c.connectedAt
@@ -64,6 +60,48 @@ function toolsLine(c: MyConnector): string {
   return `Tools: ${parts.join('; ')}`
 }
 
+const sharedStates: Record<MyShared['state'], string> = {
+  connected: '',
+  needs_reconnect: 'An admin must connect it again.',
+  settings_changed: 'An admin must connect it again.',
+  unavailable: 'The service did not answer the last try.',
+}
+
+/**
+ * Which account the person's calls to c use: their own, or one shared with
+ * them, each with the account it is. Nothing is chosen for them: without an
+ * own account and without a choice, calls use none.
+ */
+function AccountChoice({ c, busy, onChoose }: { c: MyConnector; busy: boolean; onChoose: (shared: string) => void }) {
+  const group = useId()
+  const shared = c.shared ?? []
+  const inUse = sharedInUse(c)
+  if (shared.length === 0 && !inUse) return null
+  return (
+    <div role="radiogroup" aria-label={`Account your agents use for ${c.name}`} className="con-accts">
+      <span className="small">Your agents use</span>
+      <label className="con-acct">
+        <input type="radio" name={group} checked={!c.using} disabled={busy} onChange={() => onChoose('')} />
+        <span>
+          Your own account{' '}
+          <span className="faint small block">{c.connected ? 'The one you connected.' : 'Not connected, so calls do not work.'}</span>
+        </span>
+      </label>
+      {shared.map((s) => (
+        <label key={s.id} className="con-acct">
+          <input type="radio" name={group} checked={c.using === s.id} disabled={busy} onChange={() => onChoose(s.id)} />
+          <span>
+            {visibleText(s.name)} (shared){' '}
+            <span className="faint small block">{[s.account ? visibleText(s.account) : UNNAMED_ACCOUNT, sharedStates[s.state]].filter(Boolean).join(' ')}</span>
+          </span>
+        </label>
+      ))}
+      {inUse === 'gone' && <span className="small con-status warn">The shared account you chose is no longer open to you, so calls do not work. Choose another.</span>}
+      {shared.length > 0 && <span className="faint small">A shared account is not yours: everyone it is shared with sees what it can see.</span>}
+    </div>
+  )
+}
+
 function ConnectionRow({ c, onError }: { c: MyConnector; onError: (msg: string) => void }) {
   const connect = useConnectAccount()
   const disconnect = useDisconnectAccount()
@@ -83,25 +121,14 @@ function ConnectionRow({ c, onError }: { c: MyConnector; onError: (msg: string) 
         <h3 className="con-name">{c.name}</h3>
         <span className={`con-status ${st.tone}`}>{st.text}</span>
         {tools && <span className="faint small con-tools-line">{tools}</span>}
-        {c.shared && <span className="faint small">Shared with your group: everyone in it sees what this account can see.</span>}
-        {c.shared && c.connected && (
-          <div className="row">
-            <span className="faint small">Calls use</span>
-            <Segmented
-              label={`Account ${c.name} uses`}
-              value={c.shared.inUse ? 'shared' : 'own'}
-              options={[
-                { value: 'own', label: 'Mine', disabled: choose.isPending },
-                { value: 'shared', label: 'Shared', disabled: choose.isPending },
-              ]}
-              onChange={(v) => {
-                if ((v === 'shared') === c.shared?.inUse) return
-                onError('')
-                choose.mutate({ id: c.id, shared: v === 'shared' }, { onError: (err) => onError(problemText(err)) })
-              }}
-            />
-          </div>
-        )}
+        <AccountChoice
+          c={c}
+          busy={choose.isPending}
+          onChoose={(shared) => {
+            onError('')
+            choose.mutate({ id: c.id, shared }, { onError: (err) => onError(problemText(err)) })
+          }}
+        />
       </div>
       <div className="con-row-act row">
         {c.connected && (

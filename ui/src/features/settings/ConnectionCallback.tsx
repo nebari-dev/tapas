@@ -60,8 +60,8 @@ export function ConnectionCallback() {
   else if (complete.isError) body = <Banner tone="err" title={problemText(complete.error)} />
   else if (complete.isSuccess && complete.data.shared)
     body = (
-      <Banner tone="ok" title={`The shared account for ${complete.data.connector.name} is connected`}>
-        People in its groups can now use it. Everyone in them sees what this account can see.
+      <Banner tone="ok" title={`You signed in to a shared account for ${complete.data.connector.name}`}>
+        Nobody can use a new one yet. Go back to Connectors, see which account it is, and confirm it.
       </Banner>
     )
   else if (complete.isSuccess)

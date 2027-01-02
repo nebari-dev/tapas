@@ -171,45 +171,53 @@ describe('Connected accounts', () => {
     expect(await within(await row('Team chat')).findByRole('button', { name: 'Connect Team chat' })).toBeTruthy()
   })
 
-  describe('with a shared account', () => {
-    const notice = 'Shared with your group: everyone in it sees what this account can see.'
+  describe('with shared accounts', () => {
+    const sales = { id: 's-1', name: 'Sales', account: 'sales@example.com', state: 'connected' }
+    const bot = { id: 's-2', name: 'Alerts bot', account: '', state: 'connected' }
+    const choice = async (name: string) => within(await row(name)).getByRole('radiogroup', { name: `Account your agents use for ${name}` })
 
-    it('says calls use the shared account when the person has none of their own', async () => {
-      api({ 'GET /api/connectors': { body: { items: [{ ...tickets, shared: { inUse: true, state: 'connected' } }] } } })
+    it('chooses none for someone without an account, and names each one they may choose', async () => {
+      api({ 'GET /api/connectors': { body: { items: [{ ...tickets, shared: [sales, bot], using: '' }] } } })
       renderApp('/settings/connections')
-      const r = await row('Tickets')
-      expect(r.textContent).toContain('Uses the shared account')
-      expect(r.textContent).toContain(notice)
-      expect(within(r).getByRole('button', { name: 'Connect Tickets' })).toBeTruthy()
-      expect(within(r).queryByRole('radiogroup')).toBeNull()
+      const g = await choice('Tickets')
+      expect((within(g).getByRole('radio', { name: /^Your own account/ }) as HTMLInputElement).checked).toBe(true)
+      expect(g.textContent).toContain('Not connected, so calls do not work.')
+      expect(within(g).getByRole('radio', { name: 'Sales (shared) sales@example.com' })).toBeTruthy()
+      expect(within(g).getByRole('radio', { name: 'Alerts bot (shared) The service did not say which account this is.' })).toBeTruthy()
+      expect(g.textContent).toContain('A shared account is not yours: everyone it is shared with sees what it can see.')
+      expect((await row('Tickets')).textContent).toContain('Not connected')
+      expect(within(await row('Tickets')).getByRole('button', { name: 'Connect Tickets' })).toBeTruthy()
     })
 
-    it('says when the shared account needs an admin', async () => {
-      api({ 'GET /api/connectors': { body: { items: [{ ...tickets, shared: { inUse: true, state: 'needs_reconnect' } }] } } })
-      renderApp('/settings/connections')
-      expect((await row('Tickets')).textContent).toContain('The shared account needs an admin to reconnect it')
-    })
-
-    it('lets someone with their own account choose which one is used', async () => {
+    it('uses the shared account the person chooses', async () => {
       const m = api({
-        'GET /api/connectors': { body: { items: [{ ...chat, shared: { inUse: false, state: 'connected' } }] } },
-        'PUT /api/connectors/c-1/use': { body: { connector: { ...chat, shared: { inUse: true, state: 'connected' } } } },
+        'GET /api/connectors': { body: { items: [{ ...chat, shared: [sales], using: '' }] } },
+        'PUT /api/connectors/c-1/use': { body: { connector: { ...chat, shared: [sales], using: 's-1' } } },
       })
       renderApp('/settings/connections')
-      const r = await row('Team chat')
-      expect(r.textContent).toContain(notice)
-      const pick = within(r).getByRole('radiogroup', { name: 'Account Team chat uses' })
-      expect(within(pick).getByRole('radio', { name: 'Mine' }).getAttribute('aria-checked')).toBe('true')
-      await userEvent.click(within(pick).getByRole('radio', { name: 'Shared' }))
+      const g = await choice('Team chat')
+      await userEvent.click(within(g).getByRole('radio', { name: /^Sales/ }))
       await vi.waitFor(() => expect(m.count('PUT', '/api/connectors/c-1/use')).toBe(1))
-      expect(m.calls.find((c) => c.method === 'PUT')?.body).toEqual({ shared: true })
-      await vi.waitFor(() => expect(within(pick).getByRole('radio', { name: 'Shared' }).getAttribute('aria-checked')).toBe('true'))
+      expect(m.calls.find((c) => c.method === 'PUT')?.body).toEqual({ shared: 's-1' })
+      await vi.waitFor(() => expect((within(g).getByRole('radio', { name: /^Sales/ }) as HTMLInputElement).checked).toBe(true))
     })
 
-    it('shows no notice or choice without a shared account', async () => {
+    it('says when the chosen one needs an admin, or is gone', async () => {
+      api({
+        'GET /api/connectors': {
+          body: { items: [{ ...tickets, shared: [{ ...sales, state: 'needs_reconnect' }], using: 's-1' }, { ...chat, shared: [], using: 's-9' }] },
+        },
+      })
+      renderApp('/settings/connections')
+      expect((await choice('Tickets')).textContent).toContain('An admin must connect it again.')
+      const gone = await choice('Team chat')
+      expect(gone.textContent).toContain('The shared account you chose is no longer open to you')
+      expect(within(gone).queryAllByRole('radio', { checked: true })).toHaveLength(0)
+    })
+
+    it('shows no choice without a shared account', async () => {
       api()
       renderApp('/settings/connections')
-      expect((await row('Team chat')).textContent).not.toContain(notice)
       expect(within(await row('Team chat')).queryByRole('radiogroup')).toBeNull()
     })
   })
