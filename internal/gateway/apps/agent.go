@@ -214,6 +214,18 @@ func lastRunes(s string, n int) string {
 	return string(r[len(r)-n:])
 }
 
+// OwnSignInOnly reports whether the caller's agents have no model but one they
+// signed in to themselves in the agent: none of the platform's, and no key of
+// theirs. Where each person has a list of models of their own (Agent.Person),
+// that list cannot be read for them here, and it is false.
+func (s *Workspaces) OwnSignInOnly(ctx context.Context) (bool, error) {
+	if s.cfg.Agent.Person != nil {
+		return false, nil
+	}
+	st, err := s.agentStatus(ctx)
+	return err == nil && st.Mode == model.AgentModeLogin, err
+}
+
 func (s *Workspaces) agentStatus(ctx context.Context) (AgentStatus, error) {
 	u := authn.User(ctx)
 	c := s.cfg.Agent

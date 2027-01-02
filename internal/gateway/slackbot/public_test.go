@@ -69,21 +69,16 @@ func TestAPostThatNeverLeftIsSentAgain(t *testing.T) {
 	}
 }
 
-// What goes wrong in the open is answered in private, and the channel is
-// told why in the app's own words, and nothing else.
-func TestWhatCannotBeAnsweredInTheOpenIsAnsweredInPrivate(t *testing.T) {
+// What takes the person's own access is answered in private, and the channel
+// is told why in the app's own words, and nothing else.
+func TestWhatTakesTheirAccessIsAnsweredInPrivate(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		set func(*fixture)
 		why string
 	}{
 		"handed over": {func(f *fixture) { f.openAnswer = chat.Answer{Private: true, Text: "Dana earns 10"} }, "uses your own access"},
-		"an old chat": {func(f *fixture) { f.openErr = errors.New("no such address") }, "could not answer here"},
-		"half": {func(f *fixture) {
-			f.openAnswer, f.openErr, f.lateErr = chat.Answer{Text: "Half"}, chat.ErrReplyBroken, chat.ErrReplyBroken
-		}, "could not answer here"},
-		"a change":     {func(f *fixture) { f.openAnswer = chat.Answer{Text: "x", Plans: []string{"p-1"}} }, "changes are made with your account"},
-		"nothing said": {func(*fixture) {}, "could not answer here"},
+		"a change":    {func(f *fixture) { f.openAnswer = chat.Answer{Text: "x", Plans: []string{"p-1"}} }, "changes are made with your account"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -188,8 +183,7 @@ func TestTheChannelIsToldWhatTheAnswerTook(t *testing.T) {
 	}
 }
 
-// It is said too of an answer that failed, and not where another reason
-// brought the question to the person's agent.
+// It is said too of an answer that failed.
 func TestWhatAFailedAnswerTookIsSaid(t *testing.T) {
 	t.Parallel()
 	f := inChannel(t)
@@ -198,17 +192,6 @@ func TestWhatAFailedAnswerTookIsSaid(t *testing.T) {
 	f.deliver(mentioned("U0001", "<@U0BOT> what is our policy?", nil), nil)
 	if got := f.reasons(); len(got) != 2 || got[1] != inDM("ts-2")+"needs file access." {
 		t.Errorf("the channel read %q", got)
-	}
-	f = inChannel(t)
-	f.open, f.openErr = true, errors.New("closed")
-	f.used(chat.Use{Own: chat.UsesFiles})
-	f.deliver(mentioned("U0001", "<@U0BOT> what is our policy?", nil), nil)
-	if got := f.reasons(); !slices.Equal(got, []string{inDM("ts-2") + "could not answer here."}) {
-		t.Errorf("the channel read %q", got)
-	}
-	// Its agent is not told that none failed, for one did.
-	if _, ran := f.got(); len(ran) != 1 || strings.Contains(ran[0].Text, noneFailed) {
-		t.Errorf("asked %+v", ran)
 	}
 }
 

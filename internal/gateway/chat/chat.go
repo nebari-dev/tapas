@@ -106,6 +106,10 @@ type API struct {
 	// channel place (apps.Workspaces.StartChannel); the app is nil while its
 	// volume is being made. Nil answers no channel.
 	StartChannel func(ctx context.Context, place string) (model.Channel, *model.App, error)
+	// OwnSignInOnly reports whether the caller's agents have no model but one
+	// they signed in to themselves (apps.Workspaces.OwnSignInOnly), which
+	// answers no public question. Nil does not know.
+	OwnSignInOnly func(ctx context.Context) (bool, error)
 	// Client calls the chat app. Nil is a client of its own.
 	Client *http.Client
 	Log    *slog.Logger
@@ -571,12 +575,13 @@ func (a *API) request(ctx context.Context, t target, method, path string, body a
 	defer resp.Body.Close()
 	// A chat app started before an update of Tapas runs the bridge it was
 	// started with, which has no route a newer gateway may call (deleting a
-	// conversation): a restart brings the new one.
-	if resp.StatusCode == http.StatusMethodNotAllowed {
-		return nil, chatProblem(http.StatusConflict, reasons.MsgChatAppOutdated)
-	}
+	// conversation): a restart brings the new one. What the bridge itself does
+	// not find has a code.
 	var e chatbridge.Error
 	_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e)
+	if resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusNotFound && e.Code == "" {
+		return nil, chatProblem(http.StatusConflict, reasons.MsgChatAppOutdated)
+	}
 	switch e.Code {
 	case chatbridge.CodeNotFound:
 		return nil, chatProblem(http.StatusNotFound, reasons.MsgChatNotFound)

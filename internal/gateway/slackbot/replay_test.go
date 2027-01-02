@@ -1,7 +1,9 @@
 package slackbot_test
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,6 +26,22 @@ func left(f *fixture, asked bool, progress string, event ...string) {
 	body := dm("Ev0001", "T0001", "U0001", "stop sales", nil)
 	if len(event) > 0 {
 		body = event[0]
+	}
+	// Its thread is recorded before a message in a channel is taken.
+	var sent struct {
+		Event struct {
+			Type, Channel, User, TS string
+			ThreadTS                string `json:"thread_ts"`
+		}
+	}
+	if err := json.Unmarshal([]byte(body), &sent); err != nil {
+		f.t.Fatal(err)
+	}
+	if e := sent.Event; strings.HasPrefix(e.Channel, "C") {
+		at := store.SlackThread{Team: "T0001", Channel: e.Channel, Thread: cmp.Or(e.ThreadTS, e.TS), Sender: e.User}
+		if err := f.db.SlackThreads().Use(ctx, at, f.now); err != nil {
+			f.t.Fatal(err)
+		}
 	}
 	holder, _, err := ev.Take(ctx, "Ev0001", []byte(body), store.SlackTurn{}, f.now.Add(-time.Hour), time.Minute)
 	if err == nil && asked {
