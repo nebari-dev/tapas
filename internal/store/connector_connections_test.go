@@ -187,7 +187,16 @@ func TestConnectorConnectionRefreshClaimAndTokens(t *testing.T) {
 		t.Fatalf("claim on a stale rev = %v, %v", won, err)
 	}
 
-	if err := conns.SetStatus(ctx, row.ID, store.ConnectionNeedsReauth); err != nil {
+	// Nor does what an old refresh learned touch it.
+	for what, err := range map[string]error{
+		"SetStatus":  conns.SetStatus(ctx, row.ID, row.Rev, store.ConnectionNeedsReauth),
+		"SetProblem": conns.SetProblem(ctx, row.ID, row.Rev, store.ConnectionNeedsReauth, store.ProblemInvalidGrant, later),
+	} {
+		if !errors.Is(err, store.ErrConflict) {
+			t.Fatalf("%s on a stale rev = %v, want ErrConflict", what, err)
+		}
+	}
+	if err := conns.SetStatus(ctx, row.ID, next.Rev, store.ConnectionNeedsReauth); err != nil {
 		t.Fatal(err)
 	}
 	got, err := conns.Get(ctx, c.ID, "alice")
@@ -386,14 +395,15 @@ func TestConnectorConnectionsForAccount(t *testing.T) {
 	}
 
 	// A refresh keeps the account.
-	if _, err := conns.SetTokens(ctx, row.ID, row.Rev, []byte("a2"), nil, time.Time{}); err != nil {
+	next, err := conns.SetTokens(ctx, row.ID, row.Rev, []byte("a2"), nil, time.Time{})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if got := subjects(c.ID, "T0001", "U0001"); len(got) != 1 {
 		t.Fatalf("after a refresh ForAccount = %v, want [alice]", got)
 	}
 	// A connection that needs connecting again is not found.
-	if err := conns.SetStatus(ctx, row.ID, store.ConnectionNeedsReauth); err != nil {
+	if err := conns.SetStatus(ctx, row.ID, next.Rev, store.ConnectionNeedsReauth); err != nil {
 		t.Fatal(err)
 	}
 	if got := subjects(c.ID, "T0001", "U0001"); len(got) != 0 {

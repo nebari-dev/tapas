@@ -304,6 +304,8 @@ const inputSchema = `{
       "arguments": {"type": "object", "additionalProperties": true}}},
     "findings": {"type": "array", "items": {"type": "object", "additionalProperties": false, "properties": {
       "detector": {"type": "string"}, "path": {"type": "string"}}}},
+    "connection": {"type": "object", "additionalProperties": false, "properties": {
+      "id": {"type": "string"}, "name": {"type": "string"}, "account": {"type": "string"}}},
     "approval": {"type": "object", "additionalProperties": false, "properties": {
       "plan": {"type": "string"}, "by": {"type": "string"}}},
     "grant": {"type": "object", "additionalProperties": false, "properties": {

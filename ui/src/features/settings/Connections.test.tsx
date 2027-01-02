@@ -159,7 +159,7 @@ describe('Connected accounts', () => {
   it('disconnects only after asking', async () => {
     const m = api({
       'GET /api/connectors': [{ body: { items: [chat] } }, { body: { items: [{ ...chat, connected: false, status: undefined, state: 'not_connected', connectedAt: undefined }] } }],
-      'DELETE /api/connectors/c-1/connection': { status: 204 },
+      'DELETE /api/connectors/c-1/connection': { body: { revoke: 'kept', accessUrl: 'https://chat.example.org/access' } },
     })
     renderApp('/settings/connections')
     await userEvent.click(within(await row('Team chat')).getByRole('button', { name: 'Disconnect Team chat' }))
@@ -169,5 +169,60 @@ describe('Connected accounts', () => {
     await vi.waitFor(() => expect(m.count('DELETE', '/api/connectors/c-1/connection')).toBe(1))
     await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     expect(await within(await row('Team chat')).findByRole('button', { name: 'Connect Team chat' })).toBeTruthy()
+    // The access may live on at the service: says why, and where to end it.
+    const line = await row('Team chat')
+    expect(line.textContent).toContain('Team chat was not asked to end the access')
+    expect(within(line).getByRole('link', { name: 'End it at Team chat' }).getAttribute('href')).toBe('https://chat.example.org/access')
+  })
+
+  describe('with shared accounts', () => {
+    const sales = { id: 's-1', name: 'Sales', account: 'sales@example.com', state: 'connected' }
+    const bot = { id: 's-2', name: 'Alerts bot', account: '', state: 'connected' }
+    const choice = async (name: string) => within(await row(name)).getByRole('radiogroup', { name: `Account your agents use for ${name}` })
+
+    it('chooses none for someone without an account, and names each one they may choose', async () => {
+      api({ 'GET /api/connectors': { body: { items: [{ ...tickets, shared: [sales, bot], using: '' }] } } })
+      renderApp('/settings/connections')
+      const g = await choice('Tickets')
+      expect((within(g).getByRole('radio', { name: /^Your own account/ }) as HTMLInputElement).checked).toBe(true)
+      expect(g.textContent).toContain('Not connected, so calls do not work.')
+      expect(within(g).getByRole('radio', { name: 'Sales (shared) sales@example.com' })).toBeTruthy()
+      expect(within(g).getByRole('radio', { name: 'Alerts bot (shared) The service did not say which account this is.' })).toBeTruthy()
+      expect(g.textContent).toContain('A shared account is not yours: everyone it is shared with sees what it can see.')
+      expect((await row('Tickets')).textContent).toContain('Not connected')
+      expect(within(await row('Tickets')).getByRole('button', { name: 'Connect Tickets' })).toBeTruthy()
+    })
+
+    it('uses the shared account the person chooses', async () => {
+      const m = api({
+        'GET /api/connectors': { body: { items: [{ ...chat, shared: [sales], using: '' }] } },
+        'PUT /api/connectors/c-1/use': { body: { connector: { ...chat, shared: [sales], using: 's-1' } } },
+      })
+      renderApp('/settings/connections')
+      const g = await choice('Team chat')
+      await userEvent.click(within(g).getByRole('radio', { name: /^Sales/ }))
+      await vi.waitFor(() => expect(m.count('PUT', '/api/connectors/c-1/use')).toBe(1))
+      expect(m.calls.find((c) => c.method === 'PUT')?.body).toEqual({ shared: 's-1' })
+      await vi.waitFor(() => expect((within(g).getByRole('radio', { name: /^Sales/ }) as HTMLInputElement).checked).toBe(true))
+    })
+
+    it('says when the chosen one needs an admin, or is gone', async () => {
+      api({
+        'GET /api/connectors': {
+          body: { items: [{ ...tickets, shared: [{ ...sales, state: 'needs_reconnect' }], using: 's-1' }, { ...chat, shared: [], using: 's-9' }] },
+        },
+      })
+      renderApp('/settings/connections')
+      expect((await choice('Tickets')).textContent).toContain('An admin must connect it again.')
+      const gone = await choice('Team chat')
+      expect(gone.textContent).toContain('The shared account you chose is no longer open to you')
+      expect(within(gone).queryAllByRole('radio', { checked: true })).toHaveLength(0)
+    })
+
+    it('shows no choice without a shared account', async () => {
+      api()
+      renderApp('/settings/connections')
+      expect(within(await row('Team chat')).queryByRole('radiogroup')).toBeNull()
+    })
   })
 })

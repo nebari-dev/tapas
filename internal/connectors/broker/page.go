@@ -16,7 +16,8 @@ import (
 // whose browser shows it (nebari-dev/tapas#296). The browser has no Tapas
 // token, so identify does not admit it as an agent's caller; Read runs the
 // steps of an agent's read instead, as the person: authorize, their own
-// connection, the admin's tool modes, the policy, narrowing and the audit
+// connection (Caller.OwnOnly: whatever account they chose for their agents,
+// a page shows them their own), the admin's tool modes, the policy, narrowing and the audit
 // row. Only a tool the admin set to read is called, and a policy that
 // wants the read approved refuses it, since nobody is there to approve a
 // page loading.
@@ -59,6 +60,7 @@ type PageRead struct {
 // person in their browser: a caller with a token is refused, as an agent
 // reads through /mcp. The call is audited as an agent's read is.
 func (b *Broker) Read(ctx context.Context, caller connectors.Caller, name string, args json.RawMessage) PageRead {
+	caller.OwnOnly = true
 	c := &call{caller: caller, name: name, args: args, started: b.c.Now(), phase: phasePage}
 	ctx, end := b.startSpan(ctx, c)
 	defer func() { end(c.spanEnd()) }()

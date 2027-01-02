@@ -146,6 +146,14 @@ describe('A job-connectors plan on its approval page', () => {
     expect(rules[0].textContent).toContain("Each run of the job may call fake__post at most 3 times, over all its attempts; later calls are refused. The call's arguments are not checked.")
   })
 
+  it('names the shared account a call is made with', async () => {
+    const calls = (jobConnectorsPlan.planned.job.calls ?? []).map((c, i) => (i === 0 ? { ...c, account: 'Sales (sales@example.com)' } : c))
+    open({ calls })
+    const listed = items(await screen.findByRole('article', { name: QUESTION }), 'Calls it may make')
+    expect(listed[0].textContent).toContain('with the shared account Sales (sales@example.com)')
+    expect(listed[1].textContent).not.toContain('shared')
+  })
+
   it('tells two connectors of one name apart, in the question and in the calls', async () => {
     open({
       calls: [

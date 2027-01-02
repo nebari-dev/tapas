@@ -8,6 +8,7 @@ import { Card } from '../../components/Card'
 import { SearchSelect } from '../../components/SearchSelect'
 import { problemText } from '../../lib/http'
 import { useConnectAccount, useMyConnectors } from '../../lib/queries'
+import { hasWorkingAccount } from '../../lib/sharedAccount'
 import { visibleText } from '../../lib/visibleText'
 import { ConnectorGrant } from '../approvals/JobConnectorsPlan'
 import { cronText, whenUtc } from '../jobs/format'
@@ -38,7 +39,7 @@ export function MissingAccounts({ access }: { access: AccessView }) {
   const connect = useConnectAccount()
   if (!mine) return null
   const slugs = [...new Set(list(access.calls).map((c) => c.connector))]
-  const missing = mine.filter((c) => slugs.includes(c.slug) && c.state !== 'connected')
+  const missing = mine.filter((c) => slugs.includes(c.slug) && (c.using ? !hasWorkingAccount(c) : c.state !== 'connected'))
   const unknown = slugs.filter((s) => !mine.some((c) => c.slug === s))
   if (missing.length === 0 && unknown.length === 0) return null
   return (

@@ -50,6 +50,12 @@ type Entry struct {
 	// authorize endpoint, for a vendor that needs them (Google issues a
 	// refresh token only with access_type=offline).
 	AuthorizeParams map[string]string `json:"authorizeParams,omitempty"`
+	// IdentityScopes are asked for beside Scopes when an admin signs in to a
+	// shared account, for a service that names the account only then. They
+	// give no access to what the account holds.
+	// A person's own sign-in asks for openid alone of them, which gives the
+	// account's id and no name.
+	IdentityScopes []string `json:"identityScopes,omitempty"`
 	// Setup tells the admin what to do at the vendor; Docs links the
 	// vendor's page for its MCP server.
 	Setup string `json:"setup"`
@@ -72,6 +78,13 @@ type Endpoints struct {
 	AuthorizeURL string `json:"authorizeUrl,omitempty"`
 	TokenURL     string `json:"tokenUrl,omitempty"`
 	RevokeURL    string `json:"revokeUrl,omitempty"`
+	// RevokeEndsAccount: revoking one token at RevokeURL ends every token
+	// the service gave for the same account, whichever client or connector
+	// it was for, not that token alone.
+	RevokeEndsAccount bool `json:"revokeEndsAccount,omitempty"`
+	// AccessURL is the service's page where a person ends the access
+	// themselves; needed with RevokeEndsAccount.
+	AccessURL string `json:"accessUrl,omitempty"`
 }
 
 // Connector is the connector enabling e makes, still turned off and with
@@ -89,6 +102,7 @@ func (e Entry) Connector() connectors.Connector {
 
 func (e Entry) clone() Entry {
 	e.Scopes, e.ToolModes, e.AuthorizeParams = slices.Clone(e.Scopes), maps.Clone(e.ToolModes), maps.Clone(e.AuthorizeParams)
+	e.IdentityScopes = slices.Clone(e.IdentityScopes)
 	e.Destinations = slices.Clone(e.Destinations)
 	for i, d := range e.Destinations {
 		e.Destinations[i] = Destinations{Tools: slices.Clone(d.Tools), Arguments: maps.Clone(d.Arguments)}
@@ -217,6 +231,12 @@ func check(e Entry) error {
 	default:
 		return fmt.Errorf("oauthEndpoints %q is not discovered or static", e.OAuthEndpoints)
 	}
+	if e.OAuth.RevokeEndsAccount && (e.OAuth.RevokeURL == "" || e.OAuth.AccessURL == "") {
+		return errors.New("revokeEndsAccount needs revokeUrl and accessUrl")
+	}
+	if e.OAuth.AccessURL != "" && connectors.CheckURL(e.OAuth.AccessURL, nil) != nil {
+		return errors.New("accessUrl is not an https address")
+	}
 	c := e.Connector()
 	if c.URL == "" {
 		// The admin fills the address in; everything else is checked as it
@@ -242,6 +262,30 @@ func All() []Entry {
 		out = append(out, e.clone())
 	}
 	return out
+}
+
+// IdentityScopes are the IdentityScopes of c's entry while c still signs in
+// where the entry says; none for any other connector, whose server may
+// refuse them.
+func IdentityScopes(c connectors.Connector) []string {
+	e, ok := Get(c.CatalogID)
+	if !ok || e.OAuth.AuthorizeURL == "" || e.OAuth.AuthorizeURL != c.OAuth.AuthorizeURL {
+		return nil
+	}
+	return e.IdentityScopes
+}
+
+// RevokeEndsAccount reports whether revoking a token at revokeURL ends every
+// token the service gave for the same account, and the service's page where a
+// person ends the access themselves. It goes by the address, so it holds for
+// any connector that revokes there, made from an entry or not.
+func RevokeEndsAccount(revokeURL string) (accessURL string, ends bool) {
+	for _, e := range shipped() {
+		if e.OAuth.RevokeEndsAccount && e.OAuth.RevokeURL == revokeURL {
+			return e.OAuth.AccessURL, true
+		}
+	}
+	return "", false
 }
 
 // Get returns a copy of the shipped entry with id.

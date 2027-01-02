@@ -597,6 +597,26 @@ const (
 	MsgConnectorSettingsChanged MessageCode = "ConnectorSettingsChanged" // args: the connector's name, where to connect it
 	MsgConnectorUnavailable     MessageCode = "ConnectorUnavailable"     // arg: the connector's name
 	MsgConnectorCheckTooSoon    MessageCode = "ConnectorCheckTooSoon"
+	// A connector's shared connections: accounts an admin connected for
+	// some groups (vault, the connector routes).
+	MsgConnectorKeyHeaderNotAllowed MessageCode = "ConnectorKeyHeaderNotAllowed"
+	MsgConnectorKeyInvalid          MessageCode = "ConnectorKeyInvalid"
+	MsgConnectorSharedNotFound      MessageCode = "ConnectorSharedNotFound"
+	MsgConnectorSharedName          MessageCode = "ConnectorSharedName"
+	MsgConnectorSharedNameTaken     MessageCode = "ConnectorSharedNameTaken"
+	MsgConnectorSharedSameAccount   MessageCode = "ConnectorSharedSameAccount"
+	MsgConnectorSharedOtherAccount  MessageCode = "ConnectorSharedOtherAccount"
+	MsgConnectorSharedGone          MessageCode = "ConnectorSharedGone"   // args: the connector's name, where to choose
+	MsgConnectorSharedLapsed        MessageCode = "ConnectorSharedLapsed" // args: the account, the connector's name
+	// MsgConnectorViaShared ends a plan's summary when the call goes
+	// through a shared connection, MsgConnectorToolShared starts what an
+	// agent reads of such a tool, and MsgConnectorAnswerShared ends its
+	// answer.
+	MsgConnectorViaShared       MessageCode = "ConnectorViaShared"    // arg: the account
+	MsgConnectorToolShared      MessageCode = "ConnectorToolShared"   // args: the connector's name, the account
+	MsgConnectorAnswerShared    MessageCode = "ConnectorAnswerShared" // args: the connector's name, the account
+	MsgConnectorConnectionMoved MessageCode = "ConnectorConnectionMoved"
+	MsgConnectorAnswerWithheld  MessageCode = "ConnectorAnswerWithheld"
 	// What an agent reads when a calendar listing that a Workspace policy
 	// refused was asked again in parts (broker, narrow.go), or could not be.
 	MsgConnectorEventsWithheld   MessageCode = "ConnectorEventsWithheld" // arg: the windows left out, "start to end; ..."
@@ -653,7 +673,9 @@ const (
 	MsgJobCallDeniedByOrgRuleNoReason MessageCode = "JobCallDeniedByOrgRuleNoReason"
 	MsgJobCallNeedsApprovalNoReason   MessageCode = "JobCallNeedsApprovalNoReason"
 	MsgJobCallConnectorChanged        MessageCode = "JobCallConnectorChanged"
-	MsgJobCallNotConnected            MessageCode = "JobCallNotConnected" // args: the tool, the connector's name, where to connect it
+	MsgJobCallConnectionChanged       MessageCode = "JobCallConnectionChanged" // arg: the tool, slug__tool
+	MsgJobCallSharedLapsed            MessageCode = "JobCallSharedLapsed"      // args: the tool, the account, the connector's name
+	MsgJobCallNotConnected            MessageCode = "JobCallNotConnected"      // args: the tool, the connector's name, where to connect it
 	MsgJobCallSignInNeeded            MessageCode = "JobCallSignInNeeded"
 	MsgJobCallSettingsChanged         MessageCode = "JobCallSettingsChanged" // args: the tool, the connector's name, where to connect it
 	MsgJobCallUnavailable             MessageCode = "JobCallUnavailable"     // args: the tool, the connector's name
@@ -1310,6 +1332,20 @@ var messages = map[MessageCode]string{
 	MsgConnectorSettingsChanged:     "%s no longer accepts this connection: it was made with connector settings that have changed since. Connect it again at %s.",
 	MsgConnectorUnavailable:         "%s is not answering right now, so the call was not made. Try again in a few minutes.",
 	MsgConnectorCheckTooSoon:        "This connection was checked a moment ago. Try again in a minute.",
+	MsgConnectorKeyHeaderNotAllowed: "Name a header of up to 64 letters, digits and dashes, such as X-Api-Key, or leave it empty to send the key as a bearer token. Headers that carry sign-in, the host or the connection itself cannot be used.",
+	MsgConnectorKeyInvalid:          "Paste the key as one line of up to 4096 printable characters.",
+	MsgConnectorSharedNotFound:      "This shared account is no longer there, or it is not open to you. Reload the page.",
+	MsgConnectorSharedName:          "Give the shared account a name of one line, up to 60 characters.",
+	MsgConnectorSharedNameTaken:     "This connector already has a shared account with this name. Choose another name.",
+	MsgConnectorSharedSameAccount:   "Say that the new key is for the same account. For another account, add a new shared account: people who use this one chose this account.",
+	MsgConnectorSharedOtherAccount:  "This is not the account that is shared here, or the service did not say which account it is, so nothing was changed. Add it as a new shared account instead.",
+	MsgConnectorSharedGone:          "The shared account chosen for %s was removed or is no longer open to this person, so the call was not made. Choose another account at %s.",
+	MsgConnectorSharedLapsed:        "The shared account %s for %s has stopped working, so the call was not made. An admin must connect it again.",
+	MsgConnectorViaShared:           "through the shared account %s",
+	MsgConnectorToolShared:          "%s, through the shared account %s (not the person's own account)",
+	MsgConnectorAnswerShared:        "This is from the shared %s account %s, not the person's own account.",
+	MsgConnectorConnectionMoved:     "The account this was asked for is no longer connected for you, so the call was not made. Ask again.",
+	MsgConnectorAnswerWithheld:      "The connector's answer repeated the shared connection's key in a way that could not be hidden, so it is not shown.",
 	MsgConnectorEventsWithheld:      "This list is incomplete. A Google Workspace policy restricts at least one event at each of these times, so they were left out: %s. Each is a short time around a restricted event. No events are shown for these times, and asking again will not show them. Tell the person the calendar is incomplete for those times.",
 	MsgConnectorEventsNotAsked:      "This list is incomplete. The range was asked for in parts and did not get to these times, because the call ran out of requests or the connector stopped answering: %s. No events are shown for these times. Ask again for each of them, one call at a time and a day or less per call, before you report on them.",
 	MsgConnectorRangeNotNarrowed:    "A Google Workspace policy restricts at least one event in this range. Restricted events can be left out only when the call gives startTime and no pageToken. Ask again that way to get the other events.",
@@ -1354,6 +1390,8 @@ var messages = map[MessageCode]string{
 	MsgJobCallDeniedByOrgRuleNoReason: "The call to %s was not made: the platform's policy does not allow it.",
 	MsgJobCallNeedsApprovalNoReason:   "The call to %s was not made: the platform's policy asks a person to approve it, and nobody is there to approve a job's call.",
 	MsgJobCallConnectorChanged:        "The call to %s was not made: its connector was changed after the job's calls were approved. Approve a new plan for the job to make its calls again.",
+	MsgJobCallConnectionChanged:       "The call to %s was not made: the shared account its calls were approved for was removed or is no longer open to the job's owner. Approve a new plan for the job to make its calls again.",
+	MsgJobCallSharedLapsed:            "The call to %s was not made: the shared account %s for %s has stopped working. An admin must connect it again.",
 	MsgJobCallNotConnected:            "The call to %s was not made: the owner has not connected %s, or it needs connecting again. Connect it at %s.",
 	MsgJobCallSignInNeeded:            "The call to %s was not made: the job's owner has not signed in for too long. Sign in, then run the job again.",
 	MsgJobCallSettingsChanged:         "The call to %s was not made: the owner's connection to %s was made with connector settings that have changed since. Connect it again at %s.",

@@ -72,6 +72,7 @@ Each check gives the rules one input document, the same shape at every phase. Wh
 | `agent.token` | The id of the token that made the call. |
 | `where.connector`, `where.tool` | The connector's short name and the tool called. |
 | `where.mode` | `read` or `write`, as the admin marked the tool. |
+| `connection` | Only for a call through a [shared account](/admin/connectors/#shared-accounts): its `id`, the `name` an admin gave it, and the `account` it is as the service named it (empty when it did not say). Absent when the call uses the person's own account. Match on `id`, which another account never gets. |
 | `what.arguments` | The tool's arguments, a JSON object. |
 | `findings` | What detectors spotted in the arguments. No detector exists yet, so it is always empty; rules may already match on it. |
 | `approval` | Only at `apply`: the approved plan and who approved it. Absent in the other phases, and at `apply` for a call made without asking. |
@@ -132,6 +133,22 @@ deny contains rego.metadata.rule() if {
 ```
 
 When `bob@example.com`, who is in `sales`, asks his agent to list candidates, the call stops with "Not allowed by the platform's policy: Greenhouse holds candidates' personal data, so only people in the recruiting group may use it through an agent." People in `recruiting` are not affected, and nor are other connectors.
+
+A rule can hold for shared accounts alone. This one stops everyone outside support from sending mail as a shared account:
+
+```text
+package tapas.rules.mailboxes
+
+# METADATA
+# title: Shared mailboxes are for support
+# description: Only support sends mail as a shared account.
+deny contains rego.metadata.rule() if {
+	input.where.connector == "gmail"
+	input.where.tool == "send_message"
+	input.connection
+	not "support" in input.who.groups
+}
+```
 
 ### Approval only until approved
 

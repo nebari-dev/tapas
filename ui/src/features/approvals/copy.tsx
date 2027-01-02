@@ -261,7 +261,9 @@ export function describe(plan: Plan): Request {
         const service = p.targetName || slug
         // The tool in words: create_issue in GitHub is "Create issue".
         const act = actionName(tool, slug)
-        const ask = `${act} in ${service}?`
+        // A shared account is not the reader's: the question names it, wherever it is asked.
+        const shared = p.account ? `the shared account ${visibleText(p.account)}` : ''
+        const ask = `${act} in ${service}${shared && ` with ${shared}`}?`
         return {
           ...base,
           danger: p.destructive,
@@ -271,7 +273,7 @@ export function describe(plan: Plan): Request {
           bannerText: `${agent} asks: ${ask.charAt(0).toLowerCase()}${ask.slice(1)}`,
           say: `${agent} asks to do this once in ${service}, with exactly these values.`,
           chips: [
-            { tone: 'warn', icon: Send, text: `Acts in ${service}`, detail: `${service} sees it as done by the account connected to it.` },
+            { tone: 'warn', icon: Send, text: `Acts in ${service}`, detail: `${service} sees it as done by ${shared || 'the account connected to it'}.` },
             ...(p.destructive ? [{ tone: 'err' as const, icon: CircleAlert, text: "Can't be undone", detail: `${service} says this tool's changes cannot be reversed.` }] : []),
           ],
           primary: act,
@@ -284,7 +286,7 @@ export function describe(plan: Plan): Request {
           past: 'You approved it.',
           values: fieldsOf(p.changes),
           connector: slug,
-          details: [{ label: 'Connector', value: service }, { label: 'Tool', value: <code>{tool}</code> }],
+          details: [{ label: 'Connector', value: service }, ...(shared ? [{ label: 'Shared account', value: visibleText(p.account ?? '') }] : []), { label: 'Tool', value: <code>{tool}</code> }],
         }
       }
       case 'job-connectors': {
@@ -292,6 +294,7 @@ export function describe(plan: Plan): Request {
         // Without the job there is nothing to show: the server's own summary.
         if (!j) break
         const services = andList([...new Set((j.calls ?? []).map((c) => connectorLabel(c) || c.connector))]) || 'connectors'
+        const shared = (j.calls ?? []).some((c) => c.account) ? ', or by the shared account named with it' : ''
         const to = `/jobs/${encodeURIComponent(p.target)}`
         // A job the plan creates has no page yet.
         const job = j.creates ? <b>{app}</b> : <Link className="app-ref" to={to}>{app}</Link>
@@ -305,7 +308,7 @@ export function describe(plan: Plan): Request {
           bannerText: `${agent} asks: ${ask.charAt(0).toLowerCase()}${ask.slice(1)}`,
           say: 'Its runs make the calls below without asking again. Any other call is refused.',
           chips: [
-            { tone: 'warn', icon: User, text: 'Runs as you', detail: `${services} sees each call as made by the account you connected.` },
+            { tone: 'warn', icon: User, text: 'Runs as you', detail: `${services} sees each call as made by the account you connected${shared}.` },
             { tone: 'ok', icon: ListChecks, text: 'Only the calls listed', detail: 'A call that is not listed, or that a rule denies, is refused and fails the run.' },
             { tone: 'ok', icon: Undo2, text: 'You can remove access later', detail: "From the job's page, at any time." },
           ],
