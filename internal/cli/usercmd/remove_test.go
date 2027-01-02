@@ -416,6 +416,35 @@ func TestUserRemoveDeletesTheirConnectedAccounts(t *testing.T) {
 	}
 }
 
+// A removed person's yes to apps calling as them goes, so the same person
+// coming back is asked again; other people's stay.
+func TestUserRemoveDeletesWhatTheyAllowedApps(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if _, _, err := runUserAdd(t, e, "alice", "--password-file", filepath.Join(t.TempDir(), "alice")); err != nil {
+		t.Fatal(err)
+	}
+	consents := e.db.AppCallConsents()
+	for _, person := range []string{local.UserID("alice"), "bob-1"} {
+		if err := consents.Agree(ctx, cliActor, store.AppCallConsent{Person: person, App: "a-1", AppName: "Team board", AppOwner: "carol-1", Plan: "plan-7"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, _, err := runUser(t, e, "remove", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "permissions they gave apps deleted") {
+		t.Fatalf("summary %q", out)
+	}
+	if left, err := consents.List(ctx, local.UserID("alice")); err != nil || len(left) != 0 {
+		t.Fatalf("left %+v, %v", left, err)
+	}
+	if left, err := consents.List(ctx, "bob-1"); err != nil || len(left) != 1 {
+		t.Fatalf("bob's %+v, %v", left, err)
+	}
+}
+
 // dockerInstall is the config file of an install that runs apps on
 // Docker, for the --config of a command.
 func dockerInstall(t *testing.T) string {
