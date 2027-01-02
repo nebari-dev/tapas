@@ -2,14 +2,12 @@ package slackbot
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
 
-	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/store"
 )
 
@@ -90,41 +88,4 @@ func (h *Handler) lookUp(ctx context.Context, t store.SlackThread) (bool, error)
 	}
 	defer func() { <-h.replies.slots }()
 	return h.c.DB.SlackThreads().Known(ctx, t, h.c.Now())
-}
-
-// toldBefore reports whether nothing is said to m, a message in a channel by
-// the Slack user user: an unnamed one of a person who may not ask, for one,
-// because they disconnected, and was told so in that thread since they last
-// could. A mention is always answered.
-func (h *Handler) toldBefore(ctx context.Context, m Message, user string) bool {
-	may, known := h.mayAsk(ctx, user)
-	if !known {
-		return false
-	}
-	if may {
-		if err := h.c.DB.SlackThreads().Answered(ctx, h.at(m, user)); err != nil {
-			slog.Error("slack.thread_record", "err", err)
-		}
-		return false
-	}
-	first, err := h.c.DB.SlackThreads().Tell(ctx, h.at(m, user), m.event)
-	if err != nil {
-		slog.Error("slack.thread_record", "err", err)
-	}
-	return m.unnamed && !first && ctx.Err() == nil
-}
-
-// mayAsk reports whether the Slack user user is a person who may ask, by the
-// checks each message is answered with; known is false when that cannot be
-// told now.
-func (h *Handler) mayAsk(ctx context.Context, user string) (may, known bool) {
-	c, person, err := h.sender(ctx, user)
-	if err != nil {
-		return false, errors.Is(err, errUnmapped) || errors.Is(err, errAmbiguous)
-	}
-	pctx, err := h.c.Persons.PersonContext(ctx, person)
-	if err != nil {
-		return false, errors.Is(err, authn.ErrSignInAgain) || errors.Is(err, store.ErrNotFound)
-	}
-	return h.mayUse(pctx, c), true
 }
