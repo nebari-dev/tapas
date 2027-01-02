@@ -33,7 +33,8 @@ type Connectors interface {
 // ConsentAPI is the routes a person agrees to an app's calls with. Each is
 // for the person in their browser only: no token reads or gives a yes, and
 // the API's same-origin check keeps other sites from sending one. Nothing
-// answers while apps share an origin, where an app's own page could.
+// is asked or agreed to while apps share an origin, where an app's own page
+// could agree for them.
 type ConsentAPI struct {
 	Enabled    bool
 	DB         *store.Store
@@ -61,6 +62,8 @@ type Ask struct {
 	Until    *time.Time `json:"until,omitempty" doc:"When the owner's approval ends"`
 	Agreed   bool       `json:"agreed"`
 	AgreedAt *time.Time `json:"agreedAt,omitempty"`
+	// Unavailable is set only in the list of what the person said yes to.
+	Unavailable bool `json:"unavailable,omitempty" doc:"The app cannot call as the person now: they can no longer open it, its owner's approval does not hold, it is gone, or app calls are off. Their yes still counts if that changes, until they take it back"`
 }
 
 // AskApp is the app that asks.
@@ -136,7 +139,9 @@ func (a *ConsentAPI) Register(api huma.API) {
 			return nil, problem.New(http.StatusConflict, reasons.Msg(reasons.MsgAppCallAskChanged))
 		}
 		u := authn.User(ctx)
-		if err := a.DB.AppCallConsents().Agree(ctx, authn.Actor(ctx), u.ID, ask.App.ID, ask.Plan); err != nil {
+		if err := a.DB.AppCallConsents().Agree(ctx, authn.Actor(ctx), store.AppCallConsent{
+			Person: u.ID, App: ask.App.ID, AppName: ask.App.DisplayName, AppOwner: ask.App.Owner, Plan: ask.Plan,
+		}); err != nil {
 			return nil, problem.Internal("keep a yes to an app's calls", err)
 		}
 		ask, err = a.ask(ctx, in.ID)
@@ -148,10 +153,10 @@ func (a *ConsentAPI) Register(api huma.API) {
 	huma.Register(api, tagged(huma.Operation{
 		OperationID: "withdrawAppCalls", Method: http.MethodDelete, Path: ConsentRoute + "/{id}/consent",
 		Summary:       "Stop an app calling as you",
-		Description:   "Takes back your yes: the app's next call as you is refused. Browser session only.",
+		Description:   "Takes back your yes: the app's next call as you is refused. Works for every app on the list, also one that is unavailable. Browser session only.",
 		DefaultStatus: http.StatusNoContent,
 	}), func(ctx context.Context, in *askInput) (*struct{}, error) {
-		if err := a.mayAsk(ctx); err != nil {
+		if err := a.mayTakeBack(ctx); err != nil {
 			return nil, err
 		}
 		u := authn.User(ctx)
@@ -163,23 +168,45 @@ func (a *ConsentAPI) Register(api huma.API) {
 	huma.Register(api, tagged(huma.Operation{
 		OperationID: "listAppCallConsents", Method: http.MethodGet, Path: ConsentsRoute,
 		Summary:     "Apps you let call as you",
-		Description: "Each app you said yes to that you can still open, with what it may call; agreed is false where its owner's approval changed since. Browser session only.",
+		Description: "Each app you said yes to, with what it may call; agreed is false where its owner's approval changed since. One that cannot call as you now is unavailable, with no calls, named as it was when you agreed. Browser session only.",
 	}), func(ctx context.Context, _ *struct{}) (*asksOutput, error) {
-		if err := a.mayAsk(ctx); err != nil {
+		if err := a.mayTakeBack(ctx); err != nil {
 			return nil, err
 		}
 		consents, err := a.DB.AppCallConsents().List(ctx, authn.User(ctx).ID)
 		if err != nil {
 			return nil, problem.Internal("list a person's yes to apps' calls", err)
 		}
-		out := []Ask{}
-		for _, c := range consents {
-			if ask, err := a.ask(ctx, c.App); err == nil {
-				out = append(out, ask)
+		out := make([]Ask, len(consents))
+		for i, c := range consents {
+			if out[i], err = a.ask(ctx, c.App); err != nil {
+				out[i] = a.unavailable(ctx, c)
 			}
 		}
 		return &asksOutput{Body: out}, nil
 	})
+}
+
+// mayTakeBack refuses a token. What the person said yes to is theirs to see
+// and take back also while app calls are off or apps share an origin: it
+// counts again once that changes.
+func (a *ConsentAPI) mayTakeBack(ctx context.Context) error {
+	if err := authn.NoTokens(ctx); err != nil {
+		return err
+	}
+	if a.DB == nil { // a build without app calls
+		return problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgAppCallsOff))
+	}
+	return nil
+}
+
+// unavailable is c, a yes to an app that cannot call as the person now: the
+// app as they read it then, and nothing of what it is now.
+func (a *ConsentAPI) unavailable(ctx context.Context, c store.AppCallConsent) Ask {
+	return Ask{
+		App:  AskApp{ID: c.App, Name: c.AppName, DisplayName: c.AppName, Owner: c.AppOwner, OwnerName: a.personName(ctx, c.AppOwner)},
+		Plan: c.Plan, Calls: []AskCall{}, Rules: []AskRule{}, Agreed: true, AgreedAt: &c.AgreedAt, Unavailable: true,
+	}
 }
 
 // mayAsk refuses a token, app calls off, and apps that share an origin.

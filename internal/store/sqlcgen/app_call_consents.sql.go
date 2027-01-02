@@ -28,8 +28,20 @@ func (q *Queries) DeleteAppCallConsent(ctx context.Context, arg DeleteAppCallCon
 	return result.RowsAffected()
 }
 
+const deleteAppCallConsentsFor = `-- name: DeleteAppCallConsentsFor :execrows
+DELETE FROM app_call_consents WHERE person = $1
+`
+
+func (q *Queries) DeleteAppCallConsentsFor(ctx context.Context, person string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteAppCallConsentsFor, person)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getAppCallConsent = `-- name: GetAppCallConsent :one
-SELECT person, app_id, plan, agreed_at FROM app_call_consents WHERE person = $1 AND app_id = $2
+SELECT person, app_id, app_name, app_owner, plan, agreed_at FROM app_call_consents WHERE person = $1 AND app_id = $2
 `
 
 type GetAppCallConsentParams struct {
@@ -43,6 +55,8 @@ func (q *Queries) GetAppCallConsent(ctx context.Context, arg GetAppCallConsentPa
 	err := row.Scan(
 		&i.Person,
 		&i.AppID,
+		&i.AppName,
+		&i.AppOwner,
 		&i.Plan,
 		&i.AgreedAt,
 	)
@@ -50,7 +64,7 @@ func (q *Queries) GetAppCallConsent(ctx context.Context, arg GetAppCallConsentPa
 }
 
 const listAppCallConsents = `-- name: ListAppCallConsents :many
-SELECT person, app_id, plan, agreed_at FROM app_call_consents WHERE person = $1 ORDER BY agreed_at DESC, app_id
+SELECT person, app_id, app_name, app_owner, plan, agreed_at FROM app_call_consents WHERE person = $1 ORDER BY agreed_at DESC, app_id
 `
 
 func (q *Queries) ListAppCallConsents(ctx context.Context, person string) ([]AppCallConsent, error) {
@@ -65,6 +79,8 @@ func (q *Queries) ListAppCallConsents(ctx context.Context, person string) ([]App
 		if err := rows.Scan(
 			&i.Person,
 			&i.AppID,
+			&i.AppName,
+			&i.AppOwner,
 			&i.Plan,
 			&i.AgreedAt,
 		); err != nil {
@@ -82,13 +98,15 @@ func (q *Queries) ListAppCallConsents(ctx context.Context, person string) ([]App
 }
 
 const putAppCallConsent = `-- name: PutAppCallConsent :exec
-INSERT INTO app_call_consents (person, app_id, plan, agreed_at) VALUES ($1, $2, $3, $4)
-ON CONFLICT (person, app_id) DO UPDATE SET plan = excluded.plan, agreed_at = excluded.agreed_at
+INSERT INTO app_call_consents (person, app_id, app_name, app_owner, plan, agreed_at) VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (person, app_id) DO UPDATE SET app_name = excluded.app_name, app_owner = excluded.app_owner, plan = excluded.plan, agreed_at = excluded.agreed_at
 `
 
 type PutAppCallConsentParams struct {
 	Person   string
 	AppID    string
+	AppName  string
+	AppOwner string
 	Plan     string
 	AgreedAt dbtime.Time
 }
@@ -97,6 +115,8 @@ func (q *Queries) PutAppCallConsent(ctx context.Context, arg PutAppCallConsentPa
 	_, err := q.db.ExecContext(ctx, putAppCallConsent,
 		arg.Person,
 		arg.AppID,
+		arg.AppName,
+		arg.AppOwner,
 		arg.Plan,
 		arg.AgreedAt,
 	)

@@ -1237,6 +1237,10 @@
               "null"
             ]
           },
+          "unavailable": {
+            "description": "The app cannot call as the person now: they can no longer open it, its owner's approval does not hold, it is gone, or app calls are off. Their yes still counts if that changes, until they take it back",
+            "type": "boolean"
+          },
           "until": {
             "description": "When the owner's approval ends",
             "format": "date-time",
@@ -16183,7 +16187,7 @@
     },
     "/api/app-calls/apps/{id}/consent": {
       "delete": {
-        "description": "Takes back your yes: the app's next call as you is refused. Browser session only.",
+        "description": "Takes back your yes: the app's next call as you is refused. Works for every app on the list, also one that is unavailable. Browser session only.",
         "operationId": "withdrawAppCalls",
         "parameters": [
           {
@@ -16370,7 +16374,7 @@
     },
     "/api/app-calls/consents": {
       "get": {
-        "description": "Each app you said yes to that you can still open, with what it may call; agreed is false where its owner's approval changed since. Browser session only.",
+        "description": "Each app you said yes to, with what it may call; agreed is false where its owner's approval changed since. One that cannot call as you now is unavailable, with no calls, named as it was when you agreed. Browser session only.",
         "operationId": "listAppCallConsents",
         "responses": {
           "200": {

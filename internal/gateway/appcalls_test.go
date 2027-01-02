@@ -191,6 +191,16 @@ func (f *appCalls) call(t *testing.T, tok, tool, args string, extra ...string) (
 	return w, a
 }
 
+// agree keeps person's yes to board's calls as approved in p.
+func (f *appCalls) agree(t *testing.T, person string, p apitest.PlanJSON) {
+	t.Helper()
+	if err := f.Db.AppCallConsents().Agree(context.Background(), model.Actor{Person: person}, store.AppCallConsent{
+		Person: person, App: f.board.ID, AppName: "Team board", AppOwner: f.board.Owner, Plan: plans.StoredID(p.ID),
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Once its owner approved its calls, an app that bob opens gets a call
 // token for bob and board. With it, and bob's yes, board reads as bob, and
 // its write waits for bob's approval. Before bob says yes it is told where
@@ -205,9 +215,7 @@ func TestAnAppCallsAsThePersonUsingIt(t *testing.T) {
 	if w.Code != http.StatusForbidden || a.Outcome != appcalls.OutcomeNotAgreed || !strings.HasSuffix(a.FixURL, "/settings/connections?app="+f.board.ID) {
 		t.Fatalf("before bob agreed: %d %+v", w.Code, a)
 	}
-	if err := f.Db.AppCallConsents().Agree(context.Background(), model.Actor{Person: apitest.PersonID("bob")}, apitest.PersonID("bob"), f.board.ID, plans.StoredID(p.ID)); err != nil {
-		t.Fatal(err)
-	}
+	f.agree(t, apitest.PersonID("bob"), p)
 	w, a = f.call(t, tok, "fake__echo", `{"text":"hi"}`)
 	if w.Code != http.StatusOK || a.Outcome != appcalls.OutcomeOK || a.Result == nil || a.Result.IsError {
 		t.Fatalf("read: %d %s", w.Code, w.Body)
@@ -235,9 +243,7 @@ func TestACallTokenIsForItsAppsCallsAlone(t *testing.T) {
 	f := newAppCalls(t, true)
 	p := f.grantBoard(t)
 	bob := apitest.PersonID("bob")
-	if err := f.Db.AppCallConsents().Agree(context.Background(), model.Actor{Person: bob}, bob, f.board.ID, plans.StoredID(p.ID)); err != nil {
-		t.Fatal(err)
-	}
+	f.agree(t, bob, p)
 	tok := f.mint(t, bob, f.bob, plans.StoredID(p.ID))
 	if w, _ := f.call(t, tok, "fake__echo", `{}`); w.Code != http.StatusOK {
 		t.Fatalf("a good call: %d %s", w.Code, w.Body)
@@ -321,9 +327,7 @@ func TestAppCallsNeedAnOriginForEachApp(t *testing.T) {
 			f := newAppCallsAt(t, urls)
 			p := f.grantBoard(t)
 			bob := apitest.PersonID("bob")
-			if err := f.Db.AppCallConsents().Agree(context.Background(), model.Actor{Person: bob}, bob, f.board.ID, plans.StoredID(p.ID)); err != nil {
-				t.Fatal(err)
-			}
+			f.agree(t, bob, p)
 			w, a := f.call(t, f.mint(t, bob, f.bob, plans.StoredID(p.ID)), "fake__echo", `{}`)
 			if w.Code != http.StatusForbidden || a.Outcome != appcalls.OutcomeSharedOrigin {
 				t.Fatalf("a call: %d %s", w.Code, w.Body)
@@ -397,6 +401,78 @@ func TestAPersonAgreesToAnAppsCallsInTheBrowser(t *testing.T) {
 	}
 	if w, a := f.call(t, f.mint(t, bob, f.bob, plans.StoredID(p2.ID)), "fake__echo", `{}`); w.Code != http.StatusForbidden || a.Outcome != appcalls.OutcomeNotAgreed {
 		t.Fatalf("after taking it back: %d %s", w.Code, w.Body)
+	}
+}
+
+// Every yes bob gave is listed and can be taken back, also while its app
+// cannot call as him: he can no longer open it, its owner's approval does
+// not hold, it is gone, or the admin turned app calls off. It may work
+// again later, and his yes with it. It is named as it was when he agreed,
+// so nothing newer of an app he cannot open shows.
+func TestEveryYesIsListedAndCanBeTakenBack(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice := model.Actor{Person: apitest.LocalAlice()}
+	edit := func(change func(*model.App)) func(*testing.T, *appCalls) {
+		return func(t *testing.T, f *appCalls) {
+			board, err := f.Db.Apps().Get(ctx, f.board.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.Db.Apps().UpdateSpec(ctx, alice, board.ID, board.Version, func(a *model.App) error {
+				a.DisplayName = "Renamed since"
+				change(a)
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	remove := func(t *testing.T, f *appCalls) {
+		if err := f.Db.Apps().MarkDeleted(ctx, alice, f.board.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tt := range map[string]struct {
+		off    bool
+		change func(*testing.T, *appCalls)
+	}{
+		"no longer shared": {change: edit(func(a *model.App) { a.Sharing = model.Sharing{Access: model.AccessPrivate} })},
+		"not approved":     {change: edit(func(a *model.App) { a.Connectors = nil })},
+		"deleted":          {change: remove},
+		"gone": {change: func(t *testing.T, f *appCalls) {
+			remove(t, f)
+			if err := f.Db.Apps().Purge(ctx, alice, f.board.ID); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"app calls are off": {off: true, change: func(*testing.T, *appCalls) {}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newAppCalls(t, !tt.off)
+			bob := apitest.PersonID("bob")
+			f.agree(t, bob, apitest.PlanJSON{ID: "7"})
+			tt.change(t, f)
+			w := f.Do("GET", "/api/app-calls/consents", "", f.bob)
+			if w.Code != http.StatusOK {
+				t.Fatalf("list: %d %s", w.Code, w.Body)
+			}
+			got := apitest.Decode[[]appcalls.Ask](t, w)
+			if len(got) != 1 || !got[0].Unavailable || got[0].App.ID != f.board.ID || got[0].App.DisplayName != "Team board" ||
+				got[0].App.Owner != apitest.LocalAlice() || got[0].AgreedAt == nil || len(got[0].Calls) != 0 {
+				t.Fatalf("list: %s", w.Body)
+			}
+			if w := f.Bearer("GET", "/api/app-calls/consents", "", f.pi, nil); w.Code != http.StatusForbidden {
+				t.Fatalf("a token listed: %d %s", w.Code, w.Body)
+			}
+			if w := f.Do("DELETE", f.consentPath()+"/consent", "", f.bob); w.Code != http.StatusNoContent {
+				t.Fatalf("take back: %d %s", w.Code, w.Body)
+			}
+			if got := apitest.Decode[[]appcalls.Ask](t, f.Do("GET", "/api/app-calls/consents", "", f.bob)); len(got) != 0 {
+				t.Fatalf("after taking it back: %+v", got)
+			}
+		})
 	}
 }
 

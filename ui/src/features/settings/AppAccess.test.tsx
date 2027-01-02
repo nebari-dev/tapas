@@ -33,6 +33,8 @@ describe('An app asking to use your accounts', () => {
     renderApp('/settings/connections?app=a-1')
     const card = await screen.findByRole('region', { name: 'Team board wants to use your accounts' })
     expect(card.textContent).toContain('Alice made this app')
+    expect(card.textContent).toContain('The app gets what it reads as you, and can keep it and show it to others.')
+    expect(card.textContent).toContain("The app's code can change after you allow it, and you may not be asked again.")
     const calls = within(within(card).getByRole('list', { name: 'What it may do as you' })).getAllByRole('listitem')
     expect(calls.map((li) => li.textContent)).toEqual([
       'Read with echo in Fake',
@@ -73,6 +75,17 @@ describe('Apps that use your accounts', () => {
     const list = await screen.findByRole('list', { name: 'Apps that use your accounts' })
     const row = within(list).getByRole('listitem', { name: 'Team board' })
     expect(row.textContent).toContain('By Alice')
+    await userEvent.click(within(row).getByRole('button', { name: 'Take back Team board' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Take back' }))
+    await waitFor(() => expect(calls.count('DELETE', '/api/app-calls/apps/a-1/consent')).toBe(1))
+  })
+
+  it('lists an app that is not available now, and takes it back', async () => {
+    const gone = { app: ask.app, plan: 'plan-7', calls: [], rules: [], agreed: true, agreedAt: '2027-01-04T09:00:00Z', unavailable: true }
+    const calls = api({ 'GET /api/app-calls/consents': { body: [gone] }, 'DELETE /api/app-calls/apps/a-1/consent': { status: 204 } })
+    renderApp('/settings/connections')
+    const row = within(await screen.findByRole('list', { name: 'Apps that use your accounts' })).getByRole('listitem', { name: 'Team board' })
+    expect(row.textContent).toContain('By Alice. Allowed since 4 Jan 2027. It cannot use your accounts now, but may again later unless you take it back.')
     await userEvent.click(within(row).getByRole('button', { name: 'Take back Team board' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Take back' }))
     await waitFor(() => expect(calls.count('DELETE', '/api/app-calls/apps/a-1/consent')).toBe(1))

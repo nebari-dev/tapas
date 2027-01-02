@@ -168,9 +168,9 @@ connectors:
     enabled: true
 ```
 
-It needs a host for each app (`urls.mode: subdomain`): while apps share an address with the UI or with each other (one host, or paths on `urls.appsHost`), every call is refused, because another page on that address could agree for the person or call as them. Only an app whose code only its owner writes can have calls (no editors, kept code or previews). A change to what the app runs, a new owner, or a change of a listed tool's mode or a connector's address ends the owner's approval until they approve again.
+It needs a host for each app (`urls.mode: subdomain`): while apps share an address with the UI or with each other (one host, or paths on `urls.appsHost`), every call is refused, because another page on that address could agree for the person or call as them. Only an app whose code only its owner writes can have calls (no editors, kept code or previews). A change to what the app runs, a new copy of a Slack channel app's files, a new owner, or a change of a listed tool's mode or a connector's address ends the owner's approval until they approve again.
 
-Your organisation's rules see each such call with `input.app` (`id`, `name`, `owner`, `plan`) and `input.who` the person using the app. A deny refuses it; `require_approval` makes the person approve it. Nobody signed in, a public visitor, or the app's own background work cannot call. Each call is recorded as `connector.call` with the person, the app (`app`, `appName`, `appOwner`, `appPlan`) and the tool; agreeing and taking back are recorded as `app.call_consent.agree` and `app.call_consent.withdraw`.
+Your organisation's rules see each such call with `input.app` (`id`, `name`, `owner`, `plan`) and `input.who` the person using the app. A deny refuses it; `require_approval` makes the person approve it. Nobody signed in, a public visitor, or the app's own background work cannot call. Each call is recorded as `connector.call` with the person, the app (`app`, `appName`, `appOwner`, `appPlan`) and the tool; agreeing and taking back are recorded as `app.call_consent.agree` and `app.call_consent.withdraw`. Turning this off stops every call at once but keeps what people agreed to, so turning it on again lets those apps call again; each person can take theirs back in the meantime.
 
 ## What is recorded
 

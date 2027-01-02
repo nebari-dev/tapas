@@ -507,6 +507,10 @@ export type Ask = {
     plan: string;
     rules: Array<AskRule> | null;
     /**
+     * The app cannot call as the person now: they can no longer open it, its owner's approval does not hold, it is gone, or app calls are off. Their yes still counts if that changes, until they take it back
+     */
+    unavailable?: boolean;
+    /**
      * When the owner's approval ends
      */
     until?: string;

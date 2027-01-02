@@ -89,6 +89,7 @@ export function AppAsk({ id, onDone }: { id: string; onDone: () => void }) {
             <li key={c.tool}>{callWords(c, rules)}</li>
           ))}
         </ul>
+        <p>{"The app gets what it reads as you, and can keep it and show it to others. The app's code can change after you allow it, and you may not be asked again."}</p>
         {ask.until && <p className="faint small">{`Its owner's approval ends ${day(ask.until)}.`}</p>}
         {agree.isError && <Banner tone="err" title={problemText(agree.error)} />}
         {ask.agreed ? (
@@ -111,7 +112,14 @@ export function AppAsk({ id, onDone }: { id: string; onDone: () => void }) {
   )
 }
 
-/** The apps the person let use their accounts, each with Take back; nothing while app calls are off. */
+/** Since when app a may act as the person, and whether it can now. */
+function allowedWords(a: Ask): string {
+  if (!a.agreed) return 'What it may do changed: it asks you again.'
+  const since = `Allowed since ${a.agreedAt ? day(a.agreedAt) : 'earlier'}.`
+  return a.unavailable ? `${since} It cannot use your accounts now, but may again later unless you take it back.` : since
+}
+
+/** The apps the person let use their accounts, each with Take back; nothing where there are none. */
 export function AppConsents() {
   const q = useAppCallConsents()
   const list = q.data ?? []
@@ -124,8 +132,8 @@ export function AppConsents() {
             <li key={a.app.id} className="con-row app-consent" aria-label={visibleText(a.app.displayName)}>
               <div className="con-main">
                 <h3 className="con-name">{visibleText(a.app.displayName)}</h3>
-                <span className={`con-status ${a.agreed ? 'ok' : 'warn'}`}>
-                  {`By ${visibleText(a.app.ownerName)}. ${a.agreed ? `Allowed since ${a.agreedAt ? day(a.agreedAt) : 'earlier'}.` : 'What it may do changed: it asks you again.'}`}
+                <span className={`con-status ${a.agreed && !a.unavailable ? 'ok' : 'warn'}`}>
+                  {`By ${visibleText(a.app.ownerName)}. ${allowedWords(a)}`}
                 </span>
               </div>
               <div className="con-row-act row">

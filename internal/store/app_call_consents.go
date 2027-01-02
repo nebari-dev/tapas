@@ -12,11 +12,13 @@ import (
 )
 
 // AppCallConsent is a person's yes to the calls an app makes as them: the
-// app's row id and the plan its owner approved those calls in, which the
-// person agreed to.
+// app's row id, its display name and owner as they read them, and the plan
+// its owner approved those calls in, which the person agreed to.
 type AppCallConsent struct {
 	Person   string
 	App      string
+	AppName  string
+	AppOwner string
 	Plan     string
 	AgreedAt time.Time
 }
@@ -30,16 +32,18 @@ func (s *Store) AppCallConsents() *AppCallConsents { return &AppCallConsents{s} 
 const appCallConsentKind = "app"
 
 func appCallConsentOf(r sqlcgen.AppCallConsent) AppCallConsent {
-	return AppCallConsent{Person: r.Person, App: r.AppID, Plan: r.Plan, AgreedAt: r.AgreedAt.Time()}
+	return AppCallConsent{Person: r.Person, App: r.AppID, AppName: r.AppName, AppOwner: r.AppOwner, Plan: r.Plan, AgreedAt: r.AgreedAt.Time()}
 }
 
-// Agree keeps person's yes to app's calls under plan, replacing an earlier
-// one for the app. It is audited.
-func (c *AppCallConsents) Agree(ctx context.Context, actor model.Actor, person, app, plan string) error {
+// Agree keeps yes, given now, replacing the person's earlier one for the
+// app. It is audited.
+func (c *AppCallConsents) Agree(ctx context.Context, actor model.Actor, yes AppCallConsent) error {
 	return c.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
-		err := q.PutAppCallConsent(ctx, sqlcgen.PutAppCallConsentParams{Person: person, AppID: app, Plan: plan, AgreedAt: dbtime.From(now())})
-		return effect{audit: &auditRow{action: "app.call_consent.agree", kind: appCallConsentKind, id: app, owner: person,
-			detail: map[string]string{"plan": plan}}}, err
+		err := q.PutAppCallConsent(ctx, sqlcgen.PutAppCallConsentParams{
+			Person: yes.Person, AppID: yes.App, AppName: yes.AppName, AppOwner: yes.AppOwner, Plan: yes.Plan, AgreedAt: dbtime.From(now()),
+		})
+		return effect{audit: &auditRow{action: "app.call_consent.agree", kind: appCallConsentKind, id: yes.App, owner: yes.Person,
+			detail: map[string]string{"plan": yes.Plan}}}, err
 	})
 }
 
@@ -81,4 +85,18 @@ func (c *AppCallConsents) Withdraw(ctx context.Context, actor model.Actor, perso
 		return effect{audit: &auditRow{action: "app.call_consent.withdraw", kind: appCallConsentKind, id: app, owner: person}}, nil
 	})
 	return gone, err
+}
+
+// DeleteFor removes every yes person gave and records how many on the audit
+// log: for a person who is removed.
+func (c *AppCallConsents) DeleteFor(ctx context.Context, actor model.Actor, person string) (int64, error) {
+	var n int64
+	err := c.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
+		var err error
+		if n, err = q.DeleteAppCallConsentsFor(ctx, person); err != nil || n == 0 {
+			return effect{}, err
+		}
+		return effect{audit: &auditRow{action: "app.call_consent.withdraw", kind: appCallConsentKind, owner: person, detail: map[string]int64{"consents": n}}}, nil
+	})
+	return n, err
 }

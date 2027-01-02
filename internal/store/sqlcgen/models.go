@@ -98,6 +98,8 @@ type App struct {
 type AppCallConsent struct {
 	Person   string
 	AppID    string
+	AppName  string
+	AppOwner string
 	Plan     string
 	AgreedAt dbtime.Time
 }

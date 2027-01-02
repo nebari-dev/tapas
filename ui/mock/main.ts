@@ -936,6 +936,7 @@ const connectors: MockConnector[] = [
   },
 ]
 // An app shared with you that asks to call GitHub as you.
+// ?appCalls=agreed starts allowed, ?appCalls=unavailable with one you allowed that cannot call now.
 let appAsk: Ask = {
   app: { id: 'a-board', name: 'board', displayName: 'Team board', owner: 'bob-1f2e3d4c', ownerName: 'Bob' },
   plan: 'mock-plan-1',
@@ -946,7 +947,7 @@ let appAsk: Ask = {
   ],
   rules: [{ tool: 'github__merge_pull_request', title: 'Limits on merge_pull_request', description: 'Only to repository "docs".' }],
   until: at(86400 * 30),
-  agreed: params.get('appCalls') === 'agreed',
+  agreed: ['agreed', 'unavailable'].includes(params.get('appCalls') ?? ''),
 }
 // Who connected what. A sign-in leaves the page for the vendor and comes back with a fresh
 // mock, so this is kept in the tab's session storage. Keyed by connector id.
@@ -1990,7 +1991,10 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (url.pathname.startsWith('/api/app-calls/')) {
     // An app another person made, asking to call as you (open /settings/connections?app=a-board).
     const m = url.pathname.match(/^\/api\/app-calls\/apps\/([^/]+)(\/consent)?$/)
-    if (key === 'GET /api/app-calls/consents') return reply(200, appAsk.agreed ? [appAsk] : [])
+    if (key === 'GET /api/app-calls/consents') {
+      const gone = params.get('appCalls') === 'unavailable' ? { calls: [], rules: [], agreedAt: at(-86400 * 9), unavailable: true } : {}
+      return reply(200, appAsk.agreed ? [{ ...appAsk, ...gone }] : [])
+    }
     if (!m || m[1] !== appAsk.app.id) return reply(404, { status: 404, title: 'App not found.' })
     if (req.method === 'GET' && !m[2]) return reply(200, appAsk)
     if (req.method === 'PUT' && m[2]) {

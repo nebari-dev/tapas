@@ -990,7 +990,7 @@ export function useAppCallAsk(id: string) {
   })
 }
 
-/** The apps the person let call as them; 404 while app calls are off. */
+/** The apps the person let call as them, also those that cannot now. */
 export function useAppCallConsents() {
   return useQuery({
     queryKey: keys.appCallConsents,

@@ -889,7 +889,7 @@ export const getAppCallAsk = <ThrowOnError extends boolean = false>(options: Opt
 /**
  * Stop an app calling as you
  *
- * Takes back your yes: the app's next call as you is refused. Browser session only.
+ * Takes back your yes: the app's next call as you is refused. Works for every app on the list, also one that is unavailable. Browser session only.
  */
 export const withdrawAppCalls = <ThrowOnError extends boolean = false>(options: Options<WithdrawAppCallsData, ThrowOnError>): RequestResult<WithdrawAppCallsResponses, WithdrawAppCallsErrors, ThrowOnError> => (options.client ?? client).delete<WithdrawAppCallsResponses, WithdrawAppCallsErrors, ThrowOnError>({
     security: [{
@@ -923,7 +923,7 @@ export const agreeAppCalls = <ThrowOnError extends boolean = false>(options: Opt
 /**
  * Apps you let call as you
  *
- * Each app you said yes to that you can still open, with what it may call; agreed is false where its owner's approval changed since. Browser session only.
+ * Each app you said yes to, with what it may call; agreed is false where its owner's approval changed since. One that cannot call as you now is unavailable, with no calls, named as it was when you agreed. Browser session only.
  */
 export const listAppCallConsents = <ThrowOnError extends boolean = false>(options?: Options<ListAppCallConsentsData, ThrowOnError>): RequestResult<ListAppCallConsentsResponses, ListAppCallConsentsErrors, ThrowOnError> => (options?.client ?? client).get<ListAppCallConsentsResponses, ListAppCallConsentsErrors, ThrowOnError>({
     security: [{
