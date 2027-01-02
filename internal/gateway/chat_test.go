@@ -669,6 +669,45 @@ func (s *seenWriter) NoteActivity(_ context.Context, seen map[string]time.Time) 
 	return nil
 }
 
+// flushSignal is a browser that closes flushed when the first part of an
+// answer reaches it.
+type flushSignal struct {
+	*httptest.ResponseRecorder
+	once    sync.Once
+	flushed chan struct{}
+}
+
+func (s *flushSignal) Flush() {
+	s.ResponseRecorder.Flush()
+	s.once.Do(func() { close(s.flushed) })
+}
+
+// startReply sends Alice's message and returns once the reply's first part
+// has reached the browser; done closes when the request ends. The pod having
+// the request is too early to go on: the gateway counts the app in use only
+// when the pod's answer comes back.
+func startReply(ctx context.Context, t *testing.T, f *apitest.Fixture) (done <-chan struct{}) {
+	t.Helper()
+	r := httptest.NewRequestWithContext(ctx, "POST", "/api/chat/conversations/"+chatConv+"/messages", strings.NewReader(`{"text":"hi"}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set(authn.RequestHeader, "1")
+	r.AddCookie(f.LoginAlice())
+	w := &flushSignal{ResponseRecorder: httptest.NewRecorder(), flushed: make(chan struct{})}
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		f.Srv.ServeHTTP(w, r)
+	}()
+	select {
+	case <-w.flushed:
+	case <-ended:
+		t.Fatalf("the reply ended before it began: %d %s", w.Code, w.Body)
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for the reply to begin")
+	}
+	return ended
+}
+
 // A reply that streams for longer than the idle limit keeps the chat app in
 // use the whole time, so "Stop when idle" never stops it mid-reply.
 func TestChatReplyKeepsTheAppInUse(t *testing.T) {
@@ -691,13 +730,7 @@ func TestChatReplyKeepsTheAppInUse(t *testing.T) {
 	// The reply ends whatever the test finds, so the pod's server can close.
 	finish := sync.OnceFunc(func() { close(b.hold) })
 	defer finish()
-	c := f.LoginAlice()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		f.Do("POST", "/api/chat/conversations/"+chatConv+"/messages", `{"text":"hi"}`, c)
-	}()
-	waitUntil(t, func() bool { return len(b.requests()) == 1 })
+	done := startReply(context.Background(), t, f)
 
 	w := &seenWriter{seen: map[string]time.Time{}}
 	id := f.GetWorkspace(alice, "chat").ID
@@ -742,12 +775,8 @@ func TestChatReplyNobodyFollowsKeepsTheAppInUse(t *testing.T) {
 
 	// The browser sends, and leaves while the reply streams.
 	ctx, leave := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		doCtx(ctx, f, "POST", "/api/chat/conversations/"+chatConv+"/messages", `{"text":"hi"}`, f.LoginAlice())
-	}()
-	waitUntil(t, func() bool { return len(b.requests()) == 1 })
+	defer leave()
+	done := startReply(ctx, t, f)
 	leave()
 	<-done
 
@@ -816,20 +845,6 @@ func TestChatStreamsAreCappedPerPerson(t *testing.T) {
 	if w := f.Do("GET", "/api/chat/conversations/"+chatConv+"/stream", "", c); w.Code != http.StatusOK {
 		t.Errorf("a stream once the first ended: %d %s", w.Code, w.Body)
 	}
-}
-
-// doCtx is Fixture.Do with the request's context: cancel it and the
-// browser has left.
-func doCtx(ctx context.Context, f *apitest.Fixture, method, path, body string, c *http.Cookie) *httptest.ResponseRecorder {
-	r := httptest.NewRequestWithContext(ctx, method, path, strings.NewReader(body))
-	if body != "" {
-		r.Header.Set("Content-Type", "application/json")
-	}
-	r.Header.Set(authn.RequestHeader, "1")
-	r.AddCookie(c)
-	w := httptest.NewRecorder()
-	f.Srv.ServeHTTP(w, r)
-	return w
 }
 
 func waitUntil(t *testing.T, cond func() bool) {
