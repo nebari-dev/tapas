@@ -40,6 +40,10 @@ const (
 const (
 	limiterIdle  = 15 * time.Minute // an entry idle this long is full again
 	limiterSweep = time.Minute
+	// maxEntries bounds a set's memory. At it a new key takes the place of
+	// any other, whose bucket is then full again: a flood from that many
+	// keys costs limits, never memory, and locks nobody out.
+	maxEntries = 1 << 16
 )
 
 // Spec is a bucket's refill interval and size.
@@ -60,7 +64,8 @@ type Bucket struct {
 }
 
 // Buckets is a set of token buckets by key; entries idle for limiterIdle are
-// dropped. Every limiter of the gateway is one of these.
+// dropped, a refused request adds none, and there are at most maxEntries.
+// Every limiter of the gateway is one of these.
 type Buckets struct {
 	mu        sync.Mutex
 	entries   map[string]*limitEntry
@@ -88,9 +93,16 @@ func (b *Buckets) Take(wanted ...Bucket) (time.Duration, bool) {
 		b.lastSweep = now
 	}
 	rs := make([]*rate.Reservation, len(wanted))
+	added := map[string]*limitEntry{}
 	var wait time.Duration
 	for i, w := range wanted {
-		rs[i] = b.reserve(w.Key, w.Spec, now)
+		e, ok := b.entries[w.Key]
+		if !ok {
+			e = &limitEntry{lim: rate.NewLimiter(rate.Every(w.Spec.Every), w.Spec.Burst)}
+			added[w.Key] = e
+		}
+		e.seen = now
+		rs[i] = e.lim.ReserveN(now, 1)
 		wait = max(wait, rs[i].DelayFrom(now))
 	}
 	if wait > 0 {
@@ -99,17 +111,31 @@ func (b *Buckets) Take(wanted ...Bucket) (time.Duration, bool) {
 		}
 		return wait, false
 	}
+	for k, e := range added {
+		if len(b.entries) >= maxEntries {
+			for other := range b.entries {
+				delete(b.entries, other)
+				break
+			}
+		}
+		b.entries[k] = e
+	}
 	return 0, true
 }
 
-func (b *Buckets) reserve(key string, spec Spec, now time.Time) *rate.Reservation {
-	e, ok := b.entries[key]
+// Ready reports whether w has a token, or how long until it does. It takes
+// none, for a caller that counts only what turns out badly (Take).
+func (b *Buckets) Ready(w Bucket) (time.Duration, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	e, ok := b.entries[w.Key]
 	if !ok {
-		e = &limitEntry{lim: rate.NewLimiter(rate.Every(spec.Every), spec.Burst)}
-		b.entries[key] = e
+		return 0, true
 	}
-	e.seen = now
-	return e.lim.ReserveN(now, 1)
+	if missing := 1 - e.lim.TokensAt(b.now()); missing > 0 {
+		return time.Duration(missing * float64(w.Spec.Every)), false
+	}
+	return 0, true
 }
 
 // Login limits sign-in attempts: token buckets per client address and per
