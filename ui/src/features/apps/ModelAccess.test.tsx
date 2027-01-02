@@ -43,6 +43,14 @@ describe('App page model access', () => {
     expect(screen.queryByText(/restarts the app/)).toBeNull()
   })
 
+  it('says what turning it on ends before the owner does so', async () => {
+    const notice = 'The agent in a Slack channel made this app.'
+    open({ modelAccess: false, modelAccessAvailable: true, modelAccessNotice: notice })
+    renderApp('/apps/approvals')
+    const button = await screen.findByRole('button', { name: 'Turn on model access' })
+    expect(screen.getByText(notice).compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('turns it off', async () => {
     const api = open(
       { modelAccess: true, modelAccessAvailable: true },

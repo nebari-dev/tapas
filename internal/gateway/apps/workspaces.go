@@ -155,6 +155,9 @@ type Workspace struct {
 	// person asking, or why the app's model calls are refused while it is
 	// on (modelAccessRefusalText).
 	ModelAccessRefusal string `json:"modelAccessRefusal,omitempty" doc:"Why the caller cannot turn modelAccess on now, or why the app's model calls are refused while it is on, with who can change it; absent when nothing is missing, and while it is off on an app whose template does not offer it"`
+	// ModelAccessNotice is what turning model access on ends, for the person
+	// who may do so now (modelAccessNotice).
+	ModelAccessNotice string `json:"modelAccessNotice,omitempty" doc:"What ends when the caller turns modelAccess on: for an app made in a Slack channel, that the agent there can no longer change it; absent otherwise"`
 }
 
 // Workspaces is the app API: /api/workspaces and every route about one app.
@@ -995,6 +998,7 @@ func (s *Workspaces) View(ctx context.Context, app *model.App, tpls map[string]*
 		ModelAccess:          app.ModelAccess,
 		ModelAccessAvailable: s.modelAccessAllowed(app, tpls[app.Template]),
 		ModelAccessRefusal:   s.modelAccessRefusalText(ctx, app, tpls[app.Template]),
+		ModelAccessNotice:    s.modelAccessNotice(ctx, app, tpls[app.Template]),
 	}
 }
 

@@ -377,7 +377,7 @@ const adminStorage = quiet
 
 // Model access of an app whose template allows it, on a platform that allows it.
 function modelAccessOf(on: boolean): Partial<Workspace> {
-  return { modelAccess: on, modelAccessAvailable: true }
+  return { modelAccess: on, modelAccessAvailable: true, modelAccessNotice: undefined }
 }
 
 const apps = [
@@ -429,6 +429,13 @@ const apps = [
     command: './orders-api --port={{.Port}}',
     apiAccess: 'Read',
     ...modelAccessOf(false),
+  }),
+  // Made by the agent in a Slack channel, which turning model access on ends.
+  ws('lunch-votes', 'Lunch votes', 'Running', allReady(), {
+    template: 'streamlit',
+    ...modelAccessOf(false),
+    modelAccessNotice:
+      'The agent in a Slack channel made this app. Once you turn on model access, that agent can no longer change this app, or any other app it made there.',
   }),
   ws('clock', 'Server clock', 'Running', allReady(), {
     template: 'custom',

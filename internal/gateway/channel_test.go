@@ -30,7 +30,7 @@ type channelFixture struct {
 
 func newChannelFixture(t *testing.T) channelFixture {
 	t.Helper()
-	f := channelFixture{agentFixture: newAgentFixtureWith(t, true, apitest.Options{Mcp: true, AllowOneHost: true})}
+	f := channelFixture{agentFixture: newAgentFixtureWith(t, true, apitest.Options{Mcp: true, AllowOneHost: true, AppModels: true})}
 	ctx := context.Background()
 	tpl := apitest.AgentTemplate()
 	tpl.Name, tpl.Spec.Kind, tpl.Spec.Hidden, tpl.Spec.Category = "channel", model.KindChannel, true, model.CategoryAgents
@@ -562,6 +562,13 @@ func TestAChannelsAppCallsTheModelOnlyOnceItsOwnerSaysSo(t *testing.T) {
 		}
 		return ok
 	}
+	notice := func() string {
+		t.Helper()
+		return apitest.Decode[struct{ ModelAccessNotice string }](t, f.Do("GET", "/api/workspaces/lunch-votes", "", f.alice)).ModelAccessNotice
+	}
+	if got := notice(); got != reasons.Msg(reasons.MsgModelAccessEndsChannel) {
+		t.Errorf("before turning it on the page says %q", got)
+	}
 	if wanted() {
 		t.Fatal("a token for the model is accepted though nobody turned it on")
 	}
@@ -570,6 +577,9 @@ func TestAChannelsAppCallsTheModelOnlyOnceItsOwnerSaysSo(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+	if got := notice(); got != "" {
+		t.Errorf("with it on the page still says %q", got)
 	}
 	if !wanted() {
 		t.Error("the owner turned it on and its token is refused")

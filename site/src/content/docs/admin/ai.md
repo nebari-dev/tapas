@@ -266,7 +266,7 @@ config:
 - One app may make 30 calls at once and then one every 2 seconds, whoever uses it; more are answered `429` with `Retry-After`. The platform sees the app, not its visitors, so the limit is for all of them together. It is there so that a loop or a crowd cannot empty the owner's budget. Each gateway replica counts on its own.
 - The calls are the owner's, whoever uses the app: a shared app's visitors spend as its owner. The app page says so. A public app (anyone with the link) gets no model access, also when it is made public after the switch was turned on. In shared mode all of it is spent on the key above, so cap it at the provider. In [person mode](#per-person-model-access) each call goes out with the owner's own token, tagged surface `app` and the app as instance, from the owner's model list, and counts against the owner's spend limit. None of the owner's memories are added to an app's calls, and nothing is learned from them.
 - Turning any switch off stops the app's next call. Only an app without API access restarts, when its own switch changes.
-- After an upgrade, apps that already had model access keep their Read and write API access, their token and their running program. To narrow one to the model alone, its owner sets its API access to **None** on its page.
+- After an upgrade, apps that already had model access keep their Read and write API access, their token and their running program. A switch that was already on counts as the owner's approval: an app whose model calls were refused because its API access was not Read and write [can make them after the upgrade](/admin/upgrades/#defaults-that-changed). To narrow one to the model alone, its owner sets its API access to **None** on its page.
 
 ## Agents that act without asking
 

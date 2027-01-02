@@ -150,3 +150,17 @@ func (s *Workspaces) modelAccessRefusalText(ctx context.Context, app *model.App,
 	}
 	return reasons.Msg(code)
 }
+
+// modelAccessNotice is what turning model access on ends, for the caller who
+// may do so now: the work of the channel's agent on an app made in a Slack
+// channel (store.closeChannel). Empty when it ends nothing, also once the
+// channel is closed. A channel that cannot be read counts as open.
+func (s *Workspaces) modelAccessNotice(ctx context.Context, app *model.App, t *model.Template) string {
+	if t == nil || app.ModelAccess || !model.MadeInChannel(app, t) || !t.Spec.ModelAccess || s.modelAccessRefusalText(ctx, app, t) != "" {
+		return ""
+	}
+	if c, err := s.db.Channels().Get(ctx, app.Channel); errors.Is(err, store.ErrNotFound) || err == nil && c.Closed() {
+		return ""
+	}
+	return reasons.Msg(reasons.MsgModelAccessEndsChannel)
+}

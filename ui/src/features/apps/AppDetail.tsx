@@ -457,6 +457,7 @@ function ModelAccessRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
             {ws.apiAccess === 'None' && ' Without API access, its token can only call the model, and turning this on or off restarts the app.'}
           </p>
           {refusal && <p className="tight small">{refusal}</p>}
+          {ws.modelAccessNotice && <p className="tight small">{ws.modelAccessNotice}</p>}
           {err && <span className="errmsg">{err}</span>}
           {!managed && (ws.modelAccess || !refusal) && (
             <div className="row">

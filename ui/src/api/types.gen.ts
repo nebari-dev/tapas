@@ -4796,6 +4796,10 @@ export type Workspace = {
      */
     modelAccessAvailable: boolean;
     /**
+     * What ends when the caller turns modelAccess on: for an app made in a Slack channel, that the agent there can no longer change it; absent otherwise
+     */
+    modelAccessNotice?: string;
+    /**
      * Why the caller cannot turn modelAccess on now, or why the app's model calls are refused while it is on, with who can change it; absent when nothing is missing, and while it is off on an app whose template does not offer it
      */
     modelAccessRefusal?: string;
@@ -5117,6 +5121,10 @@ export type WorkspaceWritable = {
      * The platform and the template let the owner turn modelAccess on, and the app is not public
      */
     modelAccessAvailable: boolean;
+    /**
+     * What ends when the caller turns modelAccess on: for an app made in a Slack channel, that the agent there can no longer change it; absent otherwise
+     */
+    modelAccessNotice?: string;
     /**
      * Why the caller cannot turn modelAccess on now, or why the app's model calls are refused while it is on, with who can change it; absent when nothing is missing, and while it is off on an app whose template does not offer it
      */

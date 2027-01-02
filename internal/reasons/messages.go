@@ -58,6 +58,9 @@ const (
 	// MsgModelAccessActsAsOwner is that for an app that can only call the
 	// model.
 	MsgModelAccessActsAsOwner MessageCode = "ModelAccessActsAsOwner"
+	// MsgModelAccessEndsChannel is what turning model access on does to an
+	// app made in a Slack channel, told before its owner does so.
+	MsgModelAccessEndsChannel MessageCode = "ModelAccessEndsChannel"
 	MsgAPIAccessNone          MessageCode = "APIAccessNone" // the words for each level, used inside MsgAPIAccessTooHigh
 	MsgAPIAccessRead          MessageCode = "APIAccessRead"
 	MsgAPIAccessReadWrite     MessageCode = "APIAccessReadWrite"
@@ -817,6 +820,7 @@ var messages = map[MessageCode]string{
 	MsgAPIAccessInvalid:          "Pick None, Read or Read and write.",
 	MsgAPIAccessTooHigh:          "This kind of app can have %s API access at most.",
 	MsgModelAccessActsAsOwner:    "This app can call the model as you. Anyone you share it with can make it spend as you.",
+	MsgModelAccessEndsChannel:    "The agent in a Slack channel made this app. Once you turn on model access, that agent can no longer change this app, or any other app it made there.",
 	MsgAPIAccessActsAsOwner:      "This app can call the API as you. Anyone you share it with can make it act as you.",
 	MsgAPIAccessNone:             "no",
 	MsgAPIAccessRead:             "read",
