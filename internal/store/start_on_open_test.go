@@ -133,3 +133,31 @@ func TestAnotherChangeEndsTheStartOnOpen(t *testing.T) {
 		t.Fatalf("still started on open at %v", restarted.StartedOnOpenAt)
 	}
 }
+
+// An app of a channel started by opening it is still the channel's, with its
+// files fixed: without either it would run with its owner's home.
+func TestStartOnOpenKeepsTheAppsChannel(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	in := newApp("alice", "board")
+	in.IdleStopMinutes, in.Sharing = 30, model.Sharing{Access: model.AccessSignedIn}
+	in.Channel, in.FixedFiles = ensureChannel(t, s, "alice", "T1/C1").ID, "copy-1"
+	created, err := s.Apps().Create(ctx, alice, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped, err := s.Apps().StopIdle(ctx, created.ID, created.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Apps().StartOnOpen(ctx, bob, stopped.ID, stopped.Version); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Apps().Get(ctx, stopped.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Paused || got.StartedOnOpenAt.IsZero() || got.Channel != in.Channel || got.FixedFiles != in.FixedFiles || got.Template != in.Template {
+		t.Fatalf("after the start: %+v", got)
+	}
+}
