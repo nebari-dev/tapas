@@ -517,7 +517,7 @@ func TestAPersonsOwnModelKeyStartsNothingInAChannel(t *testing.T) {
 	m.WithSecretKeys()
 	wantCode(t, "her own key", m.Do("PUT", "/api/ai/agent/settings", `{"baseURL":"https://models.example.com/v1","model":"m-1","apiKey":"made-up-key-1"}`, m.LoginAlice()), http.StatusOK)
 	m.mention("Ev0001", "make an app")
-	if at := m.said("your agent uses your own model key"); at != "C0001" {
+	if at := m.said("I cannot answer you here. I sent the reason only to you."); at != "C0001" {
 		t.Errorf("answered in %s", at)
 	}
 	if all, err := m.Db.Channels().List(t.Context()); err != nil || len(all) != 0 {
@@ -526,8 +526,8 @@ func TestAPersonsOwnModelKeyStartsNothingInAChannel(t *testing.T) {
 }
 
 // An agent with no model but one its person signed in to cannot answer in a
-// channel: the thread names that, and a chat app too old to be asked.
-func TestWhyAnAgentCannotAnswerInAChannelIsNamed(t *testing.T) {
+// channel, nor can a chat app too old to be asked: why is for its person alone.
+func TestWhyAnAgentCannotAnswerInAChannelIsKnown(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		ownModel bool
@@ -535,9 +535,9 @@ func TestWhyAnAgentCannotAnswerInAChannelIsNamed(t *testing.T) {
 		code     string
 		says     string
 	}{
-		"only their own sign-in":   {false, http.StatusBadGateway, "pi-failed", "your agent has only a model that you signed in to yourself"},
+		"only their own sign-in":   {false, http.StatusBadGateway, "pi-failed", "I cannot answer you here. I sent the reason only to you."},
 		"a model set up, an error": {true, http.StatusBadGateway, "pi-failed", "I could not answer this."},
-		"an old chat app":          {true, http.StatusNotFound, "", "your chat app started before the last update"},
+		"an old chat app":          {true, http.StatusNotFound, "", "I cannot answer you here. I sent the reason only to you."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

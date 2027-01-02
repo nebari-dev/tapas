@@ -40,7 +40,8 @@ const (
 	saidNotStarted   = "I could not start a computer for this channel. Mention me here again in a few minutes, and tell an admin if it stays so."
 	saidNoThread     = "I could not read this thread, so I did not answer. The Slack app may need to be invited to this channel. Then mention me here again."
 	saidLate         = "I got to this message over an hour after you wrote it, and by then I do not read a thread any more. Mention me here again."
-	saidNotYet       = "I cannot answer you here yet. Sign in to PowerShift and check your Slack account under <https://tapas.example.org/settings/connections|Connected accounts>. Then mention me here again."
+	saidToYou        = "I cannot answer you here. I sent the reason only to you."
+	saidAskDirectly  = "I cannot answer you here. Send me a direct message instead."
 )
 
 // Every way a mention can end, and where: in the thread it was sent in, but
@@ -104,17 +105,17 @@ func TestOnlyThePersonsOwnAccessLeavesTheThread(t *testing.T) {
 			f.api["/conversations.replies"] = `{"ok":false,"error":"not_in_channel"}`
 		}, "", saidNoThread},
 		"too late for the thread": {ask, func(f *fixture) { open(chat.Answer{Text: "x"}, nil)(f); f.now = f.now.Add(2 * time.Hour) }, "", saidLate},
-		"a stranger":              {mentioned("U0009", "<@U0BOT> hi", nil), open(chat.Answer{Text: "x"}, nil), "", saidNotYet},
-		"disconnected":            {ask, forget, "", saidNotYet},
-		"connected twice":         {ask, func(f *fixture) { f.connect(f.bob, "U0001") }, "", saidNotYet},
-		"sign-in expired":         {mentioned("U0001", "<@U0BOT> hi", nil), func(f *fixture) { f.now = time.Now().Add(40 * 24 * time.Hour) }, "", saidNotYet},
+		"a stranger":              {mentioned("U0009", "<@U0BOT> hi", nil), open(chat.Answer{Text: "x"}, nil), "", saidToYou},
+		"disconnected":            {ask, forget, "", saidToYou},
+		"connected twice":         {ask, func(f *fixture) { f.connect(f.bob, "U0001") }, "", saidToYou},
+		"sign-in expired":         {mentioned("U0001", "<@U0BOT> hi", nil), func(f *fixture) { f.now = time.Now().Add(40 * 24 * time.Hour) }, "", saidToYou},
 		"not allowed": {ask, func(f *fixture) {
 			c := f.conn
 			c.AllowedGroups = []string{"finance"}
 			if _, err := f.db.Connectors().Update(ctx, model.Actor{Person: "admin"}, c, nil); err != nil {
 				t.Fatal(err)
 			}
-		}, "", saidNotYet},
+		}, "", saidToYou},
 	} {
 		for _, restarted := range []bool{false, true} {
 			t.Run(name+map[bool]string{false: "", true: ", after a restart"}[restarted], func(t *testing.T) {

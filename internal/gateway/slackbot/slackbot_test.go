@@ -1505,7 +1505,7 @@ func TestAMentionByNoPersonRunsNothing(t *testing.T) {
 	t.Parallel()
 	f := inChannel(t)
 	f.deliver(mentioned("U0009", "<@U0BOT> hi", nil), nil)
-	if posts, ran := f.got(); len(ran) != 0 || len(posts) != 1 || posts[0].Text != saidNotYet || posts[0].Channel != "C0001" {
+	if posts, ran := f.got(); len(ran) != 0 || len(posts) != 1 || posts[0].Text != saidToYou || posts[0].Channel != "C0001" {
 		t.Errorf("posted %+v, ran %+v", posts, ran)
 	}
 	for name, extra := range map[string]map[string]any{
