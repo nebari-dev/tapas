@@ -25,10 +25,10 @@ type progress struct {
 	// Here is set once a mention asked in the open went on to the channel's
 	// own agent (channel.go).
 	Here bool `json:"here,omitempty"`
-	// Why says why a mention is answered in private (reasons in public.go).
+	// Again is set once it was asked in the open a second time.
+	Again bool `json:"again,omitempty"`
+	// Why says why a mention is answered in private (own).
 	Why string `json:"why,omitempty"`
-	// Detail tells the person what kept it from being answered there.
-	Detail string `json:"detail,omitempty"`
 	// Notice is the post that says so in its channel, when it is to say what
 	// the answer took; Used is what an answer in private took so far, as it is
 	// shown (uses).

@@ -578,6 +578,7 @@ func newFixture(t *testing.T, change func(*slackbot.Config)) *fixture {
 		change(&c)
 	}
 	f.config, f.h = c, slackbot.New(c)
+	t.Cleanup(f.stayed)
 	return f
 }
 
@@ -1485,25 +1486,26 @@ func TestALongThreadKeepsItsNewestMessages(t *testing.T) {
 	}
 }
 
-// A thread that cannot be read is said so, and the question still answered.
+// A thread that cannot be read is said so in private too, where a mention with
+// files is still answered.
 func TestAMentionInAThreadThatCannotBeRead(t *testing.T) {
 	t.Parallel()
 	f := inChannel(t)
 	f.api["/conversations.replies"] = `{"ok":false,"error":"missing_scope"}`
-	f.deliver(mentioned("U0001", "<@U0BOT> why?", map[string]any{"thread_ts": "1700000000.000010"}), nil)
-	if _, ran := f.got(); len(ran) != 1 || ran[0].Text != "why?"+strings.Replace(askedIn, noneFailed, "", 1) || f.count("I could not read that thread") != 1 {
+	f.withFile("F0001", "a.csv", "text")
+	f.deliver(mentioned("U0001", "<@U0BOT> why?", map[string]any{"thread_ts": "1700000000.000010", "subtype": "file_share", "files": []any{map[string]any{"id": "F0001", "name": "a.csv"}}}), nil)
+	if _, ran := f.got(); len(ran) != 1 || !strings.HasPrefix(ran[0].Text, "why?"+strings.Replace(askedIn, noneFailed, "", 1)) || f.count("I could not read that thread") != 1 {
 		t.Fatalf("ran %+v", ran)
 	}
 }
 
-// Someone who connected no account is told so in private and runs nothing,
+// Someone who connected no account is told so in the thread and runs nothing,
 // and neither does a bot or a person of another workspace.
 func TestAMentionByNoPersonRunsNothing(t *testing.T) {
 	t.Parallel()
 	f := inChannel(t)
 	f.deliver(mentioned("U0009", "<@U0BOT> hi", nil), nil)
-	if posts, ran := f.got(); len(ran) != 0 || len(posts) != 3 || !strings.HasPrefix(posts[2].Text, "Connect your Slack account") || posts[2].Channel != "D0001" ||
-		posts[1].Channel != "C0001" || !strings.HasSuffix(posts[1].Text, ": Slack account not connected.") {
+	if posts, ran := f.got(); len(ran) != 0 || len(posts) != 1 || posts[0].Text != saidToYou || posts[0].Channel != "C0001" {
 		t.Errorf("posted %+v, ran %+v", posts, ran)
 	}
 	for name, extra := range map[string]map[string]any{

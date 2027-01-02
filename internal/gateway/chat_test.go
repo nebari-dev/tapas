@@ -470,6 +470,7 @@ func TestChatBridgeErrors(t *testing.T) {
 		{http.StatusForbidden, "refused", http.StatusBadGateway, reasons.Msg(reasons.MsgChatUnavailable)},
 		{http.StatusConflict, "no-model", http.StatusConflict, reasons.Msg(reasons.MsgChatModelUnavailable)},
 		{http.StatusMethodNotAllowed, "", http.StatusConflict, reasons.Msg(reasons.MsgChatAppOutdated)},
+		{http.StatusNotFound, "", http.StatusConflict, reasons.Msg(reasons.MsgChatAppOutdated)},
 	} {
 		f, bridges := chatFixture(t)
 		bridges[apitest.LocalAlice()].status, bridges[apitest.LocalAlice()].code = c.status, c.code
