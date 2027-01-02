@@ -8,6 +8,7 @@ on:
   pull_request:
     paths:
       - 'ui/**'
+      - 'Dockerfile'
       - 'internal/model/template.go'
       - 'pod/**/*.mjs'
       - '.github/workflows/ui.yml'
@@ -102,7 +103,10 @@ jobs:
           restore-keys: pnpm-store-ui-
       # Lifecycle scripts stay off: no dependency runs code at install.
       - run: pnpm install --frozen-lockfile --ignore-scripts --store-dir ~/.pnpm-store
-      - run: pnpm build
+      # pnpm build, in the Dockerfile's ui stage: what the releases ship
+      # (branch-image.yml builds the UI beside the image instead).
+      - run: docker build --target ui .
+        working-directory: ${{ github.workspace }}
       # The scripts the pods run (javo-api, the terminal page, pi-setup).
       - run: node --test "pod/**/*.test.mjs"
         working-directory: ${{ github.workspace }}
