@@ -141,7 +141,7 @@ func inChannel(a *model.App) model.App {
 	c := *a
 	c.Size, c.Resources, c.Sharing, c.FixedFiles = "", nil, model.Sharing{}, ""
 	c.Paused, c.StoppedByAdmin, c.RestartRequestedAt = false, false, time.Time{}
-	c.IdleStopMinutes, c.StoppedIdleAfter = 0, 0
+	c.IdleStopMinutes, c.StoppedIdleAfter, c.StartedOnOpenAt = 0, 0, time.Time{}
 	c.RestoreHold, c.ReleaseAt, c.TokenRevoked = "", time.Time{}, ""
 	c.MadeBy, c.Version, c.Status = "", 0, model.AppStatus{}
 	c.LastActiveAt = time.Time{}

@@ -160,4 +160,7 @@ func TestStartOnOpenKeepsTheAppsChannel(t *testing.T) {
 	if got.Paused || got.StartedOnOpenAt.IsZero() || got.Channel != in.Channel || got.FixedFiles != in.FixedFiles || got.Template != in.Template {
 		t.Fatalf("after the start: %+v", got)
 	}
+	if c, err := s.Channels().Get(ctx, in.Channel); err != nil || c.Closed() {
+		t.Fatalf("a visitor starting the app closed its channel: %+v, %v", c, err)
+	}
 }
