@@ -1,5 +1,5 @@
-import { act, waitFor } from '@testing-library/react'
-import { expect, it } from 'vitest'
+import { act } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
 
 // The main pages, as the mock server (pnpm mock) answers them for a platform admin.
 const ROUTES = [
@@ -39,11 +39,15 @@ const ROUTES = [
 
 /** What a person reads on the page: its text, and the words in titles, labels, placeholders and alt text. */
 function shown(): string {
-  const words = [document.body.textContent ?? '']
+  // Piece by piece: textContent would glue the end of one element to the
+  // start of the next, which hides a name there ("30 daysTapas").
+  const words: string[] = []
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  while (texts.nextNode()) words.push(texts.currentNode.nodeValue ?? '')
   for (const el of document.body.querySelectorAll('[title],[aria-label],[placeholder],[alt]')) {
     for (const a of ['title', 'aria-label', 'placeholder', 'alt']) words.push(el.getAttribute(a) ?? '')
   }
-  return words.join(' ')
+  return words.join('\n')
 }
 
 // The code base's name used as a word: Tapas in any case, or Javo capitalised.
@@ -51,8 +55,6 @@ function shown(): string {
 // (/opt/javo/...), a file (javo-20261030T020000Z.db), the javo command.
 const PRODUCT = /.{0,40}(?<![\w/.$-])(?:[Tt][Aa][Pp][Aa][Ss]|Javo)(?![\w/-]|\.\w).{0,40}/g
 
-// The platform shows its own name (branding.name), never the name of the code
-// it runs: no page, label or hint may say Tapas.
 // The mock's requests not answered yet: window.fetch counts them, whichever
 // function the mock puts there.
 let pending = 0
@@ -71,29 +73,48 @@ Object.defineProperty(window, 'fetch', {
   },
 })
 
-/** Waits until the page's requests are answered and it has rendered what they said. */
-async function settled() {
+// Some of a page's text comes on a timer: a request tried again after a wait
+// (Activity, 3 s), a poll, the log's stream, a note that goes away. The test's
+// clock passes this long on every page, a step at a time, as text may also
+// come and go; nothing changes later than 4 s today.
+const TIMED_MS = 5000
+const STEP_MS = 1000
+const realTimeout = globalThis.setTimeout
+
+/** Lets ms pass on the page's clock, then waits until its requests are answered and it has rendered what they said. */
+async function pass(ms: number) {
   await act(async () => {
-    for (let quiet = 0; quiet < 5; quiet = pending === 0 ? quiet + 1 : 0) await new Promise((r) => setTimeout(r, 0))
+    await vi.advanceTimersByTimeAsync(ms)
+    for (let quiet = 0; quiet < 5; quiet = pending === 0 ? quiet + 1 : 0) await new Promise((r) => realTimeout(r, 0))
   })
 }
 
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+// The platform shows its own name (branding.name), never the name of the code
+// it runs: no page, label or hint may say Tapas.
 it('no main page names the code base', { timeout: 120_000 }, async () => {
   window.history.replaceState(null, '', '/?admin=1')
   document.body.innerHTML = '<div id="root"></div>'
   await act(async () => {
     await import('../../mock/main')
   })
-  const found: string[] = []
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  const found = new Set<string>()
   for (const path of ROUTES) {
     await act(async () => {
       window.history.pushState(null, '', path)
       window.dispatchEvent(new PopStateEvent('popstate'))
     })
-    await waitFor(() => expect(document.querySelector('h1')).not.toBeNull(), { timeout: 5000 })
-    // Let the page's own requests answer.
-    await settled()
-    for (const m of shown().matchAll(PRODUCT)) found.push(`${path}: ${m[0]}`)
+    for (let at = 0; at <= TIMED_MS; at += STEP_MS) {
+      await pass(at === 0 ? 0 : STEP_MS)
+      for (const m of shown().matchAll(PRODUCT)) found.add(`${path}: ${m[0]}`)
+    }
+    // What was read is the page, not its loading state.
+    expect(document.querySelector('h1'), path).not.toBeNull()
+    expect(shown(), path).not.toMatch(/Loading/)
   }
-  expect(found).toEqual([])
+  expect([...found]).toEqual([])
 })
