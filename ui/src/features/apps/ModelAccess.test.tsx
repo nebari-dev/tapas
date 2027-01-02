@@ -32,6 +32,17 @@ describe('App page model access', () => {
     expect(await screen.findByRole('button', { name: 'Turn off model access' })).toBeTruthy()
   })
 
+  it('says that an app without API access restarts for its own token, and one with access does not', async () => {
+    open({ modelAccess: false, modelAccessAvailable: true, apiAccess: 'None' })
+    const { unmount } = renderApp('/apps/approvals')
+    expect(await screen.findByText(/its token can only call the model, and turning this on or off restarts the app/)).toBeTruthy()
+    unmount()
+    open({ modelAccess: false, modelAccessAvailable: true })
+    renderApp('/apps/approvals')
+    expect(await screen.findByText(SPENDS)).toBeTruthy()
+    expect(screen.queryByText(/restarts the app/)).toBeNull()
+  })
+
   it('turns it off', async () => {
     const api = open(
       { modelAccess: true, modelAccessAvailable: true },
@@ -45,19 +56,19 @@ describe('App page model access', () => {
 
   it('shows why it cannot be turned on', async () => {
     open(
-      { modelAccess: false, modelAccessAvailable: true, apiAccess: 'Read' },
+      { modelAccess: false, modelAccessAvailable: true },
       {
         status: 422,
         body: {
           title: 'Unprocessable Entity',
           status: 422,
-          errors: [{ location: 'body.modelAccess', message: 'Model access needs Read and write API access first: model calls are POST requests.' }],
+          errors: [{ location: 'body.modelAccess', message: 'An app other people edit cannot call the model as you.' }],
         },
       },
     )
     renderApp('/apps/approvals')
     await userEvent.click(await screen.findByRole('button', { name: 'Turn on model access' }))
-    expect(await screen.findByText(/Model access needs Read and write API access first/)).toBeTruthy()
+    expect(await screen.findByText(/An app other people edit cannot call the model as you/)).toBeTruthy()
   })
 
   it('is not offered where the platform or the template does not allow it', async () => {

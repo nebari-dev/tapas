@@ -7,6 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/authz"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
@@ -41,9 +42,10 @@ func ModelAccessAllowed(app *model.App, t *model.Template) bool {
 func (s *Workspaces) registerModelAccess(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "setWorkspaceModelAccess", Method: http.MethodPut, Path: "/api/workspaces/{name}/model-access",
-		Summary: "Change whether an app can call the model as you (no restart)",
+		Summary: "Change whether an app can call the model as you",
 		Description: "With it on, the app calls $JAVO_URL/api/ai/openai/v1 with its JAVO_TOKEN; the calls are yours, " +
-			"whoever uses the app. Only the owner turns it on; whoever may manage the app may turn it off.",
+			"whoever uses the app. Only the owner turns it on; whoever may manage the app may turn it off. " +
+			"An app without API access gets a token that can only call the model, and restarts to get or lose it; any other keeps its token and runs on.",
 		Tags:   []string{"workspaces"},
 		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity},
 	}, func(ctx context.Context, in *modelAccessInput) (*workspaceOutput, error) {
@@ -60,9 +62,30 @@ func (s *Workspaces) registerModelAccess(api huma.API) {
 			if app, err = s.updateApp(ctx, app, func(a *model.App) { a.ModelAccess = in.Body.ModelAccess }); err != nil {
 				return nil, err
 			}
+			if err := s.revokeModelToken(ctx, app); err != nil {
+				return nil, err
+			}
 		}
 		return s.output(ctx, app)
 	})
+}
+
+// revokeModelToken ends the token for the model alone of app once its model
+// access is off. Nothing else changes with the switch: an app with API
+// access keeps its token.
+func (s *Workspaces) revokeModelToken(ctx context.Context, app *model.App) error {
+	t, err := s.db.Templates().Get(ctx, app.Template)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		// Without its template the app's token is refused (AppTokenWanted).
+		return nil
+	case err != nil:
+		return problem.Internal("read template", err)
+	}
+	if _, err := s.tokens.RevokeForApp(ctx, authn.Actor(ctx), app.ID, token.ScopeOf(app, &t)); err != nil {
+		return problem.Internal("revoke the app's old token", err)
+	}
+	return nil
 }
 
 // mayTurnModelAccessOn refuses turning app's model access on unless the
@@ -95,7 +118,7 @@ func ownerInPerson(ctx context.Context, app *model.App) bool {
 // modelAccessRefusal is the first condition app, from template t (nil when
 // gone), misses to call the model, worded with who can change it: the
 // admin's (the platform, the template) before the owner's (no one else's
-// code, not public, the app's token may POST). Empty when none is missing.
+// code, not public). Empty when none is missing.
 func (s *Workspaces) modelAccessRefusal(app *model.App, t *model.Template) reasons.MessageCode {
 	switch {
 	case !s.cfg.AppModels:
@@ -106,8 +129,6 @@ func (s *Workspaces) modelAccessRefusal(app *model.App, t *model.Template) reaso
 		return reasons.MsgModelAccessOthersCode
 	case !ModelAccessAllowed(app, t):
 		return reasons.MsgModelAccessPublic
-	case model.APIAccessOf(app, t) != model.APIAccessReadWrite:
-		return reasons.MsgModelAccessNeedsReadWrite
 	}
 	return ""
 }

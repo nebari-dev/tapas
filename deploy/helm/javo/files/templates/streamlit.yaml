@@ -13,7 +13,7 @@ spec:
   fromRepo: Optional
   maxSharing: Public
   # Its owner may let an app call the model as them (ai.agent.apps on, the
-  # app not public, Read and write API access); new apps get no API access.
+  # app not public); that needs no API access, and new apps get none.
   modelAccess: true
   # Runs the platform's pixi image (environments.pixiImage) in the pixi
   # environment pod/files/envs/streamlit (conda-forge, every package pinned by

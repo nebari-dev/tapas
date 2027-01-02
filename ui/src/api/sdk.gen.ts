@@ -3217,9 +3217,9 @@ export const streamWorkspaceLogs = <ThrowOnError extends boolean = false>(option
 });
 
 /**
- * Change whether an app can call the model as you (no restart)
+ * Change whether an app can call the model as you
  *
- * With it on, the app calls $JAVO_URL/api/ai/openai/v1 with its JAVO_TOKEN; the calls are yours, whoever uses the app. Only the owner turns it on; whoever may manage the app may turn it off.
+ * With it on, the app calls $JAVO_URL/api/ai/openai/v1 with its JAVO_TOKEN; the calls are yours, whoever uses the app. Only the owner turns it on; whoever may manage the app may turn it off. An app without API access gets a token that can only call the model, and restarts to get or lose it; any other keeps its token and runs on.
  */
 export const setWorkspaceModelAccess = <ThrowOnError extends boolean = false>(options: Options<SetWorkspaceModelAccessData, ThrowOnError>): RequestResult<SetWorkspaceModelAccessResponses, SetWorkspaceModelAccessErrors, ThrowOnError> => (options.client ?? client).put<SetWorkspaceModelAccessResponses, SetWorkspaceModelAccessErrors, ThrowOnError>({
     security: [{

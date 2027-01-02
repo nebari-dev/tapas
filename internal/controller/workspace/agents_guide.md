@@ -72,9 +72,10 @@ wrong and `errors` names the field.
   key of its own. Every shipped web app and dashboard template (`category`
   `web` or `dashboards` in `GET /api/templates`) whose app runs a server
   program of its own allows it; a site built and served as files does not.
-  You cannot turn it on: ask the owner to set the app's API access to Read
-  and write and turn on Model access on its page, which says what is
-  missing when it cannot be turned on. A public app never gets it.
+  You cannot turn it on: ask the owner to turn on Model access on the app's
+  page, which says what is missing when it cannot be turned on. It needs no
+  API access: an app without any restarts with a `$JAVO_TOKEN` that can only
+  call the model. A public app never gets it.
 - Home files are yours to read and write here, in the folders you have
   access to. If you are locked in, that is your project folder (read and
   change) plus what the owner ticked, each either read only or read and

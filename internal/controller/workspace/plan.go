@@ -41,7 +41,7 @@ type Inputs struct {
 	// NebiURL is Nebi's address for an app that gets Nebi access; empty
 	// for one that does not.
 	NebiURL string
-	// APIAccess is the API access the app gets. HasToken says its bundle
+	// APIAccess is what the app's token may do (model.TokenAccessOf). HasToken says its bundle
 	// holds a token of its owner. APIURL is the UI's public URL and
 	// APIInternalURL, when set, the gateway where the app runs: the public
 	// address may be one the app may not reach.

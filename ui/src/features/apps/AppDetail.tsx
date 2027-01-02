@@ -454,6 +454,7 @@ function ModelAccessRow({ ws, managed }: { ws: Workspace; managed: boolean }) {
           <p className="tight muted small">
             The app can call the model at $JAVO_URL/api/ai/openai/v1 with its JAVO_TOKEN, without a key of its own. Its model calls count as
             yours, whoever uses the app: anyone you share it with can make it spend as you. Public apps cannot use it.
+            {ws.apiAccess === 'None' && ' Without API access, its token can only call the model, and turning this on or off restarts the app.'}
           </p>
           {refusal && <p className="tight small">{refusal}</p>}
           {err && <span className="errmsg">{err}</span>}

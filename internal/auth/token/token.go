@@ -64,6 +64,11 @@ const (
 	// makes one. It may use ChannelRoutes and nothing else, so a gateway of
 	// a version that does not know it refuses it everywhere.
 	ScopeChannel Scope = "channel"
+	// ScopeModel is the token of an app without API access whose owner
+	// turned model access on. Only the workspace controller makes one. It
+	// may use ModelRoute and nothing else, reads included, so a gateway of a
+	// version that does not know it refuses it everywhere.
+	ScopeModel Scope = "model"
 )
 
 // ChannelRoutes are what a ScopeChannel token may use, as http.ServeMux
@@ -122,7 +127,7 @@ const RunRoute = "/api/run"
 // an installed workflow whose owner accepted that it uses a model.
 const ModelRoute = "/api/ai/openai/v1"
 
-// ScopeFor is the scope of the token an app with API access (model.APIAccess*)
+// ScopeFor is the scope of the token an app with access (model.APIAccess*)
 // gets; "" for None or an unknown value.
 func ScopeFor(access string) Scope {
 	switch access {
@@ -130,15 +135,17 @@ func ScopeFor(access string) Scope {
 		return ScopeRead
 	case model.APIAccessReadWrite:
 		return ScopeReadWrite
+	case model.APIAccessModel:
+		return ScopeModel
 	}
 	return ""
 }
 
 // ScopeOf is the scope of the token app a from template t gets; "" for none.
-// One of a channel never has its owner's.
+// One of a channel never has its owner's API access.
 func ScopeOf(a *model.App, t *model.Template) Scope {
-	scope := ScopeFor(model.APIAccessOf(a, t))
-	if scope != "" && a.Channel != "" {
+	scope := ScopeFor(model.TokenAccessOf(a, t))
+	if scope != "" && scope != ScopeModel && a.Channel != "" {
 		return ScopeChannel
 	}
 	return scope
@@ -147,11 +154,12 @@ func ScopeOf(a *model.App, t *model.Template) Scope {
 // Valid reports whether s is a known scope, so the store may make and read
 // it. A person may pick only a Personal one.
 func (s Scope) Valid() bool {
-	return s.Personal() || s == ScopeConnectors || s == ScopeChannel
+	return s.Personal() || s == ScopeConnectors || s == ScopeChannel || s == ScopeModel
 }
 
 // Personal reports whether s is one of the scopes a person may pick: read,
-// propose, read-write and admin. ScopeConnectors and ScopeChannel are not.
+// propose, read-write and admin. ScopeConnectors, ScopeChannel and
+// ScopeModel are not.
 func (s Scope) Personal() bool {
 	return s == ScopeRead || s == ScopePropose || s == ScopeReadWrite || s == ScopeAdmin
 }
@@ -159,10 +167,11 @@ func (s Scope) Personal() bool {
 // Allows reports whether a token of this scope may make a request with
 // method to the URL path p.
 func (s Scope) Allows(method, p string) bool {
-	if s == ScopeConnectors {
-		c := path.Clean("/" + p)
-		under := func(route string) bool { return c == route || strings.HasPrefix(c, route+"/") }
-		return c == p && (under(RunRoute) || under(ModelRoute))
+	switch s {
+	case ScopeConnectors:
+		return under(RunRoute, p) || under(ModelRoute, p)
+	case ScopeModel:
+		return under(ModelRoute, p)
 	}
 	if s == ScopeChannel {
 		if p == "" || path.Clean(p) != p {
@@ -183,13 +192,19 @@ func (s Scope) Allows(method, p string) bool {
 	return false
 }
 
+// under reports whether the URL path p, written without "..", is route or
+// below it.
+func under(route, p string) bool {
+	return path.Clean("/"+p) == p && (p == route || strings.HasPrefix(p, route+"/"))
+}
+
 // Elevated reports whether a token of this scope acts with its owner's admin
 // roles.
 func (s Scope) Elevated() bool { return s == ScopeAdmin }
 
 // AtLeast reports whether s is the same as min or above it, in the order
 // read, propose, read-write, admin. It is false when either is unknown or
-// ScopeConnectors or ScopeChannel, which are not in that order.
+// one of the others, which are not in that order.
 func (s Scope) AtLeast(min Scope) bool {
 	order := []Scope{ScopeRead, ScopePropose, ScopeReadWrite, ScopeAdmin}
 	i, j := slices.Index(order, s), slices.Index(order, min)

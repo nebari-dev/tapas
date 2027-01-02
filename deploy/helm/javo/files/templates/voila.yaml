@@ -12,7 +12,7 @@ spec:
   kind: voila
   maxSharing: Public
   # Its owner may let an app call the model as them (ai.agent.apps on, the
-  # app not public, Read and write API access); new apps get no API access.
+  # app not public); that needs no API access, and new apps get none.
   # The notebook runs in a kernel Voila starts with the server's environment,
   # and Voila lets a viewer send that kernel only widget messages, not code.
   modelAccess: true

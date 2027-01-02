@@ -59,6 +59,11 @@ const (
 	APIAccessNone      = "None"
 	APIAccessRead      = "Read"
 	APIAccessReadWrite = "ReadWrite"
+
+	// APIAccessModel is what the token of an app without API access may do
+	// once its owner turned model access on: call the model. Nobody picks
+	// it as API access; TokenAccessOf alone answers it.
+	APIAccessModel = "Model"
 )
 
 var apiAccessLevels = []string{APIAccessNone, APIAccessRead, APIAccessReadWrite}
@@ -94,6 +99,18 @@ func APIAccessOf(a *App, t *Template) string {
 		want = DefaultAPIAccess(t)
 	}
 	return lowerAPIAccess(want, MaxAPIAccess(t))
+}
+
+// TokenAccessOf is what the token of app a, from template t, may do: its API
+// access, or with none only call the model (APIAccessModel) while its owner
+// turned model access on and t allows it. None is no token. An app made in a
+// channel has no API access, so this is all its own token can ever do.
+func TokenAccessOf(a *App, t *Template) string {
+	access := APIAccessOf(a, t)
+	if access == APIAccessNone && a.ModelAccess && t.Spec.ModelAccess && a.ParentID == "" && !RunsOthersCode(a) {
+		return APIAccessModel
+	}
+	return access
 }
 
 // DefaultAPIAccess is the API access an app from t gets when its creator

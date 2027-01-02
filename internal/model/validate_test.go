@@ -1128,16 +1128,11 @@ func TestAgentFramesNeedsAPITokenAndPrivateApps(t *testing.T) {
 	}
 }
 
-// modelAccess rides on the app's own read-write API token, so the template
-// must let an app have one; it needs no apiToken, which would give every
-// new app that token by default. It does not limit sharing (a shared app's
-// calls are its owner's).
-func TestModelAccessNeedsReadWriteAPIAccessAllowed(t *testing.T) {
-	for _, max := range []string{model.APIAccessNone, model.APIAccessRead} {
-		wantInvalid(t, newTemplate(func(s *model.TemplateSpec) { s.ModelAccess, s.MaxAPIAccess = true, max }).Validate(),
-			"spec.modelAccess", "modelAccess needs maxApiAccess ReadWrite")
-	}
-	for _, max := range []string{"", model.APIAccessReadWrite} {
+// modelAccess needs no API access of its apps, whatever the template lets
+// them have: one without any gets a token for the model alone. It does not
+// limit sharing (a shared app's calls are its owner's).
+func TestModelAccessNeedsNoAPIAccess(t *testing.T) {
+	for _, max := range []string{"", model.APIAccessNone, model.APIAccessRead, model.APIAccessReadWrite} {
 		valid(t, newTemplate(func(s *model.TemplateSpec) {
 			s.ModelAccess, s.MaxAPIAccess, s.MaxSharing = true, max, model.AccessPublic
 		}).Validate())

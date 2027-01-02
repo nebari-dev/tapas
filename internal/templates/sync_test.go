@@ -252,8 +252,7 @@ func TestSyncRunsSafelyInParallel(t *testing.T) {
 // runs a server program of its own: a site the platform builds and serves as
 // files has no server code to make the call, and notebooks, editors, coding
 // agents and jobs are left out. Allowing it never raises the API access a new
-// app gets, and the template must let an app have the Read and write access
-// that turning it on needs.
+// app gets.
 func TestTheChartsServerAppTemplatesAllowModelAccess(t *testing.T) {
 	s := storetest.New(t)
 	if err := templates.Sync(ctx, s, os.DirFS("../../deploy/helm/javo/files/templates")); err != nil {
@@ -276,9 +275,6 @@ func TestTheChartsServerAppTemplatesAllowModelAccess(t *testing.T) {
 		allowing++
 		if got := model.DefaultAPIAccess(&tpl); got != model.APIAccessNone {
 			t.Errorf("%s: a new app gets %s API access by default, want None", tpl.Name, got)
-		}
-		if got := model.MaxAPIAccess(&tpl); got != model.APIAccessReadWrite {
-			t.Errorf("%s: apps may have at most %s API access, model access needs ReadWrite", tpl.Name, got)
 		}
 	}
 	if allowing == 0 {

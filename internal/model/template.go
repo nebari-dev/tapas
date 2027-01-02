@@ -289,9 +289,8 @@ type TemplateSpec struct {
 	// ModelAccess lets apps from this template call the gateway's model
 	// endpoint with their own token, as their owner, when the owner turns
 	// it on for the app (App.ModelAccess) and the platform allows it
-	// (ai.agent.apps). The app's API access must then be ReadWrite, so it
-	// needs maxApiAccess ReadWrite (or unset); it does not need apiToken,
-	// which would give every new app that access by default.
+	// (ai.agent.apps). It needs no API access: an app without any gets a
+	// token that can only call the model (TokenAccessOf).
 	ModelAccess bool `json:"modelAccess,omitempty"`
 }
 
@@ -587,9 +586,6 @@ func (s *TemplateSpec) Validate() error {
 	}
 	if s.AgentFrames && s.MaxSharing != "" && s.MaxSharing != AccessPrivate {
 		v.add("spec.agentFrames", "agentFrames needs maxSharing Private")
-	}
-	if s.ModelAccess && s.MaxAPIAccess != "" && s.MaxAPIAccess != APIAccessReadWrite {
-		v.add("spec.modelAccess", "modelAccess needs maxApiAccess ReadWrite")
 	}
 	v.maxItems("spec.apiGuidePaths", len(s.APIGuidePaths), 8)
 	for i, p := range s.APIGuidePaths {

@@ -3010,7 +3010,8 @@
               "read-write",
               "admin",
               "connectors",
-              "channel"
+              "channel",
+              "model"
             ],
             "type": "string"
           },
@@ -10796,7 +10797,8 @@
               "read-write",
               "admin",
               "connectors",
-              "channel"
+              "channel",
+              "model"
             ],
             "type": "string"
           }
@@ -29846,7 +29848,7 @@
     },
     "/api/workspaces/{name}/model-access": {
       "put": {
-        "description": "With it on, the app calls $JAVO_URL/api/ai/openai/v1 with its JAVO_TOKEN; the calls are yours, whoever uses the app. Only the owner turns it on; whoever may manage the app may turn it off.",
+        "description": "With it on, the app calls $JAVO_URL/api/ai/openai/v1 with its JAVO_TOKEN; the calls are yours, whoever uses the app. Only the owner turns it on; whoever may manage the app may turn it off. An app without API access gets a token that can only call the model, and restarts to get or lose it; any other keeps its token and runs on.",
         "operationId": "setWorkspaceModelAccess",
         "parameters": [
           {
@@ -29952,7 +29954,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Change whether an app can call the model as you (no restart)",
+        "summary": "Change whether an app can call the model as you",
         "tags": [
           "workspaces"
         ]

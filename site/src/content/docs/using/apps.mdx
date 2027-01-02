@@ -59,7 +59,7 @@ Pick one of the sizes your admin defined. A size sets the CPU and memory the app
 
 ## Advanced options
 
-- **API access**: None, Read, or Read and write. With access, the app gets `JAVO_URL` and `JAVO_TOKEN` in its environment and can call the [API](/using/api/) as you. Read allows only reads. Changing the level restarts the app and revokes the old token.
+- **API access**: None, Read, or Read and write. With access, the app gets `JAVO_URL` and `JAVO_TOKEN` in its environment and can call the [API](/using/api/) as you. Read allows only reads. Changing the level restarts the app and revokes the old token. An app with None and [model access](#model-access) gets both variables too, with a token that can only call the model.
 - **Environment variables**: typed values or [secrets](/using/secrets/).
 - **When nobody uses it**: [stop when idle](#stop-when-idle).
 
@@ -71,7 +71,7 @@ A coding agent (pi, Claude Code) makes [some changes without asking](/using/chat
 
 ### Model access
 
-An app from a web app or dashboard template that runs a server program of its own can call the platform's model without a key of its own: it sends OpenAI chat completions to `$JAVO_URL/api/ai/openai/v1` with its `JAVO_TOKEN`. To turn it on, set the app's API access to **Read and write**, then click **Turn on model access** on its page. Only you, the owner, can turn it on, and its calls count as yours, whoever uses the app. A public app cannot use it. When something is missing (your admin has not turned it on, the template does not allow it, the app is public, or its API access is not Read and write), the page says what and who can change it in place of the button. See [Apps that call the model](/admin/ai/#apps-that-call-the-model).
+An app from a web app or dashboard template that runs a server program of its own can call the platform's model without a key of its own: it sends OpenAI chat completions to `$JAVO_URL/api/ai/openai/v1` with its `JAVO_TOKEN`. To turn it on, click **Turn on model access** on its page. The app needs no API access for it: one with API access **None** restarts and gets a token that can only call the model. Only you, the owner, can turn it on, and its calls count as yours, whoever uses the app. A public app cannot use it. When something is missing (your admin has not turned it on, the template does not allow it, the app is public, or other people edit it), the page says what and who can change it in place of the button. See [Apps that call the model](/admin/ai/#apps-that-call-the-model).
 
 ## The app page
 

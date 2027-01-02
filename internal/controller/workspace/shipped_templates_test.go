@@ -908,11 +908,11 @@ func TestHarfWorksInTheChosenFolder(t *testing.T) {
 }
 
 // Every shipped template that allows model access gives its server program
-// JAVO_URL and JAVO_TOKEN once the owner sets Read and write API access, and
-// a new app, which gets the template's default access, has neither. The
+// JAVO_URL and JAVO_TOKEN once the owner turns model access on, and a new
+// app, which gets the template's default access, has neither. The
 // start command runs here through the real pod-user.sh against a stub of the
 // server program that prints the variables it was started with.
-func TestModelAccessTemplatesGiveTheServerTheTokenOnlyWithReadWrite(t *testing.T) {
+func TestModelAccessTemplatesGiveTheServerTheTokenOnlyOnceItIsOn(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join("..", "..", "..", "deploy", "helm", "javo", "files", "templates")
 	entries, err := os.ReadDir(dir)
@@ -944,7 +944,7 @@ func TestModelAccessTemplatesGiveTheServerTheTokenOnlyWithReadWrite(t *testing.T
 			main := func() corev1.Container {
 				t.Helper()
 				s, err := Plan(Inputs{App: ws, Template: tpl, BaseURL: "/u/a/app/", Layout: testLayout(FixedUID), Images: testImages,
-					APIAccess: model.APIAccessOf(ws, tpl), APIURL: url})
+					APIAccess: model.TokenAccessOf(ws, tpl), APIURL: url})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -965,7 +965,7 @@ func TestModelAccessTemplatesGiveTheServerTheTokenOnlyWithReadWrite(t *testing.T
 					t.Fatalf("a new app's server gets %s", name)
 				}
 			}
-			ws.APIAccess = model.APIAccessReadWrite
+			ws.ModelAccess = true
 			c := main()
 			env := envOf(c)
 			if env[envURL].Value != url {

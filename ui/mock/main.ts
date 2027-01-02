@@ -375,10 +375,9 @@ const adminStorage = quiet
     }
 
 
-// Model access of an app whose template allows it, on a platform that allows it: what is missing is Read and write API access.
-function modelAccessOf(apiAccess: string, on: boolean): Partial<Workspace> {
-  const refusal = apiAccess === 'ReadWrite' ? undefined : 'Model access needs Read and write API access first: model calls are POST requests.'
-  return { modelAccess: on, modelAccessAvailable: true, modelAccessRefusal: refusal }
+// Model access of an app whose template allows it, on a platform that allows it.
+function modelAccessOf(on: boolean): Partial<Workspace> {
+  return { modelAccess: on, modelAccessAvailable: true }
 }
 
 const apps = [
@@ -429,7 +428,7 @@ const apps = [
     file: '',
     command: './orders-api --port={{.Port}}',
     apiAccess: 'Read',
-    ...modelAccessOf('Read', false),
+    ...modelAccessOf(false),
   }),
   ws('clock', 'Server clock', 'Running', allReady(), {
     template: 'custom',
@@ -2083,14 +2082,13 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const w = apps.find((a) => a.name === access[1])
     if (!w) return reply(404, { title: 'No app with that name.' })
     w.apiAccess = (await req.json()).apiAccess
-    if (w.modelAccessAvailable) Object.assign(w, modelAccessOf(w.apiAccess, w.modelAccess))
     return reply(200, w)
   }
   const modelAccessPath = url.pathname.match(/^\/api\/workspaces\/([^/]+)\/model-access$/)
   if (req.method === 'PUT' && modelAccessPath) {
     const w = apps.find((a) => a.name === modelAccessPath[1])
     if (!w) return reply(404, { title: 'No app with that name.' })
-    Object.assign(w, modelAccessOf(w.apiAccess, (await req.json()).modelAccess))
+    Object.assign(w, modelAccessOf((await req.json()).modelAccess))
     return reply(200, w)
   }
   const opens = url.pathname.match(/^\/api\/workspaces\/([^/]+)\/folders$/)
