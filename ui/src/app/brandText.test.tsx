@@ -16,6 +16,7 @@ const ROUTES = [
   '/files',
   '/workflows/shared',
   '/settings/connections',
+  '/settings/notifications',
   '/settings/model',
   '/settings/acting-for-you',
   '/settings/secrets',

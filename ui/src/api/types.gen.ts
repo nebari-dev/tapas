@@ -2832,6 +2832,13 @@ export type NoticeListOutputBody = {
     items: Array<PersonNotice>;
 };
 
+export type NoticeMail = {
+    /**
+     * Whether the platform mails you what waits for you, and how your job runs ended, when nothing else brings it to you. On until you switch it off
+     */
+    on: boolean;
+};
+
 export type OAuthInput = {
     /**
      * Static authorize endpoint; empty: discovered from the MCP server
@@ -11215,6 +11222,76 @@ export type ListNoticesResponses = {
 };
 
 export type ListNoticesResponse = ListNoticesResponses[keyof ListNoticesResponses];
+
+export type GetNoticeMailData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/notices/mail';
+};
+
+export type GetNoticeMailErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetNoticeMailError = GetNoticeMailErrors[keyof GetNoticeMailErrors];
+
+export type GetNoticeMailResponses = {
+    /**
+     * OK
+     */
+    200: NoticeMail;
+};
+
+export type GetNoticeMailResponse = GetNoticeMailResponses[keyof GetNoticeMailResponses];
+
+export type SetNoticeMailData = {
+    body: NoticeMail;
+    path?: never;
+    query?: never;
+    url: '/api/notices/mail';
+};
+
+export type SetNoticeMailErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type SetNoticeMailError = SetNoticeMailErrors[keyof SetNoticeMailErrors];
+
+export type SetNoticeMailResponses = {
+    /**
+     * OK
+     */
+    200: NoticeMail;
+};
+
+export type SetNoticeMailResponse = SetNoticeMailResponses[keyof SetNoticeMailResponses];
 
 export type ListPlansData = {
     body?: never;

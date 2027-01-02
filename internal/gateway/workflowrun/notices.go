@@ -61,6 +61,15 @@ type noticeListOutput struct {
 	}
 }
 
+// NoticeMail is whether a person is mailed what waits for them.
+type NoticeMail struct {
+	On bool `json:"on" doc:"Whether the platform mails you what waits for you, and how your job runs ended, when nothing else brings it to you. On until you switch it off"`
+}
+
+type noticeMailOutput struct{ Body NoticeMail }
+
+type noticeMailInput struct{ Body NoticeMail }
+
 func (a *API) registerNotices(api huma.API, run, mine func(huma.Operation) huma.Operation) {
 	huma.Register(api, run(huma.Operation{
 		OperationID: "tellPerson", Method: http.MethodPost, Path: token.RunRoute + "/notices", DefaultStatus: http.StatusCreated,
@@ -72,6 +81,14 @@ func (a *API) registerNotices(api huma.API, run, mine func(huma.Operation) huma.
 		OperationID: "listNotices", Method: http.MethodGet, Path: authn.NoticesRoute,
 		Summary: "What workflows told you in the last 30 days (browser only)",
 	}), a.listNotices)
+	huma.Register(api, mine(huma.Operation{
+		OperationID: "getNoticeMail", Method: http.MethodGet, Path: authn.NoticesRoute + "/mail",
+		Summary: "Whether you are mailed what waits for you (browser only)",
+	}), a.noticeMail)
+	huma.Register(api, mine(huma.Operation{
+		OperationID: "setNoticeMail", Method: http.MethodPut, Path: authn.NoticesRoute + "/mail",
+		Summary: "Switch the mails about what waits for you on or off (browser only)",
+	}), a.setNoticeMail)
 }
 
 func (a *API) tell(ctx context.Context, in *tellInput) (*runNoticeOutput, error) {
@@ -110,6 +127,24 @@ func (a *API) tell(ctx context.Context, in *tellInput) (*runNoticeOutput, error)
 	return &runNoticeOutput{Body: RunNotice{
 		ID: told.ID, Person: told.AskedAs, PersonName: cmpOr(who.DisplayName, who.Username), Text: told.Text, Link: told.Link, SentAt: told.CreatedAt,
 	}}, nil
+}
+
+func (a *API) noticeMail(ctx context.Context, _ *struct{}) (*noticeMailOutput, error) {
+	on, err := a.DB.People(store.IDRange{}).Mail(ctx, authn.User(ctx).ID)
+	// Nobody mails someone with no row, such as a local account; the switch
+	// is as it starts.
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, problem.Internal("read whether the person is mailed", err)
+	}
+	return &noticeMailOutput{Body: NoticeMail{On: on}}, nil
+}
+
+func (a *API) setNoticeMail(ctx context.Context, in *noticeMailInput) (*noticeMailOutput, error) {
+	err := a.DB.People(store.IDRange{}).SetMail(ctx, authn.Actor(ctx), authn.User(ctx).ID, in.Body.On)
+	if err != nil {
+		return nil, problem.Internal("switch a person's mails", err)
+	}
+	return &noticeMailOutput{Body: in.Body}, nil
 }
 
 func (a *API) listNotices(ctx context.Context, _ *struct{}) (*noticeListOutput, error) {

@@ -310,6 +310,7 @@ const nextMonth = () => {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString()
 }
 let agentSettings = { allowTrusted: true, configAllows: true }
+let noticeMail = true
 
 // The hidden places of a home and how a locked agent is held to each, as an app's folders carry them.
 const shellStart = { what: 'commands your terminal runs every time it opens', means: 'They often hold passwords, and an agent that can change them can run commands as you, outside its lock.' }
@@ -1549,6 +1550,12 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   // The coding agent has the platform's model unless ?model=off (Describe it then says how to add one); ?agent=off has no agent at all. Its first model takes images unless ?images=off.
   if (key === 'GET /api/ai/agent')
     return reply(200, { available: aiParams.get('agent') !== 'off', mode: aiParams.get('model') === 'off' ? 'login' : 'platform', ...(aiParams.get('model') === 'off' ? {} : { model: CHAT_MODELS[0], models: aiParams.get('models') === 'one' ? [CHAT_MODELS[0]] : CHAT_MODELS, ...(aiParams.get('images') === 'off' ? {} : { imageModels: [CHAT_MODELS[0]] }) }), template: 'pi', templateName: 'pi coding agent' })
+  // Mailed what waits for her until she switches it off.
+  if (key === 'GET /api/notices/mail') return reply(200, { on: noticeMail })
+  if (key === 'PUT /api/notices/mail') {
+    noticeMail = ((await req.json()) as { on: boolean }).on
+    return reply(200, { on: noticeMail })
+  }
   // Agents act for alice in other services, since a month ago, unless ?access=off.
   if (key === 'GET /api/auth/agent-access')
     return reply(200, aiParams.get('access') === 'off' ? { enabled: false, active: false, blocked: false } : { enabled: true, active: true, blocked: false, since: hoursAgo(24 * 30) })

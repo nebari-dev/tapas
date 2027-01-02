@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { answerQuestion, declineQuestion, getQuestion, listJobState, listNotices, listQuestions, type PersonQuestion } from '../../api'
+import { answerQuestion, declineQuestion, getNoticeMail, getQuestion, listJobState, listNotices, listQuestions, setNoticeMail, type PersonQuestion } from '../../api'
 
 /** The query key of the questions waiting on the person; answering one reads them again. */
 export const QUESTIONS = ['questions'] as const
@@ -45,6 +45,25 @@ export function useNotices() {
     queryKey: ['notices'],
     queryFn: async () => (await listNotices({ throwOnError: true })).data.items ?? [],
     staleTime: 60_000,
+  })
+}
+
+const NOTICE_MAIL = ['notices', 'mail'] as const
+
+/** Whether the person is mailed what waits for them. */
+export function useNoticeMail() {
+  return useQuery({
+    queryKey: NOTICE_MAIL,
+    queryFn: async () => (await getNoticeMail({ throwOnError: true })).data,
+  })
+}
+
+/** Switches those mails on or off. */
+export function useSetNoticeMail() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (on: boolean) => (await setNoticeMail({ body: { on }, throwOnError: true })).data,
+    onSuccess: (now) => qc.setQueryData(NOTICE_MAIL, now),
   })
 }
 
