@@ -1,0 +1,1501 @@
+{
+  "uid": "nebari-tapas-health",
+  "title": "Nebari Tapas Health",
+  "description": "Is Tapas up and fast, and do its AI and connector calls work? Needs telemetry.otlpEndpoint set in the Tapas chart. Counts read too high with more than one gateway replica.",
+  "tags": [
+    "nebari",
+    "tapas"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "timezone": "browser",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "title": "Nebari dashboards",
+      "type": "dashboards",
+      "tags": [
+        "nebari"
+      ],
+      "asDropdown": true,
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "external link",
+      "tooltip": "",
+      "url": ""
+    }
+  ],
+  "templating": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Pods down",
+      "description": "Tapas's own pods that should be running and are not. Shows 1 for a short time while Tapas restarts.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "No data",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "expr": "sum(clamp_min(kube_deployment_spec_replicas{deployment=~\"javo(-gateway|-controller)?\"} - on (namespace, deployment) kube_deployment_status_replicas_available{deployment=~\"javo(-gateway|-controller)?\"}, 0))",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Failed requests",
+      "description": "Share of requests to Tapas that ended in a server error (5xx). Requests to people's apps are left out, because an app's own errors count there.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 3,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "No data",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 5
+              }
+            ]
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "expr": "100 * (sum ((last_over_time(http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\", http_response_status_code=~\"5..\"}[$__range]) unless http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\", http_response_status_code=~\"5..\"} offset $__range and resets(http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\", http_response_status_code=~\"5..\"}[$__range]) == 0 or increase(http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\", http_response_status_code=~\"5..\"}[$__range]) + (min_over_time(http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\", http_response_status_code=~\"5..\"}[$__range]) unless http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\", http_response_status_code=~\"5..\"} offset $__range) or increase(http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\", http_response_status_code=~\"5..\"}[$__range]))) or 0 * sum ((last_over_time(http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__range]) unless http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"} offset $__range and resets(http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__range]) == 0 or increase(http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__range]) + (min_over_time(http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__range]) unless http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"} offset $__range) or increase(http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__range])))) / (sum ((last_over_time(http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__range]) unless http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"} offset $__range and resets(http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__range]) == 0 or increase(http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__range]) + (min_over_time(http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__range]) unless http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"} offset $__range) or increase(http_server_request_duration_count{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__range]))) > 0)",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Response time",
+      "description": "Half of requests to Tapas are answered faster than this. Requests to people's apps are left out.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 7,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "No data",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) ((last_over_time(http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__range]) unless http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"} offset $__range and resets(http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__range]) == 0 or increase(http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__range]) + (min_over_time(http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__range]) unless http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"} offset $__range) or increase(http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__range])))) >= 0",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Failed AI calls",
+      "description": "Share of calls from coding agents and chat to an AI model that did not succeed, including calls stopped by a spending limit. Counted only when each person has their own AI access (config.ai.identity: person).",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 11,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "No data",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 5
+              },
+              {
+                "color": "red",
+                "value": 20
+              }
+            ]
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "expr": "100 * (sum ((last_over_time(tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"}[$__range]) unless tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"} offset $__range and resets(tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"}[$__range]) == 0 or increase(tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"}[$__range]) + (min_over_time(tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"}[$__range]) unless tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"} offset $__range) or increase(tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"}[$__range]))) or 0 * sum ((last_over_time(tapas_ai_model_calls{job=\"javo\"}[$__range]) unless tapas_ai_model_calls{job=\"javo\"} offset $__range and resets(tapas_ai_model_calls{job=\"javo\"}[$__range]) == 0 or increase(tapas_ai_model_calls{job=\"javo\"}[$__range]) + (min_over_time(tapas_ai_model_calls{job=\"javo\"}[$__range]) unless tapas_ai_model_calls{job=\"javo\"} offset $__range) or increase(tapas_ai_model_calls{job=\"javo\"}[$__range])))) / (sum ((last_over_time(tapas_ai_model_calls{job=\"javo\"}[$__range]) unless tapas_ai_model_calls{job=\"javo\"} offset $__range and resets(tapas_ai_model_calls{job=\"javo\"}[$__range]) == 0 or increase(tapas_ai_model_calls{job=\"javo\"}[$__range]) + (min_over_time(tapas_ai_model_calls{job=\"javo\"}[$__range]) unless tapas_ai_model_calls{job=\"javo\"} offset $__range) or increase(tapas_ai_model_calls{job=\"javo\"}[$__range]))) > 0)",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Refused connector calls",
+      "description": "Connector calls Tapas did not allow, such as ones blocked by a policy. Some are expected. A sudden rise can mean a policy is too strict or sign-ins have expired.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 5,
+        "x": 15,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "noValue": "No data",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "expr": "round(sum ((last_over_time(tapas_connector_refusals{job=\"javo\"}[$__range]) unless tapas_connector_refusals{job=\"javo\"} offset $__range and resets(tapas_connector_refusals{job=\"javo\"}[$__range]) == 0 or increase(tapas_connector_refusals{job=\"javo\"}[$__range]) + (min_over_time(tapas_connector_refusals{job=\"javo\"}[$__range]) unless tapas_connector_refusals{job=\"javo\"} offset $__range) or increase(tapas_connector_refusals{job=\"javo\"}[$__range])))) or 0 * count(target_info{job=\"javo\"})",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Model list errors",
+      "description": "Times Tapas could not refresh the list of AI models a person may use. They keep seeing their old list.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "noValue": "No data",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "expr": "round(sum ((last_over_time(tapas_ai_model_list_refresh_failures{job=\"javo\"}[$__range]) unless tapas_ai_model_list_refresh_failures{job=\"javo\"} offset $__range and resets(tapas_ai_model_list_refresh_failures{job=\"javo\"}[$__range]) == 0 or increase(tapas_ai_model_list_refresh_failures{job=\"javo\"}[$__range]) + (min_over_time(tapas_ai_model_list_refresh_failures{job=\"javo\"}[$__range]) unless tapas_ai_model_list_refresh_failures{job=\"javo\"} offset $__range) or increase(tapas_ai_model_list_refresh_failures{job=\"javo\"}[$__range])))) or 0 * count(target_info{job=\"javo\"})",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Requests",
+      "description": "Apps are the apps people run in Tapas, so their failures can come from the app itself. Apps have no response time, because their connections can stay open for hours.",
+      "type": "table",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No requests",
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Requests"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "locale"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 120
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Failed"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "custom.width",
+                "value": 100
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 1
+                    },
+                    {
+                      "color": "red",
+                      "value": 5
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Response time"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        },
+        "sortBy": [
+          {
+            "displayName": "Requests",
+            "desc": true
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "expr": "sum by (area) (label_replace(label_replace(label_replace(label_replace(label_replace((last_over_time(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"}[$__range]) unless http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"} offset $__range and resets(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"}[$__range]) == 0 or increase(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"}[$__range]) + (min_over_time(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"}[$__range]) unless http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"} offset $__range) or increase(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"}[$__range])), \"area\", \"Other\", \"http_route\", \".*\"), \"area\", \"Apps\", \"http_route\", \"(/u/.*)?\"), \"area\", \"API\", \"http_route\", \"/api/.*\"), \"area\", \"AI tools (MCP)\", \"http_route\", \"/mcp|/authorize|/token|/register|/revoke|/[.]well-known/.*\"), \"area\", \"Web pages\", \"http_route\", \"/\"))",
+          "refId": "A",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "expr": "100 * (sum by (area) (label_replace(label_replace(label_replace(label_replace(label_replace((last_over_time(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\", http_response_status_code=~\"5..\"}[$__range]) unless http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\", http_response_status_code=~\"5..\"} offset $__range and resets(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\", http_response_status_code=~\"5..\"}[$__range]) == 0 or increase(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\", http_response_status_code=~\"5..\"}[$__range]) + (min_over_time(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\", http_response_status_code=~\"5..\"}[$__range]) unless http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\", http_response_status_code=~\"5..\"} offset $__range) or increase(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\", http_response_status_code=~\"5..\"}[$__range])), \"area\", \"Other\", \"http_route\", \".*\"), \"area\", \"Apps\", \"http_route\", \"(/u/.*)?\"), \"area\", \"API\", \"http_route\", \"/api/.*\"), \"area\", \"AI tools (MCP)\", \"http_route\", \"/mcp|/authorize|/token|/register|/revoke|/[.]well-known/.*\"), \"area\", \"Web pages\", \"http_route\", \"/\")) or 0 * sum by (area) (label_replace(label_replace(label_replace(label_replace(label_replace((last_over_time(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"}[$__range]) unless http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"} offset $__range and resets(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"}[$__range]) == 0 or increase(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"}[$__range]) + (min_over_time(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"}[$__range]) unless http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"} offset $__range) or increase(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"}[$__range])), \"area\", \"Other\", \"http_route\", \".*\"), \"area\", \"Apps\", \"http_route\", \"(/u/.*)?\"), \"area\", \"API\", \"http_route\", \"/api/.*\"), \"area\", \"AI tools (MCP)\", \"http_route\", \"/mcp|/authorize|/token|/register|/revoke|/[.]well-known/.*\"), \"area\", \"Web pages\", \"http_route\", \"/\"))) / (sum by (area) (label_replace(label_replace(label_replace(label_replace(label_replace((last_over_time(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"}[$__range]) unless http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"} offset $__range and resets(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"}[$__range]) == 0 or increase(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"}[$__range]) + (min_over_time(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"}[$__range]) unless http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"} offset $__range) or increase(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"}[$__range])), \"area\", \"Other\", \"http_route\", \".*\"), \"area\", \"Apps\", \"http_route\", \"(/u/.*)?\"), \"area\", \"API\", \"http_route\", \"/api/.*\"), \"area\", \"AI tools (MCP)\", \"http_route\", \"/mcp|/authorize|/token|/register|/revoke|/[.]well-known/.*\"), \"area\", \"Web pages\", \"http_route\", \"/\")) > 0)",
+          "refId": "B",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "expr": "histogram_quantile(0.5, sum by (area, le) (label_replace(label_replace(label_replace(label_replace(label_replace((last_over_time(http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__range]) unless http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"} offset $__range and resets(http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__range]) == 0 or increase(http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__range]) + (min_over_time(http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__range]) unless http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"} offset $__range) or increase(http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__range])), \"area\", \"Other\", \"http_route\", \".*\"), \"area\", \"Apps\", \"http_route\", \"(/u/.*)?\"), \"area\", \"API\", \"http_route\", \"/api/.*\"), \"area\", \"AI tools (MCP)\", \"http_route\", \"/mcp|/authorize|/token|/register|/revoke|/[.]well-known/.*\"), \"area\", \"Web pages\", \"http_route\", \"/\"))) >= 0",
+          "refId": "C",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "area": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3
+            },
+            "renameByName": {
+              "area": "Area",
+              "Value #A": "Requests",
+              "Value #B": "Failed",
+              "Value #C": "Response time"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Tapas pods",
+      "description": "The pods that run Tapas itself, not people's apps. A pod that reaches 100% of its memory limit is restarted. Select a pod to open it.",
+      "type": "table",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Tapas is not running",
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pod"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open pod ${__value.text}",
+                    "url": "/d/k8s_views_pods?var-namespace=${__data.fields.Namespace}&var-pod=${__value.text}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Namespace"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Status"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "Not ready",
+                        "color": "red",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "Ready",
+                        "color": "green",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Restarts"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 1
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Memory"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Of limit"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              },
+              {
+                "id": "custom.width",
+                "value": 85
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 80
+                    },
+                    {
+                      "color": "red",
+                      "value": 95
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CPU"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "noValue",
+                "value": "-"
+              },
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        },
+        "sortBy": [
+          {
+            "displayName": "Pod",
+            "desc": false
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "expr": "((max by (namespace, pod) (kube_pod_status_ready{condition=\"true\", pod=~\"javo(-gateway|-controller)?-[a-z0-9]{6,10}-[a-z0-9]{5}\"}) or 0 * (max by (namespace, pod) (kube_pod_status_phase{phase=~\"Pending|Running\", pod=~\"javo(-gateway|-controller)?-[a-z0-9]{6,10}-[a-z0-9]{5}\"}) == 1))) and on (namespace, pod) (max by (namespace, pod) (kube_pod_status_phase{phase=~\"Pending|Running\", pod=~\"javo(-gateway|-controller)?-[a-z0-9]{6,10}-[a-z0-9]{5}\"}) == 1)",
+          "refId": "A",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "expr": "(round(sum by (namespace, pod) (increase(kube_pod_container_status_restarts_total{pod=~\"javo(-gateway|-controller)?-[a-z0-9]{6,10}-[a-z0-9]{5}\"}[$__range])))) and on (namespace, pod) (max by (namespace, pod) (kube_pod_status_phase{phase=~\"Pending|Running\", pod=~\"javo(-gateway|-controller)?-[a-z0-9]{6,10}-[a-z0-9]{5}\"}) == 1)",
+          "refId": "B",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "expr": "(sum by (namespace, pod) (max by (namespace, pod, container) (container_memory_working_set_bytes{container!=\"\", container!=\"POD\", pod=~\"javo(-gateway|-controller)?-[a-z0-9]{6,10}-[a-z0-9]{5}\"}))) and on (namespace, pod) (max by (namespace, pod) (kube_pod_status_phase{phase=~\"Pending|Running\", pod=~\"javo(-gateway|-controller)?-[a-z0-9]{6,10}-[a-z0-9]{5}\"}) == 1)",
+          "refId": "C",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "expr": "(100 * sum by (namespace, pod) (max by (namespace, pod, container) (container_memory_working_set_bytes{container!=\"\", container!=\"POD\", pod=~\"javo(-gateway|-controller)?-[a-z0-9]{6,10}-[a-z0-9]{5}\"})) / (sum by (namespace, pod) (max by (namespace, pod, container) (kube_pod_container_resource_limits{resource=\"memory\", pod=~\"javo(-gateway|-controller)?-[a-z0-9]{6,10}-[a-z0-9]{5}\"})) > 0)) and on (namespace, pod) (max by (namespace, pod) (kube_pod_status_phase{phase=~\"Pending|Running\", pod=~\"javo(-gateway|-controller)?-[a-z0-9]{6,10}-[a-z0-9]{5}\"}) == 1)",
+          "refId": "D",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "expr": "(sum by (namespace, pod) (max by (namespace, pod, container) (rate(container_cpu_usage_seconds_total{container!=\"\", container!=\"POD\", pod=~\"javo(-gateway|-controller)?-[a-z0-9]{6,10}-[a-z0-9]{5}\"}[5m])))) and on (namespace, pod) (max by (namespace, pod) (kube_pod_status_phase{phase=~\"Pending|Running\", pod=~\"javo(-gateway|-controller)?-[a-z0-9]{6,10}-[a-z0-9]{5}\"}) == 1)",
+          "refId": "E",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "pod": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4,
+              "Value #E": 5,
+              "namespace": 6
+            },
+            "renameByName": {
+              "pod": "Pod",
+              "Value #A": "Status",
+              "Value #B": "Restarts",
+              "Value #C": "Memory",
+              "Value #D": "Of limit",
+              "Value #E": "CPU",
+              "namespace": "Namespace"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Requests by area",
+      "description": "Requests in each interval. Health checks are left out.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 11
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "noValue": "No data",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 70,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "expr": "sum by (area) (label_replace(label_replace(label_replace(label_replace(label_replace((last_over_time(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"}[$__interval]) unless http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"} offset $__interval and resets(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"}[$__interval]) == 0 or increase(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"}[$__interval]) + (min_over_time(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"}[$__interval]) unless http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"} offset $__interval) or increase(http_server_request_duration_count{job=\"javo\", http_route!~\"/healthz|/readyz\"}[$__interval])), \"area\", \"Other\", \"http_route\", \".*\"), \"area\", \"Apps\", \"http_route\", \"(/u/.*)?\"), \"area\", \"API\", \"http_route\", \"/api/.*\"), \"area\", \"AI tools (MCP)\", \"http_route\", \"/mcp|/authorize|/token|/register|/revoke|/[.]well-known/.*\"), \"area\", \"Web pages\", \"http_route\", \"/\"))",
+          "refId": "A",
+          "legendFormat": "{{area}}"
+        }
+      ],
+      "interval": "2m"
+    },
+    {
+      "id": 10,
+      "title": "Response time by area",
+      "description": "Half of requests in each interval are answered faster than this. Live logs and AI answers stay open while they stream, so they count as slow API requests.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 11
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "noValue": "No data",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "expr": "histogram_quantile(0.5, sum by (area, le) (label_replace(label_replace(label_replace(label_replace(label_replace((last_over_time(http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__interval]) unless http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"} offset $__interval and resets(http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__interval]) == 0 or increase(http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__interval]) + (min_over_time(http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__interval]) unless http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"} offset $__interval) or increase(http_server_request_duration_bucket{job=\"javo\", http_route!~\"(/healthz|/readyz|/u/.*)?\"}[$__interval])), \"area\", \"Other\", \"http_route\", \".*\"), \"area\", \"Apps\", \"http_route\", \"(/u/.*)?\"), \"area\", \"API\", \"http_route\", \"/api/.*\"), \"area\", \"AI tools (MCP)\", \"http_route\", \"/mcp|/authorize|/token|/register|/revoke|/[.]well-known/.*\"), \"area\", \"Web pages\", \"http_route\", \"/\"))) >= 0",
+          "refId": "A",
+          "legendFormat": "{{area}}"
+        }
+      ],
+      "interval": "2m"
+    },
+    {
+      "id": 11,
+      "title": "AI calls by agent and model",
+      "description": "Calls from coding agents and chat. For tokens, cost, and use per person, see the usage pages of the LLM serving pack.",
+      "type": "table",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 19
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No calls",
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Calls"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "locale"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Failed"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "custom.width",
+                "value": 100
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 5
+                    },
+                    {
+                      "color": "red",
+                      "value": 20
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        },
+        "sortBy": [
+          {
+            "displayName": "Calls",
+            "desc": true
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "expr": "round(sum by (tapas_agent, tapas_model) ((last_over_time(tapas_ai_model_calls{job=\"javo\"}[$__range]) unless tapas_ai_model_calls{job=\"javo\"} offset $__range and resets(tapas_ai_model_calls{job=\"javo\"}[$__range]) == 0 or increase(tapas_ai_model_calls{job=\"javo\"}[$__range]) + (min_over_time(tapas_ai_model_calls{job=\"javo\"}[$__range]) unless tapas_ai_model_calls{job=\"javo\"} offset $__range) or increase(tapas_ai_model_calls{job=\"javo\"}[$__range]))))",
+          "refId": "A",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "expr": "100 * (sum by (tapas_agent, tapas_model) ((last_over_time(tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"}[$__range]) unless tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"} offset $__range and resets(tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"}[$__range]) == 0 or increase(tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"}[$__range]) + (min_over_time(tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"}[$__range]) unless tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"} offset $__range) or increase(tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"}[$__range]))) or 0 * sum by (tapas_agent, tapas_model) ((last_over_time(tapas_ai_model_calls{job=\"javo\"}[$__range]) unless tapas_ai_model_calls{job=\"javo\"} offset $__range and resets(tapas_ai_model_calls{job=\"javo\"}[$__range]) == 0 or increase(tapas_ai_model_calls{job=\"javo\"}[$__range]) + (min_over_time(tapas_ai_model_calls{job=\"javo\"}[$__range]) unless tapas_ai_model_calls{job=\"javo\"} offset $__range) or increase(tapas_ai_model_calls{job=\"javo\"}[$__range])))) / (sum by (tapas_agent, tapas_model) ((last_over_time(tapas_ai_model_calls{job=\"javo\"}[$__range]) unless tapas_ai_model_calls{job=\"javo\"} offset $__range and resets(tapas_ai_model_calls{job=\"javo\"}[$__range]) == 0 or increase(tapas_ai_model_calls{job=\"javo\"}[$__range]) + (min_over_time(tapas_ai_model_calls{job=\"javo\"}[$__range]) unless tapas_ai_model_calls{job=\"javo\"} offset $__range) or increase(tapas_ai_model_calls{job=\"javo\"}[$__range]))) > 0)",
+          "refId": "B",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "tapas_agent": 0,
+              "tapas_model": 1,
+              "Value #A": 2,
+              "Value #B": 3
+            },
+            "renameByName": {
+              "tapas_agent": "Agent",
+              "tapas_model": "Model",
+              "Value #A": "Calls",
+              "Value #B": "Failed"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Failed AI calls by reason",
+      "description": "Status 429 means the provider is limiting how often Tapas may call. Other status numbers are the provider's own error codes.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 19
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "noValue": "No data",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 70,
+            "axisSoftMax": 1,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "spend_limit"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Spending limit reached"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "unavailable"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "AI provider not reachable"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "server_error"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Error in Tapas"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "expr": "sum by (tapas_outcome) ((last_over_time(tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"}[$__interval]) unless tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"} offset $__interval and resets(tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"}[$__interval]) == 0 or increase(tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"}[$__interval]) + (min_over_time(tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"}[$__interval]) unless tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"} offset $__interval) or increase(tapas_ai_model_calls{job=\"javo\", tapas_outcome!=\"ok\"}[$__interval])))",
+          "refId": "A",
+          "legendFormat": "{{tapas_outcome}}"
+        }
+      ],
+      "interval": "2m"
+    },
+    {
+      "id": 13,
+      "title": "Refused connector calls by reason",
+      "description": "Calls Tapas refused in each interval. For who made a call and which tool it was, see Admin > Audit in Tapas.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 27
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "noValue": "No data",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 70,
+            "axisSoftMax": 1,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "denied_policy"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Blocked by a policy"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "denied_authz"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "No access to the connector"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "denied_token"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Sign-in or token not valid"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "denied_grant"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Not approved for the job"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "denied_not_connected"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Account not connected (jobs)"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "expr": "sum by (tapas_outcome) ((last_over_time(tapas_connector_refusals{job=\"javo\"}[$__interval]) unless tapas_connector_refusals{job=\"javo\"} offset $__interval and resets(tapas_connector_refusals{job=\"javo\"}[$__interval]) == 0 or increase(tapas_connector_refusals{job=\"javo\"}[$__interval]) + (min_over_time(tapas_connector_refusals{job=\"javo\"}[$__interval]) unless tapas_connector_refusals{job=\"javo\"} offset $__interval) or increase(tapas_connector_refusals{job=\"javo\"}[$__interval])))",
+          "refId": "A",
+          "legendFormat": "{{tapas_outcome}}"
+        }
+      ],
+      "interval": "2m"
+    }
+  ]
+}
