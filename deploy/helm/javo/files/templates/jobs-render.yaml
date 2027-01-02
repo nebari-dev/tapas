@@ -1,0 +1,45 @@
+apiVersion: javo.nebari.dev/v1alpha1
+kind: WorkspaceTemplate
+metadata:
+  name: jobs-render
+spec:
+  # Job-only: runs scripts that draw web pages as pictures, PDFs or video
+  # (headless Chromium, playwright-core, node, ffmpeg) and say text (Pocket
+  # TTS, on the CPU). The shipped demo-video skill (pod/files/skills) runs its
+  # kit here. It is marked jobOnly, so it is not offered as an app; the fields
+  # below that only an app needs (kind, port, command) are placeholders the
+  # schema requires.
+  jobOnly: true
+  displayName: Drawing and video
+  description: Pictures and video
+  category: jobs
+  kind: custom
+  # Runs the platform's pixi image (environments.pixiImage) in the pixi
+  # environment pod/files/envs/jobs-render (conda-forge, every package pinned by
+  # pixi.lock; its javo-post-install.sh fetches the browser and the voice, each
+  # checked by sha256), installed into the owner's home on the first start and
+  # reused after (internal/pixienv): 2.6 GB there. Set
+  # workspaceTemplates.<name>.image to use a mirror of the image.
+  environment: jobs-render
+  # Removed again after a run when less than a tenth of the home is free.
+  spareEnvironment: true
+  port: 8080
+  command: ["true"]
+  appLogin: Disabled
+  # What a job runs at when no size is picked (as a custom amount, or the
+  # smallest size that holds it); measured 2026-12-30: a 40 second video takes
+  # 11 to 21 seconds and 18 to 35 CPU seconds, and saying its lines peaks at
+  # 1.2Gi.
+  defaultResources: {cpu: 2, memory: 3Gi}
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {memory: 4Gi}
+  jobs:
+    engines: [command]
+    # Offered on the Jobs page as "Try a sample job": a script of the pod
+    # files (pod/files/samples/jobs-render) that draws its name parameter.
+    sample:
+      title: Draw a picture
+      command: node /opt/javo/samples/jobs-render/picture.mjs
+      parameters:
+        - {name: name, type: string, default: world}

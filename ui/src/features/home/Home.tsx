@@ -11,7 +11,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { Confirm } from '../../components/Confirm'
 import { IconButton } from '../../components/IconButton'
+import { useUnsavedGuard } from '../../lib/useUnsavedGuard'
 import { useStartChatInBackground } from '../chat/queries'
+import { isSettingsPath } from '../settings/sections'
 import { blockType, settingsOf } from './blockTypes'
 import { BlockBody } from './blocks'
 import { ChatSetup } from './ChatSetup'
@@ -58,6 +60,9 @@ interface Draft {
 /** The search parameter that says which page of Home is open; absent for the first. */
 const PAGE = 'page'
 
+/** Paths that keep Home, and what is being arranged on it: its own pages, and Settings, which opens over it. */
+const keepsHome = (pathname: string) => pathname === '/' || isSettingsPath(pathname)
+
 export function Home() {
   // A stopped chat app starts now, so pi is ready and the conversations list.
   useStartChatInBackground(true)
@@ -79,6 +84,9 @@ export function Home() {
 
   const editing = draft !== undefined && !stacked
   const pages = draft ? draft.steps[draft.at] : saved
+  const changed = draft !== undefined && !samePages(pages, saved)
+  // Also while the window is too narrow to arrange in: the draft is still there.
+  useUnsavedGuard(changed, keepsHome)
   // A page that is gone (removed, or another person's link) opens the first.
   const page = pages.find((p) => p.id === params.get(PAGE)) ?? pages[0]
   const pageId = page.id
@@ -175,7 +183,7 @@ export function Home() {
           canRedo={canRedo}
           canAdd={addable(blocks).length > 0}
           custom={custom}
-          changed={!samePages(pages, saved)}
+          changed={changed}
           saving={save.isPending}
           error={save.isError ? save.error : undefined}
           onUndo={undo}

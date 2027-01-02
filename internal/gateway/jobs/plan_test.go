@@ -171,7 +171,7 @@ func requestCaller(roles config.Roles) func(context.Context) connectors.Caller {
 // proposal is a job-connectors proposal of target with the jobs form job,
 // listing create_branch, which repo-in-orgs guards, and get_file_contents.
 func proposal(target, job string) actions.Proposal {
-	return actions.Proposal{Action: actions.JobConnectors, Target: target, Params: map[string]string{"job": fmt.Sprintf(
+	return actions.Proposal{Action: actions.JobConnectors, Target: target, Params: map[string]string{"words": "Syncs the branches.", "job": fmt.Sprintf(
 		`{"job": %s, "calls": ["github__create_branch", "github__get_file_contents"], `+
 			`"rules": [{"template": "repo-in-orgs", "params": {"tool": "github__create_branch", "orgs": ["nebari-dev"]}}]}`, job)}}
 }
@@ -279,6 +279,42 @@ func TestApprovingAJobPlanWritesTheJobAndItsGrantTogether(t *testing.T) {
 				t.Errorf("the grant is void right after approval: %q %v", why, err)
 			}
 		})
+	}
+}
+
+// A change of a job that may make calls says which: those its approval lets it
+// make now, and none once that approval no longer holds. A template that
+// starts giving its runs an API token says so.
+func TestAChangeOfAJobSaysWhatItHadBefore(t *testing.T) {
+	t.Parallel()
+	f := newPlanFixture(t)
+	if err := f.approve(f.propose(t, proposal("nightly-sync", newNightly)).ID); err != nil {
+		t.Fatal(err)
+	}
+	pl, err := f.plan(proposal("nightly-sync", strings.Replace(newNightly, "0 6 * * *", "0 7 * * 1", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	when := actions.Change{Field: "Schedule", From: "Every day at 06:00 (UTC)", To: "Every Monday at 07:00 (UTC)"}
+	if j := pl.Job; !slices.Contains(j.Settings, when) || j.Had == nil || !reflect.DeepEqual(j.Had.Calls, j.Calls) || !reflect.DeepEqual(j.Had.Rules, j.Rules) {
+		t.Errorf("job %+v, had %+v", pl.Job, pl.Job.Had)
+	}
+	var planned connectors.JobPlanned
+	f.As(f.alice, "", func(ctx context.Context) {
+		planned, err = f.JobsAPI().PlanJob(ctx, "nightly-sync", json.RawMessage(strings.Replace(newNightly, `"lab"`, `"tok"`, 1)))
+	})
+	if token := (actions.Change{Field: "API token", From: "None", To: "Each run gets one that acts as you"}); err != nil || !slices.Contains(planned.Settings, token) {
+		t.Errorf("settings %q, %v", planned.Settings, err)
+	}
+	j := f.job(t, "nightly-sync")
+	if _, err := f.Db.Jobs().UpdateSpec(context.Background(), model.Actor{Person: apitest.LocalAlice()}, j.ID, j.Version, func(j *model.Job) error {
+		j.Spec.Command = []string{"python", "other.py"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if pl, err := f.plan(proposal("nightly-sync", newNightly)); err != nil || pl.Job.Had != nil {
+		t.Errorf("an approval that no longer holds is shown as %+v, %v", pl.Job, err)
 	}
 }
 
@@ -440,20 +476,31 @@ func TestProposingAJobRefusesWhatTheJobsRoutesRefuse(t *testing.T) {
 // writing nothing.
 func TestTheJobsAPIPlansAJobAndAppliesItOnlyAtItsVersion(t *testing.T) {
 	t.Parallel()
+	nightly := func(tpl string) []actions.Change {
+		return []actions.Change{{Field: "Schedule", To: "Every day at 06:00 (UTC)"}, {Field: "Command", To: "python sync.py"},
+			{Field: "Template", To: tpl}, {Field: "Secrets", To: "None"}}
+	}
 	for _, tc := range []struct {
 		name, target, job string
 		want              func(f *planFixture) connectors.JobPlanned
 	}{
 		{"a new job", "nightly-sync", newNightly, func(*planFixture) connectors.JobPlanned {
-			return connectors.JobPlanned{Creates: true, Name: "nightly-sync", Template: "lab", Schedule: "0 6 * * * UTC", Command: "python sync.py"}
+			return connectors.JobPlanned{Creates: true, Name: "nightly-sync", Template: "lab", Schedule: "0 6 * * * UTC", Command: "python sync.py",
+				DisplayName: "Nightly sync", Settings: append(nightly("lab"), actions.Change{Field: "API token", To: "None"})}
 		}},
 		{"a change of a job", "keyedjob", `{"displayName": "keyedjob", "template": "lab", "engine": "papermill", "source": "reports/other.ipynb"}`,
 			func(f *planFixture) connectors.JobPlanned {
-				return connectors.JobPlanned{Name: "keyedjob", Template: "lab", Command: "reports/other.ipynb", Secrets: []string{"API_KEY"}}
+				return connectors.JobPlanned{Name: "keyedjob", Template: "lab", Command: "reports/other.ipynb", Secrets: []string{"API_KEY"},
+					DisplayName: "keyedjob", Settings: []actions.Change{
+						{Field: "Schedule", To: "Run on demand"},
+						{Field: "Command", From: "reports/sales.ipynb with papermill", To: "reports/other.ipynb with papermill"},
+						{Field: "Template", To: "lab"}, {Field: "Secrets", To: "API_KEY in the variable KEY"}, {Field: "API token", To: "None"},
+					}}
 			}},
 		{"a new job whose runs get an API token", "nightly-sync", strings.Replace(newNightly, `"lab"`, `"tok"`, 1),
 			func(*planFixture) connectors.JobPlanned {
-				return connectors.JobPlanned{Creates: true, Name: "nightly-sync", Template: "tok", Schedule: "0 6 * * * UTC", Command: "python sync.py", APIToken: true}
+				return connectors.JobPlanned{Creates: true, Name: "nightly-sync", Template: "tok", Schedule: "0 6 * * * UTC", Command: "python sync.py", APIToken: true,
+					DisplayName: "Nightly sync", Settings: append(nightly("tok"), actions.Change{Field: "API token", To: "Each run gets one that acts as you"})}
 			}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -468,6 +515,8 @@ func TestTheJobsAPIPlansAJobAndAppliesItOnlyAtItsVersion(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := tc.want(f)
+			want.Size = "None" // the fixture has no sizes
+			want.Namespace = gatewaytest.Namespace
 			if !want.Creates {
 				j := f.job(t, tc.target)
 				want.Version, want.ID = j.Version, j.ID
@@ -526,6 +575,8 @@ func TestTheJobsAPIAppliesOnlyTheJobAsPlanned(t *testing.T) {
 		{name: "another digest", target: "plainjob", job: plainAsCommand, pin: func(p *connectors.JobPin) { p.RunsDigest = "other" }},
 		{name: "other secrets", target: "keyedjob", job: `{"displayName": "keyedjob", "template": "lab", "engine": "papermill", "source": "reports/other.ipynb"}`,
 			pin: func(p *connectors.JobPin) { p.Secrets = nil }},
+		{name: "another size", target: "nightly-sync", job: newNightly, pin: func(p *connectors.JobPin) { p.Size = "huge" }},
+		{name: "another team", target: "nightly-sync", job: newNightly, pin: func(p *connectors.JobPin) { p.Namespace = "other" }},
 		{name: "another API-token setting", target: "nightly-sync", job: newNightly, pin: func(p *connectors.JobPin) { p.APIToken = true }},
 		{name: "a job of its name made after the checks", target: "nightly-sync", job: newNightly,
 			between: func(t *testing.T, f *planFixture) {

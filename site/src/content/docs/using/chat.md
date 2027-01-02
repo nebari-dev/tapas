@@ -10,7 +10,7 @@ Home is a chat with pi, the same coding agent as the pi coding agent app, with t
 - The first message opens the conversation at its own address (`/chat/<id>`), so reloading the page or going back keeps it.
 - The reply streams in: pi's text, and under **Working…** each tool call it makes as a row you can open to see what it sent and what came back. All of its reasoning is one **Thought** row; open it to read. Pi is asked to say nothing between steps and to answer with the result in a few sentences. When a reply made or changed an app, the app is last, under the answer, as a card with its status and an **Open** button; an app that is not running has **View app** instead, which goes to its page.
 - A call to a connector names the service and the action, with the service's logo, and says whether it reads or writes.
-- A change pi asks to make through Tapas or a connector waits for you: the chat shows the same card as **Activity**, and you approve or decline it there. When you decide on the card, the chat tells pi what you decided, and pi goes on. A decision made on the Activity page or in another tab shows on the card too, but pi isn't told: send a message to go on. If pi stops waiting before you decide (you stop its reply, for example), the request is withdrawn and can't be approved; ask pi again.
+- A change pi asks to make through Tapas or a connector waits for you, unless it is one [pi makes without asking](#what-pi-does-without-asking): the chat shows the same card as **Activity**, and you approve or decline it there. When you decide on the card, the chat tells pi what you decided, and pi goes on. A decision made on the Activity page or in another tab shows on the card too, but pi isn't told: send a message to go on. If pi stops waiting before you decide (you stop its reply, for example), the request is withdrawn and can't be approved; ask pi again.
 - With two or more routine requests waiting (connector calls not marked as impossible to undo), **Approve N routine requests** at the top of **Activity** lists them with what each one sends and, once you confirm, approves each one in turn; a request that arrives while the list is open is not added to it. A message or email approved this way is sent as shown and cannot be called back. Anything else, such as giving an app a secret or a call that cannot be undone, is still decided on its own card.
 - A call the platform's policy blocked says so, with the policy's reason, apart from calls that failed. Asking again gets the same answer: change the request, or ask an admin about the policy.
 - While a reply streams the box is locked, and its button stops pi. Stop ends the reply where it is.
@@ -19,6 +19,40 @@ Home is a chat with pi, the same coding agent as the pi coding agent app, with t
 - Reloading the page while a reply streams, or losing the connection, does not lose the reply: pi goes on, and the chat shows what pi wrote so far and follows the rest.
 - **Build with Pi**, beside the empty box, takes what you typed and starts a pi coding agent app instead, so you can watch pi work in a terminal. It is also in New app and the search palette.
 
+## What pi does without asking
+
+Tapas decides this from what the change is and whom it affects, never from what pi says about it. The same list holds for every coding agent app of yours (the chat, pi, Claude Code).
+
+| Just happens, and pi tells you | Asks you first |
+|---|---|
+| Create an app | Delete an app |
+| Put a change to an app of yours live, when the app holds no secret and no access to Tapas as you | The same for an app that does, and an editor's draft |
+| Start, restart or resize an app | Stop an app other people can open |
+| Stop an app only you can open | Give an app one of your secrets, or take one away |
+| Add or move an event on your main calendar with only you in it | Add, move or cancel a meeting with other people in it; cancel any event |
+| Save a new draft of an email or a Slack message | Send either |
+| | Anything else through a connector, such as a change on GitHub or sharing a Drive file |
+
+- Anything not on the left asks, and so does anything Tapas cannot tell. Before an event is moved, Tapas looks up who is in it; when it cannot, or someone else organizes it, it asks.
+- Sharing an app and giving it access to Tapas as you are not things pi can ask for: you do them on the app's page.
+- An admin's [connector policy](/admin/connector-policy/) still wins: a call it denies is not made, and one it wants approved asks.
+- When a connector itself wants your confirmation, you are asked.
+- What was done this way shows on **Activity** as done, and in the audit log.
+- An agent on your computer, a job, or an app that is not a coding agent asks for every change, as before.
+
+## A video of how something works
+
+Ask in plain words, here or in Slack: "show me how approvals work in a video". It works for a feature, an app of yours, a workflow or an idea. Pi finds out how the thing works, writes a short film of drawn screens with a spoken line for each step, looks at the pictures, and gives you an MP4 (1920x1080, about 30 seconds, 60 at most). In Slack it is posted under the answer; ask to show it to the channel, and you get the post on a card and press Post.
+
+- The film is made in a job of yours, not in the chat, and the job is deleted when it is done. The first video takes longer.
+- It looks plain. Attach a logo, or name a colour or a dark look, and pi uses it.
+- The voice speaks English. In another language, pi makes the film without a voice.
+- The film's page stays in your home folder, in `videos/<name>` of the folder pi works in, so you can ask for changes.
+
+## Skills
+
+A skill is a folder with a `SKILL.md`, instructions pi reads when a request fits them. Everyone has the platform's, such as `demo-video`, and the ones your admin added. Your own go in `~/.pi/agent/skills/<name>/SKILL.md` (for Claude Code, `~/.claude/skills`); one with the name of a shared skill takes its place for you. The chat, pi and Claude Code read them. When pi answers in the open in a Slack channel, it has none.
+
 ## Commands
 
 Type `/` at the start of a message to see the commands you can run. The list narrows as you type. Use Up and Down to choose, Enter or Tab to pick, and Escape to close it.
@@ -26,7 +60,7 @@ Type `/` at the start of a message to see the commands you can run. The list nar
 - `/new` starts a new chat. `/clear` does the same.
 - `/compact [instructions]` summarizes the conversation so far, so pi has room to go on. Add instructions to say what the summary should keep, such as `/compact keep the API design`.
 - `/name <title>` renames the conversation. The sidebar and the header show the new title.
-- `/model <model>` picks the model that answers from your next message, where your admin allows more than one. After `/model` and a space, the list shows the models.
+- `/model <model>` picks the model that answers in this chat from your next message, where your admin allows more than one. Your other chats keep theirs. New chats start on your default, which you set in **Settings > Model**. After `/model` and a space, the list shows the models.
 - `/remember <what>` saves something to your memory, as a message that starts with `remember:` does, where memory is on.
 - `/frames` lists the Frames you may read, and `/frame <name>` reads one into the conversation, so pi keeps it in mind. Both are there only where Frames is on. To create or change a Frame, ask pi in plain words: the change waits for your approval.
 
@@ -46,6 +80,21 @@ pi mcp remove apps                                                  # back to yo
 ```
 
 Your server is kept when the chat app restarts. Restart the chat app (Apps) for a change to apply.
+
+## Use your apps from the chat
+
+Ask the chat to do something in a web app of yours, such as "upload this to the videos app". It sends the app the requests the app's page would send, and the app sees you, as when you open it yourself. It needs no approval, and no password or key of yours.
+
+- **Only apps you own.** An app someone shared with you stays yours to open in the browser.
+- **Not** terminals, notebooks, code editors, coding agents or previews of pull requests.
+- **A shell or editor you run on a general template** (Custom, Container image or a backend) is not recognised as one: the chat can use it over plain HTTP, and so run what that app runs. Do not keep such an app running if the chat should not have it, or lower the chat's API access as below.
+- The app must be running. An app that works only over a live connection, such as a Streamlit form, cannot be used this way.
+- Each request is recorded before the app gets it, and again when it ended. The [Audit log](/admin/audit/) page shows your admins which app was used, when, and whether it answered. The path in the app and its answer's status are kept only in Tapas's database.
+- An agent that asks far too often, or keeps too many requests open, is told to wait.
+
+This is the chat's alone: your other apps, jobs and API tokens cannot do it. To take it away from the chat, lower the chat app's API access.
+
+The chat acts on what it reads, so a file or page with hidden instructions could try to have it use one of your apps. Keep that in mind for an app whose own page deletes or sends things.
 
 ## Files
 
@@ -78,7 +127,7 @@ When you upload a PDF, Word (DOCX) or Excel (XLSX) file, your chat app reads its
 - When the text cannot be read, the box says why: the file may be scanned, protected by a password, or damaged. The file is still uploaded, and the chat can still open it as a file. Text in pictures, such as a scanned page, is not read.
 - Only uploads are read this way, not files you choose from your home folder. Documents of up to 100 MiB are read.
 
-Pi reads a file the way it reads any file in your home folder, and it runs its tool calls without asking. A file can hold instructions pi may follow, so add only files you trust, as you would put in your home folder. A change through Tapas or a connector still waits for your approval.
+Pi reads a file the way it reads any file in your home folder, and it runs its tool calls without asking. A file can hold instructions pi may follow, so add only files you trust, as you would put in your home folder. A change that deletes something, reaches someone else or uses your secrets still waits for your approval; the changes [pi makes without asking](#what-pi-does-without-asking) do not, so such a file could have pi make one of those.
 
 Everything Home used to show is on the **Apps** page: what needs your attention, the running count, storage notices and your apps on **Yours**, and the samples to start from on **Discover**. A search looks in both. The Apps item in the sidebar counts what needs you. Jobs are on the **Workflows** page.
 

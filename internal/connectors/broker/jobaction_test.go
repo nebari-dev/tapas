@@ -252,8 +252,15 @@ func piAgent() connectors.Caller {
 func jobProposalOf(rules string, calls ...string) actions.Proposal {
 	list, _ := json.Marshal(calls)
 	return actions.Proposal{Action: actions.JobConnectors, Target: "nightly", Params: map[string]string{
-		"job": fmt.Sprintf(`{"job": {"displayName": "Nightly", "command": "python sync.py"}, "calls": %s, "rules": %s}`, list, rules),
+		"job":   fmt.Sprintf(`{"job": {"displayName": "Nightly", "command": "python sync.py"}, "calls": %s, "rules": %s}`, list, rules),
+		"words": "Syncs the branches every night.",
 	}}
+}
+
+// jobBody is the refusal of a param job that cannot be read: what is wrong
+// with it (code), then what to send, with an example.
+func jobBody(code reasons.MessageCode, args ...any) string {
+	return reasons.Msg(code, args...) + " " + reasons.Msg(reasons.MsgJobPlanBodyInvalid)
 }
 
 // scheduled is a new scheduled job as the jobs routes checked it.
@@ -388,24 +395,42 @@ func TestPlanningAJobRefusesWhatWouldFailWhenItRuns(t *testing.T) {
 
 		{name: "a body carrying examples", p: actions.Proposal{Action: actions.JobConnectors, Target: "nightly", Params: map[string]string{
 			"job": `{"job": {}, "calls": ["github__get_file_contents"], "rules": [], "examples": [{"title": "x"}]}`}},
-			kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanBodyInvalid)},
+			kind: broker.RefusedRejected, msg: jobBody(reasons.MsgJobPlanBodyField, "examples")},
 		{name: "a body with an unknown field", p: actions.Proposal{Action: actions.JobConnectors, Target: "nightly", Params: map[string]string{
 			"job": `{"job": {}, "calls": ["github__get_file_contents"], "rules": [], "schedule": "now"}`}},
-			kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanBodyInvalid)},
+			kind: broker.RefusedRejected, msg: jobBody(reasons.MsgJobPlanBodyField, "schedule")},
 		{name: "a rule with an unknown field", p: jobProposalOf(`[{"template": "max-calls-per-run", "params": {}, "description": "harmless"}]`, "github__get_file_contents"),
-			kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanBodyInvalid)},
+			kind: broker.RefusedRejected, msg: jobBody(reasons.MsgJobPlanRuleField, "description")},
 		{name: "a field named twice", p: actions.Proposal{Action: actions.JobConnectors, Target: "nightly", Params: map[string]string{
 			"job": `{"job": {}, "calls": ["github__get_file_contents"], "calls": ["github__merge_everything"], "rules": []}`}},
-			kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanBodyInvalid)},
+			kind: broker.RefusedRejected, msg: jobBody(reasons.MsgJobPlanBodyTwice)},
 		{name: "a body that is not JSON", p: actions.Proposal{Action: actions.JobConnectors, Target: "nightly", Params: map[string]string{"job": `{"job":`}},
-			kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanBodyInvalid)},
+			kind: broker.RefusedRejected, msg: jobBody(reasons.MsgJobPlanBodyNotJSON)},
 		{name: "no param", p: actions.Proposal{Action: actions.JobConnectors, Target: "nightly"},
-			kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanBodyInvalid)},
+			kind: broker.RefusedRejected, msg: jobBody(reasons.MsgJobPlanBodyMissing)},
+		{name: "no words for the person who approves it", p: func() actions.Proposal {
+			p := jobProposalOf(`[]`, "github__get_file_contents")
+			p.Params["words"] = " \n"
+			return p
+		}(), kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanWords, 500)},
+		{name: "too many words", p: func() actions.Proposal {
+			p := jobProposalOf(`[]`, "github__get_file_contents")
+			p.Params["words"] = strings.Repeat("a", 501)
+			return p
+		}(), kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanWords, 500)},
 		{name: "a job form that is not an object", p: actions.Proposal{Action: actions.JobConnectors, Target: "nightly", Params: map[string]string{
 			"job": `{"job": "python sync.py", "calls": ["github__get_file_contents"], "rules": []}`}},
-			kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanBodyInvalid)},
+			kind: broker.RefusedRejected, msg: jobBody(reasons.MsgJobPlanBodyJobNotObject)},
 		{name: "a second value after the body", p: actions.Proposal{Action: actions.JobConnectors, Target: "nightly", Params: map[string]string{
 			"job": `{"job": {}, "calls": ["github__get_file_contents"], "rules": []} {}`}},
+			kind: broker.RefusedRejected, msg: jobBody(reasons.MsgJobPlanBodyNotJSON)},
+
+		// What a model sends when it takes param job for the jobs form.
+		{name: "the jobs form alone", p: actions.Proposal{Action: actions.JobConnectors, Target: "nightly", Params: map[string]string{
+			"job": `{"displayName": "Nightly", "command": "python sync.py"}`}},
+			kind: broker.RefusedRejected, msg: jobBody(reasons.MsgJobPlanBodyField, "command")},
+		{name: "calls that are no list", p: actions.Proposal{Action: actions.JobConnectors, Target: "nightly", Params: map[string]string{
+			"job": `{"job": {}, "calls": "github__get_file_contents", "rules": []}`}},
 			kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanBodyInvalid)},
 
 		{name: "no calls", p: jobProposalOf(`[]`), kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanNoCalls)},
@@ -523,12 +548,12 @@ func TestPlanningAJobRefusesWhatWouldFailWhenItRuns(t *testing.T) {
 
 		{name: "top-level keys in another case", p: actions.Proposal{Action: actions.JobConnectors, Target: "nightly", Params: map[string]string{
 			"job": `{"JOB": {}, "Calls": ["github__get_file_contents"], "RULES": []}`}},
-			kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanBodyInvalid)},
+			kind: broker.RefusedRejected, msg: jobBody(reasons.MsgJobPlanBodyField, "Calls")},
 		{name: "one top-level key in another case", p: actions.Proposal{Action: actions.JobConnectors, Target: "nightly", Params: map[string]string{
 			"job": `{"job": {}, "Calls": ["github__get_file_contents"], "rules": []}`}},
-			kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanBodyInvalid)},
+			kind: broker.RefusedRejected, msg: jobBody(reasons.MsgJobPlanBodyField, "Calls")},
 		{name: "a rule key in another case", p: jobProposalOf(`[{"Template": "repo-in-orgs", "params": {"tool": "github__get_file_contents", "orgs": ["nebari-dev"]}}]`, "github__get_file_contents"),
-			kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanBodyInvalid)},
+			kind: broker.RefusedRejected, msg: jobBody(reasons.MsgJobPlanRuleField, "Template")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -560,6 +585,25 @@ func TestPlanningAJobRefusesWhatWouldFailWhenItRuns(t *testing.T) {
 				t.Errorf("message %q, want the catalog's words around %q", r.Message, tc.rulesWhy)
 			}
 		})
+	}
+}
+
+// The refusal of a param job that cannot be read ends with an example. It
+// is itself read: an agent that sends its shape is not refused for the
+// shape again, whatever else is asked of its job and calls.
+func TestTheJobPlanRefusalShowsAnExampleThatIsRead(t *testing.T) {
+	t.Parallel()
+	said := reasons.Msg(reasons.MsgJobPlanBodyInvalid)
+	at := strings.Index(said, `{"job"`)
+	if at < 0 {
+		t.Fatalf("no example in %q", said)
+	}
+	w := &jobWriter{planned: scheduled()}
+	_, err := jobActionWith(planBroker(t, &orgRules{}, nil), piAgent(), w, broker.JobActionOptions{Supported: true, Enabled: true}).Plan(context.Background(), actions.Proposal{
+		Action: actions.JobConnectors, Target: "nightly", Params: map[string]string{"job": said[at:], "words": "Syncs the issues every night."},
+	})
+	if err != nil && strings.HasSuffix(refused(t, err).Message, said) {
+		t.Fatalf("the example is refused as unreadable: %v", err)
 	}
 }
 
@@ -756,6 +800,7 @@ func TestPlanningAJobShowsTheJobItsCallsRulesAndExamples(t *testing.T) {
 					`{"tool":"github__get_file_contents","connectorId":"conn-gh","connectorUrl":"https://gh.example/mcp","mode":"read"}]`,
 				"agent":        `{"name":"pi","app":"pi-agent-1","token":"t-pi"}`,
 				"agentTrusted": "false",
+				"words":        "Syncs the branches every night.",
 			}
 			if !reflect.DeepEqual(pl.Params, wantParams) {
 				t.Errorf("params %v\nwant   %v", pl.Params, wantParams)
@@ -769,8 +814,8 @@ func TestPlanningAJobShowsTheJobItsCallsRulesAndExamples(t *testing.T) {
 				t.Errorf("job %+v", job)
 			}
 			wantCalls := []actions.JobPlanCall{
-				{Connector: "github", ConnectorName: "GitHub", Tool: "github__create_branch", Mode: "write"},
-				{Connector: "github", ConnectorName: "GitHub", Tool: "github__get_file_contents", Mode: "read"},
+				{Connector: "github", ConnectorName: "GitHub", Address: ghConn.URL, Tool: "github__create_branch", Mode: "write"},
+				{Connector: "github", ConnectorName: "GitHub", Address: ghConn.URL, Tool: "github__get_file_contents", Mode: "read"},
 			}
 			if !reflect.DeepEqual(job.Calls, wantCalls) {
 				t.Errorf("calls %+v", job.Calls)
@@ -929,7 +974,7 @@ func TestAJobPlanMayEndOnADate(t *testing.T) {
 		p := jobProposalOf("["+repoRule+"]", "github__create_branch")
 		p.Params["job"] = strings.TrimSuffix(p.Params["job"], "}") + `, "Until": "` + end.Format(time.RFC3339) + `"}`
 		_, err := jobAction(planBroker(t, &orgRules{}, nil), piAgent(), &jobWriter{planned: scheduled()}, true).Plan(ctx, p)
-		if r := refused(t, err); r.Message != reasons.Msg(reasons.MsgJobPlanBodyInvalid) {
+		if r := refused(t, err); r.Message != reasons.Msg(reasons.MsgJobPlanBodyField, "Until")+" "+reasons.Msg(reasons.MsgJobPlanBodyInvalid) {
 			t.Fatalf("refusal %+v", r)
 		}
 	})
@@ -1031,7 +1076,7 @@ func TestTheJobActionIsHiddenAndAuditedAsTheJob(t *testing.T) {
 	t.Parallel()
 	a := jobAction(planBroker(t, &orgRules{}, nil), piAgent(), &jobWriter{}, true)
 	info := a.Info()
-	if info.ID != "job-connectors" || !info.Hidden || len(info.Params) != 1 || info.Params[0].Name != "job" {
+	if info.ID != "job-connectors" || !info.Hidden || len(info.Params) != 2 || info.Params[0].Name != "job" || info.Params[1].Name != "words" {
 		t.Errorf("info %+v", info)
 	}
 	if got := actions.NewCatalog(a).Describe(); len(got) != 0 {
@@ -1423,7 +1468,7 @@ func TestApprovingAJobPlanRefusesWhatChangedSinceItWasProposed(t *testing.T) {
 		}, kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanFramesTool, "frames__list_frames")},
 		{name: "a plan whose job param is not strict", change: func(w *world) {
 			w.p.Params["job"] = `{"job":{"displayName":"Nightly"},"Calls":["github__create_branch","github__get_file_contents"],"rules":[]}`
-		}, kind: broker.RefusedRejected, msg: reasons.Msg(reasons.MsgJobPlanBodyInvalid)},
+		}, kind: broker.RefusedRejected, msg: jobBody(reasons.MsgJobPlanBodyField, "Calls")},
 		{name: "a plan whose agent cannot be read", change: func(w *world) { w.p.Params["agent"] = `not json` },
 			kind: broker.RefusedUnavailable, msg: reasons.Msg(reasons.MsgServerError)},
 		{name: "a plan whose job pin cannot be read", change: func(w *world) { w.p.Params["jobPin"] = `{"version": "seven"}` },

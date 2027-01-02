@@ -134,6 +134,8 @@ type Reconciler struct {
 	MCP bool
 	// AppTools is ai.agent.appTools (Inputs.AppTools).
 	AppTools string
+	// Skills is ai.agent.skills (Inputs.Skills).
+	Skills map[string]string
 	// SecretKeys opens the values of people's secrets, which apps get
 	// through a bundle of their own (in Secrets). Nil when the controller
 	// has no key-encryption key: an app that gets secrets then fails as
@@ -284,15 +286,15 @@ func (r *Reconciler) Reconcile(ctx context.Context, id string) (time.Duration, e
 	// The commit is the one the current workload reported, so a replaced
 	// workload's commit never lingers; an app held after a restore keeps
 	// the one it last ran.
-	commit := ""
+	commit, files := "", model.AppFiles{}
 	if !v.done && p.have != nil {
-		p.obs.Workload, commit = p.have, p.have.Commit
+		p.obs.Workload, commit, files = p.have, p.have.Commit, p.have.Files
 	}
 	if app.Held(p.now) {
 		commit = app.Status.Commit
 	}
 	phase, conds, evidence := status.Derive(&app, p.obs)
-	if err := r.writeStatus(ctx, &app, phase, p.url, status.WithEvidence(conds, evidence), commit); err != nil {
+	if err := r.writeStatus(ctx, &app, phase, p.url, status.WithEvidence(conds, evidence), commit, files); err != nil {
 		return 0, err
 	}
 	switch {
@@ -378,7 +380,7 @@ func (r *Reconciler) house(ctx context.Context, p *pass) (verdict, error) {
 			return verdict{}, err
 		}
 	}
-	home, err := r.ensureHome(ctx, app)
+	home, err := r.ensureHome(ctx, app, p.tpl)
 	if err != nil {
 		return verdict{}, err
 	}
@@ -411,7 +413,7 @@ func (r *Reconciler) house(ctx context.Context, p *pass) (verdict, error) {
 		case err != nil:
 			return verdict{}, err
 		case ok:
-			if p.layout, err = r.layout(ctx, app, uid); err != nil {
+			if p.layout, err = r.layout(ctx, app, p.tpl, uid); err != nil {
 				return verdict{}, err
 			}
 			if p.maker, err = MakerOf(ctx, r.Store, app.Owner, app.MadeBy); err != nil {
@@ -443,7 +445,7 @@ func (r *Reconciler) run(ctx context.Context, p *pass) (verdict, error) {
 		return verdict{}, err
 	}
 	access, hasToken := model.APIAccessOf(app, tpl), false
-	if scope := token.ScopeFor(access); scope != "" {
+	if scope := token.ScopeOf(app, tpl); scope != "" {
 		if _, err := r.ensureAPIToken(ctx, app, scope); err != nil {
 			return verdict{}, err
 		}
@@ -519,17 +521,32 @@ func (r *Reconciler) run(ctx context.Context, p *pass) (verdict, error) {
 	// Decided here once: true only where addAgentHelper sets the variable
 	// (an agents template with a token), so the guide
 	// and the variable cannot disagree.
-	in.MCP = r.MCP
+	// Its owner's connectors are behind it, which no channel's app reaches.
+	in.MCP = r.MCP && app.Channel == ""
 	in.AppTools = r.AppTools
+	in.Skills = r.Skills
 	in.Frames = frames
 	if in.EnvFiles, err = r.environmentFiles(ctx, app); err != nil {
 		return verdict{}, err
+	}
+	if app.Channel != "" {
+		c, err := r.Store.Channels().Get(ctx, app.Channel)
+		if err != nil {
+			return verdict{}, err
+		}
+		in.ChannelFolders, in.WorkClaim = c.Folders(), c.Work().Status.ClaimName
+		if in.ChannelFiles, in.ChannelApps, err = r.besideInChannel(ctx, app); err != nil {
+			return verdict{}, err
+		}
 	}
 	spec, planErr := Plan(in)
 	var notAllowed *imageref.NotAllowedError
 	var noEnvironment *EnvironmentError
 	var noLock *AgentLockError
+	var noFiles *AppFilesError
 	switch {
+	case errors.As(planErr, &noFiles):
+		p.obs.AppFiles, p.obs.ShareAgain = noFiles.Error(), noFiles.ShareAgain
 	case errors.As(planErr, &noLock):
 		p.obs.AgentLock = noLock.Error()
 	case errors.As(planErr, &notAllowed):
@@ -631,6 +648,9 @@ func (r *Reconciler) platform() Platform {
 // the agent's folder and added folders are part of its fingerprint, and a
 // change of them, or of who made the app, replaces it.
 //
+// An app of a Slack channel also covers which of the channel's files it has
+// (channelMark).
+//
 // An app served on a subdomain also covers its address (addressMark).
 func (r *Reconciler) layoutFingerprint(app *model.App, t *model.Template, layout podstorage.Layout, maker *model.App) string {
 	fp, more := LayoutFingerprint(app, t, layout), ""
@@ -646,7 +666,7 @@ func (r *Reconciler) layoutFingerprint(app *model.App, t *model.Template, layout
 	default:
 		more += " landlock" + strings.Join(slices.Concat(containerPlaces.lockGrants(as), containerPlaces.kindGrants(t)), "\x00")
 	}
-	more += r.addressMark(app)
+	more += channelMark(app, t) + r.addressMark(app)
 	if more == "" {
 		return fp
 	}
@@ -694,9 +714,35 @@ func (r *Reconciler) appSize(app *model.App) (sizes.Size, bool) {
 // ensureHome returns the owner's home, asking for it if it does not exist. A
 // new home asks for the configured default size, so a later change of the
 // default does not resize it. The storage controller makes the claim; this
-// reconciler never does.
-func (r *Reconciler) ensureHome(ctx context.Context, app *model.App) (model.Home, error) {
+// reconciler never does. An app of a channel has a volume of the channel's:
+// the agent that answers there the private one, one it made, from the
+// template tpl, the other.
+func (r *Reconciler) ensureHome(ctx context.Context, app *model.App, tpl *model.Template) (model.Home, error) {
+	if app.Channel != "" {
+		c, err := r.Store.Channels().Get(ctx, app.Channel)
+		if tpl != nil && model.MadeInChannel(app, tpl) {
+			return c.Work(), err
+		}
+		return c.Home(), err
+	}
 	return r.Storage.EnsureHome(ctx, r.Store.Homes(), app.Namespace, app.Owner)
+}
+
+// besideInChannel is what the other apps made in app's channel open and the
+// ids of every app of that channel.
+func (r *Reconciler) besideInChannel(ctx context.Context, app *model.App) (files, ids []string, err error) {
+	all, err := r.Store.Apps().List(ctx, app.Owner, true)
+	for i := range all {
+		a := &all[i]
+		if a.Channel != app.Channel {
+			continue
+		}
+		ids = append(ids, a.ID)
+		if a.ID != app.ID && usesChannelFiles(a) {
+			files = append(files, a.File)
+		}
+	}
+	return files, ids, err
 }
 
 // homeBlock is why a home cannot be mounted yet: the reason its Ready
@@ -712,8 +758,18 @@ func homeBlock(home *model.Home) (reasons.Code, string) {
 
 // layout is the storage layout of app's pod running as uid: its owner's home,
 // the ready folders of the owner's groups and the scratch limit.
-func (r *Reconciler) layout(ctx context.Context, app *model.App, uid int64) (podstorage.Layout, error) {
-	in, err := r.Storage.Input(ctx, app.Namespace, app.Owner)
+func (r *Reconciler) layout(ctx context.Context, app *model.App, tpl *model.Template, uid int64) (podstorage.Layout, error) {
+	var in podstorage.Input
+	var err error
+	if app.Channel != "" {
+		// Nothing of the person's: neither their home nor their groups'.
+		var home model.Home
+		if home, err = r.ensureHome(ctx, app, tpl); err == nil {
+			in, err = r.Storage.InputOn(ctx, &home)
+		}
+	} else {
+		in, err = r.Storage.Input(ctx, app.Namespace, app.Owner)
+	}
 	if err != nil {
 		return podstorage.Layout{}, err
 	}
@@ -751,10 +807,11 @@ func (r *Reconciler) readyRecheck(have *workload.State, phase string, now time.T
 // The write names the spec version this reconcile read and touches only status
 // columns, so a spec edit made meanwhile is kept and reconciled next. A
 // commit is the one the current pod's clone reported, "" when there is no pod
-// or it has not reported yet, so a replaced pod's commit never lingers.
-func (r *Reconciler) writeStatus(ctx context.Context, app *model.App, phase, url string, conds []metav1.Condition, commit string) error {
+// or it has not reported yet, so a replaced pod's commit never lingers; files,
+// what an app made in a Slack channel started from, is the same.
+func (r *Reconciler) writeStatus(ctx context.Context, app *model.App, phase, url string, conds []metav1.Condition, commit string, files model.AppFiles) error {
 	next := app.Status
-	next.Phase, next.URL, next.ObservedVersion, next.Commit = phase, url, app.Version, commit
+	next.Phase, next.URL, next.ObservedVersion, next.Commit, next.Files = phase, url, app.Version, commit, files
 	next.Conditions = append([]metav1.Condition(nil), app.Status.Conditions...)
 	for _, c := range conds {
 		meta.SetStatusCondition(&next.Conditions, c)
@@ -796,6 +853,7 @@ func (r *Reconciler) Setup(d loop.Driver, feed *dbsource.Feed) error {
 		dbsource.Fan(feed.Subscribe(), "templates", r.appsOfTemplate),
 		dbsource.Fan(feed.Subscribe(), "people", r.appsOfPerson),
 		dbsource.Fan(feed.Subscribe(), store.TableHomes, r.appsOfHome),
+		dbsource.Fan(feed.Subscribe(), store.TableChannels, r.appsOfChannel),
 		r.workloads())
 }
 
@@ -845,6 +903,12 @@ func (r *Reconciler) appsOfHome(ctx context.Context, id string) ([]string, error
 	}
 	apps, err := r.Store.Apps().List(ctx, home.Spec.Owner, true)
 	return dbsource.IDs(apps, appID, func(a *model.App) bool { return a.Namespace == home.Namespace }), err
+}
+
+// appsOfChannel is the apps of the channel, whose volume just became usable.
+func (r *Reconciler) appsOfChannel(ctx context.Context, id string) ([]string, error) {
+	apps, err := r.Store.Apps().ListAll(ctx)
+	return dbsource.IDs(apps, appID, func(a *model.App) bool { return a.Channel == id }), err
 }
 
 // appsOfPerson is the apps of the person whose row just changed: a new uid

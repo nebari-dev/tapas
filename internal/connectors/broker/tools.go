@@ -14,6 +14,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/connectors/client"
+	"github.com/nebari-dev/javo/internal/consent"
 	"github.com/nebari-dev/javo/internal/model"
 )
 
@@ -21,13 +22,17 @@ import (
 // tools.
 const proposeNote = " Proposes the change only: it waits for you to approve it in the browser at the approveUrl returned."
 
+// atOnceNote follows proposeNote for a tool that may affect nobody but the
+// person (consent.MayStayWithin).
+const atOnceNote = " A call of your own coding agent's that affects nobody else is made at once instead, and answers what the connector said."
+
 // wordsField is the argument Tapas adds to a tool an agent proposes with:
 // what the call does, in the agent's own words, for the person who approves
 // it. It is taken out again before the call is checked (takeWords), so the
 // policy and the connector never see it.
 const wordsField = "approval_text"
 
-const wordsNote = "What this call does, for the person who approves it: they decide from this text, in Slack for example. " +
+const wordsNote = "What this call does, for the person who approves it: they read this text, in Slack for example, marked as yours and above every value the call sends. " +
 	"Write it for someone who does not code, in short lines: no JSON, no field names, no ids. Say everything that matters and is sent or changed: " +
 	"who it goes to, where, and the whole text of a message, mail or comment. Give times in the person's own time zone, by name. " +
 	"For example: Invite Bob (bob@example.com) to \"Weekly sync\", Thursday 7 January, 12:00 to 12:30 PM GMT, with a Google Meet link."
@@ -143,6 +148,7 @@ func (b *Broker) Tools(ctx context.Context, caller connectors.Caller) []*sdk.Too
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer caught("list a connector's tools", nil)
 			each[i] = b.toolsOf(ctx, caller, conn, keep)
 		}()
 	}
@@ -211,6 +217,9 @@ func offered(conn connectors.Connector, t *sdk.Tool, keep keepFunc) *sdk.Tool {
 	desc := conn.Name + ": " + t.Description + toolNotes[conn.CatalogID][t.Name]
 	if mode == connectors.ToolWrite && keep == nil {
 		desc += proposeNote
+		if consent.MayStayWithin(conn.CatalogID, t.Name) {
+			desc += atOnceNote
+		}
 	}
 	schema := t.InputSchema
 	if schema == nil {

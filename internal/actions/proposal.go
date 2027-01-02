@@ -1,6 +1,7 @@
 // Package actions is the catalog of typed changes that diagnosis rules, a
-// model, the command palette and agents may propose. A proposal changes
-// nothing: it becomes a plan that a signed-in person approves (internal/plans).
+// model, the command palette and agents may propose. A proposal becomes a
+// plan (internal/plans) that a signed-in person approves, but for one that
+// internal/consent has made at once.
 package actions
 
 // The ids of the app actions. A proposal names one of these.
@@ -28,7 +29,7 @@ const (
 	ConnectorCall = "connector-call"
 	// JobConnectors creates or changes a job together with the connector
 	// calls it may make and the job rules that guard them (target the
-	// job's short name, param "job", a JSON object). It is hidden from the
+	// job's short name, params "job", a JSON object, and "words"). It is hidden from the
 	// generic propose tools: a coding agent proposes it through
 	// POST /api/plans or the MCP tool propose_plan.
 	JobConnectors = "job-connectors"
@@ -46,6 +47,12 @@ const (
 	// hidden from the generic propose tools: an agent proposes it through
 	// POST /api/plans or the MCP tool propose_plan.
 	ImportWorkflow = "import-workflow"
+	// PublishDraft puts a draft of an app's code live (target the app's
+	// short name, params "author", "draft" and "head", the commit looked
+	// at). It is hidden from the generic propose tools: an editor's Publish
+	// becomes one for the owner, and an agent proposes it through
+	// POST /api/plans or the MCP tool propose_plan.
+	PublishDraft = "publish-draft"
 )
 
 // Proposal names one catalog action, the object it targets (an app's short
@@ -59,8 +66,12 @@ type Proposal struct {
 	Params map[string]string `json:"params,omitempty"`
 }
 
-// WordsParam is the parameter of a ConnectorCall that says what the call
-// does in the words of the agent that proposed it, for the person who
-// approves it. It is shown and nothing else: what is sent is the call's
-// arguments.
+// ArgumentsParam is the parameter of a ConnectorCall that holds what is sent:
+// the call's arguments, a JSON object (CallChanges shows it).
+const ArgumentsParam = "arguments"
+
+// WordsParam is the parameter of a ConnectorCall or a JobConnectors plan that
+// says what the call, or the job, does in the words of the agent that
+// proposed it, for the person who approves it. It is shown and nothing else:
+// what is sent is the call's arguments, and what runs is the job.
 const WordsParam = "words"

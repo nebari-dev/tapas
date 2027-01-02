@@ -183,6 +183,8 @@ type AgentCaps struct {
 	Deploy, Model, Trusted, Frames bool
 	Agent                          string
 	Chat                           bool
+	// Channel is the model.Channel the agent works for; empty for others.
+	Channel string
 }
 
 // capsOf is the caps of tok's app as tok holds them: trust never raises a
@@ -282,6 +284,11 @@ func (a *Authenticator) RequireUser(next http.Handler) http.Handler {
 				}
 				ctx = context.WithValue(ctx, agentKey{}, capsOf(caps, tok))
 			}
+			if isChannelToken(tok) && AgentCapsOf(ctx).Channel == "" {
+				// Without its channel nothing would keep what it asks for to it.
+				problem.Write(w, http.StatusForbidden, reasons.Msg(reasons.MsgTokenChannelOnly))
+				return
+			}
 			if isRunToken(tok) && a.RunModels != nil {
 				ok, err := a.RunModels(ctx, tok.Job)
 				if err != nil {
@@ -377,8 +384,11 @@ func (a *Authenticator) tokenPrincipal(ctx context.Context, w http.ResponseWrite
 		// A job's connectors token is allowed nothing under /api/ but its
 		// run's own routes (token.RunRoute): it is for its job's calls on
 		// /mcp and those.
-		if tok.Scope == token.ScopeConnectors {
+		switch tok.Scope {
+		case token.ScopeConnectors:
 			return refuse(http.StatusForbidden, "insufficient_scope", reasons.MsgTokenConnectorsOnly)
+		case token.ScopeChannel:
+			return refuse(http.StatusForbidden, "insufficient_scope", reasons.MsgTokenChannelOnly)
 		}
 		return refuse(http.StatusForbidden, "insufficient_scope", reasons.MsgTokenReadOnly)
 	}
@@ -406,11 +416,15 @@ var ErrSignInAgain = errors.New("authn: the token's owner must sign in again")
 // its owner's sign-in age is the one refusal that also wraps
 // ErrSignInAgain and comes with the token's record, so a job's run can be
 // told why its calls stopped. The owner gets no admin role: nothing it is
-// used for (the MCP endpoint) is admin work.
+// used for (the MCP endpoint) is admin work. A channel's token is refused:
+// what asks here (connectors, Frames) is the person's.
 func (a *Authenticator) LiveCaller(ctx context.Context, text string) (token.Token, authz.Principal, AgentCaps, error) {
 	tok, err := a.Tokens.Authenticate(ctx, text)
 	if err != nil {
 		return token.Token{}, authz.Principal{}, AgentCaps{}, err
+	}
+	if tok.Scope == token.ScopeChannel {
+		return token.Token{}, authz.Principal{}, AgentCaps{}, token.ErrInvalid
 	}
 	owner, why, err := a.liveToken(ctx, tok)
 	switch {
@@ -538,6 +552,16 @@ var sessionOnlyRoutes = []struct {
 	{anyMethod(IsJobStateRead), reasons.MsgJobStateSessionOnly},
 	{anyMethod(IsNoticesRoute), reasons.MsgNoticesSessionOnly},
 	{anyMethod(IsAppCallConsent), reasons.MsgAppCallConsentSessionOnly},
+	{anyMethod(IsShareLook), reasons.MsgShareChannelSessionOnly},
+}
+
+// IsShareLook is true for /api/workspaces/<name>/sharing/look, where a person
+// has an app an agent made in a Slack channel start for them to look at. The
+// path is cleaned first, as IsPlanDecision does.
+func IsShareLook(p string) bool {
+	rest, ok := strings.CutPrefix(path.Clean("/"+p), "/api/workspaces/")
+	name, tail, _ := strings.Cut(rest, "/")
+	return ok && name != "" && tail == "sharing/look"
 }
 
 // IsAppCallConsent is true for the routes a person reads and gives their yes
@@ -664,6 +688,10 @@ func ViaModelJobToken(ctx context.Context) bool {
 }
 
 type runModelKey struct{}
+
+// isChannelToken reports whether tok is the token of an agent that works for
+// a Slack channel.
+func isChannelToken(tok token.Token) bool { return tok.Scope == token.ScopeChannel }
 
 // isRunToken is whether tok is a job's run token (token.ScopeConnectors),
 // which RunModels admits to a model and JobModels never does.
@@ -1025,7 +1053,7 @@ func Actor(ctx context.Context) model.Actor {
 	case Trusted(ctx):
 		a.App = tok.App.Name
 	case ViaAgentToken(ctx):
-		a.Agent = tok.App.Short
+		a.Agent, a.Channel = tok.App.Short, AgentCapsOf(ctx).Channel
 	}
 	return a
 }

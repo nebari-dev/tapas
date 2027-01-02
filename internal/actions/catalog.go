@@ -24,6 +24,9 @@ type Planned struct {
 	Changes    []Change `json:"changes"`
 	// Destructive is true for a change that cannot be undone (deleting an app).
 	Destructive bool `json:"destructive"`
+	// AtOnce is true for a change made without asking the person
+	// (internal/consent): it never waited for them.
+	AtOnce bool `json:"atOnce,omitempty" doc:"The change was made at once, without waiting for the person"`
 	// Job is what the approval page shows of a job-connectors plan; nil for
 	// every other action, which then has no job key at all.
 	Job *JobPlan `json:"job,omitempty" doc:"The job, its connector calls and job rules, for a job-connectors plan only"`
@@ -66,6 +69,25 @@ type JobPlan struct {
 	Examples []JobPlanExample `json:"examples"`
 	// Until is when the approval ends, in UTC; nil for none.
 	Until *time.Time `json:"until,omitempty"`
+	// DisplayName is what people call the job, before the change of one.
+	DisplayName string `json:"displayName,omitempty"`
+	// Settings is all the job is set to, a line each in Tapas's words; From
+	// is set only where the plan changes it. Empty in a plan stored before
+	// it existed, which then does not show the whole job.
+	Settings []Change `json:"settings,omitempty" doc:"All the job is set to, a line each; from is empty where the plan changes nothing"`
+	// Unshown names what the job has that Settings has no words for.
+	Unshown []string `json:"unshown,omitempty" doc:"What the job has that settings does not show"`
+	// Had is what the job may call now; nil for a new job, or one whose
+	// calls are not approved.
+	Had *JobPlanHad `json:"had,omitempty" doc:"What the job may call before this change; absent when it may call nothing"`
+}
+
+// JobPlanHad is the calls and rules a job has before a plan changes them.
+type JobPlanHad struct {
+	Calls []JobPlanCall `json:"calls"`
+	Rules []JobPlanRule `json:"rules"`
+	// Until is when that approval ends, in UTC; nil for none.
+	Until *time.Time `json:"until,omitempty"`
 }
 
 // JobPlanCall is one tool on the job's call list: its connector's short
@@ -73,8 +95,13 @@ type JobPlan struct {
 type JobPlanCall struct {
 	Connector     string `json:"connector"`
 	ConnectorName string `json:"connectorName"`
-	Tool          string `json:"tool"`
-	Mode          string `json:"mode"`
+	// Address is the connector's: two may have one name, and one may move.
+	Address string `json:"address,omitempty" doc:"Where the connector is"`
+	Tool    string `json:"tool"`
+	Mode    string `json:"mode"`
+	// Unchecked is true for a write whose only rule is how often it is
+	// called: the job may send it anything.
+	Unchecked bool `json:"unchecked,omitempty" doc:"No rule checks what the job sends"`
 }
 
 // JobPlanRule is one use of a built-in job rule template, in Tapas's words.

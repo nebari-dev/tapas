@@ -595,6 +595,10 @@ type AIAgentCfg struct {
 	// tool_search, declared once loaded) or direct (declared on every
 	// request).
 	AppTools string `json:"appTools,omitempty"`
+	// Skills are the admin's skills for every coding agent, beside the ones
+	// the platform ships (pod/files/skills): a SKILL.md by skill name. An
+	// empty one turns a shipped skill off.
+	Skills map[string]string `json:"skills,omitempty"`
 	// Limits are token limits the admin sets per model id. pi sizes its
 	// answers and compacts by them; each one set is used in place of what
 	// the provider's model list says.
@@ -606,6 +610,34 @@ type AIAgentCfg struct {
 type ModelLimits struct {
 	ContextWindow int `json:"contextWindow,omitempty"`
 	MaxOutput     int `json:"maxOutput,omitempty"`
+}
+
+// maxSkills is how many bytes ai.agent.skills may hold: they travel in the
+// environment of each agent pod's copy step, whose one variable Linux caps
+// at 128 KiB, as base64 of JSON.
+const maxSkills = 48 << 10
+
+var skillName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+// checkSkill is what is wrong with an admin's skill: agents leave out one
+// whose front matter does not give its folder's name and a description.
+func checkSkill(name, text string) error {
+	if len(name) > 64 || !skillName.MatchString(name) {
+		return errors.New("a skill's name is lower-case letters, digits and single hyphens, at most 64")
+	}
+	if text == "" {
+		return nil
+	}
+	rest, ok := strings.CutPrefix(text, "---\n")
+	front, _, closed := strings.Cut(rest, "\n---")
+	var head struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	}
+	if !ok || !closed || yaml.Unmarshal([]byte(front), &head) != nil || head.Name != name || head.Description == "" {
+		return fmt.Errorf("must start with front matter that has name: %s and a description", name)
+	}
+	return nil
 }
 
 // MaxContextWindow is the largest context window ai.agent.limits takes,
@@ -1743,6 +1775,16 @@ func (p Platform) Validate() error {
 	case "", "hidden", "deferred", "direct":
 	default:
 		bad("ai.agent.appTools", "must be hidden, deferred or direct, got %q", p.AI.Agent.AppTools)
+	}
+	size := 0
+	for _, name := range slices.Sorted(maps.Keys(p.AI.Agent.Skills)) {
+		size += len(p.AI.Agent.Skills[name])
+		if err := checkSkill(name, p.AI.Agent.Skills[name]); err != nil {
+			bad(fmt.Sprintf("ai.agent.skills[%s]", name), "%v", err)
+		}
+	}
+	if size > maxSkills {
+		bad("ai.agent.skills", "%d bytes together, more than %d", size, maxSkills)
 	}
 	for _, id := range slices.Sorted(maps.Keys(p.AI.Agent.Limits)) {
 		l, key := p.AI.Agent.Limits[id], fmt.Sprintf("ai.agent.limits[%s]", id)

@@ -28,7 +28,9 @@ import (
 	"github.com/nebari-dev/javo/internal/connectors/registry"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/gateway/branding"
+	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
+	"github.com/nebari-dev/javo/internal/jobs/status"
 	"github.com/nebari-dev/javo/internal/mcp"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
@@ -846,6 +848,40 @@ func TestAPausedJobTokenRecordsOwnerSignInNeededForItsRun(t *testing.T) {
 	}
 }
 
+// A run that calls a connector after the approval's end date fails with the
+// date it ended and how to renew it, for a job whose grant was read back
+// from the store.
+func TestARunAfterTheApprovalEndedSaysSoAndHowToRenewIt(t *testing.T) {
+	t.Parallel()
+	f := newJobMCP(t)
+	grant := *f.job.Connectors
+	end := time.Now().Add(time.Hour)
+	grant.Until = &end
+	if _, err := f.Db.Jobs().Grant(context.Background(), model.Actor{Person: f.job.Owner}, f.job.ID, f.job.Version, grant, nil); err != nil {
+		t.Fatal(err)
+	}
+	echo := func() (*sdk.CallToolResult, string) {
+		return callTool(t, f.connectAs(t, f.jobTok, runHeaders(f.run.ID, jobAttempt)), "fake__echo", map[string]any{"text": "hello"})
+	}
+	if res, text := echo(); res.IsError {
+		t.Fatalf("before the end date: %q", text)
+	}
+	f.ahead.Store(int64(2 * time.Hour))
+	res, text := echo()
+	want := "The call to fake__echo was not made: the approval of this job's calls ended on " + reasons.FormatWhen(end) +
+		". To let the job make them again, ask an agent to propose the job again, and approve it."
+	if !res.IsError || text != want {
+		t.Errorf("after the end date: error %v, %q; want %q", res.IsError, text, want)
+	}
+	rows := f.refusals(t, f.run.ID, jobAttempt)
+	if len(rows) != 1 {
+		t.Fatalf("refusals %+v, want one", rows)
+	}
+	if run := status.WithRefusals(model.Run{Outcome: model.RunOutcomeSucceeded}, rows); run.Outcome != model.RunOutcomeFailed || run.Message != want {
+		t.Errorf("the run is %s, %q", run.Outcome, run.Message)
+	}
+}
+
 // Every other token /mcp refuses still answers 401, and writes no row: a
 // paused personal token, a job's connectors token its job no longer wants,
 // and a token no store has.
@@ -993,6 +1029,12 @@ func TestPiSetupAppToolsAreTheServersReadTools(t *testing.T) {
 	names := regexp.MustCompile(`'([a-z_]+)'`).FindAllSubmatch(m[1], -1)
 	if len(names) == 0 {
 		t.Fatal("APP_TOOLS is empty")
+	}
+	// The chat tells a call of one of them (chat.Watch.Uses).
+	for i, n := range names {
+		if len(names) != len(chat.AppTools) || string(n[1]) != chat.AppTools[i] {
+			t.Fatalf("chat.AppTools is %q, APP_TOOLS %s", chat.AppTools, m[1])
+		}
 	}
 	f := newMCPFixture(t)
 	cs := f.connect(t, f.NewToken(f.alice, `{"name":"agent","scope":"read-write"}`).Token)

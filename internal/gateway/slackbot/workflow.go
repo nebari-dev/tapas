@@ -49,7 +49,7 @@ func (h *Handler) showQuestions(ctx context.Context) {
 	t := time.NewTicker(questionsEvery)
 	defer t.Stop()
 	for {
-		h.ShowQuestions(ctx)
+		guarded("show questions", func() { h.ShowQuestions(ctx) }, nil)
 		select {
 		case <-ctx.Done():
 			return
@@ -130,7 +130,7 @@ func (h *Handler) sendCard(ctx context.Context, keys secrets, conn store.Connect
 	if !channelPattern.MatchString(channel) {
 		return errors.New("slackbot: no direct message channel")
 	}
-	ts, err := h.api.post(ctx, keys.token, channel, "", h.workflowCard(view, channel, keys.signing))
+	ts, _, err := h.api.post(ctx, keys.token, channel, "", h.workflowCard(view, channel, keys.signing))
 	if err != nil {
 		return err
 	}

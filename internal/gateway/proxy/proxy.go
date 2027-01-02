@@ -313,42 +313,10 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if signedIn && p.cfg.CallHeaders != nil {
 		calls = p.cfg.CallHeaders(app, who, a.uiID)
 	}
+	rewrite := p.rewrite(backend, who, signedIn)
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.SetURL(backend.URL)
-			pr.Out.URL.Path, pr.Out.URL.RawPath = pr.In.URL.Path, pr.In.URL.RawPath
-			pr.Out.Host = pr.In.Host
-			pr.SetXForwarded()
-			// This hop is plain http behind a TLS proxy; apps build links and
-			// redirects from these, so they get the configured public scheme
-			// and no port claimed by whoever is in front.
-			pr.Out.Header.Set("X-Forwarded-Proto", p.cfg.URLs.URLScheme())
-			pr.Out.Header.Del("X-Forwarded-Port")
-			stripSessionCookie(pr.Out)
-			stripAPIToken(pr.Out)
-			if !signedIn {
-				// Nobody is signed in: the app gets nothing that says who is asking.
-				pr.Out.Header.Del("Cookie")
-			}
-			// Only the gateway says what prefix the app sits under, and
-			// nobody but the front proxy says who the client is or what
-			// address they asked for.
-			pr.Out.Header.Del("X-Forwarded-Prefix")
-			for _, h := range clientClaimHeaders {
-				pr.Out.Header.Del(h)
-			}
-			if backend.StripPrefix && backend.Prefix != "" {
-				pr.Out.URL.Path = stripPrefix(pr.Out.URL.Path, backend.Prefix)
-				if pr.Out.URL.RawPath != "" {
-					pr.Out.URL.RawPath = stripPrefix(pr.Out.URL.RawPath, backend.Prefix)
-				}
-				pr.Out.Header.Set("X-Forwarded-Prefix", backend.Prefix)
-			}
-			for k, v := range backend.Headers {
-				pr.Out.Header[k] = slices.Clone(v)
-			}
-			// Last, so neither the client nor a template can name the viewer.
-			setViewer(pr.Out, who)
+			rewrite(pr)
 			for k, v := range calls {
 				pr.Out.Header[k] = slices.Clone(v)
 			}
@@ -378,6 +346,48 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return p.access(r.WithContext(ctx), t).opens()
 	})
 	rp.ServeHTTP(aw, r.WithContext(ctx))
+}
+
+// rewrite makes the request an app gets, asked at backend by who: without
+// the gateway's own credentials and whatever claims to be the platform's word,
+// and with the viewer's headers.
+func (p *proxy) rewrite(backend Backend, who authz.Principal, signedIn bool) func(*httputil.ProxyRequest) {
+	return func(pr *httputil.ProxyRequest) {
+		pr.SetURL(backend.URL)
+		pr.Out.URL.Path, pr.Out.URL.RawPath = pr.In.URL.Path, pr.In.URL.RawPath
+		pr.Out.Host = pr.In.Host
+		pr.SetXForwarded()
+		// This hop is plain http behind a TLS proxy; apps build links and
+		// redirects from these, so they get the configured public scheme
+		// and no port claimed by whoever is in front.
+		pr.Out.Header.Set("X-Forwarded-Proto", p.cfg.URLs.URLScheme())
+		pr.Out.Header.Del("X-Forwarded-Port")
+		stripSessionCookie(pr.Out)
+		stripAPIToken(pr.Out)
+		if !signedIn {
+			// Nobody is signed in: the app gets nothing that says who is asking.
+			pr.Out.Header.Del("Cookie")
+		}
+		// Only the gateway says what prefix the app sits under, and
+		// nobody but the front proxy says who the client is or what
+		// address they asked for.
+		pr.Out.Header.Del("X-Forwarded-Prefix")
+		for _, h := range clientClaimHeaders {
+			pr.Out.Header.Del(h)
+		}
+		if backend.StripPrefix && backend.Prefix != "" {
+			pr.Out.URL.Path = stripPrefix(pr.Out.URL.Path, backend.Prefix)
+			if pr.Out.URL.RawPath != "" {
+				pr.Out.URL.RawPath = stripPrefix(pr.Out.URL.RawPath, backend.Prefix)
+			}
+			pr.Out.Header.Set("X-Forwarded-Prefix", backend.Prefix)
+		}
+		for k, v := range backend.Headers {
+			pr.Out.Header[k] = slices.Clone(v)
+		}
+		// Last, so neither the client nor a template can name the viewer.
+		setViewer(pr.Out, who)
+	}
 }
 
 // recheck asks allowed every interval, for as long as ctx lives, whether the
@@ -633,7 +643,7 @@ func stripSessionCookie(r *http.Request) {
 }
 
 // stripAPIToken removes an Authorization header that carries a personal API
-// token: tokens never open apps, and an app must not receive its visitor's
+// token: a token opens no app here (ServeAgent has the one exception), and an app must not receive its visitor's
 // token. Any other Authorization (an app's own scheme) is passed on.
 // Every Authorization value that names one is removed, whatever its scheme
 // or spacing, so a second header or a tab cannot carry one past.

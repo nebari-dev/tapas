@@ -446,8 +446,32 @@ func (t *Translator) update(e piEvent, emit func(Chunk)) {
 			t.tools[u.ToolCall.ID] = id
 		}
 		delete(t.parts, i)
-		emit(Chunk{"type": "tool-input-available", "toolCallId": id, "toolName": u.ToolCall.Name, "input": arguments(u.ToolCall.Arguments), "dynamic": true})
+		input, words := stepWords(arguments(u.ToolCall.Arguments))
+		c := Chunk{"type": "tool-input-available", "toolCallId": id, "toolName": u.ToolCall.Name, "input": input, "dynamic": true}
+		if words != "" {
+			c["title"] = words
+		}
+		emit(c)
 	}
+}
+
+// StepField is the field of every tool call in which the agent says what it
+// is doing with it (chat-doing.mjs). It is the call's title in the stream.
+const StepField = "step_text"
+
+// stepWords takes StepField out of a tool call's input.
+func stepWords(input json.RawMessage) (json.RawMessage, string) {
+	var fields map[string]json.RawMessage
+	var words string
+	if json.Unmarshal(input, &fields) != nil || json.Unmarshal(fields[StepField], &words) != nil {
+		return input, ""
+	}
+	delete(fields, StepField)
+	rest, err := json.Marshal(fields)
+	if err != nil {
+		return input, ""
+	}
+	return rest, words
 }
 
 // arguments is a tool call's input: its arguments, or an empty object.

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -38,6 +39,9 @@ type Plan struct {
 type PlanAudit struct {
 	Kind, Name, ID, Namespace, Owner string
 	Detail                           map[string]string
+	// Error is what the audit row says went wrong when the plan itself
+	// keeps more, for its owner alone; "" audits the plan's own error.
+	Error string
 }
 
 // Plans is the plans table.
@@ -131,7 +135,8 @@ func (p *Plans) Withdraw(ctx context.Context, actor model.Actor, id, errText str
 // request moved it first, the answer is ErrConflict. The decision is audited
 // as "ActionApplied", "ActionRejected" or "ActionFailed" on the object a, with
 // the plan's source in the detail; with a zero a it is not audited (a
-// step on the way, such as claiming the plan).
+// step on the way, such as claiming the plan). errText is kept on the plan,
+// and audited unless a.Error says what the audit row keeps instead.
 func (p *Plans) Transition(ctx context.Context, actor model.Actor, id, from, to, errText string, a PlanAudit) (Plan, error) {
 	err := p.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
 		cur, err := q.GetPlan(ctx, id)
@@ -157,8 +162,8 @@ func (p *Plans) Transition(ctx context.Context, actor model.Actor, id, from, to,
 		for k, v := range a.Detail {
 			detail[k] = v
 		}
-		if errText != "" {
-			detail["error"] = errText
+		if said := cmp.Or(a.Error, errText); said != "" {
+			detail["error"] = said
 		}
 		return effect{audit: &auditRow{action: auditAction(to), kind: a.Kind, name: a.Name, id: a.ID,
 			namespace: a.Namespace, owner: a.Owner, detail: detail}}, nil

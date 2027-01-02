@@ -74,7 +74,7 @@ func wantCode(t *testing.T, what string, w *httptest.ResponseRecorder, code int)
 }
 
 // The token of an app whose template has agentDeploy creates, changes,
-// restarts and deletes its owner's apps that hold no credentials.
+// restarts and stops its owner's apps that hold no credentials, and its jobs.
 func TestAgentTokenDeploysPlainApps(t *testing.T) {
 	f := newAgentFixture(t, true)
 	w := f.agent("POST", "/api/workspaces", `{"displayName":"Random number","template":"streamlit","file":"agents/random/app.py","env":[{"name":"MODE","value":"demo"}]}`)
@@ -85,7 +85,7 @@ func TestAgentTokenDeploysPlainApps(t *testing.T) {
 	wantCode(t, "change its command", f.agent("PUT", "/api/workspaces/plain/launch", `{}`), http.StatusOK)
 	wantCode(t, "set plain variables", f.agent("PUT", "/api/workspaces/plain/env", `{"env":[{"name":"LEVEL","value":"2"}]}`), http.StatusOK)
 	wantCode(t, "restart", f.agent("POST", "/api/workspaces/plain/restart", ""), http.StatusOK)
-	wantCode(t, "delete", f.agent("DELETE", "/api/workspaces/random-number", ""), http.StatusNoContent)
+	wantCode(t, "stop", f.agent("POST", "/api/workspaces/random-number/stop", ""), http.StatusOK)
 
 	w = f.agent("POST", "/api/jobs", `{"displayName":"Morning summary","template":"lab","engine":"command","command":"python summary.py","schedule":{"cron":"0 7 * * *","timeZone":"UTC"}}`)
 	wantCode(t, "create a plain job", w, http.StatusCreated)

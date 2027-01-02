@@ -52,6 +52,10 @@ type appSpec struct {
 	EditorsPublish bool `json:"editorsPublish,omitempty"`
 	// Connectors: see model.App. Only GrantConnectors changes it.
 	Connectors *model.AppConnectors `json:"connectors,omitempty"`
+	// Channel: see model.App.
+	Channel string `json:"channel,omitempty"`
+	// FixedFiles: see model.App.
+	FixedFiles string `json:"fixedFiles,omitempty"`
 }
 
 // Apps is the apps and app_shares tables. The gateway writes spec columns
@@ -151,6 +155,9 @@ func (a *Apps) create(ctx context.Context, actor model.Actor, in *model.App, als
 		return model.App{}, err
 	}
 	appKind.madeBy(actor, &app, nil)
+	if actor.Channel != "" {
+		app.Channel = actor.Channel
+	}
 	spec, err := marshal(specOf(app), "{}")
 	if err != nil {
 		return model.App{}, err
@@ -183,7 +190,7 @@ func (a *Apps) create(ctx context.Context, actor model.Actor, in *model.App, als
 func insertApp(ctx context.Context, q *sqlcgen.Queries, id string, app model.App, spec string, createdAt time.Time) error {
 	cpu, mem := resourceColumns(app.Resources)
 	n, err := q.InsertApp(ctx, sqlcgen.InsertAppParams{
-		ID: id, Namespace: app.Namespace, Name: app.Name, Owner: app.Owner, Template: app.Template,
+		ID: id, Namespace: app.Namespace, Name: app.Name, Owner: app.Owner, Template: rowTemplate(&app),
 		Size: app.Size, Paused: app.Paused, Access: app.Sharing.Access, Spec: spec,
 		CreatedAt: dbtime.From(createdAt), RestartRequestedAt: nullTime(app.RestartRequestedAt),
 		ObjectName: app.ObjectName(), CpuMillis: cpu, MemoryBytes: mem, IdleStopMinutes: app.IdleStopMinutes,
@@ -204,11 +211,19 @@ var appKind = rowKind[model.App]{
 	info: func(a model.App) rowInfo {
 		return rowInfo{ID: a.ID, Namespace: a.Namespace, Name: a.Name, Owner: a.Owner, Version: a.Version, Deleted: !a.DeletedAt.IsZero()}
 	},
-	prepare:  func(a *model.App) { a.ApplyDefaults() },
+	prepare: func(a *model.App) {
+		a.ApplyDefaults()
+		if a.Sharing.OwnerOnly() && a.FixedFiles != model.NewCopy {
+			a.FixedFiles = ""
+		}
+	},
 	validate: func(next, old *model.App) error { return next.ValidateUpdate(old) },
 	madeBy:   appMadeBy,
 	// Starting a stopped app (not a preview) counts against RunningApps.
-	guard: func(ctx context.Context, s *Store, q *sqlcgen.Queries, next, old *model.App) error {
+	guard: func(ctx context.Context, s *Store, q *sqlcgen.Queries, actor model.Actor, next, old *model.App) error {
+		if err := closeChannel(ctx, q, actor, next, old); err != nil {
+			return err
+		}
 		if !old.Paused || next.Paused || next.ParentID != "" {
 			return nil
 		}
@@ -221,7 +236,7 @@ var appKind = rowKind[model.App]{
 		}
 		cpu, mem := resourceColumns(next.Resources)
 		n, err := q.UpdateAppSpec(ctx, sqlcgen.UpdateAppSpecParams{
-			Template: next.Template, Size: next.Size, Paused: next.Paused, Access: next.Sharing.Access, Spec: spec,
+			Template: rowTemplate(next), Size: next.Size, Paused: next.Paused, Access: next.Sharing.Access, Spec: spec,
 			RestartRequestedAt: nullTime(next.RestartRequestedAt), CpuMillis: cpu, MemoryBytes: mem,
 			IdleStopMinutes: next.IdleStopMinutes, ID: id, Version: version,
 		})
@@ -301,10 +316,25 @@ func resourcesOf(cpuMillis, memoryBytes int64) *model.AppResources {
 	}
 }
 
+// channelTemplate starts the template of an app of a channel in its row, and
+// the name of no template. A version that does not know Channel, which it
+// drops from the spec, would build the app with its owner's home and network:
+// it finds no such template and builds nothing. An app whose channel such a
+// version dropped keeps it (appOf), so no later one builds it either.
+const channelTemplate = "channel:"
+
+// rowTemplate is a's template as its row has it.
+func rowTemplate(a *model.App) string {
+	if a.Channel == "" || strings.HasPrefix(a.Template, channelTemplate) {
+		return a.Template
+	}
+	return channelTemplate + a.Template
+}
+
 func specOf(a model.App) appSpec {
 	return appSpec{DisplayName: a.DisplayName, File: a.File, Sample: a.Sample, Command: a.Command, Image: a.Image, Port: a.Port, APIAccess: a.APIAccess, AgentPrompt: a.AgentPrompt, Env: a.Env, Folders: a.Folders, MadeBy: a.MadeBy,
 		StoppedIdleAfter: a.StoppedIdleAfter, Source: a.Source, StoppedByAdmin: a.StoppedByAdmin, Environment: a.Environment, ModelAccess: a.ModelAccess,
-		EditorsPublish: a.EditorsPublish, Connectors: a.Connectors}
+		EditorsPublish: a.EditorsPublish, Channel: a.Channel, FixedFiles: a.FixedFiles, Connectors: a.Connectors}
 }
 
 // writeShares replaces the app's rows in app_shares: the people and groups
@@ -636,7 +666,10 @@ func appOf(r sqlcgen.App, shares []sqlcgen.AppShare) (model.App, error) {
 		RestartRequestedAt: timeOf(r.RestartRequestedAt), TokenRevoked: r.TokenRevoked, TrustedUntil: timeOf(r.TrustedUntil), Version: r.Version, CreatedAt: r.CreatedAt.Time(),
 		DeletedAt: timeOf(r.DeletedAt), IdleStopMinutes: r.IdleStopMinutes, StoppedIdleAfter: spec.StoppedIdleAfter, StoppedByAdmin: spec.StoppedByAdmin,
 		LastActiveAt: timeOf(r.LastActiveAt), RestoreHold: r.RestoreHold, ReleaseAt: timeOf(r.RestoreReleaseAt),
-		ModelAccess: spec.ModelAccess, EditorsPublish: spec.EditorsPublish, Connectors: spec.Connectors,
+		ModelAccess: spec.ModelAccess, EditorsPublish: spec.EditorsPublish, Channel: spec.Channel, FixedFiles: spec.FixedFiles, Connectors: spec.Connectors,
+	}
+	if app.Channel != "" {
+		app.Template = strings.TrimPrefix(app.Template, channelTemplate)
 	}
 	for _, s := range shares {
 		switch s.Kind {

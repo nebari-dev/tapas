@@ -137,7 +137,7 @@ func (b *Broker) jobGrant(ctx context.Context, caller connectors.Caller) (connec
 // ended, in UTC.
 func voidText(g connectors.JobGrant, tool string) (string, bool) {
 	if g.Void == connectors.VoidEnded && g.Connectors.Until != nil {
-		return reasons.Msg(reasons.MsgJobCallGrantEnded, tool, g.Connectors.Until.UTC().Format("2006-01-02 15:04 UTC")), true
+		return reasons.Msg(reasons.MsgJobCallGrantEnded, tool, reasons.FormatWhen(*g.Connectors.Until)), true
 	}
 	code, ok := map[string]reasons.MessageCode{
 		connectors.VoidJobChanged: reasons.MsgJobCallGrantJobChanged,

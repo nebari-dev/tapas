@@ -84,18 +84,30 @@ describe('Knowledge, Memories', () => {
     expect(within(rows[1]).getByText('21 Nov 2026')).toBeTruthy()
   })
 
-  it('has no filter on a short list', async () => {
+  it('searches a short list too, and the clear button brings every memory back', async () => {
     setup()
     renderApp('/knowledge/memories')
-    await screen.findByRole('list', { name: 'Memories' })
-    expect(screen.queryByRole('searchbox', { name: 'Filter memories' })).toBeNull()
+    const box = await screen.findByRole('searchbox', { name: 'Search memories' })
+    await userEvent.type(box, 'staging')
+    expect(within(screen.getByRole('list', { name: 'Memories' })).getAllByRole('listitem')).toHaveLength(1)
+    expect(screen.getByText('1 of 2 memories')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+    expect(within(screen.getByRole('list', { name: 'Memories' })).getAllByRole('listitem')).toHaveLength(2)
+    expect(document.activeElement).toBe(box)
   })
 
-  it('filters a long list by its text, and says when nothing matches', async () => {
+  it('has no search when nothing is remembered', async () => {
+    setup({ 'GET /api/memories': { body: [] } })
+    renderApp('/knowledge/memories')
+    await screen.findByText('Nothing remembered yet.')
+    expect(screen.queryByRole('searchbox', { name: 'Search memories' })).toBeNull()
+  })
+
+  it('searches a long list by its text, and says when nothing matches', async () => {
     const many: MemoryView[] = Array.from({ length: 8 }, (_, i) => ({ ...likesGo, id: `x${i}`, text: i === 3 ? 'Uses Polars for data frames' : `Fact number ${i}` }))
     setup({ 'GET /api/memories': { body: many } })
     renderApp('/knowledge/memories')
-    const box = await screen.findByRole('searchbox', { name: 'Filter memories' })
+    const box = await screen.findByRole('searchbox', { name: 'Search memories' })
     expect(screen.getByText('8 memories')).toBeTruthy()
     await userEvent.type(box, 'polars')
     expect(within(screen.getByRole('list', { name: 'Memories' })).getAllByRole('listitem')).toHaveLength(1)
@@ -134,13 +146,13 @@ describe('Knowledge, Memories', () => {
     expect((within(pages).getByRole('button', { name: 'Next page' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('goes back to the first page when the filter changes', async () => {
+  it('goes back to the first page when the search changes', async () => {
     const many: MemoryView[] = Array.from({ length: 23 }, (_, i) => ({ ...likesGo, id: `x${i}`, text: `Fact number ${i}` }))
     setup({ 'GET /api/memories': { body: many } })
     renderApp('/knowledge/memories')
     await screen.findByRole('list', { name: 'Memories' })
     await userEvent.click(screen.getByRole('button', { name: 'Next page' }))
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Filter memories' }), 'number 1')
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search memories' }), 'number 1')
     // "number 1" and "number 10" to "number 19": 11 matches, two pages.
     expect(screen.getByText('1–10 of 11 matching, 23 memories')).toBeTruthy()
     expect(screen.getByText('Page 1 of 2')).toBeTruthy()

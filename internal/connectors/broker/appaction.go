@@ -246,7 +246,10 @@ func readAppProposal(raw string) (appProposal, *Refusal) {
 	if !namesOnce([]byte(raw)) || dec.Decode(&prop) != nil {
 		return rejected(reasons.MsgAppPlanBodyInvalid)
 	}
-	if _, err := dec.Token(); err != io.EOF || !appSpelledAsDeclared([]byte(raw)) {
+	if _, err := dec.Token(); err != io.EOF {
+		return rejected(reasons.MsgAppPlanBodyInvalid)
+	}
+	if field, _, ok := undeclared([]byte(raw), "calls", "rules", "until"); !ok || field != "" {
 		return rejected(reasons.MsgAppPlanBodyInvalid)
 	}
 	switch {
@@ -265,28 +268,6 @@ func readAppProposal(raw string) (appProposal, *Refusal) {
 		seen[name] = true
 	}
 	return prop, nil
-}
-
-// appSpelledAsDeclared is spelledAsDeclared for an app's proposal: its
-// keys are calls, rules and until.
-func appSpelledAsDeclared(raw []byte) bool {
-	var top map[string]json.RawMessage
-	if !keysAmong(raw, &top, "calls", "rules", "until") {
-		return false
-	}
-	if until, ok := top["until"]; ok && !bytes.HasPrefix(bytes.TrimSpace(until), []byte(`"`)) {
-		return false
-	}
-	var rules []json.RawMessage
-	if json.Unmarshal(top["rules"], &rules) != nil && top["rules"] != nil {
-		return false
-	}
-	for _, r := range rules {
-		if !keysAmong(r, new(map[string]json.RawMessage), "template", "params") {
-			return false
-		}
-	}
-	return true
 }
 
 // readAppApproval reads what Plan stored beside the proposal; one it cannot

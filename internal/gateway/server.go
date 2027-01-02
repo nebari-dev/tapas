@@ -20,6 +20,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/activity"
+	"github.com/nebari-dev/javo/internal/agenthelper"
 	"github.com/nebari-dev/javo/internal/ai"
 	"github.com/nebari-dev/javo/internal/ai/agentproxy"
 	"github.com/nebari-dev/javo/internal/ai/aisettings"
@@ -551,6 +552,10 @@ func NewServer(cfg Config) *Server {
 		Homes: chatHomes, Usage: cfg.Usage, Namespaces: nss, UploadLimit: cfg.ChatUploadBytes, UploadReadTimeout: limits.UploadReadTimeout.Duration,
 		RequestCap: requestCap(cfg.AgentModel), Frames: framesOn(cfg),
 	}
+	if runsOnKubernetes(cfg.Runs) {
+		// Elsewhere no network policy holds what a channel's app reaches.
+		chatAPI.StartChannel = ws.StartChannel
+	}
 	chatAPI.Register(api)
 	gapsAPI.Chats = chatAPI
 	gapsAPI.Register(api)
@@ -634,6 +639,10 @@ func NewServer(cfg Config) *Server {
 			return authn.ViaRunModelToken(ctx) || others != nil && others(ctx)
 		}
 	}
+	var srv *Server
+	openApps := openApp(a, func() http.Handler { return srv.apps })
+	apiMux.Handle(agenthelper.OpenRoute+"{app}", openApps)
+	apiMux.Handle(agenthelper.OpenRoute+"{app}/{path...}", openApps)
 	mux.Handle("/api/", noSniff(authn.SameOrigin(a.RequireUser(catalogFallback(apiMux)))))
 	// An app's calls take a call token only: not the API's sign-in.
 	mux.Handle("POST "+appcalls.Route, noSniff(appCallsHandler(cfg, cb)))
@@ -681,7 +690,7 @@ func NewServer(cfg Config) *Server {
 		}
 		bodies.ServeHTTP(w, r)
 	})
-	srv := &Server{API: api, mux: mux, handler: handler, exp: cfg.Exposure, uiHost: cfg.URLs.UIHost, internalHost: cfg.InternalHost, https: cfg.URLs.URLScheme() == "https", ui: ui, refreshes: refreshes, slack: bot,
+	srv = &Server{API: api, mux: mux, handler: handler, exp: cfg.Exposure, uiHost: cfg.URLs.UIHost, internalHost: cfg.InternalHost, https: cfg.URLs.URLScheme() == "https", ui: ui, refreshes: refreshes, slack: bot,
 		old: newOldAppAddresses(cfg.URLs, cfg.Exposure)}
 	return srv
 }

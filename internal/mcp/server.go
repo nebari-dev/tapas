@@ -23,10 +23,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -43,6 +45,7 @@ import (
 	"github.com/nebari-dev/javo/internal/agenthelper"
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/plans"
 	"github.com/nebari-dev/javo/internal/reasons"
 )
 
@@ -98,6 +101,24 @@ const (
 // gateway's memory.
 const maxResult = 1 << 20
 
+// recovering answers a request whose handler panics with an error, as
+// net/http does for a route: a handler runs in a goroutine of the MCP
+// server's own, where a panic would end the whole gateway.
+func recovering(next sdk.MethodHandler) sdk.MethodHandler {
+	return func(ctx context.Context, method string, req sdk.Request) (res sdk.Result, err error) {
+		defer func() {
+			if p := recover(); p != nil {
+				slog.Error("panic in an MCP request", "method", method, "panic", p, "stack", string(debug.Stack()))
+				res, err = nil, errors.New(reasons.Msg(reasons.MsgServerError))
+				if method == "tools/call" {
+					res, err = errorResult(reasons.Msg(reasons.MsgServerError)), nil
+				}
+			}
+		}()
+		return next(ctx, method, req)
+	}
+}
+
 // NewHandler returns the /mcp handler, behind bearer-token auth and
 // cross-origin protection. A cookie alone is never enough.
 func NewHandler(cfg Config) http.Handler {
@@ -121,7 +142,7 @@ func NewHandler(cfg Config) http.Handler {
 	}
 	// It keeps the run tools to a run's token, and with a broker adds the
 	// connectors' tools.
-	server.AddReceivingMiddleware(brokerMiddleware(cfg))
+	server.AddReceivingMiddleware(recovering, brokerMiddleware(cfg))
 	opts := &sdk.StreamableHTTPOptions{SessionTimeout: SessionIdle}
 	big := cfg.MaxProposalBytes > sdk.DefaultMaxRequestBodyBytes
 	if big {
@@ -404,8 +425,13 @@ func readTool(cfg Config, path string, op *huma.Operation) tool {
 	}}
 }
 
+// proposes says, in a propose tool's description, what becomes of the
+// change: which one is made at once is internal/consent's to decide.
+const proposes = "Proposes the change only: it waits for you to approve it in the browser at the approveUrl returned. " +
+	"Your own coding agent creates, updates, starts, restarts and resizes your apps, and stops one only you can open, at once instead: the answer's state is then applied."
+
 // proposeTool is the tool for one catalog action: it stores a plan and
-// returns the link a person approves it at. It applies nothing.
+// returns the link a person approves it at, or that it was made.
 func proposeTool(cfg Config, a actions.Info) tool {
 	props := map[string]any{"name": map[string]any{"type": "string", "description": "the short name of your app"}}
 	for _, p := range a.Params {
@@ -413,7 +439,7 @@ func proposeTool(cfg Config, a actions.Info) tool {
 	}
 	t := &sdk.Tool{
 		Name:        a.ID + "_workspace",
-		Description: a.Summary + ". Proposes the change only: it waits for you to approve it in the browser at the approveUrl returned.",
+		Description: a.Summary + ". " + proposes,
 		InputSchema: map[string]any{"type": "object", "properties": props, "required": []string{"name"}, "additionalProperties": false},
 		Annotations: &sdk.ToolAnnotations{DestructiveHint: ptr(a.ID == actions.Delete)},
 	}
@@ -442,29 +468,35 @@ func proposeTool(cfg Config, a actions.Info) tool {
 const ProposePlanTool = "propose_plan"
 
 // proposePlanTool is ProposePlanTool. It offers the actions of cfg.Actions,
-// actions.JobConnectors (its one parameter is a JSON object the agents'
-// guide teaches), actions.ImportWorkflow and actions.CreateApp, which have
+// actions.JobConnectors (its parameters are what the agents'
+// guide teaches), actions.ImportWorkflow, actions.CreateApp and actions.PublishDraft, which have
 // no propose tool of their own. A connector's call is left to the
 // connector's own tool. A nil tool when there is no action.
 func proposePlanTool(cfg Config) tool {
-	ids := make([]string, 0, len(cfg.Actions)+3)
+	ids := make([]string, 0, len(cfg.Actions)+4)
 	for _, a := range cfg.Actions {
 		ids = append(ids, a.ID)
 	}
 	if len(ids) == 0 {
 		return tool{}
 	}
-	ids = append(ids, actions.JobConnectors, actions.ImportWorkflow, actions.CreateApp)
+	ids = append(ids, actions.JobConnectors, actions.ImportWorkflow, actions.CreateApp, actions.PublishDraft)
 	t := &sdk.Tool{
 		Name: ProposePlanTool,
 		Description: "Propose a change to the person's apps or jobs, as POST /api/plans takes it: action, target and params. " +
-			"Proposes the change only: it waits for you to approve it in the browser at the approveUrl returned. " +
+			proposes + " " +
+			"job-connectors makes or changes a job that calls connectors: params job and words. " +
+			"job is a string, the text of one JSON object {\"job\": the jobs form, \"calls\": [connector__tool names], \"rules\": [{\"template\", \"params\"}]} " +
+			"(the platform's guide for agents has examples), not the jobs form alone. " +
+			"words is what the job does in one to three sentences for someone who does not code. " +
 			"create-app makes a new app: target is its name, params template (a name from GET /api/templates) and, as POST /api/workspaces takes them, " +
 			"file, size and command. For an app whose files are not in the person's home yet, such as a page you wrote, send the files in the plan: " +
 			"params files is a JSON object, as a string, of each path in the app's folder to its text (filesBase64 the same for binary files, in base64), " +
 			"and file names the one the app opens (default the only one the template opens). " +
 			"The files may hold as much as a folder upload to the person's home may (the server's uploadBytes and uploadFiles). " +
-			"Nothing is written before the person approves; then the files go to a new folder deploys/<short name> of their home.",
+			"The files go to a new folder deploys/<short name> of the person's home once the change is made, and not before. " +
+			"publish-draft puts a draft of an app live: target is the app's short name, params author (the identity name of whose draft it is), " +
+			"draft (its name) and head (its latest commit).",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -501,16 +533,65 @@ func proposePlanTool(cfg Config) tool {
 // person reads the report on a card and approves it before it is sent.
 const ReportGapTool = "report_gap"
 
-// reportGapFields are report_gap's string arguments, the report's fields.
-// Each kind takes only its own: gaps.check refuses the other kind's.
-var reportGapFields = []struct{ name, doc string }{
-	{"title", "Required: one line, at most 200 characters"},
-	{"happened", "Required for a bug; refused for a feature: what happened"},
-	{"expected", "Required for a bug; refused for a feature: what the person expected"},
-	{"steps", "Optional for a bug; refused for a feature: the steps that make it happen, one a line"},
-	{"problem", "Required for a feature; refused for a bug: the problem it solves"},
-	{"solution", "Optional for a feature; refused for a bug: the solution proposed"},
-	{"context", "Optional for a feature; refused for a bug: anything else that helps"},
+// reportGapField is one of report_gap's string arguments, a field of the
+// report: the kind that takes it ("" for both), whether that kind needs
+// it, and what it is.
+type reportGapField struct {
+	name, kind string
+	required   bool
+	what       string
+}
+
+// reportGapFields are the report's fields. Each kind takes only its own:
+// gaps.check refuses the other kind's, and a report without one its kind
+// needs (TestReportGapToolNeedsWhatTheRouteNeeds holds the two together).
+var reportGapFields = []reportGapField{
+	{"title", "", true, "one line, at most 200 characters"},
+	{"happened", "bug", true, "what happened"},
+	{"expected", "bug", true, "what the person expected"},
+	{"steps", "bug", false, "the steps that make it happen, one a line"},
+	{"problem", "feature", true, "the problem it solves"},
+	{"solution", "feature", false, "the solution proposed"},
+	{"context", "feature", false, "anything else that helps"},
+}
+
+// doc is f's description in the tool's schema.
+func (f reportGapField) doc() string {
+	need := "Optional"
+	if f.required {
+		need = "Required"
+	}
+	switch f.kind {
+	case "bug":
+		return need + " for a bug; refused for a feature: " + f.what
+	case "feature":
+		return need + " for a feature; refused for a bug: " + f.what
+	}
+	return need + ": " + f.what
+}
+
+// reportGapMissing answers a report_gap call that leaves out what its kind
+// needs, naming each argument and what it is, one a line; "" when nothing
+// is missing, and for a kind that is none (the route says so). The route's
+// own refusal is a form's ("Fill this in."), which says to a person what to
+// do and to an agent nothing: one sent the same call 17 times.
+func reportGapMissing(params map[string]string) string {
+	kind := strings.TrimSpace(params["kind"])
+	if kind != "bug" && kind != "feature" {
+		return ""
+	}
+	var lines []string
+	for _, f := range reportGapFields {
+		if f.required && (f.kind == "" || f.kind == kind) && strings.TrimSpace(params[f.name]) == "" {
+			lines = append(lines, "- "+f.name+": "+f.what)
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "Not drafted. A " + kind + " report also needs these arguments, each a string:\n" + strings.Join(lines, "\n") +
+		"\nCall report_gap once more with what you sent and these added. " +
+		"If the person has not told you one of them, ask the person for it: do not call again without it."
 }
 
 // reportGapDrafted starts report_gap's answer. The report is a draft until
@@ -530,7 +611,7 @@ func reportGapTool(cfg Config) tool {
 				}}},
 	}
 	for _, f := range reportGapFields {
-		props[f.name] = map[string]any{"type": "string", "description": f.doc}
+		props[f.name] = map[string]any{"type": "string", "description": f.doc()}
 	}
 	t := &sdk.Tool{
 		Name: ReportGapTool,
@@ -538,7 +619,7 @@ func reportGapTool(cfg Config) tool {
 			"Every report needs kind and title. A bug needs happened and expected, and may have steps. " +
 			"A feature needs problem, and may have solution and context. A field of the other kind is refused. " +
 			"Draft it from what the person said. It stays a draft: they read it on a card and approve it before it is sent. " +
-			"A refusal names each field to fix.",
+			"A refusal names each argument to add or fix: call once more with those, or ask the person when you do not know one.",
 		InputSchema: map[string]any{"type": "object", "properties": props, "required": []string{"kind", "title"}, "additionalProperties": false},
 	}
 	return tool{tool: t, handle: func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
@@ -558,6 +639,9 @@ func reportGapTool(cfg Config) tool {
 			}
 			params[k] = s
 		}
+		if missing := reportGapMissing(params); missing != "" {
+			return errorResult(missing), nil
+		}
 		res, err := cfg.proposeResult(ctx, req, actions.Proposal{Action: "report-gap", Target: "report", Params: params})
 		if err != nil || res.IsError {
 			return res, err
@@ -570,7 +654,9 @@ func reportGapTool(cfg Config) tool {
 
 // proposeResult stores prop as a plan and answers with it, as text and as
 // structured content: {planId, state: "awaiting_approval", summary,
-// changes, approveUrl}. A refusal is the route's own tool error.
+// changes, approveUrl}, or for a change made at once {planId, state:
+// "applied", message, summary, changes}. A refusal is the route's own tool
+// error.
 func (cfg Config) proposeResult(ctx context.Context, req *sdk.CallToolRequest, prop actions.Proposal) (*sdk.CallToolResult, error) {
 	plan, res, err := cfg.propose(ctx, req, prop)
 	if err != nil || res != nil {
@@ -580,6 +666,10 @@ func (cfg Config) proposeResult(ctx context.Context, req *sdk.CallToolRequest, p
 		"planId": plan.ID, "state": "awaiting_approval", "summary": plan.Planned.Summary, "changes": plan.Planned.Changes,
 		"approveUrl": cfg.approveURL(plan.ID),
 	}
+	if plan.State == plans.Applied {
+		out["state"], out["message"] = plans.Applied, "Done: a change like this does not wait for approval. Tell the person what you did."
+		delete(out, "approveUrl")
+	}
 	b, _ := json.Marshal(out)
 	return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: string(b)}}, StructuredContent: out}, nil
 }
@@ -587,6 +677,7 @@ func (cfg Config) proposeResult(ctx context.Context, req *sdk.CallToolRequest, p
 // proposedPlan is the part of the plans route's answer the tools use.
 type proposedPlan struct {
 	ID      string          `json:"id"`
+	State   string          `json:"state"`
 	Planned actions.Planned `json:"planned"`
 }
 

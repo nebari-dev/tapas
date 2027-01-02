@@ -85,7 +85,7 @@ func (s *Workspaces) registerAPIAccess(api huma.API) {
 			}
 		}
 		// The old token ends here, before the controller makes the new one.
-		keep := token.ScopeFor(model.APIAccessOf(app, &t))
+		keep := token.ScopeOf(app, &t)
 		if _, err := s.tokens.RevokeForApp(ctx, authn.Actor(ctx), app.ID, keep); err != nil {
 			return nil, problem.Internal("revoke the app's old token", err)
 		}
@@ -94,17 +94,30 @@ func (s *Workspaces) registerAPIAccess(api huma.API) {
 }
 
 // AppTokenWanted reports whether a token of scope made for app a is still
-// one the app should hold: the app exists, is not being deleted, and its API
-// access is that scope. The token names the app by the name its Pod and
-// Service carry.
+// one the app should hold: the app exists, is not being deleted, its channel
+// is open, and scope is its own (token.ScopeOf). The token names the app by
+// the name its Pod and Service carry.
 func AppTokenWanted(db *store.Store) token.AppCheck {
 	return func(ctx context.Context, a token.App, scope token.Scope) (bool, error) {
 		app, t, ok, err := liveApp(ctx, db, a)
 		if err != nil || !ok {
 			return false, err
 		}
-		return token.ScopeFor(model.APIAccessOf(&app, &t)) == scope, nil
+		if app.Channel != "" {
+			if c, err := db.Channels().Get(ctx, app.Channel); err != nil || c.Closed() {
+				return false, notFoundIsNone(err)
+			}
+		}
+		return token.ScopeOf(&app, &t) == scope, nil
 	}
+}
+
+// notFoundIsNone is err, but nil for store.ErrNotFound.
+func notFoundIsNone(err error) error {
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	return err
 }
 
 // TemplateAccess decides whether owner may still use template t (the jobs
@@ -137,6 +150,16 @@ func AgentTokens(db *store.Store, access TemplateAccess, trust TrustPolicy, now 
 			return authn.AgentCaps{}, nil
 		case err != nil:
 			return authn.AgentCaps{}, err
+		}
+		if app.Channel != "" {
+			if t.Spec.Kind != model.KindChannel {
+				return authn.AgentCaps{}, nil
+			}
+			ok, err := access.MayUse(ctx, app.Owner, &t)
+			if err != nil || !ok {
+				return authn.AgentCaps{}, err
+			}
+			return authn.AgentCaps{Deploy: true, Model: true, Agent: t.Spec.Agent, Channel: app.Channel}, nil
 		}
 		private := model.MaxSharing(&t) == model.AccessPrivate
 		trusted := trustedNow(&app, &t, now())

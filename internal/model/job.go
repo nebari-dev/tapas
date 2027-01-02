@@ -1,6 +1,7 @@
 package model
 
 import (
+	"bytes"
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
@@ -14,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/nebari-dev/javo/internal/jobs/schedule"
+	"github.com/nebari-dev/javo/internal/reasons"
 )
 
 // Job phases.
@@ -230,8 +232,66 @@ type JobConnectors struct {
 	OwnerEmail     string `json:"ownerEmail,omitempty"` // the owner's verified email at approval
 	RunsDigest     string `json:"runsDigest"`           // Job.RunsDigest() when approved
 	// Until is when the approval ends, nil for none: from then on every
-	// call of the job is refused until its owner approves a new plan.
-	Until *time.Time `json:"until,omitempty"`
+	// call of the job is refused until its owner approves a new plan. It is
+	// stored as a rule use (MarshalJSON).
+	Until *time.Time `json:"-"`
+}
+
+// templateApprovalEnds names the rule use a stored grant's end date is. No
+// job rule template has this name.
+const templateApprovalEnds = "approval-ends"
+
+// approvalEnds is the parameters of that use.
+type approvalEnds struct {
+	Until *time.Time `json:"until"`
+}
+
+// MarshalJSON writes c with its end date, if any, as one more rule use,
+// last, with its description. A version that does not know end dates then
+// refuses every call, as it does for any rule it does not know, and keeps
+// the date when it saves the job; a field of its own it would ignore and
+// drop.
+func (c JobConnectors) MarshalJSON() ([]byte, error) {
+	if c.Until != nil {
+		until := c.Until.UTC()
+		params, err := json.Marshal(approvalEnds{&until})
+		if err != nil {
+			return nil, err
+		}
+		c.Rules = append(slices.Clone(c.Rules), JobRuleUse{Template: templateApprovalEnds, Params: params})
+		c.Described = append(slices.Clone(c.Described), JobRule{
+			Template: templateApprovalEnds, Title: "The approval ends on " + reasons.FormatWhen(until),
+			Description: "From then on every call is refused until the job's owner approves a new plan.",
+		})
+	}
+	type plain JobConnectors
+	return json.Marshal(plain(c))
+}
+
+// UnmarshalJSON reads what MarshalJSON wrote. An end date it cannot read
+// stays among the rules, where it refuses every call.
+func (c *JobConnectors) UnmarshalJSON(raw []byte) error {
+	type plain JobConnectors
+	var p plain
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return err
+	}
+	*c = JobConnectors(p)
+	last := len(c.Rules) - 1
+	if last < 0 || c.Rules[last].Template != templateApprovalEnds || len(c.Described) != len(c.Rules) {
+		return nil
+	}
+	var ends approvalEnds
+	dec := json.NewDecoder(bytes.NewReader(c.Rules[last].Params))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&ends) != nil || ends.Until == nil {
+		return nil
+	}
+	c.Until, c.Rules, c.Described = ends.Until, c.Rules[:last], c.Described[:last]
+	if last == 0 {
+		c.Rules, c.Described = nil, nil // as a grant with no rules reads
+	}
+	return nil
 }
 
 type JobConnectorCall struct {
@@ -379,20 +439,23 @@ func (j *Job) ApplyDefaults() {
 func ptr[T any](v T) *T { return &v }
 
 // Validate checks the rules every saved job satisfies.
-func (j *Job) Validate() error {
+func (j *Job) Validate() error { return j.validate(nil) }
+
+func (j *Job) validate(had *JobSchedule) error {
 	var v validator
 	v.name(j.Name)
 	v.owner("spec.owner", j.Owner)
 	v.size(j.Size, j.Resources)
-	return v.merge(j.Spec.Validate())
+	return v.merge(j.Spec.validate(had))
 }
 
 // ValidateUpdate is Validate plus the rules for changing old into j: the
-// owner never changes.
+// owner never changes, and a schedule that new jobs are refused is kept as
+// long as it stays as it is.
 func (j *Job) ValidateUpdate(old *Job) error {
 	var v validator
 	v.immutable("spec.owner", "owner is immutable", j.Owner, old.Owner)
-	return v.merge(j.Validate())
+	return v.merge(j.validate(old.Spec.Schedule))
 }
 
 // RunsCommand says whether the job runs typed text (engine command or bash)
@@ -401,7 +464,9 @@ func (s *JobSpec) RunsCommand() bool { return s.Engine == "command" || s.Engine 
 
 // Validate checks the job's spec. The schedule is read with the parser
 // Kubernetes uses for CronJobs.
-func (s *JobSpec) Validate() error {
+func (s *JobSpec) Validate() error { return s.validate(nil) }
+
+func (s *JobSpec) validate(had *JobSchedule) error {
 	var v validator
 	if s.Template == "" {
 		v.add("spec.template", "template is required")
@@ -437,7 +502,7 @@ func (s *JobSpec) Validate() error {
 		v.add("spec.run.retries", "retries must be between 0 and 5")
 	}
 	if sc := s.Schedule; sc != nil {
-		sc.validate(&v, "spec.schedule")
+		sc.validate(&v, "spec.schedule", had)
 	}
 	// Callers run ApplyDefaults before Validate, as CRD defaulting did, so an
 	// unset keepRuns is 20 here and 0 means a write skipped the defaults.
@@ -454,7 +519,8 @@ func (s *JobSpec) Validate() error {
 	return v.err()
 }
 
-func (sc *JobSchedule) validate(v *validator, field string) {
+// validate checks sc; had is the schedule it replaces, nil for none.
+func (sc *JobSchedule) validate(v *validator, field string, had *JobSchedule) {
 	v.oneOf(field+".concurrency", sc.Concurrency, true, "Allow", "Forbid", "Replace")
 	if sc.Cron == "" {
 		v.add(field+".cron", "cron is required")
@@ -465,7 +531,9 @@ func (sc *JobSchedule) validate(v *validator, field string) {
 	if sc.Cron == "" || sc.TimeZone == "" {
 		return
 	}
+	kept := had != nil && had.Cron == sc.Cron && had.TimeZone == sc.TimeZone
 	switch err := schedule.Validate(sc.Cron, sc.TimeZone); {
+	case kept && errors.Is(err, schedule.ErrCronRefused):
 	case errors.Is(err, schedule.ErrCronInvalid):
 		v.add(field+".cron", err.Error())
 	case errors.Is(err, schedule.ErrTimeZoneInvalid):

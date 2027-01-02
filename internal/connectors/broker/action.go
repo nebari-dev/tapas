@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"strings"
 	"unicode"
 
@@ -16,10 +15,6 @@ import (
 	"github.com/nebari-dev/javo/internal/plans"
 	"github.com/nebari-dev/javo/internal/reasons"
 )
-
-// argumentsParam is the proposal's parameter that holds the call's
-// arguments, a JSON object.
-const argumentsParam = "arguments"
 
 // connectorParam and urlParam are the proposal's parameters that pin the
 // connector the person approved a call to: its id and its address. A
@@ -63,8 +58,8 @@ func (a *CallAction) Info() actions.Info {
 	return actions.Info{ID: actions.ConnectorCall, Summary: "Call a connector's tool that changes things", Hidden: true}
 }
 
-// Plan checks p as a call by the person in ctx and shows each top-level
-// argument as it will be sent. The arguments are stored with insignificant
+// Plan checks p as a call by the person in ctx and shows each value as it
+// will be sent (actions.CallChanges). The arguments are stored with insignificant
 // space removed and are otherwise kept byte for byte, in their order; an
 // object naming a field twice is refused, since the review could not show
 // which one the connector takes.
@@ -93,7 +88,7 @@ func (a *CallAction) plan(ctx context.Context, c *call, p actions.Proposal) (act
 	var changes []actions.Change
 	if res == nil {
 		var ok bool
-		if changes, ok = changesOf(c.args); !ok {
+		if changes, ok = actions.CallChanges(string(c.args)); !ok {
 			res = errorResult(c, outcomeToolError, reasons.Msg(reasons.MsgConnectorArgumentsInvalid))
 		}
 	}
@@ -117,7 +112,7 @@ func (a *CallAction) plan(ctx context.Context, c *call, p actions.Proposal) (act
 	var args bytes.Buffer
 	_ = json.Compact(&args, c.args)             // checked by resolve
 	agent, _ := json.Marshal(agentOf(c.caller)) // strings and a bool: cannot fail
-	params := map[string]string{argumentsParam: args.String(), connectorParam: c.conn.ID, urlParam: c.conn.URL, agentParam: string(agent), actions.WordsParam: p.Params[actions.WordsParam]}
+	params := map[string]string{actions.ArgumentsParam: args.String(), connectorParam: c.conn.ID, urlParam: c.conn.URL, agentParam: string(agent), actions.WordsParam: p.Params[actions.WordsParam]}
 	if app := c.appOf(); app != nil {
 		via, _ := json.Marshal(app) // strings only: cannot fail
 		params[viaParam], params[actions.WordsParam] = string(via), ""
@@ -182,7 +177,7 @@ func (a *CallAction) Apply(ctx context.Context, p actions.Proposal) error {
 
 func (a *CallAction) newCall(ctx context.Context, ph phase, p actions.Proposal) *call {
 	c := &call{
-		phase: ph, caller: a.callerOf(ctx), name: p.Target, args: json.RawMessage(p.Params[argumentsParam]), started: a.b.c.Now(),
+		phase: ph, caller: a.callerOf(ctx), name: p.Target, args: json.RawMessage(p.Params[actions.ArgumentsParam]), started: a.b.c.Now(),
 		approved: approvedConnector{ID: p.Params[connectorParam], URL: p.Params[urlParam]}, proposer: p.Params[agentParam],
 	}
 	if ph == phaseApply && p.Params[viaParam] != "" {
@@ -214,34 +209,6 @@ func destructive(t *sdk.Tool) bool {
 // readOnly is t's readOnlyHint, false when it has none.
 func readOnly(t *sdk.Tool) bool {
 	return t.Annotations != nil && t.Annotations.ReadOnlyHint
-}
-
-// changesOf is one change per top-level field of the object args, its value
-// as JSON without insignificant space; false when a field comes twice.
-func changesOf(args json.RawMessage) ([]actions.Change, bool) {
-	dec := json.NewDecoder(bytes.NewReader(args))
-	if _, err := dec.Token(); err != nil { // the opening brace
-		return nil, false
-	}
-	out := []actions.Change{}
-	seen := map[string]bool{}
-	for dec.More() {
-		k, err := dec.Token()
-		key, _ := k.(string)
-		var v json.RawMessage
-		if err != nil || seen[key] || dec.Decode(&v) != nil {
-			return nil, false
-		}
-		seen[key] = true
-		var to bytes.Buffer
-		_ = json.Compact(&to, v)
-		out = append(out, actions.Change{Field: key, To: to.String()})
-	}
-	if _, err := dec.Token(); err != nil {
-		return nil, false
-	}
-	_, err := dec.Token()
-	return out, err == io.EOF
 }
 
 // Refusal is a connector call a plan or its apply did not make: Kind says
