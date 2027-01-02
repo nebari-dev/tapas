@@ -3,8 +3,12 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mockApi, renderApp } from '../../test/api'
 import { me } from '../../test/fixtures'
+import { setDefaultChatModel } from '../chat/model'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  setDefaultChatModel('')
+})
 
 const status = { mode: 'login', template: 'pi', templateName: 'pi coding agent', available: true }
 
@@ -54,5 +58,30 @@ describe('Settings, Model', () => {
     // The model's mark comes first: a neutral icon here, for a provider with no logo.
     expect(line.querySelector('.logo')).not.toBeNull()
     expect(screen.queryByLabelText('API key')).toBeNull()
+  })
+
+  it('sets the model new chats start on, among those the admin allows, and goes back to the platform default', async () => {
+    const platform = { ...status, mode: 'platform', model: 'anthropic/claude-sonnet-5.5', models: ['anthropic/claude-sonnet-5.5', 'anthropic/claude-opus-5.5'] }
+    mockApi({ 'GET /api/me': { body: me }, 'GET /api/secrets': { body: [] }, 'GET /api/ai/agent': { body: platform } })
+    renderApp('/settings/model')
+    const select = await screen.findByRole('combobox', { name: 'Default model' })
+    expect(select.textContent).toContain('Platform default (Sonnet 5.5)')
+    expect(screen.getByText(/^The model that answers in your chats\./)).toBeTruthy()
+    // The choice names the admin's model, so the line above it does not.
+    expect(screen.queryByText(/set by your admin/)).toBeNull()
+    await userEvent.click(select)
+    await userEvent.click(await screen.findByRole('option', { name: 'Opus 5.5' }))
+    await waitFor(() => expect(select.textContent).toContain('Opus 5.5'))
+    expect(localStorage.getItem('tapas-chat-model')).toBe('anthropic/claude-opus-5.5')
+    await userEvent.click(select)
+    await userEvent.click(await screen.findByRole('option', { name: 'Platform default (Sonnet 5.5)' }))
+    await waitFor(() => expect(localStorage.getItem('tapas-chat-model')).toBe(''))
+  })
+
+  it('offers no default where there is one model to use', async () => {
+    mockApi({ 'GET /api/me': { body: me }, 'GET /api/secrets': { body: [] }, 'GET /api/ai/agent': { body: { ...status, mode: 'platform', model: 'admin/model', models: ['admin/model'] } } })
+    renderApp('/settings/model')
+    await screen.findByText(/admin\/model, set by your admin/)
+    expect(screen.queryByRole('combobox', { name: 'Default model' })).toBeNull()
   })
 })

@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
 import { test } from 'node:test'
-import extension, { blockedReason, COMMAND, connectors, slugOf } from './chat-connectors.mjs'
+
+// pi gives an extension its own package, which is not here. pi's tool_search
+// loads any tool pi.getAllTools() gives that is not active: this one returns
+// what it could find.
+const PI = `export const createToolSearchExtension = () => (pi) =>
+  pi.registerTool({ name: 'tool_search', description: 'Searches.', run: () => pi.getAllTools().map((t) => t.name), load: (name) => pi.setActiveTools([...pi.getActiveTools(), name]) })`
+registerHooks({
+  resolve: (name, context, next) =>
+    name === '@earendil-works/pi-coding-agent' ? { url: 'data:text/javascript,' + encodeURIComponent(PI), shortCircuit: true } : next(name, context),
+})
+const { default: extension, blockedReason, COMMAND, connectors } = await import('./chat-connectors.mjs')
 
 // pi's extension API, as far as the extension uses it: an active set of
 // tools, and the handlers and command it registers.
@@ -10,11 +21,17 @@ function fakePi(active) {
     handlers: {},
     commands: {},
     getActiveTools: () => [...pi.active],
+    getAllTools: () => TOOLS.map((name) => ({ name, description: '', exposure: 'deferred' })),
     setActiveTools: (names) => {
       pi.active = [...names]
     },
+    // Runs every handler of an event, in the order they were added.
     on: (event, fn) => {
-      pi.handlers[event] = fn
+      const before = pi.handlers[event]
+      pi.handlers[event] = (e) => before?.(e) ?? fn(e)
+    },
+    registerTool: (tool) => {
+      pi.search = tool
     },
     registerCommand: (name, command) => {
       pi.commands[name] = command
@@ -24,16 +41,6 @@ function fakePi(active) {
 }
 
 const TOOLS = ['read', 'bash', 'mcp__tapas__slack__search', 'mcp__tapas__slack__post', 'mcp__tapas__github__list_issues', 'mcp__other__slack__search']
-
-test("names a connector's tools by its slug, and no other tool", () => {
-  assert.equal(slugOf('mcp__tapas__slack__search'), 'slack')
-  assert.equal(slugOf('mcp__tapas__notion__notion-create-pages'), 'notion')
-  assert.equal(slugOf('mcp__other__slack__search'), undefined)
-  assert.equal(slugOf('mcp__tapas__whoami'), undefined)
-  assert.equal(slugOf('mcp__tapas____search'), undefined)
-  assert.equal(slugOf('bash'), undefined)
-  assert.equal(slugOf(undefined), undefined)
-})
 
 test("takes an off connector's tools out of the active set, and puts them back when it is on again", () => {
   const pi = fakePi(TOOLS)
@@ -98,4 +105,26 @@ test('registers the command the bridge sends, and its handlers', async () => {
   pi.active.push('mcp__tapas__github__get_pr')
   pi.handlers.turn_start()
   assert.equal(pi.active.includes('mcp__tapas__github__get_pr'), false)
+})
+
+test("pi's tool_search finds no tool of a connector that is off", async () => {
+  const pi = fakePi(['read'])
+  extension(pi)
+  pi.handlers.session_start()
+  assert.equal(pi.search.name, 'tool_search')
+  assert.deepEqual(pi.search.run(), TOOLS)
+  await pi.commands[COMMAND].handler('slack')
+  assert.deepEqual(pi.search.run(), ['read', 'bash', 'mcp__tapas__github__list_issues', 'mcp__other__slack__search'])
+  const registered = TOOLS.map((name) => ({ name, description: '' }))
+  const { descriptions } = pi.search.prepareLoadout({ registered, getExposure: () => 'deferred' })
+  assert.match(descriptions.tool_search, /^Searches\.[^]*mcp__tapas__github__/)
+  assert.doesNotMatch(descriptions.tool_search, /slack/)
+})
+
+test('does not put back a tool turned on again that was never loaded', () => {
+  const pi = fakePi(['read', 'mcp__tapas__slack__post'])
+  const c = connectors(pi)
+  c.set('slack')
+  c.set('')
+  assert.deepEqual(pi.active, ['read', 'mcp__tapas__slack__post'])
 })

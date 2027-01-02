@@ -1,9 +1,9 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HomeBlock, HomeLayout, HomePage, Workspace } from '../../api'
-import { mockApi, renderApp } from '../../test/api'
-import { allReady, me, ws } from '../../test/fixtures'
+import { location, mockApi, renderApp } from '../../test/api'
+import { allReady, me, plan, ws } from '../../test/fixtures'
 
 const view = (blocks?: HomeBlock[], embedApps = false) => ({ custom: !!blocks, rev: blocks ? 1 : 0, embedApps, ...(blocks ? { layout: { version: 1, pages: [{ id: 'home', name: 'Home', blocks }] } } : {}) })
 
@@ -371,6 +371,28 @@ describe('Home as blocks', () => {
     expect(within(screen.getByRole('region', { name: 'Recent chats' })).getByText('The chat is not turned on here.')).toBeTruthy()
   })
 
+  it('approves no connector call that it does not show the values of', async () => {
+    const call = (id: string, planned: object) => plan({ id, source: 'mcp:pi', createdAt: new Date().toISOString(), planned: { target: 'sales-app', summary: 'x', destructive: false, changes: [], ...planned } as never })
+    api(
+      { body: view([{ id: 'a', type: 'approvals', x: 0, y: 0, w: 6, h: 6, settings: {} }]) },
+      {
+        'GET /api/plans': {
+          body: [
+            call('p1', { action: 'connector-call', target: 'gmail__send_message', targetName: 'Gmail', changes: [{ field: 'to', from: '', to: 'bob@example.org' }] }),
+            call('p2', { action: 'restart' }),
+          ],
+        },
+      },
+    )
+    renderApp('/')
+    const why = await screen.findByText('To approve, open Details to see what is sent.')
+    const [send, restart] = screen.getAllByRole('button', { name: 'Decline' }).map((b) => b.closest('li') as HTMLElement)
+    expect(send.contains(why)).toBe(true)
+    expect(within(send).getByRole('button', { name: 'Send message' })).toHaveProperty('disabled', true)
+    expect(within(send).getByRole('link', { name: 'Details' }).getAttribute('href')).toBe('/approvals/p1')
+    expect(within(restart).getByRole('button', { name: /restart/i })).toHaveProperty('disabled', false)
+  })
+
   it('opens an app block at the page it is set to, never at another site', async () => {
     const app = ws('sales', 'Sales dashboard', 'Running', allReady(), { url: 'https://sales.apps.example.com' })
     const block = (path: string): HomeBlock => ({ id: 'app', type: 'app', x: 0, y: 0, w: 6, h: 10, settings: { app: 'sales', path } })
@@ -392,6 +414,74 @@ describe('Home as blocks', () => {
     await userEvent.click(within(bar).getByRole('button', { name: 'Cancel' }))
     expect(await screen.findByRole('region', { name: 'Week 51' })).toBeTruthy()
     expect(calls.count('PUT', '/api/home')).toBe(0)
+  })
+
+  describe('with changes not saved', () => {
+    afterEach(() => vi.restoreAllMocks())
+
+    const nav = (name: string) => within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name })
+    /** Whether the browser is told to ask before it reloads or closes the page. */
+    const asksOnClose = () => {
+      const e = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(e)
+      return e.defaultPrevented
+    }
+
+    it('asks before a link leaves Home, and keeps the changes when the person stays', async () => {
+      api({ body: view([note()]) })
+      renderApp('/')
+      await customize()
+      await userEvent.click(screen.getByRole('button', { name: 'Add page' }))
+      const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+      await userEvent.click(nav('Apps'))
+      expect(ask).toHaveBeenCalledExactlyOnceWith('Leave without saving your changes?')
+      expect(location()).toBe('/?page=page-2')
+      expect(screen.getByRole('textbox', { name: 'Page name' })).toHaveProperty('value', 'Page 2')
+      expect(asksOnClose()).toBe(true)
+      ask.mockReturnValue(true)
+      await userEvent.click(nav('Apps'))
+      expect(location()).toBe('/apps')
+      expect(asksOnClose()).toBe(false)
+    })
+
+    it('does not ask where nothing would be lost', async () => {
+      api({ body: view([note()]) })
+      renderApp('/')
+      await customize()
+      await userEvent.click(screen.getByRole('button', { name: 'Add page' }))
+      const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+      // Another page of Home, and Home itself.
+      await userEvent.click(within(screen.getByRole('navigation', { name: 'Home pages' })).getByRole('link', { name: 'Home' }))
+      expect(screen.getByRole('textbox', { name: 'Page name' })).toHaveProperty('value', 'Home')
+      await userEvent.click(nav('Home'))
+      // A new tab leaves this one as it is.
+      fireEvent.click(nav('Apps'), { metaKey: true })
+      // Settings opens over Home.
+      await userEvent.click(screen.getByRole('button', { name: /^Account/ }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Settings' }))
+      expect(location()).toMatch(/^\/settings/)
+      expect(ask).not.toHaveBeenCalled()
+      expect(screen.getByRole('link', { name: 'Page 2', hidden: true })).toBeTruthy()
+    })
+
+    it('does not ask before a change is made, or once it is undone or saved', async () => {
+      api({ body: view([note()]) }, { 'PUT /api/home': { body: view([]) } })
+      renderApp('/')
+      const bar = await customize()
+      expect(asksOnClose()).toBe(false)
+      await userEvent.click(screen.getByRole('button', { name: 'Remove Note' }))
+      expect(asksOnClose()).toBe(true)
+      await userEvent.click(within(bar).getByRole('button', { name: 'Undo' }))
+      expect(asksOnClose()).toBe(false)
+      await userEvent.click(within(bar).getByRole('button', { name: 'Redo' }))
+      await userEvent.click(within(bar).getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Arrange Home' })).toBeNull())
+      expect(asksOnClose()).toBe(false)
+      const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+      await userEvent.click(nav('Apps'))
+      expect(ask).not.toHaveBeenCalled()
+      expect(location()).toBe('/apps')
+    })
   })
 
   it('resets to the standard Home after asking', async () => {

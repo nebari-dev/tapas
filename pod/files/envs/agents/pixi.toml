@@ -28,6 +28,11 @@ resvg = "==0.47.0"
 # it as Markdown beside the file (internal/chatbridge/extract.go).
 poppler = "==26.09.0"
 
+# For the chat to make what an app's page makes of a video or sound before it
+# sends it (its length, a still picture), and to convert or cut one. The same
+# LGPL build as the gradio environment's.
+ffmpeg = { version = "==9.0.2", build = "lgpl*" }
+
 # Claude Code stays at the version package-lock.json pins and DEPENDENCIES.md
 # records: its own updater would replace it in the home folder with whatever
 # ships next. Bump it through the lockfile instead.

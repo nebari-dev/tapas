@@ -84,8 +84,8 @@ spec:
   # file.
   apiToken: true
   apiGuidePaths: [/etc/claude-code/CLAUDE.md]
-  # Its token may create, change, restart and delete the owner's apps and
-  # jobs that hold no secret, API token or Nebi token; anything else is left
+  # Its token may create, change and restart the owner's apps and jobs, and
+  # delete jobs, that hold no secret, API token or Nebi token; anything else is left
   # to the person in the browser.
   agentDeploy: true
   # With Frames on (config frames.enabled) it gets the organization's Frames

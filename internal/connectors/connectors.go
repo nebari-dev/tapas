@@ -17,7 +17,8 @@ import (
 )
 
 // ToolMode is how a connector's tool is treated: a read runs at once, a
-// write becomes a plan its owner approves, an off tool is neither listed
+// write becomes a plan its owner approves, unless internal/consent has it
+// made at once, an off tool is neither listed
 // nor callable. A job's write that is on its approved list is not planned
 // per call: it runs under the job's one approved plan.
 type ToolMode string

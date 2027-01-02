@@ -1,9 +1,12 @@
 package workspace
 
 import (
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
+	"github.com/nebari-dev/javo/internal/chatbridge"
 	"github.com/nebari-dev/javo/internal/controller/secretenv"
 	"github.com/nebari-dev/javo/internal/imageref"
 	"github.com/nebari-dev/javo/internal/model"
@@ -62,12 +65,23 @@ type Inputs struct {
 	// AppTools is ai.agent.appTools: how a coding agent reaches Tapas's own
 	// app tools on the MCP server (JAVO_AGENT_APP_TOOLS).
 	AppTools string
+	// Skills is ai.agent.skills: the admin's skills, which a coding agent
+	// finds with the shipped ones.
+	Skills map[string]string
 	// Agent is where a coding agent gets its model.
 	Agent agentModel
 	// Maker is the coding agent app that made App or last changed what it
 	// runs (App.MadeBy); nil for an app no agent made, and for one whose
 	// agent is gone or is no coding agent any more.
 	Maker *model.App
+	// ChannelFiles are what the other apps made in App's channel open
+	// (App.File), and ChannelApps the ids of every app of that channel;
+	// empty for an app that was made in none.
+	ChannelFiles, ChannelApps []string
+	// ChannelFolders are the folders of App's channel's work volume, and
+	// WorkClaim is the claim of that (model.Channel).
+	ChannelFolders []string
+	WorkClaim      string
 	// EnvFiles are the files of the environment picked for the app; nil
 	// when none is.
 	EnvFiles *model.EnvironmentFiles
@@ -95,9 +109,9 @@ func (e *EnvironmentError) Unwrap() error { return e.Err }
 //
 // A registry that is not allowed is an *imageref.NotAllowedError, an
 // environment that cannot be installed an *EnvironmentError, an app a
-// coding agent made that cannot start in its lock an *AgentLockError, and
-// anything
-// else is the template's to fix: an *executor.UnsupportedError when the
+// coding agent made that cannot start in its lock an *AgentLockError, an app
+// made in a Slack channel with no files to start from an *AppFilesError, and
+// anything else is the template's to fix: an *executor.UnsupportedError when the
 // app is planned for a Host and cannot run without containers.
 func Plan(in Inputs) (workload.Spec, error) {
 	ws, t := in.App, in.Template
@@ -115,6 +129,9 @@ func Plan(in Inputs) (workload.Spec, error) {
 	if err := madeProblem(in); err != nil {
 		return workload.Spec{}, err
 	}
+	if err := ChannelAppProblem(ws, t, in.ChannelFolders); err != nil {
+		return workload.Spec{}, err
+	}
 	s, err := planRun(in, at)
 	if err != nil {
 		return workload.Spec{}, err
@@ -129,10 +146,21 @@ func Plan(in Inputs) (workload.Spec, error) {
 	addAPIToken(&s, t, in, at)
 	addGitToken(&s, ws, in.GitHolder, in.GitGen)
 	AddEnv(&s.Main, ws.Env)
+	if ws.Channel != "" && t.Spec.Kind == model.KindChannel {
+		s.Main.SetEnv(workload.Env{Name: chatbridge.ChannelEnv, Value: ws.Channel})
+	}
 	addAppSecrets(&s, in.Secrets)
 	addAgent(&s, ws, t, in.Agent, in.HasToken)
 	if err := addEnvironment(&s, ws, t, in, at); err != nil {
 		return workload.Spec{}, &EnvironmentError{Err: err}
+	}
+	if model.MadeInChannel(ws, t) && usesChannelFiles(ws) && ws.FixedFiles != "" && ws.Command != "" && runsPixi(in, s.Main.Image) {
+		s.Steps = append(s.Steps, appEnvStep(s.Main, func(command []string) []string {
+			if !locksIn(ws, t, in.Images.LockAgents) {
+				return command
+			}
+			return at.lockAgent(lockedAs(ws, in.Maker), nil, command)
+		}))
 	}
 	if at.host != nil {
 		at.onHost(&s)
@@ -144,7 +172,28 @@ func Plan(in Inputs) (workload.Spec, error) {
 		hideSSH(&s, at.home)
 	}
 	addAgentHelper(&s, t, in.Images.Runner, in.MCP, in.AppTools)
+	if ws.Channel != "" {
+		if in.Images.Runner.Ref == "" || in.APIInternalURL == "" {
+			return workload.Spec{}, errors.New("an app of a channel waits for its network policy: that needs --runner-image and the gateway's address in the cluster")
+		}
+		s.Pull(in.Images.Runner.PullSecrets)
+		if !model.MadeInChannel(ws, t) {
+			addWork(&s, in)
+		}
+		s.Steps = append([]workload.Unit{heldStep(in)}, s.Steps...)
+	}
 	return s, nil
+}
+
+// heldStep ends once the pod's network policy is in force, which some
+// clusters apply only after a pod has started. It comes before every other
+// step and has none of the pod's volumes: what the channel's agent wrote runs
+// only in a pod that reaches nothing of the person's.
+func heldStep(in Inputs) workload.Unit {
+	return workload.Unit{
+		Name: model.NetworkPolicyContainer, Image: in.Images.Runner.Ref, ReadOnlyRoot: true,
+		Command: []string{"/" + model.ProductName, "netprobe", "held", "--control=" + strings.TrimSuffix(in.APIInternalURL, "/") + "/healthz"},
+	}
 }
 
 // planRun is the app's own part of its workload: what its template runs,
@@ -157,6 +206,7 @@ func planRun(in Inputs, at places) (workload.Spec, error) {
 	}
 	data := p.data
 	base := at.appFolder(ws)
+	made := model.MadeInChannel(ws, t)
 	// inits run first; site, the copy of a home page a site serves, runs
 	// after the pod files and the sample, which may be that page.
 	var inits, site []workload.Unit
@@ -165,12 +215,14 @@ func planRun(in Inputs, at places) (workload.Spec, error) {
 			return workload.Spec{}, err
 		}
 	} else if t.Spec.Build != nil && data.File != "" {
-		if site, err = withSiteConfigStep([]workload.Unit{siteFromHomeStep(t, data.File)}, t); err != nil {
+		if site, err = withSiteConfigStep([]workload.Unit{siteFromHomeStep(t, data.File, made)}, t); err != nil {
 			return workload.Spec{}, err
 		}
 	}
 	var samples []workload.Unit
 	switch {
+	case made && ws.FixedFiles != "":
+		// The copy has what became of the sample.
 	case ws.Sample && at.host != nil:
 		samples = []workload.Unit{at.sampleStep(t, img.Runner.Ref)}
 	case ws.Sample:
@@ -193,6 +245,7 @@ func planRun(in Inputs, at places) (workload.Spec, error) {
 
 	s := workload.Spec{
 		Ref:         RefOf(ws),
+		Channel:     ws.Channel,
 		Fingerprint: in.Fingerprint,
 		Resources:   t.Spec.Resources,
 		Size:        in.Size,
@@ -207,8 +260,15 @@ func planRun(in Inputs, at places) (workload.Spec, error) {
 	if t.Spec.UsesPodFiles() && at.host == nil {
 		// A host has the files in a folder of its own, and knows its user.
 		podfiles.Add(&s, img.Runner)
+		if t.Spec.Category == model.CategoryAgents {
+			podfiles.AddSkills(&s, in.Skills)
+		}
 	}
-	s.Steps = append(append(s.Steps, samples...), site...)
+	s.Steps = append(s.Steps, samples...)
+	if made && usesChannelFiles(ws) {
+		s.Steps = append(s.Steps, appFilesStep(in, runsPixi(in, p.image)))
+	}
+	s.Steps = append(s.Steps, site...)
 	layout := in.Layout
 	if at.host != nil {
 		layout = at.layout()
@@ -216,7 +276,8 @@ func planRun(in Inputs, at places) (workload.Spec, error) {
 	if WithoutOwnerFiles(ws) {
 		layout = layout.WithoutFolders()
 	}
-	if Shared(ws) {
+	if Shared(ws) && !made {
+		// One made in a channel has a home of its own, to write in.
 		layout = layout.ReadOnlyFiles()
 	}
 	layout.AddTo(&s)
@@ -246,10 +307,14 @@ func planRun(in Inputs, at places) (workload.Spec, error) {
 	}
 	app.Command, app.Args, app.Ready = p.command, p.args, ready
 	addSourceVolumes(&s, ws, t)
-	if WithoutOwnerFiles(ws) || t.Spec.Build != nil {
-		// A preview runs a stranger's pull request, an app with editors
+	if WithoutOwnerFiles(ws) || t.Spec.Build != nil || made {
+		// An app made in a channel gets its folder there and no more,
+		// a preview runs a stranger's pull request, an app with editors
 		// their code, and nginx serving a built site never needs the home.
 		scratchHome(&s)
+	}
+	if made && usesChannelFiles(ws) && ws.FixedFiles == "" {
+		addOwnFolder(&s, ws, t)
 	}
 	return s, nil
 }

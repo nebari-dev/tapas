@@ -30,12 +30,14 @@ type Starter func(ctx context.Context, id string) (Process, error)
 
 // Command is how the bridge starts pi: Path (pi, found on PATH) in Dir with
 // sessions kept in Sessions, loading the extension files Extensions and the
-// prompt templates PromptTemplates (files or folders of them). Pi's stderr
-// is dropped: it can quote prompts and replies, which the bridge never logs.
+// prompt templates PromptTemplates (files or folders of them), and the
+// skills in the folders Skills, after the person's own: of two skills with
+// one name pi keeps the first, so the person's. Pi's stderr is dropped: it can quote prompts and replies, which the bridge never logs.
 type Command struct {
 	Path, Dir, Sessions string
 	Extensions          []string
 	PromptTemplates     []string
+	Skills              []string
 	// PublicExtension is the one extension of a public conversation's pi
 	// (Public), and PublicAgentDir its agent folder.
 	PublicExtension, PublicAgentDir string
@@ -50,6 +52,9 @@ func (c Command) args(id string) []string {
 	for _, p := range c.PromptTemplates {
 		args = append(args, "--prompt-template", p)
 	}
+	for _, s := range c.Skills {
+		args = append(args, "--skill", s)
+	}
 	return args
 }
 
@@ -58,6 +63,10 @@ func (c Command) args(id string) []string {
 func (c Command) Start(_ context.Context, id string) (Process, error) {
 	return c.run(c.args(id), nil)
 }
+
+// UnnamedEnv is "1" for the pi of a public message that did not mention the
+// agent (chat-public.mjs).
+const UnnamedEnv = "TAPAS_UNNAMED"
 
 // publicPrompt replaces pi's own system prompt, and publicAppend any file
 // that would be added to it; the extension says the rest.
@@ -69,7 +78,7 @@ const (
 // publicArgs are pi's arguments for the public conversation id: every
 // source of tools, instructions and settings is off but PublicExtension.
 func (c Command) publicArgs(id string) []string {
-	return []string{"--mode", "rpc", "--session-dir", c.Sessions, "--session-id", id,
+	return []string{"--mode", "rpc", "--session-dir", PublicSessions(c.Sessions), "--session-id", id,
 		"--no-builtin-tools", "--no-mcp", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-approve",
 		"--system-prompt", publicPrompt, "--append-system-prompt", publicAppend, "--extension", c.PublicExtension}
 }
@@ -77,7 +86,13 @@ func (c Command) publicArgs(id string) []string {
 // Public starts pi for a public conversation: one whose answer others
 // read. It has PublicExtension's tools alone, and nothing of the person's.
 func (c Command) Public(_ context.Context, id string) (Process, error) {
-	return c.run(c.publicArgs(id), []string{"PI_CODING_AGENT_DIR=" + c.PublicAgentDir})
+	return c.run(c.publicArgs(id), []string{"PI_CODING_AGENT_DIR=" + c.PublicAgentDir, UnnamedEnv + "="})
+}
+
+// Unnamed is Public for a message that did not mention the agent, which may
+// say that it is not for it.
+func (c Command) Unnamed(_ context.Context, id string) (Process, error) {
+	return c.run(c.publicArgs(id), []string{"PI_CODING_AGENT_DIR=" + c.PublicAgentDir, UnnamedEnv + "=1"})
 }
 
 // run starts pi with args, and env added to its environment.

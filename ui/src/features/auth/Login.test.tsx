@@ -5,7 +5,10 @@ import { location, mockApi, renderApp } from '../../test/api'
 import { REASONS } from '../../test/fixtures'
 import { applyBrand, DEFAULT_BRAND } from '../../lib/brand'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  sessionStorage.clear()
+})
 
 const local = { id: 'local', label: 'Username and password', kind: 'password' }
 const keycloak = { id: 'oidc', label: 'Sign in with Keycloak', kind: 'redirect', startURL: '/auth/oidc/start' }
@@ -108,6 +111,32 @@ describe('Login', () => {
     renderApp('/login?next=%2Fapps')
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/auth/oidc/start?next=%2Fapps'))
     expect(screen.queryByLabelText('Username')).toBeNull()
+  })
+
+  // The page a person was on answers 401 because their session ended.
+  const ended = { 'GET /api/auth/options': { body: [keycloak] }, 'GET /api/workspaces/sales-app': { status: 401, body: { title: 'Unauthorized' } } }
+
+  it('signs the person back in through the only provider when their session ended, returning to the page', async () => {
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, origin: window.location.origin, assign })
+    mockApi(ended)
+    renderApp('/apps/sales-app')
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/auth/oidc/start?next=%2Fapps%2Fsales-app'))
+    expect(assign).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Your session ended. Sign in again.')).toBeNull()
+  })
+
+  it('waits for a click when the session ends again right after it signed the person back in, so it cannot loop', async () => {
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, origin: window.location.origin, assign })
+    mockApi(ended)
+    const first = renderApp('/apps/sales-app')
+    await waitFor(() => expect(assign).toHaveBeenCalledTimes(1))
+    first.unmount()
+    renderApp('/apps/sales-app')
+    expect(await screen.findByText('Your session ended. Sign in again.')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Sign in with Keycloak' })).toBeTruthy()
+    expect(assign).toHaveBeenCalledTimes(1)
   })
 
   it('waits for a click after signing out, so the provider does not sign the person straight back in', async () => {

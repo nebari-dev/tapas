@@ -36,6 +36,10 @@ Pods that install a pixi environment (apps and jobs) use the mirror, in the inst
 
 Tapas gives pixi a config that lists the mirror first and `https://conda.anaconda.org/conda-forge` second. It sits in pixi's system config layer (`/etc/pixi`), the lowest priority, so a person's own `~/.pixi/config.toml` still wins. The trust bundle is mounted read-only at `/etc/nebari/trust`, and `SSL_CERT_FILE` points at it unless the person has already set `SSL_CERT_FILE`.
 
+## What the mirror does not hold
+
+The mirror is for conda-forge packages. Some environments fetch more in their first install, from the internet, each file checked against a hash Tapas ships. The one of **Drawing and video** jobs (template `jobs-render`, which the chat's videos use) needs `files.pythonhosted.org`, `registry.npmjs.org`, `storage.googleapis.com` (Chromium) and `huggingface.co` with the hosts it sends downloads to (the voice). In a cluster without internet access its install fails, and so does a video: turn both off with `workspaceTemplates.jobs-render.enabled: false` and `config.ai.agent.skills.demo-video: ""`. Once it is installed in a home folder, a job needs no network.
+
 ## Mirrors that need a login
 
 Put the credentials in a Secret in the release namespace (where Tapas itself runs), under the key `auth.json`, in the format of pixi's auth file: a JSON object keyed by the mirror's host. See pixi's [authentication docs](https://pixi.sh/latest/deployment/authentication/) for every kind of credential it takes.

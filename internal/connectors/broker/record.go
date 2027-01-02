@@ -57,6 +57,8 @@ type callDetail struct {
 	// Agent is the coding agent app's object name, "" for a personal token.
 	Agent  string `json:"agent"`
 	Client string `json:"client"`
+	// AtOnce is true for a write made without asking its person.
+	AtOnce bool `json:"at_once,omitempty"`
 	// Plan is the plan a write became.
 	Plan string `json:"plan,omitempty"`
 	// Policy is the policy's effect; "" when it was not asked. PolicyRules
@@ -190,7 +192,7 @@ var errNoAudit = errors.New("broker: no audit log")
 func auditRow(c *call, now time.Time) store.AuditEvent {
 	who, via := store.ActorStrings(model.Actor{Person: c.caller.Principal.ID, Token: c.caller.Token.ID})
 	d := callDetail{
-		Tool: c.tool, ToolOffered: c.listed != nil, Mode: string(c.mode), Outcome: c.outcome, Client: c.caller.Client,
+		Tool: c.tool, ToolOffered: c.listed != nil, Mode: string(c.mode), Outcome: c.outcome, Client: c.caller.Client, AtOnce: c.atOnce != nil,
 		Plan: c.plan, Policy: string(c.decision.Effect), PolicyRules: c.decision.Rules, PolicyRevision: c.decision.Revision,
 		UpstreamCalls: c.upstreamCalls, Ms: now.Sub(c.started).Milliseconds(),
 	}

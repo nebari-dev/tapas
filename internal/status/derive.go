@@ -37,6 +37,11 @@ type Observed struct {
 	// AgentLock is why the app, which a coding agent made, cannot start in
 	// that agent's lock; empty when it can or no agent made it.
 	AgentLock string
+	// AppFiles is why the app, which was made in a Slack channel, has no
+	// files to start from; empty when it has or was made elsewhere.
+	AppFiles string
+	// ShareAgain says that all it lacks is a copy its owner shared.
+	ShareAgain bool
 	// EnvironmentProblem is why the app's environment cannot be handed to its
 	// pod; empty when it can or it has none.
 	EnvironmentProblem string
@@ -165,6 +170,12 @@ func Derive(ws *model.App, o Observed) (phase string, conds []metav1.Condition, 
 	}
 	if o.AgentLock != "" {
 		return build("Failed", model.ConditionScheduled, reasons.AgentLockUnavailable, o.AgentLock)
+	}
+	if o.ShareAgain {
+		return build("Failed", model.ConditionScheduled, reasons.AppNeedsSharingAgain, o.AppFiles)
+	}
+	if o.AppFiles != "" {
+		return build("Failed", model.ConditionScheduled, reasons.AppFilesUnavailable, o.AppFiles)
 	}
 	if o.EnvironmentProblem != "" {
 		return build("Failed", model.ConditionScheduled, reasons.EnvironmentUnavailable, o.EnvironmentProblem)

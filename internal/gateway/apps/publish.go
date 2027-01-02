@@ -24,8 +24,8 @@ import (
 )
 
 // PublishDraft is the catalog action an editor's Publish becomes when the
-// owner approves it: hidden, since only the publish route proposes it.
-const PublishDraft = "publish-draft"
+// owner approves it, and an agent's publish of its person's own app.
+const PublishDraft = actions.PublishDraft
 
 // maxVersions is how many of an app's newest versions its history shows.
 const maxVersions = 100

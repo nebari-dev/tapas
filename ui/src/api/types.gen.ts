@@ -1263,7 +1263,7 @@ export type CreatedToken = {
      * The start of the token, enough to recognise it
      */
     prefix: string;
-    scope: 'read' | 'propose' | 'read-write' | 'admin' | 'connectors';
+    scope: 'read' | 'propose' | 'read-write' | 'admin' | 'connectors' | 'channel';
     /**
      * The token. It is not stored and cannot be shown again.
      */
@@ -2403,19 +2403,40 @@ export type JobPlan = {
     calls: Array<JobPlanCall> | null;
     command: string;
     creates: boolean;
+    displayName?: string;
     examples: Array<JobPlanExample> | null;
+    /**
+     * What the job may call before this change; absent when it may call nothing
+     */
+    had?: JobPlanHad;
     rules: Array<JobPlanRule> | null;
     runsAs: string;
     schedule?: string;
     secrets?: Array<string> | null;
+    /**
+     * All the job is set to, a line each; from is empty where the plan changes nothing
+     */
+    settings?: Array<Change> | null;
     template: string;
+    /**
+     * What the job has that settings does not show
+     */
+    unshown?: Array<string> | null;
 };
 
 export type JobPlanCall = {
+    /**
+     * Where the connector is
+     */
+    address?: string;
     connector: string;
     connectorName: string;
     mode: string;
     tool: string;
+    /**
+     * No rule checks what the job sends
+     */
+    unchecked?: boolean;
 };
 
 export type JobPlanExample = {
@@ -2424,6 +2445,11 @@ export type JobPlanExample = {
     expect: string;
     title: string;
     tool: string;
+};
+
+export type JobPlanHad = {
+    calls: Array<JobPlanCall> | null;
+    rules: Array<JobPlanRule> | null;
 };
 
 export type JobPlanRule = {
@@ -2957,6 +2983,10 @@ export type PlanCreateInputBody = {
 
 export type Planned = {
     action: string;
+    /**
+     * The change was made at once, without waiting for the person
+     */
+    atOnce?: boolean;
     changes: Array<Change> | null;
     destructive: boolean;
     /**
@@ -4036,6 +4066,10 @@ export type SharingInputBody = {
      */
     groups: Array<string> | null;
     /**
+     * The runs that getSharing answered: an app made in a Slack channel is opened to others only while it still runs that
+     */
+    runs?: string;
+    /**
      * Identity names
      */
     users: Array<string> | null;
@@ -4049,7 +4083,9 @@ export type SharingView = {
     groups: Array<Group> | null;
     levels: Array<AccessLevel> | null;
     link: string;
+    look?: 'Start' | 'Copy' | 'App';
     maxAccess: 'Private' | 'Restricted' | 'SignedIn' | 'Public';
+    runs?: string;
     tooOpen?: string;
     users: Array<Person> | null;
 };
@@ -4442,7 +4478,7 @@ export type TokenView = {
      * The start of the token, enough to recognise it
      */
     prefix: string;
-    scope: 'read' | 'propose' | 'read-write' | 'admin' | 'connectors';
+    scope: 'read' | 'propose' | 'read-write' | 'admin' | 'connectors' | 'channel';
 };
 
 export type ToolView = {
@@ -9060,6 +9096,130 @@ export type UploadArchiveResponses = {
 };
 
 export type UploadArchiveResponse = UploadArchiveResponses[keyof UploadArchiveResponses];
+
+export type DeleteHomeFolderData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Team whose home the folder is in; needed only when namespaces are per team and the user is in several
+         */
+        team?: string;
+        /**
+         * Folder relative to the home folder, below its top level
+         */
+        path?: string;
+    };
+    url: '/api/files/folder';
+};
+
+export type DeleteHomeFolderErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type DeleteHomeFolderError = DeleteHomeFolderErrors[keyof DeleteHomeFolderErrors];
+
+export type DeleteHomeFolderResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteHomeFolderResponse = DeleteHomeFolderResponses[keyof DeleteHomeFolderResponses];
+
+export type DeleteRawFileData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Team whose home the file is in; needed only when namespaces are per team and the user is in several
+         */
+        team?: string;
+        /**
+         * File relative to the home folder
+         */
+        path?: string;
+    };
+    url: '/api/files/raw';
+};
+
+export type DeleteRawFileErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Service Unavailable
+     */
+    503: ErrorModel;
+};
+
+export type DeleteRawFileError = DeleteRawFileErrors[keyof DeleteRawFileErrors];
+
+export type DeleteRawFileResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteRawFileResponse = DeleteRawFileResponses[keyof DeleteRawFileResponses];
 
 export type GetRawFileData = {
     body?: never;
@@ -14700,6 +14860,110 @@ export type SetSharingResponses = {
 };
 
 export type SetSharingResponse = SetSharingResponses[keyof SetSharingResponses];
+
+export type StopLookingAtAppData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/sharing/look';
+};
+
+export type StopLookingAtAppErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type StopLookingAtAppError = StopLookingAtAppErrors[keyof StopLookingAtAppErrors];
+
+export type StopLookingAtAppResponses = {
+    /**
+     * OK
+     */
+    200: SharingView;
+};
+
+export type StopLookingAtAppResponse = StopLookingAtAppResponses[keyof StopLookingAtAppResponses];
+
+export type LookAtAppData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/sharing/look';
+};
+
+export type LookAtAppErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type LookAtAppError = LookAtAppErrors[keyof LookAtAppErrors];
+
+export type LookAtAppResponses = {
+    /**
+     * OK
+     */
+    200: SharingView;
+};
+
+export type LookAtAppResponse = LookAtAppResponses[keyof LookAtAppResponses];
 
 export type SetWorkspaceSizeData = {
     body: SizeInputBody;

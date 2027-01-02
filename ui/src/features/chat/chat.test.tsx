@@ -9,7 +9,7 @@ import { FakeXHR } from '../../test/xhr'
 import { ownAddress } from '../../components/LinkSafety'
 import { failureOf } from './ChatSession'
 import { setChatConnector } from './connectors'
-import { pickChatModel } from './model'
+import { setDefaultChatModel } from './model'
 import { titleOf } from './shell'
 import { DEFAULTS } from './suggestions'
 
@@ -517,21 +517,50 @@ describe('The chat at /chat', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false), { timeout: 3000 })
   })
 
-  it('starts a report about a reply in the chat box, while Report a gap is on', async () => {
-    api(
-      { enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } },
-      {
-        'GET /api/gaps/status': { body: { enabled: true } },
-        [`GET /api/chat/conversations/${CONV}`]: {
-          body: { id: CONV, messages: [{ id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'It failed.', state: 'done' }] }] },
+  describe('Report a gap under a reply', () => {
+    const PROMPT = "Tell us what went wrong. You can review it before it's sent."
+    const open = async () => {
+      api(
+        { enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } },
+        {
+          'GET /api/gaps/status': { body: { enabled: true } },
+          [`GET /api/chat/conversations/${CONV}`]: {
+            body: { id: CONV, messages: [{ id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'It failed.', state: 'done' }] }] },
+          },
         },
-      },
-    )
-    renderApp(`/chat/${CONV}`)
-    await screen.findByText('It failed.')
-    await userEvent.click(await screen.findByRole('button', { name: 'Report a gap about this reply' }))
-    const box = screen.getByRole('textbox') as HTMLTextAreaElement
-    expect(box.value).toBe('/report About your reply a1: ')
+      )
+      renderApp(`/chat/${CONV}`)
+      await screen.findByText('It failed.')
+    }
+    const box = () => screen.getByRole('textbox') as HTMLTextAreaElement
+
+    it('asks what went wrong in plain words, with no code in the chat box, and can be canceled', async () => {
+      await open()
+      await userEvent.type(box(), 'A draft')
+      await userEvent.click(await screen.findByRole('button', { name: 'Report a gap about this reply' }))
+      expect(box().placeholder).toBe(PROMPT)
+      expect(document.activeElement).toBe(box())
+      // What was being written stays.
+      expect(box().value).toBe('A draft')
+      expect(screen.getByText('Report a gap about a reply')).toBeTruthy()
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel the report' }))
+      expect(screen.queryByText('Report a gap about a reply')).toBeNull()
+      expect(box().placeholder).not.toBe(PROMPT)
+      expect(box().value).toBe('A draft')
+    })
+
+    it('sends what is written as the report about that reply, then goes back to a normal message', async () => {
+      await open()
+      const sent = answerMessages(() => 'Drafted.')
+      await userEvent.click(await screen.findByRole('button', { name: 'Report a gap about this reply' }))
+      await userEvent.type(box(), 'The export is empty{Enter}')
+      await waitFor(() => expect(sent).toHaveLength(1))
+      expect(sent[0]).toMatchObject({
+        text: expect.stringMatching(/^Report a gap: The export is empty\n\nIt is about your reply that starts "It failed." \(a1\)\.\n\nAttach this chat/),
+      })
+      expect(box().value).toBe('')
+      expect(box().placeholder).not.toBe(PROMPT)
+    })
   })
 
   it('loads a conversation again on reload, with its reasoning and tool calls', async () => {
@@ -718,7 +747,7 @@ describe('The chat at /chat', () => {
             id: 'p4',
             source: 'mcp:pi',
             requestedBy: { app: 'pi-chat', appName: 'pi chat', appKind: 'chat' },
-            planned: { action: 'connector-call', target: 'notion__notion-create-pages', targetName: 'Notion', params: { arguments: '{"title":"Notes"}' }, summary: 'Notion: notion-create-pages', destructive: false, changes: [{ field: 'title', from: '', to: '"Notes"' }] },
+            planned: { action: 'connector-call', target: 'notion__notion-create-pages', targetName: 'Notion', params: { arguments: '{"title":"Notes"}' }, summary: 'Notion: notion-create-pages', destructive: false, changes: [{ field: 'title', from: '', to: 'Notes' }] },
           }),
         },
         [`GET /api/chat/conversations/${CONV}`]: {
@@ -823,7 +852,7 @@ describe('The chat at /chat', () => {
       id: 'p4',
       source: 'mcp:pi',
       requestedBy: { app: 'pi-chat', appName: 'pi chat', appKind: 'chat' },
-      planned: { action: 'connector-call', target: 'notion__notion-create-pages', targetName: 'Notion', params: { arguments: '{"title":"Notes"}' }, summary: 'Notion: notion-create-pages', destructive: false, changes: [{ field: 'title', from: '', to: '"Notes"' }] },
+      planned: { action: 'connector-call', target: 'notion__notion-create-pages', targetName: 'Notion', params: { arguments: '{"title":"Notes"}' }, summary: 'Notion: notion-create-pages', destructive: false, changes: [{ field: 'title', from: '', to: 'Notes' }] },
     }
     const calls = api(
       { enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } },
@@ -1239,6 +1268,44 @@ describe('a conversation that goes wrong, or is reloaded mid-reply', () => {
     expect(calls.count('GET', `/api/chat/conversations/${CONV}/stream`)).toBe(1)
   })
 
+  it('stops saying it reconnects once the connection is back, while the reply still streams', async () => {
+    api(running, {
+      [`GET /api/chat/conversations/${CONV}`]: [conv([asked, answered]), conv([asked, answered, { ...asked, id: 'u2', parts: [{ type: 'text', text: 'And churros?' }] }], true)],
+      [`POST /api/chat/conversations/${CONV}/messages`]: () => {
+        throw new TypeError('Failed to fetch')
+      },
+    })
+    const enc = new TextEncoder()
+    let answer!: (r: Response) => void
+    let go!: ReadableStreamDefaultController<Uint8Array>
+    const send = (...chunks: object[]) => chunks.forEach((c) => go.enqueue(enc.encode(`data: ${JSON.stringify(c)}\n\n`)))
+    const fetchMock = globalThis.fetch as unknown as (input: Request) => Promise<Response>
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(new URL(String(input), window.location.origin), init)
+      if (new URL(req.url).pathname.endsWith('/stream')) return new Promise<Response>((resolve) => void (answer = resolve))
+      return fetchMock(req)
+    }) as typeof fetch
+
+    renderApp(`/chat/${CONV}`)
+    await (await log()).findByText('Small plates.')
+    await userEvent.type(await composer(), 'And churros?{Enter}')
+    // The reply's stream has not answered yet.
+    expect(await screen.findByText('Reconnecting to your chat app.')).toBeTruthy()
+    await waitFor(() => expect(answer).toBeTruthy())
+    expect(screen.getByText('Reconnecting to your chat app.')).toBeTruthy()
+    answer(new Response(new ReadableStream<Uint8Array>({ start: (c) => void (go = c) }), { headers: { 'Content-Type': 'text/event-stream', 'X-Vercel-Ai-Ui-Message-Stream': 'v1' } }))
+    // Connected, before the reply says anything, and while it is written.
+    await waitFor(() => expect(screen.queryByText('Reconnecting to your chat app.')).toBeNull())
+    send({ type: 'start', messageId: 'm1' }, { type: 'text-start', id: 't1' }, { type: 'text-delta', id: 't1', delta: 'Fried dough.' })
+    expect(await (await log()).findByText('Fried dough.')).toBeTruthy()
+    expect(screen.queryByText('Reconnecting to your chat app.')).toBeNull()
+    expect(screen.getByRole('button', { name: /^Stop/ })).toBeTruthy()
+    send({ type: 'text-end', id: 't1' }, { type: 'finish', finishReason: 'stop' })
+    go.close()
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Stop/ })).toBeNull())
+    expect(screen.queryByText('Reconnecting to your chat app.')).toBeNull()
+  })
+
   it('says a conversation could not load, and loads it on ask', async () => {
     api(running, {
       [`GET /api/chat/conversations/${CONV}`]: [{ status: 502, body: { title: 'Your chat app did not answer. Try again in a moment.', reason: 'ChatUnavailable' } }, conv([asked, answered])],
@@ -1577,7 +1644,108 @@ describe('turning connectors off', () => {
 
 describe('picking the model', () => {
   const two: AgentStatus = { ...agent, model: 'admin/default', models: ['admin/default', 'fast/model'] }
-  afterEach(() => pickChatModel(''))
+  afterEach(() => setDefaultChatModel(''))
+
+  /** A conversation whose replies were written by these models, in order. */
+  const answeredBy = (...models: string[]) => (id: string) => ({
+    id,
+    messages: models.flatMap((model, i) => [
+      { ...asked, id: `u${i}` },
+      { id: `a${i}`, role: 'assistant', parts: [{ type: 'text', text: `Saved ${i}.`, state: 'done' }], metadata: { model } },
+    ]),
+  })
+  const pick = async (from: string, to: string) => {
+    await userEvent.click(await screen.findByRole('button', { name: `Model: ${from}` }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: to }))
+    await screen.findByRole('button', { name: `Model: ${to}` })
+  }
+
+  it('keeps a pick to its chat: a new chat starts on the default', async () => {
+    api(running, {}, two)
+    const sent = answerMessages((n) => `Reply ${n}.`, answeredBy('admin/default'))
+    renderApp('/chat/aaaaaaaa-0000-4000-8000-000000000001')
+    await (await log()).findByText('Saved 0.')
+    await pick('default', 'model')
+    await userEvent.type(await composer(), 'One{Enter}')
+    await (await log()).findByText('Reply 1.')
+    act(() => go('/chat'))
+    await screen.findByRole('heading', { level: 1, name: 'How can I help?' })
+    expect(await screen.findByRole('button', { name: 'Model: default' })).toBeTruthy()
+    await userEvent.type(await composer(), 'Two{Enter}')
+    await (await log()).findByText('Reply 2.')
+    expect(sent).toEqual([
+      { text: 'One', model: 'fast/model' },
+      { text: 'Two', model: 'admin/default' },
+    ])
+    expect(localStorage.getItem('tapas-chat-model') ?? '').toBe('')
+  })
+
+  it('keeps a pick made before the first message, for that chat only', async () => {
+    api(running, {}, two)
+    const sent = answerMessages((n) => `Reply ${n}.`)
+    renderApp('/chat')
+    await pick('default', 'model')
+    await userEvent.type(await composer(), 'One{Enter}')
+    await (await log()).findByText('Reply 1.')
+    expect(screen.getByRole('button', { name: 'Model: model' })).toBeTruthy()
+    expect(sent).toEqual([{ text: 'One', model: 'fast/model' }])
+    act(() => go('/chat'))
+    await screen.findByRole('heading', { level: 1, name: 'How can I help?' })
+    expect(await screen.findByRole('button', { name: 'Model: default' })).toBeTruthy()
+  })
+
+  it('opens a saved chat on the model that last answered in it, whatever the default is', async () => {
+    setDefaultChatModel('admin/default')
+    api(running, {}, two)
+    const sent = answerMessages((n) => `Reply ${n}.`, answeredBy('admin/default', 'fast/model'))
+    renderApp('/chat/aaaaaaaa-0000-4000-8000-000000000002')
+    await (await log()).findByText('Saved 1.')
+    await userEvent.type(await composer(), 'More{Enter}')
+    await (await log()).findByText('Reply 1.')
+    expect(await screen.findByRole('button', { name: 'Model: model' })).toBeTruthy()
+    expect(sent).toEqual([{ text: 'More', model: 'fast/model' }])
+  })
+
+  it('sends a message that waited for the chat app to the model of the saved chat', async () => {
+    let phase = 'Stopped'
+    api(() => ({ body: { enabled: true, template: 'chat', app: { name: 'pi-chat', phase } } }), {
+      'POST /api/workspaces/pi-chat/start': { status: 503, body: { title: 'The cluster is busy.' } },
+    }, two)
+    const sent = answerMessages((n) => `Reply ${n}.`, answeredBy('fast/model'))
+    renderApp('/chat/aaaaaaaa-0000-4000-8000-000000000004')
+    await screen.findByText(/The cluster is busy/)
+    phase = 'Running'
+    await userEvent.type(await composer(), 'More{Enter}')
+    await (await log()).findByText('Reply 1.')
+    expect(sent).toEqual([{ text: 'More', model: 'fast/model' }])
+  })
+
+  it('starts a new chat on the default set in Settings, and /model changes that chat only', async () => {
+    setDefaultChatModel('fast/model')
+    api(running, {}, two)
+    renderApp('/chat')
+    expect(await screen.findByRole('button', { name: 'Model: model' })).toBeTruthy()
+    await userEvent.type(await composer(), '/model admin/default{Enter}')
+    expect(await screen.findByRole('button', { name: 'Model: default' })).toBeTruthy()
+    expect(localStorage.getItem('tapas-chat-model')).toBe('fast/model')
+  })
+
+  it('links the picker to the default in Settings', async () => {
+    api(running, {}, two)
+    renderApp('/chat')
+    await userEvent.click(await screen.findByRole('button', { name: 'Model: default' }))
+    const link = await screen.findByRole('menuitem', { name: 'Change your default in Settings' })
+    expect(link.getAttribute('href')).toBe('/settings/model')
+  })
+
+  it('goes back to the default when the model that last answered is no longer allowed', async () => {
+    setDefaultChatModel('fast/model')
+    api(running, {}, two)
+    answerMessages(() => 'unused', answeredBy('gone/model'))
+    renderApp('/chat/aaaaaaaa-0000-4000-8000-000000000003')
+    await (await log()).findByText('Saved 0.')
+    expect(screen.getByRole('button', { name: 'Model: model' })).toBeTruthy()
+  })
 
   it('answers the next message with the model picked in the composer, mid-conversation too', async () => {
     api(running, {}, two)
@@ -1615,14 +1783,14 @@ describe('picking the model', () => {
     expect(names(screen.getByRole('group', { name: 'OpenAI' }))).toEqual(['GPT-6.1 Sol'])
   })
 
-  it('goes back to the default when the pick is no longer allowed, and sends no model when there is one to use', async () => {
-    pickChatModel('gone/model')
+  it('goes back to the platform default when the person\'s own is no longer allowed, and sends no model when there is one to use', async () => {
+    setDefaultChatModel('gone/model')
     api(running, {}, two)
     renderApp('/chat')
     expect(await screen.findByRole('button', { name: 'Model: default' })).toBeTruthy()
     cleanup()
 
-    pickChatModel('fast/model')
+    setDefaultChatModel('fast/model')
     api(running, {}, { ...agent, model: 'admin/default', models: ['admin/default'] })
     const sent = answerMessages(
       () => 'Fine.',
@@ -1949,7 +2117,7 @@ describe('Slash commands in the composer', () => {
   }
   const options = () => within(screen.getByRole('listbox', { name: 'Commands' })).getAllByRole('option').map((o) => o.querySelector('.slash-name')?.textContent)
 
-  afterEach(() => pickChatModel(''))
+  afterEach(() => setDefaultChatModel(''))
 
   it("opens on / with the chat's commands and pi's, filters as the name is typed, and works from the keyboard", async () => {
     api(running, piCommands)
