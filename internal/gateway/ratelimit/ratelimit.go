@@ -123,21 +123,6 @@ func (b *Buckets) Take(wanted ...Bucket) (time.Duration, bool) {
 	return 0, true
 }
 
-// Ready reports whether w has a token, or how long until it does. It takes
-// none, for a caller that counts only what turns out badly (Take).
-func (b *Buckets) Ready(w Bucket) (time.Duration, bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	e, ok := b.entries[w.Key]
-	if !ok {
-		return 0, true
-	}
-	if missing := 1 - e.lim.TokensAt(b.now()); missing > 0 {
-		return time.Duration(missing * float64(w.Spec.Every)), false
-	}
-	return 0, true
-}
-
 // Login limits sign-in attempts: token buckets per client address and per
 // (username, client address), and a count of wrong passwords per username.
 type Login struct {

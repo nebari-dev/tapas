@@ -464,6 +464,7 @@ type JobRun struct {
 	EventSource     string
 	EventID         string
 	EventAt         dbtime.NullTime
+	EventVersion    int64
 }
 
 type JobRunCall struct {
@@ -757,10 +758,14 @@ type WorkflowEventHook struct {
 	JobID     string
 	HookID    string
 	Secret    string
-	OldSecret string
-	OldUntil  dbtime.NullTime
 	Approved  int64
 	CreatedAt dbtime.Time
+}
+
+type WorkflowEventOldSecret struct {
+	HookID     string
+	Secret     string
+	WorksUntil dbtime.Time
 }
 
 type WorkflowNotice struct {

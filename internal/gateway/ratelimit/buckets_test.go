@@ -38,20 +38,3 @@ func TestBucketsAreBounded(t *testing.T) {
 		t.Errorf("%d entries, want at most %d", n, maxEntries)
 	}
 }
-
-// Ready says whether Take would be let through, and takes nothing.
-func TestReadyTakesNothing(t *testing.T) {
-	t.Parallel()
-	b := NewBuckets()
-	one := Bucket{Key: "client", Spec: twice}
-	for range 10 {
-		if _, ok := b.Ready(one); !ok {
-			t.Fatal("not ready before anything was taken")
-		}
-	}
-	b.Take(one)
-	b.Take(one)
-	if wait, ok := b.Ready(one); ok || wait <= 0 || wait > time.Hour {
-		t.Errorf("an empty bucket: ready %v, wait %v", ok, wait)
-	}
-}

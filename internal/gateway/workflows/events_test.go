@@ -7,11 +7,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -53,7 +55,7 @@ type addressJSON struct {
 	ID        string    `json:"id"`
 	CreatedAt time.Time `json:"createdAt"`
 
-	OldSecretUntil *time.Time `json:"oldSecretUntil"`
+	OldSecretsUntil []time.Time `json:"oldSecretsUntil"`
 }
 
 type addressViewJSON struct {
@@ -241,7 +243,11 @@ func TestABadEventStartsNoRun(t *testing.T) {
 // knock posts an event to path from the client at remote, signed by
 // guesswork.
 func knock(f *apitest.Fixture, path, remote string) int {
-	r := httptest.NewRequest("POST", path, strings.NewReader(`{}`))
+	return knockWith(f, path, remote, strings.NewReader(`{}`))
+}
+
+func knockWith(f *apitest.Fixture, path, remote string, body io.Reader) int {
+	r := httptest.NewRequest("POST", path, body)
 	r.RemoteAddr = remote
 	r.Header.Set("webhook-id", "ev-x")
 	r.Header.Set("webhook-timestamp", strconv.FormatInt(time.Now().Unix(), 10))
@@ -283,8 +289,11 @@ func TestUnsignedEventsSpendNoSignedSendersLimit(t *testing.T) {
 			t.Fatalf("client %d: %d, want 404: the others' requests count against it", i, c)
 		}
 	}
+	// send comes from the address httptest gives every request: use it up too.
+	for knock(f, u.Path, "192.0.2.1:1") != http.StatusTooManyRequests {
+	}
 	if w := send(t, f, a.URL, a.Secret, "ev-1", `{}`, time.Now()); w.Code != http.StatusAccepted {
-		t.Errorf("a signed event after them all: %d %s", w.Code, w.Body)
+		t.Errorf("a signed event from a guesser's address: %d %s", w.Code, w.Body)
 	}
 	// Behind a proxy nobody listed every client looks the same: nobody's
 	// guesses shut out the sender there either.
@@ -293,6 +302,49 @@ func TestUnsignedEventsSpendNoSignedSendersLimit(t *testing.T) {
 	}
 	if c := knock(f, u.Path, "10.0.0.1:1"); c != http.StatusNotFound {
 		t.Errorf("behind an unlisted proxy: %d, want 404", c)
+	}
+}
+
+// together is a request body that is read only once every request of the
+// group has come this far.
+type together struct {
+	io.Reader
+	all *sync.WaitGroup
+	one sync.Once
+}
+
+func (b *together) Read(p []byte) (int, error) {
+	b.one.Do(func() { b.all.Done(); b.all.Wait() })
+	return b.Reader.Read(p)
+}
+
+// Unsigned deliveries sent all at once are counted one by one: no more get
+// past the limit than when sent one after another.
+func TestUnsignedEventsAtOnceAreAllCounted(t *testing.T) {
+	t.Parallel()
+	f, _, homes := published(t, eventsOn(60))
+	job := bobsEventCopy(t, f, homes, eventSpec)
+	u, err := url.Parse(makeAddress(t, f, job, f.Session(apitest.BobID)).URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	codes := make(chan int, 500)
+	var all sync.WaitGroup
+	all.Add(cap(codes))
+	for range cap(codes) {
+		go func() {
+			codes <- knockWith(f, u.Path, "203.0.113.9:1", &together{Reader: strings.NewReader(`{}`), all: &all})
+		}()
+	}
+	past := 0
+	for range cap(codes) {
+		if <-codes != http.StatusTooManyRequests {
+			past++
+		}
+	}
+	if most := 61 + int(time.Since(start)/(500*time.Millisecond)); past > most {
+		t.Errorf("%d got past the limit, want at most %d", past, most)
 	}
 }
 
@@ -507,7 +559,7 @@ func TestChangingTheSecretLosesNoEvent(t *testing.T) {
 		t.Errorf("after the refused token: %d %s", w.Code, w.Body)
 	}
 	next := makeAddress(t, f, job, bob)
-	if next.URL != old.URL || next.Secret == old.Secret || next.OldSecretUntil == nil || !strings.Contains(next.Notice, "24") {
+	if next.URL != old.URL || next.Secret == old.Secret || len(next.OldSecretsUntil) != 1 || !strings.Contains(next.Notice, "24") {
 		t.Fatalf("a new secret: %+v, want the same address and until when the old one works", next)
 	}
 	if w := send(t, f, old.URL, old.Secret, "ev-2", `{}`, time.Now()); w.Code != http.StatusAccepted {
@@ -515,6 +567,39 @@ func TestChangingTheSecretLosesNoEvent(t *testing.T) {
 	}
 	if w := send(t, f, next.URL, next.Secret, "ev-3", `{}`, time.Now()); w.Code != http.StatusAccepted {
 		t.Errorf("signed with the new secret: %d %s", w.Code, w.Body)
+	}
+	// Pressed again, the sender on the first secret is not cut off.
+	last := makeAddress(t, f, job, bob)
+	for i, s := range []string{old.Secret, next.Secret, last.Secret} {
+		if w := send(t, f, old.URL, s, fmt.Sprint("ev-again-", i), `{}`, time.Now()); w.Code != http.StatusAccepted {
+			t.Errorf("with two new secrets made, secret %d: %d %s", i, w.Code, w.Body)
+		}
+	}
+	for range store.MaxOldEventSecrets - 2 {
+		last = makeAddress(t, f, job, bob)
+	}
+	if w := f.Do("POST", "/api/jobs/"+job+"/event-address", "", bob); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "5 old secrets") {
+		t.Errorf("one new secret too many: %d %s, want 409 with the reason", w.Code, w.Body)
+	}
+	if w := send(t, f, old.URL, old.Secret, "ev-kept", `{}`, time.Now()); w.Code != http.StatusAccepted {
+		t.Errorf("the first secret after that refusal: %d %s", w.Code, w.Body)
+	}
+	// The owner ends the old ones at once, and nobody else.
+	end := "/api/jobs/" + job + "/event-address/old-secrets"
+	if w := f.Bearer("DELETE", end, "", tok, nil); w.Code != http.StatusForbidden {
+		t.Errorf("a token ends the old secrets: %d %s, want 403", w.Code, w.Body)
+	}
+	if w := f.Do("DELETE", end, "", f.Session(apitest.AliceID)); w.Code != http.StatusNotFound {
+		t.Errorf("alice ends them: %d %s, want 404", w.Code, w.Body)
+	}
+	if w := f.Do("DELETE", end, "", bob); w.Code != http.StatusNoContent {
+		t.Fatalf("the owner ends them: %d %s", w.Code, w.Body)
+	}
+	if w := send(t, f, old.URL, old.Secret, "ev-leaked", `{}`, time.Now()); w.Code != http.StatusNotFound {
+		t.Errorf("an ended secret: %d %s", w.Code, w.Body)
+	}
+	if w := send(t, f, old.URL, last.Secret, "ev-last", `{}`, time.Now()); w.Code != http.StatusAccepted {
+		t.Errorf("the current secret: %d %s", w.Code, w.Body)
 	}
 }
 

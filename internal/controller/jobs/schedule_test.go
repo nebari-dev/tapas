@@ -502,6 +502,82 @@ func TestEventsAtTheRunCapWaitTheirTurn(t *testing.T) {
 	}
 }
 
+// An event starts a run only of the version that took it, even one written
+// beside the move to another version, which the move could not see. A look
+// that began before the move leaves the new version's event to the next one.
+func TestAnEventNeverStartsAnotherVersion(t *testing.T) {
+	t.Parallel()
+	c := hourly(t, "Allow", func(j *model.Job) { j.Spec.Schedule = nil })
+	c.installed()
+	c.deliver("ev-1")
+	move := func(version int64) {
+		t.Helper()
+		inst := model.JobInstalled{Workflow: "wf-1", Version: version, OnEvent: true}
+		if _, err := c.h.db.Jobs().InstallVersion(bg, actor, c.job.ID, c.h.job(c.job.ID).Version, inst, func(*model.Job) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := c.h.job(c.job.ID)
+	move(2)
+	// As if the delivery had committed just after the move.
+	storetest.Exec(t, c.h.db, "UPDATE job_runs SET outcome = '', reason = '', finished_at = NULL, cancel_requested = ? WHERE job_id = ?", false, c.job.ID)
+	c.deliver("ev-2")
+	if err := c.r.startRequested(bg, &old, &verdict{code: reasons.OwnerLostAccess}, noon); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := c.events(), []string{"ev-1", "ev-2"}; !slices.Equal(got, want) {
+		t.Fatalf("after a look from before the move: runs = %q, want %q", got, want)
+	}
+	c.look(noon.Add(time.Minute))
+	if got, want := c.events(), []string{"ev-1 Cancelled", "ev-2 Running"}; !slices.Equal(got, want) {
+		t.Fatalf("runs = %q, want %q", got, want)
+	}
+	for _, r := range c.h.runs(c.job) {
+		if r.Event.ID == "ev-1" && r.Reason != string(reasons.RunVersionChanged) {
+			t.Errorf("reason %q, want RunVersionChanged", r.Reason)
+		}
+	}
+}
+
+// A move made while an event's run is being started ends that run in the
+// list; the run that started all the same is stopped, and is no second one.
+func TestAMoveStopsTheEventRunBeingStarted(t *testing.T) {
+	t.Parallel()
+	c := hourly(t, "Allow", func(j *model.Job) { j.Spec.Schedule = nil })
+	c.installed()
+	c.deliver("ev-1")
+	j := c.h.job(c.job.ID)
+	tpl := c.h.tpl()
+	v := verdict{phase: model.JobPhaseReady, tpl: &tpl}
+	run := c.h.runs(c.job)[0]
+	spec, err := PlanRun(c.r.inputs(&j, v), run.ID, run.Parameters, run.Slot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.r.Exec.Start(bg, spec); err != nil {
+		t.Fatal(err)
+	}
+	inst := model.JobInstalled{Workflow: "wf-1", Version: 2, OnEvent: true}
+	if _, err := c.h.db.Jobs().InstallVersion(bg, actor, j.ID, j.Version, inst, func(*model.Job) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	c.look(noon)
+	c.look(noon.Add(time.Minute))
+	runs := c.h.runs(c.job)
+	if len(runs) != 1 || runs[0].Outcome != model.RunOutcomeCancelled {
+		t.Fatalf("runs %+v, want the one, cancelled", runs)
+	}
+	refs, err := c.r.runsOf(bg, &j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range refs {
+		if st, err := c.r.Exec.Observe(bg, ref); err != nil || (st != nil && !st.Run.Done) {
+			t.Errorf("the run still goes: %+v, %v", st, err)
+		}
+	}
+}
+
 // Pausing a copy holds the events it already took until it is resumed, with
 // a schedule or without one. A copy that cannot run holds them too.
 func TestAPausedOrBlockedCopyHoldsItsEvents(t *testing.T) {

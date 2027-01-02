@@ -3,6 +3,7 @@
 package eventhooks
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -55,13 +56,21 @@ const Window = 5 * time.Minute
 const MaxBody = 64 << 10
 
 // signedLimit bounds the signed deliveries of one address, and nothing else
-// counts against it. unsignedLimit bounds the ones of one client (an IPv6
-// client by its /64) that no address takes; a client past it is turned away
-// before any database work.
+// counts against it. unsignedLimit is how many of one client (an IPv6 client
+// by its /64) that no address takes are answered 404, the rest 429. It is
+// counted once the signature is known to be wrong, so a signed sender is
+// never refused for what others at its address sent.
 var (
 	signedLimit   = ratelimit.Spec{Every: 500 * time.Millisecond, Burst: 60}
 	unsignedLimit = ratelimit.Spec{Every: 500 * time.Millisecond, Burst: 60}
 )
+
+// MaxLookups is how many deliveries look up their address's secrets at once;
+// the others wait in line. The signature must be read to tell a sender from
+// a guesser, so each delivery that could be signed costs one lookup by
+// unique id: a flood of them waits for itself, and leaves the database to
+// the rest of the platform.
+const MaxLookups = 8
 
 // How long a sender is asked to wait: when the database does not answer,
 // for a run that waits to start, and for the owner of a paused copy.
@@ -81,6 +90,8 @@ type Receiver struct {
 	Trusted []netip.Prefix
 	Limiter *ratelimit.Buckets
 	Limit   store.EventLimit
+	// Lookups holds the lookups going on; make it with room for MaxLookups.
+	Lookups chan struct{}
 	Now     func() time.Time
 }
 
@@ -95,34 +106,28 @@ func (h *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
-	// unsigned counts a delivery no address takes. Behind a proxy that is not
-	// trusted every client looks the same, signed senders included: one
-	// bucket for all would let anybody shut them out, so there is none.
-	unsigned := func() {}
-	if !ratelimit.SharedPeer(r, h.Trusted) {
-		client := ratelimit.Bucket{Key: "client:" + ratelimit.AddrKey(ratelimit.ClientIP(r, h.Trusted)), Spec: unsignedLimit}
-		if wait, ok := h.Limiter.Ready(client); !ok {
-			refuse(w, http.StatusTooManyRequests, wait, reasons.MsgWebhookRateLimited)
-			return
-		}
-		unsigned = func() { h.Limiter.Take(client) }
-	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBody))
 	var tooBig *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooBig):
-		unsigned()
 		problem.Write(w, http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgEventTooLarge))
 		return
-	case err != nil:
-		unsigned()
+	case err != nil: // the client went away
 		notFound(w)
 		return
 	}
 	jobID, id, at, err := h.signed(r, hookID, body)
 	switch {
 	case errors.Is(err, errUnsigned):
-		unsigned()
+		// Behind a proxy that is not trusted every client looks the same, so
+		// there is no one to count against.
+		if !ratelimit.SharedPeer(r, h.Trusted) {
+			client := ratelimit.Bucket{Key: "client:" + ratelimit.AddrKey(ratelimit.ClientIP(r, h.Trusted)), Spec: unsignedLimit}
+			if wait, ok := h.Limiter.Take(client); !ok {
+				refuse(w, http.StatusTooManyRequests, wait, reasons.MsgWebhookRateLimited)
+				return
+			}
+		}
 		notFound(w)
 		return
 	case err != nil:
@@ -165,6 +170,17 @@ func (h *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// secrets is store.Events.ByHook, at most MaxLookups at once.
+func (h *Receiver) secrets(ctx context.Context, hookID string) (jobID string, secrets []string, err error) {
+	select {
+	case h.Lookups <- struct{}{}:
+		defer func() { <-h.Lookups }()
+	case <-ctx.Done():
+		return "", nil, ctx.Err()
+	}
+	return h.DB.Events().ByHook(ctx, hookID)
+}
+
 // signed is the job whose address hookID the delivery is signed for, with
 // its id and time: the headers name a time within Window and hold a
 // signature with one of the address's secrets. Anything else is
@@ -178,7 +194,7 @@ func (h *Receiver) signed(r *http.Request, hookID string, body []byte) (jobID, i
 	if err != nil || id == "" || signatures == "" || at.Before(now.Add(-Window)) || at.After(now.Add(Window)) {
 		return "", "", time.Time{}, errUnsigned
 	}
-	jobID, secrets, err := h.DB.Events().ByHook(r.Context(), hookID)
+	jobID, secrets, err := h.secrets(r.Context(), hookID)
 	known := err == nil
 	if errors.Is(err, store.ErrNotFound) {
 		random := make([]byte, 32)

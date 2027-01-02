@@ -31,8 +31,9 @@ type EventAddress struct {
 	URL       string    `json:"url" doc:"Where events are delivered: POST a JSON object, signed (see the docs)"`
 	Approved  bool      `json:"approved" doc:"It takes events. False while it waits for the copy's owner to turn it on in the browser"`
 	CreatedAt time.Time `json:"createdAt"`
-	// OldSecretUntil is set while the secret before the current one works.
-	OldSecretUntil *time.Time `json:"oldSecretUntil,omitempty" doc:"Until when the secret before the current one works too; absent when none does"`
+	// OldSecretsUntil has one time for each secret before the current one
+	// that still works.
+	OldSecretsUntil []time.Time `json:"oldSecretsUntil,omitempty" doc:"Until when each secret before the current one still works, the last first; absent when none does"`
 }
 
 // NewEventAddress is a new address with its secret, shown once.
@@ -87,7 +88,7 @@ func (a *API) registerEvents(api huma.API) {
 		Summary: "Make your installed copy an event address and secret, or its address a new secret (shown once)",
 		Description: "Each event POSTed there, a JSON object signed with the secret, starts a run of the copy with the inputs its " +
 			"event trigger names filled from the event's fields. Where the address works already it stays, and its old secret works " +
-			"for 24 more hours; only you, in the browser, can do that. Made with an API token (an agent's included), a new address " +
+			"for 24 more hours, as does each one before it until its own 24 hours are over, at most 5 (409 beyond); only you, in the browser, can do that. Made with an API token (an agent's included), a new address " +
 			"waits until you turn it on in the browser.",
 		Errors: errs,
 	}), func(ctx context.Context, in *eventAddressInput) (*newEventAddressOutput, error) {
@@ -106,7 +107,7 @@ func (a *API) registerEvents(api huma.API) {
 		switch {
 		case !inBrowser:
 			out.Body.Notice = reasons.Msg(reasons.MsgEventAddressWaiting)
-		case !h.OldSecretUntil.IsZero():
+		case len(h.OldSecretsUntil) > 0:
 			out.Body.Notice = reasons.Msg(reasons.MsgEventSecretChanged, int(store.KeepOldEventSecret.Hours()))
 		}
 		return out, nil
@@ -152,6 +153,26 @@ func (a *API) registerEvents(api huma.API) {
 		}
 		return nil, nil
 	})
+	huma.Register(api, tagged(huma.Operation{
+		OperationID: "endJobEventOldSecrets", Method: http.MethodDelete, Path: "/api/jobs/{name}/event-address/old-secrets",
+		Summary:       "End every old secret of your copy's event address at once (browser session only)",
+		Description:   "For a secret someone else got hold of: make a new one first, then end the old ones. The address and its current secret stay.",
+		DefaultStatus: http.StatusNoContent,
+		Security:      authn.SessionOnly,
+		Errors:        errs,
+	}), func(ctx context.Context, in *eventAddressInput) (*struct{}, error) {
+		if authn.ViaToken(ctx) {
+			return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgEventAddressSessionOnly))
+		}
+		job, err := a.ownEventJob(ctx, in.Name)
+		if err != nil {
+			return nil, err
+		}
+		if err := a.DB.Events().EndOldSecrets(ctx, authn.Actor(ctx), job.ID); err != nil {
+			return nil, eventStoreError("end the old secrets", err)
+		}
+		return nil, nil
+	})
 }
 
 // ownEventJob is the caller's own job name while events are on, for a
@@ -192,11 +213,7 @@ func (a *API) eventAddress(h store.EventHook) EventAddress {
 	if a.URLs.UIHost != "" {
 		u.Scheme, u.Host = a.URLs.URLScheme(), a.URLs.UIHost
 	}
-	v := EventAddress{ID: h.ID, URL: u.String(), Approved: h.Approved, CreatedAt: h.CreatedAt}
-	if !h.OldSecretUntil.IsZero() {
-		v.OldSecretUntil = &h.OldSecretUntil
-	}
-	return v
+	return EventAddress{ID: h.ID, URL: u.String(), Approved: h.Approved, CreatedAt: h.CreatedAt, OldSecretsUntil: h.OldSecretsUntil}
 }
 
 func eventStoreError(what string, err error) error {
@@ -205,6 +222,9 @@ func eventStoreError(what string, err error) error {
 	}
 	if errors.Is(err, store.ErrHookLive) {
 		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgEventAddressLive))
+	}
+	if errors.Is(err, store.ErrOldSecrets) {
+		return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgEventOldSecrets, store.MaxOldEventSecrets))
 	}
 	return problem.Internal(what, err)
 }

@@ -550,7 +550,9 @@ func final(outcome string) bool { return outcome != "" && outcome != model.RunOu
 // start ends the run without starting it. A job that cannot run now
 // (blocked, invalid, at a run cap) fails a person's request with the
 // reason; a slot waits, and so does a run an event requested, which nobody
-// is there to ask for again (store.Events.Deliver bounds how many do).
+// is there to ask for again (store.Events.Deliver bounds how many do). Such
+// a run ends as cancelled when the copy is at another version than the one
+// that took the event.
 func (r *Reconciler) startRequested(ctx context.Context, job *model.Job, v *verdict, now time.Time) error {
 	runs, err := r.Store.Jobs().Runs(ctx, job.ID)
 	if err != nil {
@@ -570,7 +572,23 @@ func (r *Reconciler) startRequested(ctx context.Context, job *model.Job, v *verd
 		}
 		ref := runRef(job, RunName(job, run.ID))
 		slot := !run.Slot.IsZero()
+		stop := reasons.Code("")
 		if run.CancelRequested || (slot && job.Spec.Schedule == nil) {
+			stop = reasons.RunCancelled
+		}
+		if run.Trigger == store.TriggerEvent && !job.StartsFrom(run.Event) {
+			// job may be from before a move the event came after: the next
+			// look, which the move asks for, starts it.
+			fresh, err := r.Store.Jobs().Get(ctx, job.ID)
+			if err != nil {
+				return err
+			}
+			if fresh.StartsFrom(run.Event) {
+				continue
+			}
+			stop = reasons.RunVersionChanged
+		}
+		if stop != "" {
 			// A start cut short may have left the run, or the bundle written
 			// for it with no run to go with.
 			if _, err := r.drop(ctx, ref); err != nil {
@@ -579,7 +597,7 @@ func (r *Reconciler) startRequested(ctx context.Context, job *model.Job, v *verd
 			if err := r.deleteRunSecret(ctx, job, ref); err != nil {
 				return err
 			}
-			if err := r.endRequest(ctx, run, model.RunOutcomeCancelled, reasons.RunCancelled, now); err != nil {
+			if err := r.endRequest(ctx, run, model.RunOutcomeCancelled, stop, now); err != nil {
 				return err
 			}
 			continue
@@ -788,6 +806,11 @@ func (r *Reconciler) recordRuns(ctx context.Context, job *model.Job, seen []seen
 			byHandle[run.Handle] = run
 		case run.Outcome == "":
 			starting[RunName(job, run.ID)] = true
+		default:
+			// Ended before its start was recorded, by a cancel or a move to
+			// another version: should it have started after all, it is this
+			// run.
+			byHandle[RunName(job, run.ID)] = run
 		}
 	}
 

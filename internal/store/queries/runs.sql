@@ -3,8 +3,8 @@
 -- name: InsertRun :execrows
 INSERT INTO job_runs (id, job_id, handle, trigger, created_at, requested_at, scheduled_at,
                       started_at, finished_at, outcome, reason, message, output_path, outputs,
-                      parameters, cancel_requested, notified_at, slot, event_source, event_id, event_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+                      parameters, cancel_requested, notified_at, slot, event_source, event_id, event_at, event_version)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
 ON CONFLICT DO NOTHING;
 
 -- name: GetRun :one
@@ -32,6 +32,12 @@ UPDATE job_runs SET notified_at = $1 WHERE id = $2;
 
 -- name: RequestRunCancel :execrows
 UPDATE job_runs SET cancel_requested = TRUE WHERE id = $1 AND finished_at IS NULL;
+
+-- The runs events requested of a job that have not started, over.
+-- cancel_requested stops one that is being started right now.
+-- name: CancelWaitingEventRuns :exec
+UPDATE job_runs SET outcome = $1, reason = $2, finished_at = $3, cancel_requested = TRUE
+WHERE job_id = $4 AND finished_at IS NULL AND trigger = 'event' AND handle = '';
 
 -- name: DeleteRun :execrows
 DELETE FROM job_runs WHERE id = $1;

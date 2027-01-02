@@ -737,6 +737,7 @@ const (
 	MsgEventAddressWaiting     MessageCode = "EventAddressWaiting"
 	MsgEventAddressLive        MessageCode = "EventAddressLive"
 	MsgEventSecretChanged      MessageCode = "EventSecretChanged" // arg: hours the old one works
+	MsgEventOldSecrets         MessageCode = "EventOldSecrets"    // arg: how many old ones may work
 	MsgEventsTooOften          MessageCode = "EventsTooOften"
 	MsgEventsWaiting           MessageCode = "EventsWaiting"
 	MsgEventsPaused            MessageCode = "EventsPaused"
@@ -1400,10 +1401,11 @@ var messages = map[MessageCode]string{
 	MsgWorkflowEventsOff:                  "Starting workflows from events is not turned on on this install (workflows.events.enabled in the platform config).",
 	MsgWorkflowNoEventTrigger:             "This version of the workflow does not start on events. Move to a version with the event trigger first.",
 	MsgEventAddressNone:                   "This copy has no event address waiting, or it was replaced. Reload the page.",
-	MsgEventAddressSessionOnly:            "Only the copy's owner, signed in in the browser, can turn on its event address.",
+	MsgEventAddressSessionOnly:            "Only the copy's owner, signed in in the browser, can turn on its event address or end its old secrets.",
 	MsgEventAddressWaiting:                "Copy the secret now. It is shown once. The address works once the copy's owner turns it on on the workflow's page.",
 	MsgEventAddressLive:                   "This copy takes events at its address already. Only its owner, signed in in the browser, can make it a new secret or remove it.",
 	MsgEventSecretChanged:                 "Copy the secret now. It is shown once. The old secret works for %d more hours: give the new one to the sender before then.",
+	MsgEventOldSecrets:                    "This address has %d old secrets that still work, as many as it may. End them, or wait until the first one stops working.",
 	MsgEventsWaiting:                      "As many events as may wait for this copy are waiting to start. Send this one again later.",
 	MsgEventsPaused:                       "This copy is paused. Send the event again later.",
 	MsgEventsTooOften:                     "This copy has started as many runs from events as it may for now. Try again later.",

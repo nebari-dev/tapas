@@ -597,6 +597,7 @@ func NewServer(cfg Config) *Server {
 	if w := cfg.Workflows; w.Enabled && w.Events.Enabled {
 		mux.Handle("POST "+eventhooks.Route, &eventhooks.Receiver{
 			DB: cfg.Store, Trusted: cfg.TrustedProxies, Limiter: ratelimit.NewBuckets(), Limit: w.Events.Limit, Now: now,
+			Lookups: make(chan struct{}, eventhooks.MaxLookups),
 		})
 	}
 	if cfg.Exposure != nil && cfg.Exposure.SeparateHost() {

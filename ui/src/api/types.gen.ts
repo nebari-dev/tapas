@@ -1630,9 +1630,9 @@ export type EventAddress = {
      */
     id: string;
     /**
-     * Until when the secret before the current one works too; absent when none does
+     * Until when each secret before the current one still works, the last first; absent when none does
      */
-    oldSecretUntil?: string;
+    oldSecretsUntil?: Array<string> | null;
     /**
      * Where events are delivered: POST a JSON object, signed (see the docs)
      */
@@ -2853,9 +2853,9 @@ export type NewEventAddress = {
     id: string;
     notice: string;
     /**
-     * Until when the secret before the current one works too; absent when none does
+     * Until when each secret before the current one still works, the last first; absent when none does
      */
-    oldSecretUntil?: string;
+    oldSecretsUntil?: Array<string> | null;
     /**
      * The signing secret, shown once: sign each event with it
      */
@@ -10762,6 +10762,53 @@ export type ApproveJobEventAddressResponses = {
 };
 
 export type ApproveJobEventAddressResponse = ApproveJobEventAddressResponses[keyof ApproveJobEventAddressResponses];
+
+export type EndJobEventOldSecretsData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/jobs/{name}/event-address/old-secrets';
+};
+
+export type EndJobEventOldSecretsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type EndJobEventOldSecretsError = EndJobEventOldSecretsErrors[keyof EndJobEventOldSecretsErrors];
+
+export type EndJobEventOldSecretsResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type EndJobEventOldSecretsResponse = EndJobEventOldSecretsResponses[keyof EndJobEventOldSecretsResponses];
 
 export type PauseJobData = {
     body?: never;

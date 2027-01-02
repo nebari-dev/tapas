@@ -7,20 +7,34 @@ ON CONFLICT (job_id) DO UPDATE SET hook_id = excluded.hook_id, secret = excluded
     approved = excluded.approved, created_at = excluded.created_at
 WHERE workflow_event_hooks.approved = 0;
 
--- A new secret for the address hook_id, whose secret so far works until
--- old_until.
--- name: RotateEventHook :execrows
-UPDATE workflow_event_hooks SET old_secret = secret, old_until = $1, secret = $2 WHERE job_id = $3 AND hook_id = $4;
+-- name: InsertOldEventSecret :exec
+INSERT INTO workflow_event_old_secrets (hook_id, secret, works_until) VALUES ($1, $2, $3);
+
+-- name: SetEventSecret :exec
+UPDATE workflow_event_hooks SET secret = $1 WHERE hook_id = $2;
+
+-- name: DeleteOldEventSecretsBefore :exec
+DELETE FROM workflow_event_old_secrets WHERE hook_id = $1 AND works_until <= $2;
+
+-- name: DeleteOldEventSecrets :execrows
+DELETE FROM workflow_event_old_secrets WHERE hook_id = $1;
+
+-- Until when each old secret of an address works, the last first.
+-- name: ListOldEventSecretTimes :many
+SELECT works_until FROM workflow_event_old_secrets WHERE hook_id = $1 AND works_until > $2 ORDER BY works_until DESC;
 
 -- name: GetEventHook :one
 SELECT * FROM workflow_event_hooks WHERE job_id = $1;
 
--- The address hook_id while it takes events: turned on, of a job not
--- deleted. One query whether or not it exists, so the receiver does the
--- same work for an address that does not.
--- name: GetLiveEventHook :one
-SELECT h.job_id, h.secret, h.old_secret, h.old_until FROM workflow_event_hooks h JOIN jobs j ON j.id = h.job_id
-WHERE h.hook_id = $1 AND h.approved = 1 AND j.deleted_at IS NULL;
+-- The secrets of address hook_id that work at a time while it takes events:
+-- turned on, of a job not deleted. One query whether or not it exists, so
+-- the receiver does the same work for an address that does not.
+-- name: ListLiveEventSecrets :many
+SELECT h.job_id, h.secret FROM workflow_event_hooks h JOIN jobs j ON j.id = h.job_id
+WHERE h.hook_id = $1 AND h.approved = 1 AND j.deleted_at IS NULL
+UNION ALL
+SELECT h.job_id, o.secret FROM workflow_event_old_secrets o JOIN workflow_event_hooks h ON h.hook_id = o.hook_id JOIN jobs j ON j.id = h.job_id
+WHERE o.hook_id = $1 AND o.works_until > $2 AND h.approved = 1 AND j.deleted_at IS NULL;
 
 -- name: ApproveEventHook :execrows
 UPDATE workflow_event_hooks SET approved = 1 WHERE job_id = $1 AND hook_id = $2 AND approved = 0;

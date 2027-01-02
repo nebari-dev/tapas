@@ -438,11 +438,19 @@ type Run struct {
 }
 
 // RunEvent names the event that started a run: its source, the sender's id
-// for it (untrusted text) and when the sender says it happened.
+// for it (untrusted text), when the sender says it happened and the
+// workflow version the copy was at when it took it.
 type RunEvent struct {
-	Source string
-	ID     string
-	At     time.Time
+	Source  string
+	ID      string
+	At      time.Time
+	Version int64
+}
+
+// StartsFrom reports whether the job's present version is the one that took
+// ev, and so may run with what ev filled.
+func (j *Job) StartsFrom(ev *RunEvent) bool {
+	return ev != nil && j.Installed != nil && j.Installed.OnEvent && j.Installed.Version == ev.Version
 }
 
 var (

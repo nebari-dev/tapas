@@ -11,6 +11,30 @@ import (
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 )
 
+const cancelWaitingEventRuns = `-- name: CancelWaitingEventRuns :exec
+UPDATE job_runs SET outcome = $1, reason = $2, finished_at = $3, cancel_requested = TRUE
+WHERE job_id = $4 AND finished_at IS NULL AND trigger = 'event' AND handle = ''
+`
+
+type CancelWaitingEventRunsParams struct {
+	Outcome    string
+	Reason     string
+	FinishedAt dbtime.NullTime
+	JobID      string
+}
+
+// The runs events requested of a job that have not started, over.
+// cancel_requested stops one that is being started right now.
+func (q *Queries) CancelWaitingEventRuns(ctx context.Context, arg CancelWaitingEventRunsParams) error {
+	_, err := q.db.ExecContext(ctx, cancelWaitingEventRuns,
+		arg.Outcome,
+		arg.Reason,
+		arg.FinishedAt,
+		arg.JobID,
+	)
+	return err
+}
+
 const deleteRun = `-- name: DeleteRun :execrows
 DELETE FROM job_runs WHERE id = $1
 `
@@ -24,7 +48,7 @@ func (q *Queries) DeleteRun(ctx context.Context, id string) (int64, error) {
 }
 
 const getRun = `-- name: GetRun :one
-SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot, result, event_source, event_id, event_at FROM job_runs WHERE id = $1
+SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot, result, event_source, event_id, event_at, event_version FROM job_runs WHERE id = $1
 `
 
 func (q *Queries) GetRun(ctx context.Context, id string) (JobRun, error) {
@@ -53,12 +77,13 @@ func (q *Queries) GetRun(ctx context.Context, id string) (JobRun, error) {
 		&i.EventSource,
 		&i.EventID,
 		&i.EventAt,
+		&i.EventVersion,
 	)
 	return i, err
 }
 
 const getRunByHandle = `-- name: GetRunByHandle :one
-SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot, result, event_source, event_id, event_at FROM job_runs WHERE job_id = $1 AND handle = $2
+SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot, result, event_source, event_id, event_at, event_version FROM job_runs WHERE job_id = $1 AND handle = $2
 `
 
 type GetRunByHandleParams struct {
@@ -92,12 +117,13 @@ func (q *Queries) GetRunByHandle(ctx context.Context, arg GetRunByHandleParams) 
 		&i.EventSource,
 		&i.EventID,
 		&i.EventAt,
+		&i.EventVersion,
 	)
 	return i, err
 }
 
 const getRunBySlot = `-- name: GetRunBySlot :one
-SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot, result, event_source, event_id, event_at FROM job_runs WHERE job_id = $1 AND slot = $2
+SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot, result, event_source, event_id, event_at, event_version FROM job_runs WHERE job_id = $1 AND slot = $2
 `
 
 type GetRunBySlotParams struct {
@@ -131,6 +157,7 @@ func (q *Queries) GetRunBySlot(ctx context.Context, arg GetRunBySlotParams) (Job
 		&i.EventSource,
 		&i.EventID,
 		&i.EventAt,
+		&i.EventVersion,
 	)
 	return i, err
 }
@@ -138,8 +165,8 @@ func (q *Queries) GetRunBySlot(ctx context.Context, arg GetRunBySlotParams) (Job
 const insertRun = `-- name: InsertRun :execrows
 INSERT INTO job_runs (id, job_id, handle, trigger, created_at, requested_at, scheduled_at,
                       started_at, finished_at, outcome, reason, message, output_path, outputs,
-                      parameters, cancel_requested, notified_at, slot, event_source, event_id, event_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+                      parameters, cancel_requested, notified_at, slot, event_source, event_id, event_at, event_version)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
 ON CONFLICT DO NOTHING
 `
 
@@ -165,6 +192,7 @@ type InsertRunParams struct {
 	EventSource     string
 	EventID         string
 	EventAt         dbtime.NullTime
+	EventVersion    int64
 }
 
 // A taken (job, handle) or (job, slot) inserts nothing: it is the same run
@@ -192,6 +220,7 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (int64, er
 		arg.EventSource,
 		arg.EventID,
 		arg.EventAt,
+		arg.EventVersion,
 	)
 	if err != nil {
 		return 0, err
@@ -200,7 +229,7 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (int64, er
 }
 
 const listRunsByJob = `-- name: ListRunsByJob :many
-SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot, result, event_source, event_id, event_at FROM job_runs WHERE job_id = $1 ORDER BY created_at DESC, id DESC
+SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot, result, event_source, event_id, event_at, event_version FROM job_runs WHERE job_id = $1 ORDER BY created_at DESC, id DESC
 `
 
 func (q *Queries) ListRunsByJob(ctx context.Context, jobID string) ([]JobRun, error) {
@@ -235,6 +264,7 @@ func (q *Queries) ListRunsByJob(ctx context.Context, jobID string) ([]JobRun, er
 			&i.EventSource,
 			&i.EventID,
 			&i.EventAt,
+			&i.EventVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -250,7 +280,7 @@ func (q *Queries) ListRunsByJob(ctx context.Context, jobID string) ([]JobRun, er
 }
 
 const listUnnotifiedRuns = `-- name: ListUnnotifiedRuns :many
-SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot, result, event_source, event_id, event_at FROM job_runs
+SELECT id, job_id, handle, trigger, created_at, requested_at, scheduled_at, started_at, finished_at, outcome, reason, message, output_path, outputs, parameters, cancel_requested, notified_at, slot, result, event_source, event_id, event_at, event_version FROM job_runs
 WHERE notified_at IS NULL AND finished_at IS NOT NULL AND outcome IN ($1, $2, $3)
 ORDER BY created_at, id
 `
@@ -296,6 +326,7 @@ func (q *Queries) ListUnnotifiedRuns(ctx context.Context, arg ListUnnotifiedRuns
 			&i.EventSource,
 			&i.EventID,
 			&i.EventAt,
+			&i.EventVersion,
 		); err != nil {
 			return nil, err
 		}

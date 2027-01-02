@@ -3961,10 +3961,16 @@
             "description": "The address's random id; name it to turn on an address that waits",
             "type": "string"
           },
-          "oldSecretUntil": {
-            "description": "Until when the secret before the current one works too; absent when none does",
-            "format": "date-time",
-            "type": "string"
+          "oldSecretsUntil": {
+            "description": "Until when each secret before the current one still works, the last first; absent when none does",
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "url": {
             "description": "Where events are delivered: POST a JSON object, signed (see the docs)",
@@ -6879,10 +6885,16 @@
           "notice": {
             "type": "string"
           },
-          "oldSecretUntil": {
-            "description": "Until when the secret before the current one works too; absent when none does",
-            "format": "date-time",
-            "type": "string"
+          "oldSecretsUntil": {
+            "description": "Until when each secret before the current one still works, the last first; absent when none does",
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "secret": {
             "description": "The signing secret, shown once: sign each event with it",
@@ -22161,7 +22173,7 @@
         ]
       },
       "post": {
-        "description": "Each event POSTed there, a JSON object signed with the secret, starts a run of the copy with the inputs its event trigger names filled from the event's fields. Where the address works already it stays, and its old secret works for 24 more hours; only you, in the browser, can do that. Made with an API token (an agent's included), a new address waits until you turn it on in the browser.",
+        "description": "Each event POSTed there, a JSON object signed with the secret, starts a run of the copy with the inputs its event trigger names filled from the event's fields. Where the address works already it stays, and its old secret works for 24 more hours, as does each one before it until its own 24 hours are over, at most 5 (409 beyond); only you, in the browser, can do that. Made with an API token (an agent's included), a new address waits until you turn it on in the browser.",
         "operationId": "setJobEventAddress",
         "parameters": [
           {
@@ -22354,6 +22366,97 @@
           }
         ],
         "summary": "Turn on the event address an API token made for your copy (browser session only)",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
+    "/api/jobs/{name}/event-address/old-secrets": {
+      "delete": {
+        "description": "For a secret someone else got hold of: make a new one first, then end the old ones. The address and its current secret stay.",
+        "operationId": "endJobEventOldSecrets",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "End every old secret of your copy's event address at once (browser session only)",
         "tags": [
           "workflows"
         ]

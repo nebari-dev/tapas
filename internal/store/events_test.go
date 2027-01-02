@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/store/storetest"
 )
@@ -339,7 +340,7 @@ func TestACopysEventAddress(t *testing.T) {
 	if err != nil || jobID != job.ID || !slices.Equal(got, []string{secret}) {
 		t.Fatalf("ByHook = %q, %v; want the job and the secret", jobID, err)
 	}
-	if h, err := db.Events().Hook(ctx, job.ID); err != nil || !h.Approved || h.ID != waiting.ID || h.CreatedAt.IsZero() || !h.OldSecretUntil.IsZero() {
+	if h, err := db.Events().Hook(ctx, job.ID); err != nil || !h.Approved || h.ID != waiting.ID || h.CreatedAt.IsZero() || len(h.OldSecretsUntil) != 0 {
 		t.Errorf("Hook = %+v, %v", h, err)
 	}
 	if err := db.Events().RemoveHook(ctx, alice, job.ID, true); err != nil {
@@ -353,9 +354,10 @@ func TestACopysEventAddress(t *testing.T) {
 	}
 }
 
-// A new secret keeps the address, and the secret before it works for the
-// time given and no longer. Nobody but the owner makes one.
-func TestANewSecretKeepsTheAddressAndForAWhileTheOldSecret(t *testing.T) {
+// A new secret keeps the address, and each secret before it works for its
+// own time, however often a new one is made; the owner may end them at once.
+// Nobody but the owner makes one.
+func TestANewSecretKeepsTheAddressAndForAWhileTheOldSecrets(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	db := storetest.New(t)
@@ -365,39 +367,121 @@ func TestANewSecretKeepsTheAddressAndForAWhileTheOldSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	secrets := func() []string {
+	work := func(when string, want ...string) {
 		t.Helper()
 		_, got, err := db.Events().ByHook(ctx, h.ID)
-		if err != nil {
-			t.Fatal(err)
+		slices.Sort(got)
+		slices.Sort(want)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("%s: %d secrets work, %v; want these %d", when, len(got), err, len(want))
 		}
-		return got
+	}
+	again := func(keep time.Duration) string {
+		t.Helper()
+		next, secret, err := db.Events().SetHook(ctx, alice, job.ID, true, keep)
+		if err != nil || next.ID != h.ID || !next.Approved {
+			t.Fatalf("a new secret = %+v, %v; want the same address", next, err)
+		}
+		return secret
 	}
 	if _, _, err := db.Events().SetHook(ctx, alice, job.ID, false, time.Hour); !errors.Is(err, store.ErrHookLive) {
 		t.Errorf("a token replaces a working secret: %v, want ErrHookLive", err)
 	}
-	if got := secrets(); !slices.Equal(got, []string{one}) {
-		t.Errorf("%d secrets work after the refusal, want the one", len(got))
+	work("after the refusal", one)
+	two := again(time.Hour)
+	three := again(2 * time.Hour)
+	work("made twice", one, two, three)
+	if seen, err := db.Events().Hook(ctx, job.ID); err != nil || len(seen.OldSecretsUntil) != 2 || time.Until(seen.OldSecretsUntil[0]) < 90*time.Minute || time.Until(seen.OldSecretsUntil[1]) > time.Hour {
+		t.Errorf("Hook = %+v, %v; want until when each old secret works, the last first", seen, err)
 	}
-	next, two, err := db.Events().SetHook(ctx, alice, job.ID, true, time.Hour)
-	if err != nil || next.ID != h.ID || !next.Approved || two == one || time.Until(next.OldSecretUntil) < 59*time.Minute {
-		t.Fatalf("a new secret = %+v, %v; want the same address", next, err)
+	four := again(0)
+	work("with one whose time is over", one, two, four)
+	if err := db.Events().EndOldSecrets(ctx, alice, job.ID); err != nil {
+		t.Fatal(err)
 	}
-	if got := secrets(); !slices.Equal(got, []string{two, one}) {
-		t.Errorf("%d secrets work, want the new and the old", len(got))
+	work("with the old ones ended", four)
+	last := four
+	want := []string{four}
+	for range store.MaxOldEventSecrets {
+		last = again(time.Hour)
+		want = append(want, last)
 	}
-	if seen, err := db.Events().Hook(ctx, job.ID); err != nil || seen.OldSecretUntil.IsZero() {
-		t.Errorf("Hook = %+v, %v; want until when the old secret works", seen, err)
+	if _, _, err := db.Events().SetHook(ctx, alice, job.ID, true, time.Hour); !errors.Is(err, store.ErrOldSecrets) {
+		t.Errorf("one more old secret than are kept: %v, want ErrOldSecrets", err)
 	}
-	_, three, err := db.Events().SetHook(ctx, alice, job.ID, true, 0)
+	work("after that refusal", want...)
+}
+
+// Two new secrets made at once lose none: every secret anybody was shown
+// works.
+func TestNewSecretsMadeAtOnceAllWork(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	job := eventJob(t, db, true)
+	alice := model.Actor{Person: "alice"}
+	h, first, err := db.Events().SetHook(ctx, alice, job.ID, true, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := secrets(); !slices.Equal(got, []string{three}) {
-		t.Errorf("%d secrets work once the old one's time is over, want the new one", len(got))
+	shown := make(chan string, 4)
+	for range cap(shown) {
+		go func() {
+			_, s, err := db.Events().SetHook(ctx, alice, job.ID, true, time.Hour)
+			if err != nil {
+				t.Error(err)
+			}
+			shown <- s
+		}()
 	}
-	if seen, err := db.Events().Hook(ctx, job.ID); err != nil || !seen.OldSecretUntil.IsZero() {
-		t.Errorf("Hook = %+v, %v; want no old secret", seen, err)
+	want := []string{first}
+	for range cap(shown) {
+		want = append(want, <-shown)
+	}
+	_, got, err := db.Events().ByHook(ctx, h.ID)
+	slices.Sort(got)
+	slices.Sort(want)
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("%d secrets work, %v; want the %d shown", len(got), err, len(want))
+	}
+}
+
+// Moving a copy to another version ends the events that wait for the one it
+// leaves, in the same write, with a reason; a run already going stays.
+func TestMovingACopyEndsItsWaitingEvents(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	job := eventJob(t, db, true)
+	going, err := db.Events().Deliver(ctx, job.ID, event("ev-going", `{}`), roomy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waits, err := db.Events().Deliver(ctx, job.ID, event("ev-waits", `{"title": "from version 1"}`), roomy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Jobs().RecordRun(ctx, model.Run{ID: going.Run, Handle: "run-0", Outcome: model.RunOutcomeRunning}); err != nil {
+		t.Fatal(err)
+	}
+	move := func(version int64, fn func(*model.Job) error) error {
+		_, err := db.Jobs().InstallVersion(ctx, model.Actor{Person: "alice"}, job.ID, job.Version, model.JobInstalled{Workflow: "w-1", Version: version}, fn)
+		return err
+	}
+	if err := move(2, func(*model.Job) error { return errors.New("refused") }); err == nil {
+		t.Fatal("moved")
+	}
+	if r, err := db.Jobs().Run(ctx, waits.Run); err != nil || r.Outcome != "" {
+		t.Errorf("after a move that failed: %+v, %v; want it waiting", r, err)
+	}
+	if err := move(2, func(*model.Job) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := db.Jobs().Run(ctx, waits.Run); err != nil || r.Outcome != model.RunOutcomeCancelled || r.Reason != string(reasons.RunVersionChanged) || r.FinishTime.IsZero() {
+		t.Errorf("the waiting event's run = %+v, %v; want it cancelled with the reason", r, err)
+	}
+	if r, err := db.Jobs().Run(ctx, going.Run); err != nil || r.Outcome != model.RunOutcomeRunning {
+		t.Errorf("the run going = %+v, %v; want it left alone", r, err)
 	}
 }
 
