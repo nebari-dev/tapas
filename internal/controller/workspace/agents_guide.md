@@ -539,9 +539,9 @@ input: an event is a JSON object, and its fields of those names fill them
 (`JAVO_PARAM_TITLE`); every other field is ignored. An installed copy then gets
 a signed web address: `POST /api/jobs/{name}/event-address` answers `url` and
 `secret` once (made with your token it waits, `approved: false`, until the
-owner turns it on on the copy's page); `GET` shows it, `DELETE` removes it.
-Once it works your token cannot change its secret (403): only the owner can,
-in the browser. The sender signs as Standard Webhooks says (there are
+owner turns it on on the copy's page); `GET` shows it, `DELETE` removes one that waits.
+Once it works your token can neither change its secret nor remove it (403):
+only the owner can, in the browser. The sender signs as Standard Webhooks says (there are
 libraries): headers `webhook-id` (its own id, no `.`: the same id starts one
 run), `webhook-timestamp` (Unix seconds, within 5 minutes) and
 `webhook-signature: v1,<base64 HMAC-SHA256 of "<id>.<timestamp>.<body>">`,

@@ -435,7 +435,8 @@ func TestEventsAreLimitedPerCopy(t *testing.T) {
 
 // An address an API token makes (an agent's, or the owner's own) waits
 // until the owner, in the browser, turns on the address they saw; a token
-// cannot turn it on. A token may remove one.
+// cannot turn it on, nor remove it once it works. A token may remove one
+// that waits.
 func TestAnAddressATokenMakesWaitsForTheOwner(t *testing.T) {
 	t.Parallel()
 	f, _, homes := published(t, eventsOn(60))
@@ -470,11 +471,23 @@ func TestAnAddressATokenMakesWaitsForTheOwner(t *testing.T) {
 	if w := send(t, f, a.URL, a.Secret, "ev-1", `{}`, time.Now()); w.Code != http.StatusAccepted {
 		t.Fatalf("event after approval: %d %s", w.Code, w.Body)
 	}
-	if w := f.Bearer("DELETE", "/api/jobs/"+job+"/event-address", "", tok, nil); w.Code != http.StatusNoContent {
-		t.Fatalf("token removes it: %d %s", w.Code, w.Body)
+	if w := f.Bearer("DELETE", "/api/jobs/"+job+"/event-address", "", tok, nil); w.Code != http.StatusForbidden {
+		t.Errorf("a token removes a working address: %d %s, want 403", w.Code, w.Body)
+	}
+	if w := send(t, f, a.URL, a.Secret, "ev-after", `{}`, time.Now()); w.Code != http.StatusAccepted {
+		t.Errorf("after the refused token: %d %s", w.Code, w.Body)
+	}
+	if w := f.Do("DELETE", "/api/jobs/"+job+"/event-address", "", bob); w.Code != http.StatusNoContent {
+		t.Fatalf("the owner removes it: %d %s", w.Code, w.Body)
 	}
 	if w := send(t, f, a.URL, a.Secret, "ev-2", `{}`, time.Now()); w.Code != http.StatusNotFound {
 		t.Errorf("a removed address: %d %s", w.Code, w.Body)
+	}
+	if w := f.Bearer("POST", "/api/jobs/"+job+"/event-address", "", tok, nil); w.Code != http.StatusOK {
+		t.Fatalf("token makes another: %d %s", w.Code, w.Body)
+	}
+	if w := f.Bearer("DELETE", "/api/jobs/"+job+"/event-address", "", tok, nil); w.Code != http.StatusNoContent {
+		t.Errorf("a token removes an address that waits: %d %s", w.Code, w.Body)
 	}
 }
 

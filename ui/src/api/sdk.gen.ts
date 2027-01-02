@@ -1870,6 +1870,8 @@ export const setJobEnv = <ThrowOnError extends boolean = false>(options: Options
 
 /**
  * Remove your installed copy's event address: it takes no event from then on
+ *
+ * With an API token (an agent's included) only an address that waits; you remove one that works in the browser.
  */
 export const removeJobEventAddress = <ThrowOnError extends boolean = false>(options: Options<RemoveJobEventAddressData, ThrowOnError>): RequestResult<RemoveJobEventAddressResponses, RemoveJobEventAddressErrors, ThrowOnError> => (options.client ?? client).delete<RemoveJobEventAddressResponses, RemoveJobEventAddressErrors, ThrowOnError>({
     security: [{

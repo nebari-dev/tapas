@@ -21987,6 +21987,7 @@
     },
     "/api/jobs/{name}/event-address": {
       "delete": {
+        "description": "With an API token (an agent's included) only an address that waits; you remove one that works in the browser.",
         "operationId": "removeJobEventAddress",
         "parameters": [
           {

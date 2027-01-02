@@ -154,7 +154,7 @@ type EventHook struct {
 // new one was made, so a sender can change over without losing events.
 const KeepOldEventSecret = 24 * time.Hour
 
-// ErrHookLive refuses a new secret for an address that works already to
+// ErrHookLive refuses to change or remove an address that works already to
 // anyone but its owner in the browser.
 var ErrHookLive = errors.New("store: the event address works already")
 
@@ -249,17 +249,28 @@ func (e *Events) ApproveHook(ctx context.Context, actor model.Actor, jobID, hook
 	})
 }
 
-// RemoveHook ends job's address; none is ErrNotFound. Audited as
+// RemoveHook ends job's address; none is ErrNotFound. Anybody but the
+// copy's owner in the browser (byOwner) removes only one that waits:
+// ErrHookLive for an address that works. Audited as
 // job.event_address.remove. A deleted job's address goes with it.
-func (e *Events) RemoveHook(ctx context.Context, actor model.Actor, jobID string) error {
+func (e *Events) RemoveHook(ctx context.Context, actor model.Actor, jobID string, byOwner bool) error {
 	return e.s.mutate(ctx, actor, func(tx *sqlcgen.Queries) (effect, error) {
 		job, err := readJob(ctx, tx, jobID)
 		if err != nil {
 			return effect{}, err
 		}
-		n, err := tx.DeleteEventHook(ctx, job.ID)
+		remove := tx.DeleteWaitingEventHook
+		if byOwner {
+			remove = tx.DeleteEventHook
+		}
+		n, err := remove(ctx, job.ID)
 		if err == nil && n == 0 {
-			err = ErrNotFound
+			switch _, err = tx.GetEventHook(ctx, job.ID); {
+			case err == nil:
+				err = ErrHookLive
+			case errors.Is(err, sql.ErrNoRows):
+				err = ErrNotFound
+			}
 		}
 		return jobKind.effect("job.event_address.remove", job, Change{"workflow_event_hooks", job.ID}), err
 	})

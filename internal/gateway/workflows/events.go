@@ -139,6 +139,7 @@ func (a *API) registerEvents(api huma.API) {
 	huma.Register(api, tagged(huma.Operation{
 		OperationID: "removeJobEventAddress", Method: http.MethodDelete, Path: "/api/jobs/{name}/event-address",
 		Summary:       "Remove your installed copy's event address: it takes no event from then on",
+		Description:   "With an API token (an agent's included) only an address that waits; you remove one that works in the browser.",
 		DefaultStatus: http.StatusNoContent,
 		Errors:        errs,
 	}), func(ctx context.Context, in *eventAddressInput) (*struct{}, error) {
@@ -146,7 +147,7 @@ func (a *API) registerEvents(api huma.API) {
 		if err != nil {
 			return nil, err
 		}
-		if err := a.DB.Events().RemoveHook(ctx, authn.Actor(ctx), job.ID); err != nil {
+		if err := a.DB.Events().RemoveHook(ctx, authn.Actor(ctx), job.ID, !authn.ViaToken(ctx)); err != nil {
 			return nil, eventStoreError("remove the event address", err)
 		}
 		return nil, nil

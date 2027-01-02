@@ -342,13 +342,13 @@ func TestACopysEventAddress(t *testing.T) {
 	if h, err := db.Events().Hook(ctx, job.ID); err != nil || !h.Approved || h.ID != waiting.ID || h.CreatedAt.IsZero() || !h.OldSecretUntil.IsZero() {
 		t.Errorf("Hook = %+v, %v", h, err)
 	}
-	if err := db.Events().RemoveHook(ctx, alice, job.ID); err != nil {
+	if err := db.Events().RemoveHook(ctx, alice, job.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := db.Events().ByHook(ctx, waiting.ID); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("a removed address resolves: %v", err)
 	}
-	if err := db.Events().RemoveHook(ctx, alice, job.ID); !errors.Is(err, store.ErrNotFound) {
+	if err := db.Events().RemoveHook(ctx, alice, job.ID, true); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("removing it twice: %v, want ErrNotFound", err)
 	}
 }

@@ -70,13 +70,20 @@ describe('An installed copy that starts on events', () => {
     open(onEvents, { [`GET ${route}`]: { body: { address } } })
     const { unmount } = renderApp('/jobs/weekly-mailer')
     const card = await screen.findByRole('region', { name: 'Event address' })
-    expect(await within(card).findByText(/Takes no events while the workflow is paused/)).toBeTruthy()
+    expect(await within(card).findByText(/events start no runs until you press Resume/)).toBeTruthy()
     unmount()
     open({ ...onEvents, schedule: { ...onEvents.schedule, paused: false } }, { [`GET ${route}`]: { body: { address } } })
     renderApp('/jobs/weekly-mailer')
     const running = await screen.findByRole('region', { name: 'Event address' })
     expect(await within(running).findByText(/^Takes events/)).toBeTruthy()
-    expect(within(running).queryByText(/Takes no events/)).toBeNull()
+    expect(within(running).queryByText(/until you press Resume/)).toBeNull()
+  })
+
+  it('says on a fresh copy, with no address yet, that events wait for Resume too', async () => {
+    open(onEvents, { [`GET ${route}`]: { body: { address: null } } })
+    renderApp('/jobs/weekly-mailer')
+    const card = await screen.findByRole('region', { name: 'Event address' })
+    expect(await within(card).findByText(/This workflow is paused: events start no runs until you press Resume/)).toBeTruthy()
   })
 
   it('can be paused and resumed with no schedule', async () => {

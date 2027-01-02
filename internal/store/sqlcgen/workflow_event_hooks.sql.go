@@ -40,6 +40,19 @@ func (q *Queries) DeleteEventHook(ctx context.Context, jobID string) (int64, err
 	return result.RowsAffected()
 }
 
+const deleteWaitingEventHook = `-- name: DeleteWaitingEventHook :execrows
+DELETE FROM workflow_event_hooks WHERE job_id = $1 AND approved = 0
+`
+
+// The address of a job while it waits; one that works is left alone.
+func (q *Queries) DeleteWaitingEventHook(ctx context.Context, jobID string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteWaitingEventHook, jobID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getEventHook = `-- name: GetEventHook :one
 SELECT job_id, hook_id, secret, old_secret, old_until, approved, created_at FROM workflow_event_hooks WHERE job_id = $1
 `

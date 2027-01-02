@@ -67,7 +67,7 @@ export function EventAddress({ job }: { job: JobDetail }) {
       {address && !shown && <CodeBlock text={address.url} label="Copy address" />}
       {address && !address.approved && <p className="tight">An API token made this address {ago(address.createdAt)}. It takes no events until you turn it on.</p>}
       {address?.approved && !isPaused(job) && !shown && <p className="tight muted small">Takes events. Made {ago(address.createdAt)}.</p>}
-      {address?.approved && isPaused(job) && <p className="tight small">Takes no events while the workflow is paused. Their sender is told to try again later.</p>}
+      {view.isSuccess && isPaused(job) && <p className="tight small">This workflow is paused: events start no runs until you press Resume. Their sender is told to try again later.</p>}
       {address?.oldSecretUntil && <p className="tight small">The old secret works until {when(address.oldSecretUntil, job.schedule?.timeZone)}.</p>}
       {error !== undefined && <span className="errmsg">{problemText(error)}</span>}
       {view.isSuccess && (

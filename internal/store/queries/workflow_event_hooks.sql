@@ -25,5 +25,9 @@ WHERE h.hook_id = $1 AND h.approved = 1 AND j.deleted_at IS NULL;
 -- name: ApproveEventHook :execrows
 UPDATE workflow_event_hooks SET approved = 1 WHERE job_id = $1 AND hook_id = $2 AND approved = 0;
 
+-- The address of a job while it waits; one that works is left alone.
+-- name: DeleteWaitingEventHook :execrows
+DELETE FROM workflow_event_hooks WHERE job_id = $1 AND approved = 0;
+
 -- name: DeleteEventHook :execrows
 DELETE FROM workflow_event_hooks WHERE job_id = $1;
