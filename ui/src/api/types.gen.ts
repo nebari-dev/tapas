@@ -1327,7 +1327,7 @@ export type CreatedToken = {
      * The start of the token, enough to recognise it
      */
     prefix: string;
-    scope: 'read' | 'propose' | 'read-write' | 'admin' | 'connectors' | 'channel';
+    scope: 'read' | 'propose' | 'read-write' | 'admin' | 'connectors' | 'channel' | 'model';
     /**
      * The token. It is not stored and cannot be shown again.
      */
@@ -4660,7 +4660,7 @@ export type TokenView = {
      * The start of the token, enough to recognise it
      */
     prefix: string;
-    scope: 'read' | 'propose' | 'read-write' | 'admin' | 'connectors' | 'channel';
+    scope: 'read' | 'propose' | 'read-write' | 'admin' | 'connectors' | 'channel' | 'model';
 };
 
 export type ToolView = {
@@ -4984,6 +4984,14 @@ export type Workspace = {
      * The platform and the template let the owner turn modelAccess on, and the app is not public
      */
     modelAccessAvailable: boolean;
+    /**
+     * What ends when the caller turns modelAccess on: for an app made in a Slack channel, that the agent there can no longer change it; absent otherwise
+     */
+    modelAccessNotice?: string;
+    /**
+     * Why the caller cannot turn modelAccess on now, or why the app's model calls are refused while it is on, with who can change it; absent when nothing is missing, and while it is off on an app whose template does not offer it
+     */
+    modelAccessRefusal?: string;
     name: string;
     phase: string;
     port: number;
@@ -5302,6 +5310,14 @@ export type WorkspaceWritable = {
      * The platform and the template let the owner turn modelAccess on, and the app is not public
      */
     modelAccessAvailable: boolean;
+    /**
+     * What ends when the caller turns modelAccess on: for an app made in a Slack channel, that the agent there can no longer change it; absent otherwise
+     */
+    modelAccessNotice?: string;
+    /**
+     * Why the caller cannot turn modelAccess on now, or why the app's model calls are refused while it is on, with who can change it; absent when nothing is missing, and while it is off on an app whose template does not offer it
+     */
+    modelAccessRefusal?: string;
     name: string;
     phase: string;
     port: number;

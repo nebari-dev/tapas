@@ -1128,13 +1128,19 @@ func TestAgentFramesNeedsAPITokenAndPrivateApps(t *testing.T) {
 	}
 }
 
-// modelAccess rides on the app's own API token, so it needs apiToken; it
-// does not limit sharing (a shared app's calls are its owner's).
-func TestModelAccessNeedsAPIToken(t *testing.T) {
-	wantInvalid(t, newTemplate(func(s *model.TemplateSpec) { s.ModelAccess = true }).Validate(), "spec.modelAccess", "modelAccess needs apiToken")
-	valid(t, newTemplate(func(s *model.TemplateSpec) {
-		s.APIToken, s.ModelAccess, s.MaxSharing = true, true, model.AccessSignedIn
-	}).Validate())
+// modelAccess needs no API access of its apps, whatever the template lets
+// them have: one without any gets a token for the model alone. It does not
+// limit sharing (a shared app's calls are its owner's).
+func TestModelAccessNeedsNoAPIAccess(t *testing.T) {
+	for _, max := range []string{"", model.APIAccessNone, model.APIAccessRead, model.APIAccessReadWrite} {
+		valid(t, newTemplate(func(s *model.TemplateSpec) {
+			s.ModelAccess, s.MaxAPIAccess, s.MaxSharing = true, max, model.AccessPublic
+		}).Validate())
+	}
+	tpl := &model.Template{Spec: model.TemplateSpec{ModelAccess: true}}
+	if got := model.DefaultAPIAccess(tpl); got != model.APIAccessNone {
+		t.Fatalf("a new app from a modelAccess template gets %s API access by default, want None", got)
+	}
 }
 
 // The first prompt is a person's request, at most MaxAgentPrompt characters

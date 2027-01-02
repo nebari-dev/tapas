@@ -3131,7 +3131,8 @@
               "read-write",
               "admin",
               "connectors",
-              "channel"
+              "channel",
+              "model"
             ],
             "type": "string"
           },
@@ -11145,7 +11146,8 @@
               "read-write",
               "admin",
               "connectors",
-              "channel"
+              "channel",
+              "model"
             ],
             "type": "string"
           }
@@ -11874,6 +11876,14 @@
           "modelAccessAvailable": {
             "description": "The platform and the template let the owner turn modelAccess on, and the app is not public",
             "type": "boolean"
+          },
+          "modelAccessNotice": {
+            "description": "What ends when the caller turns modelAccess on: for an app made in a Slack channel, that the agent there can no longer change it; absent otherwise",
+            "type": "string"
+          },
+          "modelAccessRefusal": {
+            "description": "Why the caller cannot turn modelAccess on now, or why the app's model calls are refused while it is on, with who can change it; absent when nothing is missing, and while it is off on an app whose template does not offer it",
+            "type": "string"
           },
           "name": {
             "type": "string"
@@ -31131,7 +31141,7 @@
     },
     "/api/workspaces/{name}/model-access": {
       "put": {
-        "description": "With it on, the app calls $JAVO_URL/api/ai/openai/v1 with its JAVO_TOKEN; the calls are yours, whoever uses the app. Only the owner turns it on; whoever may manage the app may turn it off.",
+        "description": "With it on, the app calls $JAVO_URL/api/ai/openai/v1 with its JAVO_TOKEN; the calls are yours, whoever uses the app. Only the owner turns it on; whoever may manage the app may turn it off. An app without API access gets a token that can only call the model, and restarts to get or lose it; any other keeps its token and runs on.",
         "operationId": "setWorkspaceModelAccess",
         "parameters": [
           {
@@ -31237,7 +31247,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Change whether an app can call the model as you (no restart)",
+        "summary": "Change whether an app can call the model as you",
         "tags": [
           "workspaces"
         ]

@@ -13,6 +13,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
+	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
@@ -29,7 +30,7 @@ type channelFixture struct {
 
 func newChannelFixture(t *testing.T) channelFixture {
 	t.Helper()
-	f := channelFixture{agentFixture: newAgentFixtureWith(t, true, apitest.Options{Mcp: true, AllowOneHost: true})}
+	f := channelFixture{agentFixture: newAgentFixtureWith(t, true, apitest.Options{Mcp: true, AllowOneHost: true, AppModels: true})}
 	ctx := context.Background()
 	tpl := apitest.AgentTemplate()
 	tpl.Name, tpl.Spec.Kind, tpl.Spec.Hidden, tpl.Spec.Category = "channel", model.KindChannel, true, model.CategoryAgents
@@ -524,5 +525,66 @@ func TestAnAppMadeInAChannelNeedsAFolderOfItsOwn(t *testing.T) {
 		if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "folder of its own") {
 			t.Errorf("%s: %d %s", file, w.Code, w.Body)
 		}
+	}
+}
+
+// An app made in a channel spends nothing on the model as its owner until
+// they turn that on themselves: it is made without, its agent cannot turn it
+// on, and a token it had would be refused. Turned on by the owner, the app
+// has a token for the model alone, and the channel is closed, so the agent
+// there cannot use it.
+func TestAChannelsAppCallsTheModelOnlyOnceItsOwnerSaysSo(t *testing.T) {
+	t.Parallel()
+	f := newChannelFixture(t)
+	ctx := t.Context()
+	tpl, err := f.Db.Templates().Get(ctx, "streamlit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl.Spec.ModelAccess = true
+	if _, err := f.Db.Templates().Put(ctx, model.Actor{System: model.SystemController}, tpl, tpl.Version); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, "create", f.ask("POST", "/api/workspaces", `{"displayName":"Lunch votes","template":"streamlit","file":"projects/work/app.py"}`), http.StatusCreated)
+	made, err := f.Db.Apps().GetByOwnerName(ctx, apitest.LocalAlice(), "lunch-votes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scope := token.ScopeOf(&made, &tpl); made.ModelAccess || scope != "" {
+		t.Fatalf("made with model access %v and a token %q", made.ModelAccess, scope)
+	}
+	wantCode(t, "its agent turns it on", f.ask("PUT", "/api/workspaces/lunch-votes/model-access", `{"modelAccess":true}`), http.StatusForbidden)
+	wanted := func() bool {
+		t.Helper()
+		ok, err := apps.AppTokenWanted(f.Db)(ctx, token.App{Namespace: made.Namespace, Name: made.ObjectName()}, token.ScopeModel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	notice := func() string {
+		t.Helper()
+		return apitest.Decode[struct{ ModelAccessNotice string }](t, f.Do("GET", "/api/workspaces/lunch-votes", "", f.alice)).ModelAccessNotice
+	}
+	if got := notice(); got != reasons.Msg(reasons.MsgModelAccessEndsChannel) {
+		t.Errorf("before turning it on the page says %q", got)
+	}
+	if wanted() {
+		t.Fatal("a token for the model is accepted though nobody turned it on")
+	}
+	if _, err := f.Db.Apps().UpdateSpec(ctx, model.Actor{Person: apitest.LocalAlice()}, made.ID, made.Version, func(a *model.App) error {
+		a.ModelAccess = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := notice(); got != "" {
+		t.Errorf("with it on the page still says %q", got)
+	}
+	if !wanted() {
+		t.Error("the owner turned it on and its token is refused")
+	}
+	if c, err := f.Db.Channels().Get(ctx, f.channel.ID); err != nil || !c.Closed() {
+		t.Errorf("the channel's agent still works beside an app that spends as its owner: %+v, %v", c, err)
 	}
 }
