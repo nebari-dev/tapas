@@ -15,11 +15,15 @@ const uiCSP = "default-src 'self'; style-src 'self'; font-src 'self'; " +
 // index.html so client-side routes work; /api/ and /u/ never fall back.
 // imgOrigins are the hosts of branding images given as a URL; images load
 // from nowhere else. apps is the source Home's app blocks frame apps from
-// (home.EmbedSource); empty frames none.
-func uiHandler(root http.FileSystem, imgOrigins []string, apps string) http.Handler {
+// (home.EmbedSource); empty frames none. analytics is the one other host the
+// UI may send requests to (page views); its scripts never run here.
+func uiHandler(root http.FileSystem, imgOrigins []string, apps, analytics string) http.Handler {
 	csp := uiCSP
 	if len(imgOrigins) > 0 {
 		csp = "img-src 'self' " + strings.Join(imgOrigins, " ") + "; " + uiCSP
+	}
+	if analytics != "" {
+		csp = "connect-src 'self' " + analytics + "; " + csp
 	}
 	files := http.FileServer(root)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

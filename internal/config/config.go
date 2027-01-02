@@ -92,6 +92,8 @@ type Platform struct {
 	Environments EnvironmentsCfg `json:"environments"`
 	// Branding is the white-label name, logo, favicon and accent of the UI.
 	Branding BrandingCfg `json:"branding"`
+	// Analytics is where the UI reports page views; off by default.
+	Analytics AnalyticsCfg `json:"analytics"`
 	// Limits caps what one person may have and run at a time.
 	Limits LimitsCfg `json:"limits"`
 	// AgentTokens lets the gateway hand a coding agent a short-lived token
@@ -2092,6 +2094,7 @@ func (p Platform) Validate() error {
 		p.Backup.S3.validate(bad)
 	}
 	p.Branding.validate(bad)
+	p.Analytics.validate(bad)
 	p.Limits.validate(bad)
 	p.AgentTokens.validate(p.Auth.OIDC, bad)
 	p.Audit.Export.validate(bad)

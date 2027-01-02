@@ -61,6 +61,7 @@ var publicRoutes = map[string]bool{
 	"POST /api/auth/device/token": true,
 	"GET /api/reasons":            true,
 	"GET /api/branding":           true,
+	"GET /api/analytics":          true,
 	"GET /api/openapi.json":       true,
 	"GET /api/openapi.yaml":       true,
 }

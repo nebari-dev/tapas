@@ -421,6 +421,17 @@ export type Amount = {
     memory: number;
 };
 
+export type AnalyticsView = {
+    /**
+     * The Umami server the UI sends page views to. Empty: it sends none.
+     */
+    url?: string;
+    /**
+     * The id of this install on that server.
+     */
+    websiteId?: string;
+};
+
 export type AnswerInputBody = {
     /**
      * Your answer, in your own words or one of the choices
@@ -8060,6 +8071,31 @@ export type GetAiStatusResponses = {
 };
 
 export type GetAiStatusResponse = GetAiStatusResponses[keyof GetAiStatusResponses];
+
+export type GetAnalyticsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/analytics';
+};
+
+export type GetAnalyticsErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type GetAnalyticsError = GetAnalyticsErrors[keyof GetAnalyticsErrors];
+
+export type GetAnalyticsResponses = {
+    /**
+     * OK
+     */
+    200: AnalyticsView;
+};
+
+export type GetAnalyticsResponse = GetAnalyticsResponses[keyof GetAnalyticsResponses];
 
 export type GetAppCallAskData = {
     body?: never;

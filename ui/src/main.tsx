@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
 import { AppRoutes } from './app/App'
 import { makeQueryClient } from './lib/queries'
+import { loadAnalytics } from './lib/analytics'
 import { applyBrand, loadBrand } from './lib/brand'
 import { applyTheme, loadTheme } from './lib/theme'
 import './styles/tailwind.css'
@@ -16,6 +17,7 @@ import './styles/pages.css'
 import './styles/motion.css'
 
 applyTheme(loadTheme())
+void loadAnalytics()
 
 // The branding comes before the first render, so the default logo never flashes.
 void loadBrand().then((b) => {

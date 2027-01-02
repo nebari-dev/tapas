@@ -26,6 +26,7 @@ Tapas is configured through the values of its Helm chart (the Docker Compose ins
 - [App thumbnails](/admin/thumbnails/) (optional).
 - [Report a gap](/admin/gap-reports/) (optional): people report bugs and ask for features from inside Tapas.
 - [Branding](/admin/branding/): your own name, logo, favicon and accent colour.
+- [Web analytics](/admin/web-analytics/) (optional): count page views with the Nebari analytics pack.
 - [Upgrades](/admin/upgrades/).
 
 Platform admins also get **Admin** in the sidebar, with a tab for each of **Models**, **Connectors**, **Policies**, **Agents**, **Limits** (in person mode), **Usage**, **All apps**, **Audit** (while its page is on), **Feedback** (while Report a gap is on), **Storage** and **Backups**. Among them: **All apps** (every person's apps, with a Stop button that tells the owner an admin stopped it), **Usage** (app-hours by person or group over 7 or 30 days), **Feedback** (the [bugs and feature requests](/admin/gap-reports/#read-the-reports) people sent), **Backups** and **Storage**.

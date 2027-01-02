@@ -1,5 +1,5 @@
 import { lazy, Suspense, useRef } from 'react'
-import { Navigate, useLocation, useNavigate, useParams, useRoutes, type Location, type RouteObject } from 'react-router'
+import { matchRoutes, Navigate, useLocation, useNavigate, useParams, useRoutes, type Location, type RouteObject } from 'react-router'
 import { AppShell } from './AppShell'
 import { features } from '../features'
 import { AppDetail } from '../features/apps/AppDetail'
@@ -7,13 +7,14 @@ import { EditingPage } from '../features/editing/EditingPage'
 import { Login } from '../features/auth/Login'
 import { NewApp } from '../features/apps/NewApp'
 import { NotFound } from './NotFound'
+import { usePageViews } from './pageViews'
 import { PlanPage } from '../features/ai/PlanPage'
 import { SessionGuard } from './SessionGuard'
 import { ConnectionCallback } from '../features/settings/ConnectionCallback'
 import { SettingsDialog } from '../features/settings/SettingsDialog'
 import { ReportChat } from '../features/gaps/ReportChat'
 import { ReportPage } from '../features/gaps/ReportPage'
-import { ADMIN, isSettingsPath } from '../features/settings/sections'
+import { ADMIN, isSettingsPath, SETTINGS } from '../features/settings/sections'
 import { Admin } from '../features/settings/admin/Admin'
 import { AdminPolicy } from '../features/settings/admin/AdminPolicies'
 import { Templates } from '../features/templates/Templates'
@@ -101,12 +102,25 @@ const ROUTES: RouteObject[] = [
   },
 ]
 
+/** Every address by its pattern: the routes, and the Settings dialog's own, which are not routes. */
+const PAGES: RouteObject[] = [
+  ...['settings', ...SETTINGS.map((s) => `settings/${s.slug}`), 'settings/feedback/:id', 'settings/feedback/:id/chats/:chat'].map((path) => ({ path })),
+  ...ROUTES,
+]
+
+/** The page an address is, without what names an app, a person or a chat: /apps/sales is /apps/:name. */
+export function pageOf(pathname: string): string {
+  const parts = (matchRoutes(PAGES, pathname) ?? []).flatMap((m) => m.route.path ?? [])
+  return `/${parts.join('/')}`
+}
+
 /** Home, for the page under Settings when Settings was opened by its address. */
 const HOME: Location = { pathname: '/', search: '', hash: '', state: null, key: 'home' }
 
 export function AppRoutes() {
   const location = useLocation()
   const navigate = useNavigate()
+  usePageViews(pageOf)
   // Settings is a dialog over a page, not a page: the routes below draw the
   // last page that was not under /settings, and the dialog is drawn over it.
   const settings = isSettingsPath(location.pathname)
