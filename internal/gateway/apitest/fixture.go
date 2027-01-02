@@ -158,9 +158,11 @@ type Options struct {
 	UI fs.FS
 	// Branding is the install's look; nil is the built-in one.
 	Branding *branding.Branding
-	Files    *StubFilesLister
-	Logs     kube.PodLogs
-	Sizes    sizes.Catalog
+	// Analytics is where the UI sends page views; the zero value sends none.
+	Analytics config.AnalyticsCfg
+	Files     *StubFilesLister
+	Logs      kube.PodLogs
+	Sizes     sizes.Catalog
 	// NoLocal leaves the local provider out, as when auth.local is disabled.
 	NoLocal bool
 	// Extra providers are registered next to local.
@@ -575,7 +577,7 @@ func New(t *testing.T, o Options, objs ...any) *Fixture {
 
 		Cluster: kubeview.Of(c), Store: db, Sessions: sessions, Providers: providers,
 		People: people, Roles: roles, Now: o.Now,
-		Placement: pl, SecureCookies: o.Secure, UIDir: o.UiDir, UI: o.UI, Branding: o.Branding,
+		Placement: pl, SecureCookies: o.Secure, UIDir: o.UiDir, UI: o.UI, Branding: o.Branding, Analytics: o.Analytics,
 		Homes: homesOf(o), TrustedProxies: o.Trusted, Executor: apps, Runs: runs.Runs(), Sizes: o.Sizes, Machines: nodes.Source{Reader: c},
 		URLs: o.Urls, Exposure: exp, Sharing: config.SharingCfg{AllowOneHost: o.AllowOneHost}, StaleAfter: o.StaleAfter,
 		Diagnose: diagnose.NewEngine(diagnose.DefaultRules()...),

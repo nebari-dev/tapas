@@ -583,6 +583,11 @@ config:
     platformAdmin: {groups: []}
     templateAdmin: {groups: []}
     member: {groups: []} # empty: every signed-in person is a member
+  # Page views of the UI, sent to an Umami server such as the Nebari analytics
+  # pack (site/src/content/docs/admin/web-analytics.md). Off unless both are set.
+  # analytics:
+  #   url: https://analytics.example.com # https, no path
+  #   websiteID: 00000000-0000-0000-0000-000000000000
   urls:
     mode: path # path or subdomain (subdomain needs appsDomain)
   namespaces:

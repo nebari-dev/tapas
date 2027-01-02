@@ -329,6 +329,7 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		UIDir:             o.uiDir,
 		UI:                own.ui,
 		Branding:          look,
+		Analytics:         platform.Analytics,
 		Homes:             on.homes,
 		Usage:             on.usage,
 		Groups:            wiring.PersonGroups(db, platform),

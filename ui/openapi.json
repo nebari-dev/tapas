@@ -929,6 +929,20 @@
         ],
         "type": "object"
       },
+      "AnalyticsView": {
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "description": "The Umami server the UI sends page views to. Empty: it sends none.",
+            "type": "string"
+          },
+          "websiteId": {
+            "description": "The id of this install on that server.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "AnswerInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -17306,6 +17320,38 @@
         "summary": "Which AI features are on",
         "tags": [
           "ai"
+        ]
+      }
+    },
+    "/api/analytics": {
+      "get": {
+        "operationId": "getAnalytics",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [],
+        "summary": "Where the UI sends page views",
+        "tags": [
+          "analytics"
         ]
       }
     },

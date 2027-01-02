@@ -211,6 +211,8 @@ type Config struct {
 	// Branding is the install's name, logo, favicon and accent, from
 	// branding.Load; nil shows the built-in look.
 	Branding *branding.Branding
+	// Analytics is where the UI sends page views; the zero value sends none.
+	Analytics config.AnalyticsCfg
 	// Homes lists home folders for GET /api/files and frees a user's home
 	// after an app is created. The gateway command always sets it; nil (only
 	// when printing the OpenAPI document or in tests) answers GET /api/files
@@ -468,6 +470,7 @@ func NewServer(cfg Config) *Server {
 		cfg.Branding = branding.Default()
 	}
 	cfg.Branding.Register(api, mux)
+	registerAnalytics(api, cfg.Analytics)
 	nss := namespaces.New(cfg.Placement, cfg.Cluster)
 	var listings *storage.Listings
 	if cfg.Homes != nil {
@@ -693,7 +696,7 @@ func NewServer(cfg Config) *Server {
 		ui = http.Dir(cfg.UIDir)
 	}
 	if ui != nil {
-		mux.Handle("/", uiHandler(ui, cfg.Branding.ImageOrigins(), home.EmbedSource(cfg.URLs, cfg.Exposure)))
+		mux.Handle("/", uiHandler(ui, cfg.Branding.ImageOrigins(), home.EmbedSource(cfg.URLs, cfg.Exposure), cfg.Analytics.Origin()))
 	}
 	// App requests on the UI host (/u/) carry the app's own uploads; only
 	// the platform's routes get the body deadline.
