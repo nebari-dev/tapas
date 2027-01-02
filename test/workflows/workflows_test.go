@@ -17,6 +17,9 @@
 //     branch-images: any branch of this repository), and a job reads only
 //     the secrets its environment allows (branch-images: the Quay login);
 //   - a job in the branch-images environment, like release, restores no cache;
+//   - nor does it fetch the repository's files or run one of its scripts: any
+//     branch may run it, and what a branch holds must not run beside the
+//     Quay login;
 //   - actions/checkout does not leave the token in .git/config.
 package workflows
 
@@ -37,6 +40,7 @@ import (
 type step struct {
 	Name string         `json:"name"`
 	Uses string         `json:"uses"`
+	Run  string         `json:"run"`
 	If   any            `json:"if"`
 	With map[string]any `json:"with"`
 }
@@ -198,6 +202,14 @@ func secretsUsed(raw []byte) []string {
 	return out
 }
 
+var (
+	// fetchesRepository matches a script that gets the repository's files
+	// (the tarball every other job here reads, git or gh).
+	fetchesRepository = regexp.MustCompile(`/(tarball|zipball)/|\bgit (clone|fetch|pull)\b|\bgh repo clone\b`)
+	// runsRepositoryFile matches a script that runs one of the repository's.
+	runsRepositoryFile = regexp.MustCompile(`(?m)(^|[\s;&|("'])(\./)?scripts/|\bmake\b`)
+)
+
 // problems lists every rule a workflow file breaks.
 func problems(file string, src []byte) []string {
 	var out []string
@@ -240,6 +252,14 @@ func problems(file string, src []byte) []string {
 		}
 		for i, s := range j.Steps {
 			where := fmt.Sprintf("job %s step %d (%s)", id, i+1, s.Name+s.Uses)
+			if env == "branch-images" {
+				if strings.HasPrefix(s.Uses, "actions/checkout@") || fetchesRepository.MatchString(s.Run) {
+					add("%s: fetches the repository in the branch-images environment; a branch's files must not run beside its secrets", where)
+				}
+				if strings.HasPrefix(s.Uses, "./") || runsRepositoryFile.MatchString(s.Run) {
+					add("%s: runs the branch's files in the branch-images environment, beside its secrets", where)
+				}
+			}
 			if s.Uses == "" {
 				continue
 			}
@@ -386,6 +406,22 @@ func TestTheRulesCatchWhatTheyAreFor(t *testing.T) {
 		"branch images built on a restored cache": {
 			"permissions: {contents: read}\njobs:\n  a:\n    environment: branch-images\n    steps:\n      - uses: actions/cache/restore@" + sha + "\n",
 			"restores a cache in the branch-images environment",
+		},
+		"branch images copied by a job that checks out the branch": {
+			"permissions: {contents: read}\njobs:\n  a:\n    environment: branch-images\n    steps:\n      - uses: actions/checkout@" + sha + "\n        with:\n          persist-credentials: false\n",
+			"fetches the repository in the branch-images environment",
+		},
+		"branch images copied by a job that fetches the branch's tarball": {
+			"permissions: {contents: read}\njobs:\n  a:\n    environment: branch-images\n    steps:\n      - run: curl -fsSL \"https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA\" | tar -xz\n",
+			"fetches the repository in the branch-images environment",
+		},
+		"branch images copied by a script of the branch": {
+			"permissions: {contents: read}\njobs:\n  a:\n    environment: branch-images\n    steps:\n      - run: scripts/build/retry.sh copy docker pull x\n",
+			"runs the branch's files in the branch-images environment",
+		},
+		"branch images copied by an action of the branch": {
+			"permissions: {contents: read}\njobs:\n  a:\n    environment: branch-images\n    steps:\n      - uses: ./.github/actions/copy\n",
+			"runs the branch's files in the branch-images environment",
 		},
 		"every secret at once": {
 			"permissions: {contents: read}\njobs:\n  a:\n    steps:\n      - run: echo\n        env:\n          ALL: ${{ toJSON(secrets) }}\n",
