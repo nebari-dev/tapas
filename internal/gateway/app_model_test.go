@@ -1,10 +1,13 @@
 package gateway_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -196,6 +199,39 @@ func TestAModelTokenIsRefusedOnEveryOtherRoute(t *testing.T) {
 	if w := f.call("GET", "/api/me", ""); !strings.Contains(w.Body.String(), reasons.Msg(reasons.MsgTokenModelOnly)) {
 		t.Errorf("the refusal says %s", w.Body)
 	}
+}
+
+// One app may make a burst of model calls and then one every while, whoever
+// uses it, so a visitor or a loop cannot empty its owner's budget. It is
+// told when to try again. Another app has a limit of its own.
+func TestAnAppsModelCallsAreLimited(t *testing.T) {
+	f := newAppModelFixture(t, appModelSetup{access: model.APIAccessNone})
+	const burst = 30
+	for i := range burst {
+		wantCode(t, fmt.Sprintf("call %d", i), f.call("POST", agentproxy.Route+"/chat/completions", appModelChat), http.StatusOK)
+	}
+	w := f.call("POST", agentproxy.Route+"/chat/completions", appModelChat)
+	wantCode(t, "one more", w, http.StatusTooManyRequests)
+	if !strings.Contains(w.Body.String(), "This app is calling the model too often. Try again in") || w.Header().Get("Retry-After") == "" {
+		t.Fatalf("refused with %v %s", w.Header(), w.Body)
+	}
+	if n := f.calls.Load(); n != burst {
+		t.Fatalf("the provider was called %d times, want %d", n, burst)
+	}
+	wantCode(t, "the list of models", f.call("GET", agentproxy.Route+"/models", ""), http.StatusOK)
+
+	other := gatewaytest.Workspace("other", apitest.LocalAlice(), "Other")
+	other.Template, other.ModelAccess = "forms", true
+	made, err := f.Db.Apps().Create(t.Context(), model.Actor{Person: apitest.LocalAlice()}, other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, _, err := f.Tokens.Create(t.Context(), model.Actor{System: model.SystemController}, token.Token{
+		Name: "other", Owner: apitest.LocalAlice(), Scope: token.ScopeReadWrite, App: &token.App{Namespace: made.Namespace, Name: made.ObjectName(), Short: "other"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, "another app", f.Bearer("POST", agentproxy.Route+"/chat/completions", appModelChat, text, nil), http.StatusOK)
 }
 
 // Each switch is needed: the platform's, the template's and the owner's.
@@ -472,6 +508,38 @@ func TestTheAppSaysNothingWhereModelAccessIsNotOffered(t *testing.T) {
 	f = newAppModelFixture(t, appModelSetup{appOff: true, templateOff: true})
 	if got := modelAccessRefusalOf(t, f.Do("GET", "/api/workspaces/approvals", "", f.alice)); got != "" {
 		t.Fatalf("a template without it, switch off: refusal %q", got)
+	}
+}
+
+// The audit line of a model call names the app that made it beside the
+// owner who pays, also when the call is refused for coming too often.
+func TestAnAppsModelCallIsLoggedWithTheApp(t *testing.T) {
+	f := newAppModelFixture(t, appModelSetup{access: model.APIAccessNone})
+	logs, before := &bytes.Buffer{}, slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(before) })
+	lines := func() (out []string) {
+		for l := range strings.Lines(logs.String()) {
+			if strings.Contains(l, "msg=ai.call ") {
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+	for range 31 {
+		f.call("POST", agentproxy.Route+"/chat/completions", appModelChat)
+	}
+	got := lines()
+	if len(got) != 31 {
+		t.Fatalf("%d lines for 31 calls", len(got))
+	}
+	app := "app=" + f.app.Namespace + "/" + f.app.ObjectName()
+	for i, outcome := range map[int]string{0: "outcome=ok", 30: "outcome=rate_limit"} {
+		for _, want := range []string{"user=" + apitest.LocalAlice(), app, outcome} {
+			if !strings.Contains(got[i], want) {
+				t.Errorf("call %d: %q lacks %s", i, got[i], want)
+			}
+		}
 	}
 }
 
