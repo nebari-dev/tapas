@@ -278,7 +278,7 @@ func (s *WorkflowSpec) EventInputs() []string {
 // trigger's only, each a declared input, once, and none the answer trigger
 // sets, so an event cannot pass for a person's answer.
 func (s *WorkflowSpec) validateEventInputs(v *validator, f string, t WorkflowTrigger) {
-	if len(t.Inputs) > 0 && t.Kind != WorkflowTriggerEvent {
+	if t.Inputs != nil && t.Kind != WorkflowTriggerEvent {
 		v.add(f+".inputs", "only an event trigger fills inputs")
 		return
 	}

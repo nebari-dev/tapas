@@ -60,8 +60,16 @@
         }
       },
       "dependentRequired": { "cron": ["timeZone"], "timeZone": ["cron"] },
-      "if": { "properties": { "kind": { "const": "schedule" } } },
-      "else": { "properties": { "cron": false, "timeZone": false } }
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "schedule" } } },
+          "else": { "properties": { "cron": false, "timeZone": false } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "event" } } },
+          "else": { "properties": { "inputs": false } }
+        }
+      ]
     },
     "input": {
       "type": "object",
