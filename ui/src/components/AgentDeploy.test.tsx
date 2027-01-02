@@ -1,9 +1,10 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mockApi, renderApp } from '../test/api'
 import { me, templates } from '../test/fixtures'
 import { AgentDeploy } from './AgentDeploy'
+import { COPIED_MS } from './CopyButton'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -21,12 +22,14 @@ describe('AgentDeploy', () => {
   })
 
   it('copies exactly that line and says Copied for a moment', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     render(<AgentDeploy />)
     await user.click(screen.getByRole('button', { name: 'Copy' }))
     expect(await navigator.clipboard.readText()).toBe(LINE())
     expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy()
-    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy(), { timeout: 3000 })
+    await act(() => vi.advanceTimersByTimeAsync(COPIED_MS))
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy()
   })
 })
 

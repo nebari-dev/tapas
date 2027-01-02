@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -789,6 +790,18 @@ func TestTokenTwoBrokersOneLease(t *testing.T) {
 			f := newFixture(t)
 			f.collect("ada", "off-ada")
 			other := f.broker(f.key, f.m, &clock{off: skew})
+			refused := make(chan struct{}, 1)
+			take := other.takeLease
+			other.takeLease = func(ctx context.Context, person, rev string, d time.Duration) (bool, error) {
+				ok, err := take(ctx, person, rev, d)
+				if !ok && err == nil {
+					select {
+					case refused <- struct{}{}:
+					default:
+					}
+				}
+				return ok, err
+			}
 			hold := make(chan struct{})
 			f.m.started = make(chan string, 2)
 			f.m.script(
@@ -806,7 +819,7 @@ func TestTokenTwoBrokersOneLease(t *testing.T) {
 				_, err := other.Token(context.Background(), req("ada"))
 				second <- err
 			}()
-			time.Sleep(3 * LeaseRecheck) // the second waits on the lease
+			<-refused // the second waits on the lease
 			close(hold)
 			if err := <-first; err != nil {
 				t.Fatalf("first: %v", err)
@@ -829,13 +842,24 @@ func TestTokenTwoBrokersOneLease(t *testing.T) {
 	}
 }
 
-// Q89, Q97: a broker that cannot take the lease within LeaseWait answers
-// ErrUnavailable and deletes nothing.
+// Q89, Q97: a broker that cannot take the lease within its wait (LeaseWait;
+// shortened here, it is a real timer) answers ErrUnavailable after rereading
+// the row more than once, and deletes nothing.
 func TestTokenLeaseHeldPastWait(t *testing.T) {
 	logs := captureLogs(t)
 	f := newFixture(t)
 	f.collect("ada", "off-ada")
 	other := f.broker(f.key, f.m, &clock{})
+	if other.leaseWait != LeaseWait {
+		t.Fatalf("a new broker waits %v for a lease, want LeaseWait %v", other.leaseWait, LeaseWait)
+	}
+	other.leaseWait = 3 * LeaseRecheck
+	var tries atomic.Int32
+	take := other.takeLease
+	other.takeLease = func(ctx context.Context, person, rev string, d time.Duration) (bool, error) {
+		tries.Add(1)
+		return take(ctx, person, rev, d)
+	}
 	hold := make(chan struct{})
 	f.m.started = make(chan string, 1)
 	f.m.script(mintStep{m: minted("svc-1", "off-ada"), hold: hold})
@@ -852,8 +876,11 @@ func TestTokenLeaseHeldPastWait(t *testing.T) {
 	if !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("second: %v, want ErrUnavailable", err)
 	}
-	if waited < LeaseWait {
-		t.Errorf("gave up after %v, want at least %v", waited, LeaseWait)
+	if waited < other.leaseWait {
+		t.Errorf("gave up after %v, want at least %v", waited, other.leaseWait)
+	}
+	if n := tries.Load(); n < 3 {
+		t.Errorf("%d tries at the lease, want the first and at least two rereads", n)
 	}
 	if err := <-first; err != nil {
 		t.Fatalf("first: %v", err)

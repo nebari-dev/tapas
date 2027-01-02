@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/store"
 )
 
@@ -374,8 +375,9 @@ func TestAMessageWithNothingToReadIsAnswered(t *testing.T) {
 		})
 	}
 	f := inChannel(t)
+	f.open, f.openAnswer = true, chat.Answer{Text: "I can help."}
 	f.deliver(mentioned("U0001", "<@U0BOT>", nil), nil)
-	if posts, ran := f.got(); len(ran) != 0 || f.count("Your message had no words or files I could read.") != 1 || posts[len(posts)-1].Channel != "D0001" {
+	if posts, ran := f.got(); len(ran) != 0 || len(f.openly) != 1 || !strings.HasPrefix(f.openly[0].Text, "I mentioned you without any words.") || f.count("I can help.") != 1 {
 		t.Errorf("ran %+v, posted %+v", ran, posts)
 	}
 }

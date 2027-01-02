@@ -3,6 +3,8 @@ package slackbot_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -16,8 +18,10 @@ import (
 	"time"
 
 	"github.com/nebari-dev/javo/internal/gateway/chat"
+	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/slackbot"
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
 	"github.com/nebari-dev/javo/internal/store/storetest"
 )
@@ -280,55 +284,220 @@ func TestAThreadIsForgotten(t *testing.T) {
 	}
 }
 
-// Who may not ask any more is told once in a thread, by their mention or by
-// their first reply, and told again only when they mention the app.
-func TestWhoMayNotAskIsToldOnce(t *testing.T) {
-	t.Parallel()
-	reply := func(f *fixture, n int) []string {
-		posts, _ := f.got()
-		f.deliver(spoken("Ev010"+strconv.Itoa(n), "U0009", "hello?", map[string]any{"ts": "1700000000.00095" + strconv.Itoa(n)}), nil)
-		return f.since(len(posts))
-	}
-	for name, tc := range map[string]struct {
-		lose func(*fixture)
-		told string
+// lasting are the causes that keep a person from an answer in any channel
+// until they do something, and what they alone are told of them.
+func lasting(t *testing.T) map[string]struct {
+	set  func(*fixture)
+	says string
+} {
+	refused := func(code reasons.MessageCode) error { return problem.New(http.StatusConflict, reasons.Msg(code)) }
+	const accounts = "<https://tapas.example.org/settings/connections|Connected accounts>"
+	return map[string]struct {
+		set  func(*fixture)
+		says string
 	}{
-		"disconnected": {func(f *fixture) {
+		"not connected": {func(f *fixture) {
 			if err := f.db.ConnectorConnections().Delete(ctx, model.Actor{Person: f.alice}, f.conn.ID, f.alice, nil); err != nil {
 				t.Fatal(err)
 			}
-		}, "Connect your Slack account"},
-		"signed in long ago": {func(f *fixture) {
-			f.now = time.Now().Add(20 * 24 * time.Hour)
-			f.deliver(strings.Replace(mentioned("U0001", "<@U0BOT> still there", map[string]any{"thread_ts": inThread, "ts": "1700000000.000901"}), "Ev0001", "Ev0002", 1), nil)
-			f.now = f.now.Add(20 * 24 * time.Hour)
-		}, "Sign in to PowerShift again"},
-	} {
-		f := begun(t)
-		tc.lose(f)
-		n, _ := f.got()
-		_, ran := f.got()
-		for i := range 3 {
-			f.deliver(spoken("Ev020"+strconv.Itoa(i), "U0001", "hello?", map[string]any{"ts": strconv.FormatInt(f.now.Unix(), 10) + ".00097" + strconv.Itoa(i)}), nil)
-		}
-		got := strings.Join(f.since(len(n)), "\n")
-		if _, now := f.got(); len(now) != len(ran) || strings.Count(got, tc.told) != 1 || strings.Count(got, "C0001 ") != 1 {
-			t.Errorf("%s: ran %d, posted %q", name, len(now)-len(ran), got)
-		}
+		}, "Connect your Slack account in PowerShift first: " + accounts + ". Then mention me here again."},
+		"connected twice": {func(f *fixture) { f.connect(f.bob, "U0001") }, "This Slack account is connected to more than one PowerShift account, so it cannot tell who you are. Disconnect it from the others in " + accounts + ". Then mention me here again."},
+		"not allowed": {func(f *fixture) {
+			c := f.conn
+			c.AllowedGroups = []string{"finance"}
+			if _, err := f.db.Connectors().Update(ctx, model.Actor{Person: "admin"}, c, nil); err != nil {
+				t.Fatal(err)
+			}
+		}, "Connect your Slack account in PowerShift first: " + accounts + ". Then mention me here again."},
+		"sign-in expired":                   {func(f *fixture) { f.now = time.Now().Add(40 * 24 * time.Hour) }, "Sign in to PowerShift again: <https://tapas.example.org|PowerShift>. Then mention me here again."},
+		"only their own sign-in to a model": {func(f *fixture) { f.open, f.openErr = true, refused(reasons.MsgChatOwnSignInOnly) }, "Your agent has only a model that you signed in to yourself, and that is never used in a channel. Send me a direct message instead."},
+		"an old chat app":                   {func(f *fixture) { f.open, f.openErr = true, refused(reasons.MsgChatAppOutdated) }, "Your chat app started before the last update of PowerShift. Stop and start it there under Apps, then mention me here again."},
+		"their own key": {func(f *fixture) {
+			f.open, f.openAnswer, f.here.noStart = true, chat.Answer{Here: true}, refused(reasons.MsgChannelOwnKey)
+		}, "This takes a computer for this channel, and your agent uses your own model key, which such a computer never gets. Send me a direct message instead."},
 	}
-	f := inChannel(t)
-	f.deliver(mentioned("U0009", "<@U0BOT> why?", map[string]any{"thread_ts": inThread}), nil)
-	if len(f.since(0)) == 0 {
-		t.Fatal("a mention was not answered")
-	}
-	if got := append(reply(f, 1), reply(f, 2)...); len(got) != 0 {
-		t.Errorf("told again: %q", got)
-	}
+}
+
+// at is a time in Slack's form: n microseconds past f's now.
+func (f *fixture) at(n int) string { return fmt.Sprintf("%d.%06d", f.now.Unix(), 900+n) }
+
+// again is alice's n-th later mention in the thread.
+func (f *fixture) again(n int) []string {
 	posts, _ := f.got()
-	f.deliver(strings.Replace(mentioned("U0009", "<@U0BOT> why?", map[string]any{"thread_ts": inThread, "ts": "1700000000.000960"}), "Ev0001", "Ev0200", 1), nil)
-	if len(f.since(len(posts))) == 0 {
-		t.Error("a mention was not answered again")
+	f.deliver(strings.Replace(mentioned("U0001", "<@U0BOT> and now?", map[string]any{"thread_ts": inThread, "ts": f.at(n)}), "Ev0001", fmt.Sprintf("Ev03%02d", n), 1), nil)
+	return slices.DeleteFunc(f.since(len(posts)), func(s string) bool { return s == "C0001 Working on it." })
+}
+
+// whispers are what was shown to alice alone, in the thread, since the first n
+// calls.
+func (f *fixture) whispers(t *testing.T, n int) (out []string) {
+	for _, a := range f.asked[n:] {
+		body, ok := strings.CutPrefix(a, "/chat.postEphemeral ")
+		if !ok {
+			continue
+		}
+		var in struct {
+			Channel, User, Text string
+			ThreadTS            string `json:"thread_ts"`
+		}
+		if err := json.Unmarshal([]byte(body), &in); err != nil || in.Channel != "C0001" || in.User != "U0001" || in.ThreadTS != inThread {
+			t.Errorf("shown %s, %v", body, err)
+		}
+		out = append(out, in.Text)
 	}
+	return out
+}
+
+// What keeps a person from any answer is theirs to know: they are told the
+// cause at every mention, alone. The thread has one line, the same whatever
+// the cause, once; and where Slack does not take what is for them alone, one
+// at every mention that says what to do, and not that they were told.
+func TestALastingCauseIsToldToItsPersonAlone(t *testing.T) {
+	t.Parallel()
+	const refusal = `{"ok":false,"error":"user_not_in_channel"}`
+	for name, tc := range lasting(t) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := begun(t)
+			tc.set(f)
+			f.openIDs, f.here.places = nil, nil
+			for n, want := range [][]string{{"C0001 " + saidToYou}, {}, {}} {
+				asked := len(f.asked)
+				if got := f.again(n + 1); !slices.Equal(got, want) {
+					t.Errorf("mention %d: the thread has %q, want %q", n+1, got, want)
+				}
+				if got := f.whispers(t, asked); !slices.Equal(got, []string{tc.says}) {
+					t.Errorf("mention %d: told %q, want %q", n+1, got, tc.says)
+				}
+			}
+			if len(f.openIDs) > 3 || len(f.here.places) > 3 {
+				t.Errorf("asked %d times, started %d, for 3 mentions", len(f.openIDs), len(f.here.places))
+			}
+			took := f.api["/chat.postEphemeral"]
+			for n, ephemeral := range []string{refusal, refusal, took} {
+				var want []string
+				if ephemeral == refusal {
+					want = []string{"C0001 " + saidAskDirectly}
+				}
+				f.api["/chat.postEphemeral"] = ephemeral
+				if got := f.again(n + 4); !slices.Equal(got, want) {
+					t.Errorf("answered %s: the thread has %q, want %q", ephemeral, got, want)
+				}
+			}
+			for i, p := range f.posts {
+				if p.Text == "Working on it." && !slices.Contains(f.deleted, "ts-"+strconv.Itoa(i+1)) {
+					t.Errorf("a note is left: %+v", f.posts)
+				}
+			}
+			// The same with the first mention refused.
+			f = begun(t)
+			tc.set(f)
+			f.api["/chat.postEphemeral"] = refusal
+			if got := f.again(1); !slices.Equal(got, []string{"C0001 " + saidAskDirectly}) {
+				t.Errorf("first refused: the thread has %q", got)
+			}
+		})
+	}
+	// Once answered there, the line is said again.
+	f := begun(t)
+	old := lasting(t)["an old chat app"].set
+	old(f)
+	f.again(1)
+	f.openErr, f.openAnswer = nil, chat.Answer{Text: "Monday."}
+	f.again(2)
+	old(f)
+	if got := f.again(3); !slices.Equal(got, []string{"C0001 " + saidToYou}) {
+		t.Errorf("after an answer: %q", got)
+	}
+	// A passing failure is said each time.
+	f = begun(t)
+	f.open, f.openErr = true, errors.New("overloaded")
+	if first, second := f.again(1), f.again(2); len(first) != 1 || len(second) != 1 {
+		t.Errorf("a passing one: %q, %q", first, second)
+	}
+}
+
+// The thread reads the same whatever the cause is, so that it tells nobody
+// which.
+func TestTheThreadDoesNotTellTheCause(t *testing.T) {
+	t.Parallel()
+	for _, ephemeral := range []string{`{"ok":true}`, `{"ok":false,"error":"user_not_in_channel"}`} {
+		said := map[string][]string{}
+		for name, tc := range lasting(t) {
+			f := begun(t)
+			tc.set(f)
+			f.api["/chat.postEphemeral"] = ephemeral
+			text := strings.Join(append(f.again(1), f.again(2)...), "\n")
+			said[text] = append(said[text], name)
+		}
+		if len(said) != 1 {
+			t.Errorf("the thread differs with the cause: %q", said)
+		}
+	}
+}
+
+// Nobody asked the app with a reply that does not mention it: whatever keeps
+// it from an answer, it says nothing, moves nowhere and leaves no note.
+func TestAReplyWithoutAnAnswerIsSilent(t *testing.T) {
+	t.Parallel()
+	causes := lasting(t)
+	add := func(name string, set func(*fixture)) {
+		causes[name] = struct {
+			set  func(*fixture)
+			says string
+		}{set: set}
+	}
+	add("an error", func(f *fixture) { f.open, f.openErr = true, errors.New("overloaded") })
+	add("nothing said", func(f *fixture) { f.open = true })
+	add("no thread", func(f *fixture) { f.api["/conversations.replies"] = `{"ok":false,"error":"missing_scope"}` })
+	add("no computer", func(f *fixture) {
+		f.open, f.openAnswer, f.here.noStart = true, chat.Answer{Here: true}, problem.New(409, "No machine has room")
+	})
+	add("work that failed", func(f *fixture) {
+		f.open, f.openAnswer, f.here.err = true, chat.Answer{Here: true}, errors.New("closed")
+	})
+	add("no post", func(f *fixture) { f.open, f.openAnswer, f.refusePosts = true, chat.Answer{Text: "Monday."}, "Monday." })
+	file := map[string]any{"subtype": "file_share", "files": []any{map[string]any{"id": "F0001", "name": "a.csv"}}}
+	for name, tc := range causes {
+		for with, extra := range map[string]map[string]any{"": nil, ", with a file": file} {
+			for _, noted := range []bool{false, true} {
+				if extra != nil && (name == "no computer" || name == "work that failed" || name == "their own key" || name == "no post") {
+					continue // the agent there took it as its own, so the file moves it
+				}
+				t.Run(fmt.Sprintf("%s%s, noted %v", name, with, noted), func(t *testing.T) {
+					t.Parallel()
+					f := begun(t, func(c *slackbot.Config) { c.NoteAfter = time.Hour })
+					tc.set(f)
+					if noted {
+						f.openWork = func(w chat.Watch) { w.Step(chat.Step{Doing: "Reading"}) }
+					}
+					posts, ran := f.got()
+					asked := len(f.asked)
+					f.deliver(spoken("Ev0002", "U0001", "hello?", mergedWith(extra, "ts", f.at(1))), nil)
+					for i, p := range f.posts[len(posts):] {
+						if p.Channel != "C0001" || p.Text != "Working on it." || !slices.Contains(f.deleted, "ts-"+strconv.Itoa(len(posts)+i+1)) {
+							t.Errorf("left %+v", p)
+						}
+					}
+					if _, now := f.got(); len(now) != len(ran) {
+						t.Errorf("ran %+v", now[len(ran):])
+					}
+					for _, a := range f.asked[asked:] {
+						if strings.HasPrefix(a, "/chat.postEphemeral ") || strings.HasPrefix(a, "/conversations.open ") {
+							t.Errorf("asked %q", a)
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
+// mergedWith is m with key set to v.
+func mergedWith(m map[string]any, key string, v any) map[string]any {
+	out := map[string]any{key: v}
+	maps.Copy(out, m)
+	return out
 }
 
 // A gateway that cannot tell whose a message is has Slack send it again, and
@@ -550,13 +719,9 @@ func TestARetryAfterARecordedEventIsAnsweredOnce(t *testing.T) {
 func TestWhoDisconnectsAgainIsToldAgain(t *testing.T) {
 	t.Parallel()
 	f := begun(t)
+	f.open, f.openAnswer = true, chat.Answer{Text: "Monday."}
 	n := 0
-	told := func() int {
-		n++
-		posts, _ := f.got()
-		f.deliver(spoken("Ev030"+strconv.Itoa(n), "U0001", "hello?", map[string]any{"ts": "1700000000.00098" + strconv.Itoa(n)}), nil)
-		return strings.Count(strings.Join(f.since(len(posts)), "\n"), "Connect your Slack account")
-	}
+	told := func() int { n++; return strings.Count(strings.Join(f.again(n), "\n"), saidToYou) }
 	for round := range 2 {
 		if err := f.db.ConnectorConnections().Delete(ctx, model.Actor{Person: f.alice}, f.conn.ID, f.alice, nil); err != nil {
 			t.Fatal(err)
@@ -565,12 +730,8 @@ func TestWhoDisconnectsAgainIsToldAgain(t *testing.T) {
 			t.Errorf("round %d: told %d, then %d", round, first, second)
 		}
 		f.connect(f.alice, "U0001")
-		_, ran := f.got()
-		if told() != 0 {
-			t.Errorf("round %d: told while connected", round)
-		}
-		if _, now := f.got(); len(now) != len(ran)+1 {
-			t.Errorf("round %d: not answered when connected", round)
+		if told() != 0 || f.count("Monday.") != round+1 {
+			t.Errorf("round %d: not answered when connected: %+v", round, f.posts)
 		}
 	}
 }

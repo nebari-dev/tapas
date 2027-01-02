@@ -81,6 +81,7 @@ var actions = map[string]mapping{
 	"app.purge":            {},
 	"app.repo.update":      {}, // nothing is exported from its detail until decided safe
 	"app.set_env":          {},
+	"app.start_on_open":    {},
 	"app.stop_idle":        {},
 	"app.thumbnail_remove": {},
 	"app.thumbnail_set":    {},
