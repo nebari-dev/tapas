@@ -146,8 +146,28 @@ type JobSpec struct {
 	// Schedule is nil for a job that only runs on demand.
 	Schedule *JobSchedule `json:"schedule,omitempty"`
 
+	// Paused is Schedule.Paused for an installed copy with no schedule,
+	// which events start; a job with a schedule is paused by that
+	// (IsPaused, SetPaused).
+	Paused bool `json:"paused,omitempty"`
+
 	History JobHistory `json:"history,omitempty"`
 	Notify  JobNotify  `json:"notify,omitempty"`
+}
+
+// IsPaused reports whether the job starts no run by itself: none of its
+// schedule's and none for an event.
+func (s *JobSpec) IsPaused() bool {
+	return s.Paused || s.Schedule != nil && s.Schedule.Paused
+}
+
+// SetPaused pauses or resumes the job, in the one place that holds it: its
+// schedule when it has one.
+func (s *JobSpec) SetPaused(paused bool) {
+	s.Paused = paused && s.Schedule == nil
+	if s.Schedule != nil {
+		s.Schedule.Paused = paused
+	}
 }
 
 // JobStatus is the observed state of a job. The controller writes it; the
@@ -205,6 +225,11 @@ type JobInstalled struct {
 	// trigger: an answer to a question the copy asked (or its decline, or
 	// its due date passing) starts a run of it.
 	OnAnswer bool `json:"onAnswer,omitempty"`
+	// OnEvent is whether the version's workflow.yaml has the event
+	// trigger: an event delivered to the copy starts a run of it, with
+	// EventInputs, the inputs the trigger names, filled from the event.
+	OnEvent     bool     `json:"onEvent,omitempty"`
+	EventInputs []string `json:"eventInputs,omitempty"`
 	// AskOthers is whether the version's workflow.yaml declares
 	// access.askPeople, shown to the installer before they install or
 	// move: without it the copy asks only its owner.
@@ -410,6 +435,25 @@ type Run struct {
 	// Result is the one line the run set for people to see as its line
 	// (a workflow run's set_result); "" until it sets one.
 	Result string
+	// Event is the event that started the run (trigger event); nil for
+	// any other run.
+	Event *RunEvent
+}
+
+// RunEvent names the event that started a run: its source, the sender's id
+// for it (untrusted text), when the sender says it happened and the
+// workflow version the copy was at when it took it.
+type RunEvent struct {
+	Source  string
+	ID      string
+	At      time.Time
+	Version int64
+}
+
+// StartsFrom reports whether the job's present version is the one that took
+// ev, and so may run with what ev filled.
+func (j *Job) StartsFrom(ev *RunEvent) bool {
+	return ev != nil && j.Installed != nil && j.Installed.OnEvent && j.Installed.Version == ev.Version
 }
 
 var (

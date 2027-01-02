@@ -4,6 +4,7 @@ import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { Pill } from '../../components/Pill'
 import { problemText } from '../../lib/http'
+import { visibleText } from '../../lib/visibleText'
 import { outcomeLabel, outcomeStatus, triggerLabel, when } from './format'
 import { isRunning, useJob, useJobActions, useRunActivity } from './queries'
 import { RunLog } from './RunLog'
@@ -36,6 +37,7 @@ export default function RunPage() {
             {view && <Pill status={outcomeStatus(view.outcome)} label={outcomeLabel(view.outcome)} />}
           </div>
           {view && <div className="urlbar muted small">{triggerLabel(view.trigger)} {when(view.startTime ?? view.scheduledTime, job.data.schedule?.timeZone)}</div>}
+          {view?.event && <div className="muted small run-event">{visibleText(view.event.id)}</div>}
         </div>
         {view && isRunning(view) && (
           <div className="actions">

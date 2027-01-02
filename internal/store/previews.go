@@ -209,6 +209,13 @@ func NewHook() (hookID, secret string, err error) {
 	return hookID, secret, nil
 }
 
+// IsHookID reports whether id has the shape of an id NewHook makes, so a
+// receiver turns away any other without a lookup.
+func IsHookID(id string) bool {
+	b, err := base64.RawURLEncoding.Strict().DecodeString(id)
+	return err == nil && len(b) == 16
+}
+
 func randomToken(n int) (string, error) {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {

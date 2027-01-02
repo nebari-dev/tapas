@@ -368,6 +368,10 @@ func (o *gatewayOptions) run(ctx context.Context, common *commonFlags, platform 
 		Workflows: workflows.Options{
 			Enabled: platform.Workflows.Enabled, Bundles: workflowBundles, Environments: os.DirFS(path.Join(podfiles.ImageDir, "envs")), Fingerprints: fp,
 			Sources: workflows.NewSources(platform.Workflows.Imports.AllowHosts), GitHub: githubTokens(conns.Registry, connTokens),
+			Events: workflows.EventOptions{
+				Enabled: platform.Workflows.Events.Enabled,
+				Limit:   store.EventLimit{Runs: platform.Workflows.Events.RunsPerHour, Per: time.Hour},
+			},
 		},
 		CallTrace:       callTrace,
 		ConnectorVault:  conns.Vault,

@@ -524,6 +524,13 @@ export type ApprovalStep = {
     decision?: ApprovalDecision;
 };
 
+export type ApproveEventAddressInputBody = {
+    /**
+     * The id of the address you saw, so one replaced meanwhile is not turned on
+     */
+    id: string;
+};
+
 export type Approver = {
     /**
      * The person's name, when the request was made
@@ -1678,6 +1685,33 @@ export type Event = {
     type: string;
 };
 
+export type EventAddress = {
+    /**
+     * It takes events. False while it waits for the copy's owner to turn it on in the browser
+     */
+    approved: boolean;
+    createdAt: string;
+    /**
+     * The address's random id; name it to turn on an address that waits
+     */
+    id: string;
+    /**
+     * Until when each secret before the current one still works, the last first; absent when none does
+     */
+    oldSecretsUntil?: Array<string> | null;
+    /**
+     * Where events are delivered: POST a JSON object, signed (see the docs)
+     */
+    url: string;
+};
+
+export type EventAddressOutputBody = {
+    /**
+     * The copy's address; null when it has none
+     */
+    address: EventAddress;
+};
+
 export type EventListOutputBody = {
     items: Array<Event> | null;
 };
@@ -2295,6 +2329,10 @@ export type Installed = {
 };
 
 export type InstalledView = {
+    /**
+     * Its version has the event trigger: it can have an event address
+     */
+    events?: boolean;
     version: number;
     /**
      * The workflow's id
@@ -2415,6 +2453,10 @@ export type JobDetail = {
     nextRuns: Array<string> | null;
     notify: JobNotifyBody;
     parameters: Array<JobParam> | null;
+    /**
+     * It starts no run by itself: none of its schedule's and, for a copy that events start, none for an event
+     */
+    paused?: boolean;
     phase: string;
     problem?: Problem;
     /**
@@ -2606,6 +2648,10 @@ export type JobView = {
     lastRun?: RunView;
     name: string;
     nextRuns: Array<string> | null;
+    /**
+     * It starts no run by itself: none of its schedule's and, for a copy that events start, none for an event
+     */
+    paused?: boolean;
     phase: string;
     problem?: Problem;
     /**
@@ -2887,6 +2933,31 @@ export type NewApprovalRequest = {
 
 export type NewApprovalStep = {
     approvers: Array<Approver> | null;
+};
+
+export type NewEventAddress = {
+    /**
+     * It takes events. False while it waits for the copy's owner to turn it on in the browser
+     */
+    approved: boolean;
+    createdAt: string;
+    /**
+     * The address's random id; name it to turn on an address that waits
+     */
+    id: string;
+    notice: string;
+    /**
+     * Until when each secret before the current one still works, the last first; absent when none does
+     */
+    oldSecretsUntil?: Array<string> | null;
+    /**
+     * The signing secret, shown once: sign each event with it
+     */
+    secret: string;
+    /**
+     * Where events are delivered: POST a JSON object, signed (see the docs)
+     */
+    url: string;
 };
 
 export type NewFoldersOutputBody = {
@@ -3814,6 +3885,21 @@ export type RunCallView = {
     tool: string;
 };
 
+export type RunEventView = {
+    /**
+     * When the sender says it happened
+     */
+    at: string;
+    /**
+     * The sender's id for the event: text from outside, shown as it is
+     */
+    id: string;
+    /**
+     * Where it came from: address, the copy's signed web address
+     */
+    source: 'address';
+};
+
 export type RunInfo = {
     /**
      * The workflow's newest run before this one that started; absent when there is none
@@ -3911,7 +3997,7 @@ export type RunRef = {
     id: string;
     outcome?: string;
     startedAt?: string;
-    trigger: 'schedule' | 'manual' | 'answer';
+    trigger: 'schedule' | 'manual' | 'answer' | 'event';
 };
 
 export type RunRequestBody = {
@@ -3966,6 +4052,10 @@ export type RunStep = {
 };
 
 export type RunView = {
+    /**
+     * The event that started the run (trigger event)
+     */
+    event?: RunEventView;
     finishTime?: string;
     id: string;
     /**
@@ -3995,7 +4085,7 @@ export type RunView = {
     scheduledTime?: string;
     startTime?: string;
     title?: string;
-    trigger: 'schedule' | 'manual' | 'answer';
+    trigger: 'schedule' | 'manual' | 'answer' | 'event';
 };
 
 export type RunsRangeOutputBody = {
@@ -4927,6 +5017,7 @@ export type WorkflowSourceView = {
 
 export type WorkflowTrigger = {
     cron?: string;
+    inputs?: Array<string> | null;
     kind: string;
     timeZone?: string;
 };
@@ -5219,6 +5310,10 @@ export type JobDetailWritable = {
     nextRuns: Array<string> | null;
     notify: JobNotifyBody;
     parameters: Array<JobParam> | null;
+    /**
+     * It starts no run by itself: none of its schedule's and, for a copy that events start, none for an event
+     */
+    paused?: boolean;
     phase: string;
     problem?: Problem;
     /**
@@ -11015,6 +11110,241 @@ export type SetJobEnvResponses = {
 };
 
 export type SetJobEnvResponse = SetJobEnvResponses[keyof SetJobEnvResponses];
+
+export type RemoveJobEventAddressData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/jobs/{name}/event-address';
+};
+
+export type RemoveJobEventAddressErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type RemoveJobEventAddressError = RemoveJobEventAddressErrors[keyof RemoveJobEventAddressErrors];
+
+export type RemoveJobEventAddressResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RemoveJobEventAddressResponse = RemoveJobEventAddressResponses[keyof RemoveJobEventAddressResponses];
+
+export type GetJobEventAddressData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/jobs/{name}/event-address';
+};
+
+export type GetJobEventAddressErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetJobEventAddressError = GetJobEventAddressErrors[keyof GetJobEventAddressErrors];
+
+export type GetJobEventAddressResponses = {
+    /**
+     * OK
+     */
+    200: EventAddressOutputBody;
+};
+
+export type GetJobEventAddressResponse = GetJobEventAddressResponses[keyof GetJobEventAddressResponses];
+
+export type SetJobEventAddressData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/jobs/{name}/event-address';
+};
+
+export type SetJobEventAddressErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type SetJobEventAddressError = SetJobEventAddressErrors[keyof SetJobEventAddressErrors];
+
+export type SetJobEventAddressResponses = {
+    /**
+     * OK
+     */
+    200: NewEventAddress;
+};
+
+export type SetJobEventAddressResponse = SetJobEventAddressResponses[keyof SetJobEventAddressResponses];
+
+export type ApproveJobEventAddressData = {
+    body: ApproveEventAddressInputBody;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/jobs/{name}/event-address/approve';
+};
+
+export type ApproveJobEventAddressErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ApproveJobEventAddressError = ApproveJobEventAddressErrors[keyof ApproveJobEventAddressErrors];
+
+export type ApproveJobEventAddressResponses = {
+    /**
+     * OK
+     */
+    200: EventAddressOutputBody;
+};
+
+export type ApproveJobEventAddressResponse = ApproveJobEventAddressResponses[keyof ApproveJobEventAddressResponses];
+
+export type EndJobEventOldSecretsData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/jobs/{name}/event-address/old-secrets';
+};
+
+export type EndJobEventOldSecretsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type EndJobEventOldSecretsError = EndJobEventOldSecretsErrors[keyof EndJobEventOldSecretsErrors];
+
+export type EndJobEventOldSecretsResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type EndJobEventOldSecretsResponse = EndJobEventOldSecretsResponses[keyof EndJobEventOldSecretsResponses];
 
 export type PauseJobData = {
     body?: never;

@@ -17,13 +17,32 @@ import (
 // is read.
 const sealedHookPrefix = "sealed:v1:"
 
-type hookKeyBox struct{ k tink.AEAD }
+// hookKeyBox is the key and miss, a secret sealed with it for no hook,
+// which opens for none (openMiss).
+type hookKeyBox struct {
+	k    tink.AEAD
+	miss []byte
+}
 
 // SetHookKey sets the key webhook secrets are sealed with in the database
 // (the gateway's sessions key, which every replica shares), so a copy of the
 // database cannot forge deliveries. Without one, a hook secret can be
 // neither stored nor read.
-func (s *Store) SetHookKey(k tink.AEAD) { s.hookKey.Store(&hookKeyBox{k}) }
+func (s *Store) SetHookKey(k tink.AEAD) {
+	b := &hookKeyBox{k: k}
+	if k != nil {
+		b.miss, _ = k.Encrypt(make([]byte, 43), hookContext(""))
+	}
+	s.hookKey.Store(b)
+}
+
+// openMiss tries to open a sealed secret for hookID that does not open, as
+// openHook would a real one, for the time it takes.
+func (s *Store) openMiss(hookID string) {
+	if b := s.hookKey.Load(); b != nil && b.k != nil && b.miss != nil {
+		_, _ = b.k.Decrypt(b.miss, hookContext(hookID))
+	}
+}
 
 var errNoHookKey = errors.New("store: no key for webhook secrets (SetHookKey)")
 

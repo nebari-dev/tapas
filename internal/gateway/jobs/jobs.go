@@ -254,13 +254,13 @@ func (s *API) Register(api huma.API) {
 	}), s.runNow)
 	huma.Register(api, tagged(huma.Operation{
 		OperationID: "pauseJob", Method: http.MethodPost, Path: "/api/jobs/{name}/pause",
-		Summary: "Pause a job's schedule", Errors: []int{http.StatusNotFound, http.StatusConflict},
+		Summary: "Pause a job: its schedule and, for a copy that events start, its events", Errors: []int{http.StatusNotFound, http.StatusConflict},
 	}), func(ctx context.Context, in *jobNameInput) (*jobOutput, error) {
 		return s.setPaused(ctx, in, true)
 	})
 	huma.Register(api, tagged(huma.Operation{
 		OperationID: "resumeJob", Method: http.MethodPost, Path: "/api/jobs/{name}/resume",
-		Summary: "Resume a job's schedule", Errors: []int{http.StatusNotFound, http.StatusConflict},
+		Summary: "Resume a paused job", Errors: []int{http.StatusNotFound, http.StatusConflict},
 	}), func(ctx context.Context, in *jobNameInput) (*jobOutput, error) {
 		return s.setPaused(ctx, in, false)
 	})
@@ -688,9 +688,14 @@ func (s *API) checkUpdateFor(ctx context.Context, owner, name string, b *jobBody
 
 // withSpec gives a job the spec of the form, as update writes it. The
 // owner stays: an admin changing someone's job does not take it over.
-// History, env and the environment are not part of the form.
+// History, env and the environment are not part of the form. A paused copy
+// that events start stays paused when its schedule is added or taken off:
+// the form says whether a schedule is paused, not whether the copy is.
 func withSpec(spec model.JobSpec) func(*model.Job) error {
 	return func(j *model.Job) error {
+		if onEvents(j) && j.Spec.IsPaused() && (j.Spec.Schedule == nil || spec.Schedule == nil) {
+			spec.SetPaused(true)
+		}
 		spec.History, spec.Env, spec.Environment = j.Spec.History, j.Spec.Env, j.Spec.Environment
 		j.Spec = spec
 		return nil
@@ -916,7 +921,7 @@ func readJobForm(body json.RawMessage) (jobBody, error) {
 // most in name, schedule, notifications and run policy.
 func runsTheSame(cur, next model.JobSpec) bool {
 	next.DisplayName, next.Schedule, next.Notify, next.Run = cur.DisplayName, cur.Schedule, cur.Notify, cur.Run
-	next.History, next.Env, next.Environment = cur.History, cur.Env, cur.Environment
+	next.History, next.Env, next.Environment, next.Paused = cur.History, cur.Env, cur.Environment, cur.Paused
 	return equality.Semantic.DeepEqual(cur, next)
 }
 
@@ -1208,7 +1213,11 @@ func changesParameters(declared []model.JobParameter, override map[string]string
 	return false
 }
 
-// setPaused pauses or resumes the schedule. Resuming a job with no starting
+// onEvents is true for an installed copy that events start.
+func onEvents(j *model.Job) bool { return j.Installed != nil && j.Installed.OnEvent }
+
+// setPaused pauses or resumes the job's schedule and, for a copy that
+// events start, those. A job with neither has nothing to pause. Resuming a job with no starting
 // deadline, whose schedule fired while it was paused, makes Kubernetes start
 // one missed run; the job detail warns about it while paused (ResumeNotice).
 func (s *API) setPaused(ctx context.Context, in *jobNameInput, paused bool) (*jobOutput, error) {
@@ -1216,9 +1225,9 @@ func (s *API) setPaused(ctx context.Context, in *jobNameInput, paused bool) (*jo
 	if err != nil {
 		return nil, err
 	}
-	if sc := job.Spec.Schedule; sc != nil && sc.Paused != paused {
+	if job.Spec.IsPaused() != paused && (!paused || job.Spec.Schedule != nil || onEvents(job)) {
 		saved, err := s.DB.Jobs().UpdateSpec(ctx, authn.Actor(ctx), job.ID, job.Version, func(j *model.Job) error {
-			j.Spec.Schedule.Paused = paused
+			j.Spec.SetPaused(paused)
 			return nil
 		})
 		switch {

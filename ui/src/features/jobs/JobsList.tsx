@@ -15,7 +15,7 @@ import { usePendingPlans } from '../approvals/queries'
 import { useChatStatus } from '../chat/queries'
 import { chatWithPrompt } from '../chat/shell'
 import { describePrompt, DISCOVER, type DiscoverSection } from './discover'
-import { outcomeLabel, outcomeStatus, when } from './format'
+import { isPaused, outcomeLabel, outcomeStatus, when } from './format'
 import { useJobs } from './queries'
 import { DiscoverCard, FeaturedCard, JobCard, jobSchedule, SampleCard } from './WorkflowCard'
 import { WorkflowPreview } from './WorkflowPreview'
@@ -27,10 +27,10 @@ export function LastRunPill({ job }: { job: Pick<JobView, 'lastRun'> }) {
 }
 
 /** When a job runs next, or why it does not. */
-export function NextRun({ job }: { job: Pick<JobView, 'schedule' | 'nextRuns'> }) {
+export function NextRun({ job }: { job: Pick<JobView, 'paused' | 'schedule' | 'nextRuns'> }) {
   const s = job.schedule
+  if (isPaused(job)) return <span className="faint">Paused</span>
   if (!s) return <span className="faint">On demand</span>
-  if (s.paused) return <span className="faint">Paused</span>
   const next = job.nextRuns?.[0]
   return <>{next ? when(next, s.timeZone) : ''}</>
 }
