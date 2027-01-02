@@ -38,7 +38,7 @@ Every person connects their own account in **Settings, Connected accounts**, and
 
 If a person's sign-in is refused because the vendor rejects the client id and secret (`invalid_client`), or every connected account (two or more) has a token refresh refused for the client (`invalid_client` or `unauthorized_client`), the connector shows "OAuth client rejected by the vendor" in the list until you save another client id or secret (or a new address, which checks it again). Usually the client secret was rotated or deleted at the vendor, or the OAuth app was removed there. The mark is a warning for you only: sign-ins are not blocked, people still see **Connect**, and their rows are not changed by it. A client Tapas registered itself is never marked. The gateway logs each failed sign-in with the connector's id and the vendor's error code.
 
-Changing a connector's address or OAuth client disconnects everyone (their tokens are revoked at the vendor), and a new address or client needs the secret again. If the server's sign-in service changes (its OAuth metadata names another authorization server, or another resource), Tapas stops new sign-ins until you save the connector again with it turned on, which disconnects everyone; turning it off leaves everyone connected.
+Changing a connector's address or OAuth client disconnects everyone (their tokens are revoked at the vendor, except where [that would end other connections](#ending-the-access-at-the-service)), and a new address or client needs the secret again. If the server's sign-in service changes (its OAuth metadata names another authorization server, or another resource), Tapas stops new sign-ins until you save the connector again with it turned on, which disconnects everyone; turning it off leaves everyone connected.
 
 When a token refresh is refused for the client, that person's row says **Needs reconnecting: the connector's settings changed since you connected**: they connected under settings the service no longer takes, and reconnecting fixes it once the client works at the vendor again.
 
@@ -55,13 +55,19 @@ In **Admin, Connectors**, click **Edit** on the connector, then **Add shared acc
 
 People then choose it in **Settings, Connected accounts**. Until they do, their agents use their own account or none.
 
-To replace the credential, click **Connect again** and sign in to the same account, or click **New key** and paste a new key of the same account. What people chose and approved goes on with it. A sign-in to another account is refused, and so is one where the service does not say which account it is: add that as a new shared account, which people choose, and approve calls for, anew. Changing the groups needs no credential. **Remove** revokes a signed-in account at the service and deletes the credential; calls through it stop at once.
+To replace the credential, click **Connect again** and sign in to the same account, or click **New key** and paste a new key of the same account. What people chose and approved stays on it. A key does not say whose it is, so after a new key nobody can use the account until you look at it and click **Confirm** again. A sign-in to another account is refused, and so is one where the service does not say which account it is: add that as a new shared account, which people choose, and approve calls for, anew. Changing the groups needs no credential. **Remove** deletes the credential and [ends the access at the service](#ending-the-access-at-the-service); calls through it stop at once.
 
 Tapas checks the groups on every call, but it knows them as of when it last read them from your identity provider, which can be up to `api.tokens.groupsMaxAge` ago. Someone you take out of a group there can use the account until then. To stop it at once, take the group off the shared account.
 
 Everything else is as for a person's own account: your organisation's rules ([which can tell the accounts apart](/admin/connector-policy/#what-the-rules-see)), the tools' modes and approvals apply. A write through a shared account is always approved first, since it reaches everyone who shares it, and the approval names the account and holds for that account alone. The audit log names the person who called and the shared account's id. A job uses a shared account only if its owner still may when it runs. Pages that show a person their own data, such as the calendar on Home, use only their own account. Only a platform admin, signed in in the browser, adds, confirms, changes or removes one, never with an API token.
 
 Not yet done: groups managing their own shared accounts without an admin, and a spending limit per group.
+
+## Ending the access at the service
+
+When a connection is removed, Tapas deletes its tokens and asks the service to revoke them. Most services end that one sign-in. Google ends [everything the project got for that account](https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke): the person's Gmail, Calendar and Drive connections and a shared account they signed in to, all at once. So where a service works like that, Tapas asks it only when no other connection can be of the same account. Otherwise it deletes its own tokens alone and says so, with a link to the page where the account's owner can end the access for all of them.
+
+Google says which account signed in only since Tapas asks for it. A connection made before counts as possibly the same account until it is connected again. A sign-in that Tapas refuses to keep is never revoked, since that could end a connection that works. The audit log has how it went for each connection: `revoked`, `revoke_kept` (left, for another connection), `revoke_failed`, `revoke_unsupported` or `revoke_skipped`.
 
 ## MCP servers inside the cluster
 

@@ -20,7 +20,7 @@ Click **Check** on a connected row to have Tapas try your connection with the se
 
 When an agent's call fails for one of these reasons, the agent is told the same thing, so a chat says why instead of showing a generic error.
 
-**Disconnect** asks the service to forget the sign-in and deletes it in Tapas.
+**Disconnect** deletes the sign-in in Tapas and asks the service to forget it. At Google that would also stop your other connections to the same account, so while one may be left, Tapas does not ask. The page then says so and links to where you can end the access yourself.
 
 ## Shared accounts
 
