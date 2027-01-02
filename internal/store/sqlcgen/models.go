@@ -589,6 +589,7 @@ type Plan struct {
 	CreatedAt dbtime.Time
 	DecidedAt dbtime.NullTime
 	Withdrawn bool
+	AppID     string
 }
 
 type PlanFile struct {

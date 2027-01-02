@@ -204,7 +204,7 @@ func (a *ConsentAPI) mayTakeBack(ctx context.Context) error {
 // app as they read it then, and nothing of what it is now.
 func (a *ConsentAPI) unavailable(ctx context.Context, c store.AppCallConsent) Ask {
 	return Ask{
-		App:  AskApp{ID: c.App, Name: c.AppName, DisplayName: c.AppName, Owner: c.AppOwner, OwnerName: a.personName(ctx, c.AppOwner)},
+		App:  AskApp{ID: c.App, Name: c.AppName, DisplayName: c.AppName, Owner: c.AppOwner, OwnerName: personName(ctx, a.DB, c.AppOwner)},
 		Plan: c.Plan, Calls: []AskCall{}, Rules: []AskRule{}, Agreed: true, AgreedAt: &c.AgreedAt, Unavailable: true,
 	}
 }
@@ -242,7 +242,7 @@ func (a *ConsentAPI) ask(ctx context.Context, id string) (Ask, error) {
 	}
 	g := app.Connectors
 	out := Ask{
-		App:  AskApp{ID: app.ID, Name: app.Name, DisplayName: appName(app), Owner: app.Owner, OwnerName: a.personName(ctx, app.Owner)},
+		App:  AskApp{ID: app.ID, Name: app.Name, DisplayName: appName(app), Owner: app.Owner, OwnerName: personName(ctx, a.DB, app.Owner)},
 		Plan: g.Plan, Until: g.Until, Calls: make([]AskCall, len(g.Calls)), Rules: make([]AskRule, len(g.Rules)),
 	}
 	for i, c := range g.Calls {
@@ -269,8 +269,8 @@ func (a *ConsentAPI) ask(ctx context.Context, id string) (Ask, error) {
 
 // personName is how the person named id is shown: their display name, else
 // their username, else id.
-func (a *ConsentAPI) personName(ctx context.Context, id string) string {
-	p, err := a.DB.People(store.IDRange{}).ByName(ctx, id)
+func personName(ctx context.Context, db *store.Store, id string) string {
+	p, err := db.People(store.IDRange{}).ByName(ctx, id)
 	if err != nil {
 		return id
 	}

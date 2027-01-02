@@ -881,7 +881,7 @@ right, `fixUrl`. Show `message` and a link to `fixUrl`:
 | `refused` | 403 | Not on the list, outside its limits, or refused by a company rule. |
 | `not_approved` | 403 | The owner's approval no longer holds. |
 | `invalid_token` | 401 | Missing or expired token: reload the page. |
-| `too_many` | 429 | Wait a moment. |
+| `too_many` | 429 | Too many calls: wait a moment. With a `fixUrl`, 5 changes from this app already wait for the person: link it, and try again once they decided one. |
 
 Any other outcome means it cannot work as set up. Do not retry a refusal or
 look for another way.

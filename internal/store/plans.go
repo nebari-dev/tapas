@@ -28,9 +28,12 @@ var ErrLimit = errors.New("store: over the limit")
 // owner's approval. ID is the hash of the id handed out (internal/plans).
 type Plan struct {
 	ID, Owner, Source, State string
-	Body                     json.RawMessage
-	Error                    string
-	CreatedAt                time.Time
+	// App is the row id of the app that asked as the person using it, which
+	// may have MaxPendingPerApp waiting for them; "" for any other plan.
+	App       string
+	Body      json.RawMessage
+	Error     string
+	CreatedAt time.Time
 	// DecidedAt is when it left pending; zero before.
 	DecidedAt time.Time
 }
@@ -54,12 +57,12 @@ func (s *Store) Plans() *Plans { return &Plans{s} }
 // approves, and that decision is.
 func (p *Plans) Create(ctx context.Context, in Plan) error {
 	return p.s.inTx(ctx, func(q *sqlcgen.Queries) error {
-		if err := within(ctx, q, in.Owner, p.s.planCap(ctx, q, in.Owner)); err != nil {
+		if err := within(ctx, q, in.Owner, p.s.planCap(ctx, q, in.Owner), p.s.appPlanCap(ctx, q, in.Owner, in.App)); err != nil {
 			return err
 		}
 		return q.InsertPlan(ctx, sqlcgen.InsertPlanParams{
 			ID: in.ID, Owner: in.Owner, Source: in.Source, State: in.State, Body: string(in.Body),
-			CreatedAt: dbtime.From(in.CreatedAt),
+			CreatedAt: dbtime.From(in.CreatedAt), AppID: in.App,
 		})
 	})
 }
@@ -78,7 +81,7 @@ func (p *Plans) Get(ctx context.Context, id string) (Plan, error) {
 
 func planOf(r sqlcgen.Plan) Plan {
 	return Plan{
-		ID: r.ID, Owner: r.Owner, Source: r.Source, State: r.State, Body: json.RawMessage(r.Body), Error: r.Error,
+		ID: r.ID, Owner: r.Owner, App: r.AppID, Source: r.Source, State: r.State, Body: json.RawMessage(r.Body), Error: r.Error,
 		CreatedAt: r.CreatedAt.Time(), DecidedAt: timeOf(r.DecidedAt),
 	}
 }

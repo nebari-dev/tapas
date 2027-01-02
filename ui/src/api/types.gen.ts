@@ -3623,6 +3623,10 @@ export type Requester = {
      */
     appOwner?: string;
     /**
+     * Display name of the owner of the app, when the plan's owner was using someone else's app
+     */
+    appOwnerName?: string;
+    /**
      * A job's own token proposed the plan
      */
     job?: boolean;

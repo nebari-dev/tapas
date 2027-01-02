@@ -26,6 +26,11 @@ type Limits struct {
 	PendingPlans int64
 }
 
+// MaxPendingPerApp is how many plans one app, calling as the person using
+// it, may have waiting for that person: enough for what one page asks, and
+// few enough to read.
+const MaxPendingPerApp = 5
+
 // SetLimits sets the caps every later write is checked against.
 func (s *Store) SetLimits(l Limits) { s.limits.Store(&l) }
 
@@ -50,6 +55,8 @@ const (
 	LimitRunsPerPerson Limit = "activeRunsPerPerson"
 	LimitAPITokens     Limit = "apiTokens"
 	LimitPendingPlans  Limit = "pendingPlans"
+	// LimitAppPlans is MaxPendingPerApp, not one of Limits.
+	LimitAppPlans Limit = "pendingPlansPerApp"
 )
 
 // LimitError refuses a write that would take a person past Max of Limit.
@@ -154,6 +161,18 @@ func (s *Store) planCap(ctx context.Context, q *sqlcgen.Queries, owner string) c
 	return capCheck{LimitPendingPlans, s.Limits().PendingPlans, func() (int64, error) {
 		return q.CountPendingPlans(ctx, sqlcgen.CountPendingPlansParams{Owner: owner, State: PlanPending})
 	}}
+}
+
+// appPlanCap caps what the app with row id app has waiting for owner; no cap
+// for a plan no app asked for.
+func (s *Store) appPlanCap(ctx context.Context, q *sqlcgen.Queries, owner, app string) capCheck {
+	c := capCheck{LimitAppPlans, MaxPendingPerApp, func() (int64, error) {
+		return q.CountPendingPlansOfApp(ctx, sqlcgen.CountPendingPlansOfAppParams{Owner: owner, State: PlanPending, AppID: app})
+	}}
+	if app == "" {
+		c.max = 0
+	}
+	return c
 }
 
 // RunningRuns counts owner's runs that have a Job and have not finished: the

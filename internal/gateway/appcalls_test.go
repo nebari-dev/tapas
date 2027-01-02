@@ -226,7 +226,7 @@ func TestAnAppCallsAsThePersonUsingIt(t *testing.T) {
 	}
 	got := f.Do("GET", "/api/plans/"+a.PlanID, "", f.bob)
 	plan := apitest.Decode[apitest.PlanJSON](t, got)
-	if got.Code != http.StatusOK || plan.Source != plans.SourceApp || plan.RequestedBy.App != "board" || plan.RequestedBy.AppOwner != apitest.LocalAlice() {
+	if got.Code != http.StatusOK || plan.Source != plans.SourceApp || plan.RequestedBy.App != "board" || plan.RequestedBy.AppOwner != apitest.LocalAlice() || plan.RequestedBy.AppOwnerName == "" {
 		t.Fatalf("bob's plan: %d %s", got.Code, got.Body)
 	}
 	w, a = f.call(t, tok, "fake__other", `{}`)
@@ -258,7 +258,7 @@ func TestACallTokenIsForItsAppsCallsAlone(t *testing.T) {
 	}
 	for name, extra := range map[string][]string{
 		"with an origin": {"Origin", "https://evil.example"},
-		"from a page":    {"Sec-Fetch-Site", "same-origin"},
+		"from a page":    {"Sec-Fetch-Site", "same-origin", "Sec-Fetch-Mode", "cors"},
 		"with a cookie":  {"Cookie", "javo_session=x"},
 	} {
 		if w, a := f.call(t, tok, "fake__echo", `{}`, extra...); w.Code != http.StatusForbidden || a.Outcome != appcalls.OutcomeFromBrowser {
@@ -299,6 +299,79 @@ func TestACallTokenIsForItsAppsCallsAlone(t *testing.T) {
 	}
 	if w, a := f.call(t, tok, "fake__echo", `{}`); w.Code != http.StatusUnauthorized || a.Outcome != appcalls.OutcomeInvalidToken {
 		t.Fatalf("after bob signed out: %d %s", w.Code, w.Body)
+	}
+}
+
+// Node's own fetch sends Sec-Fetch-Mode, as a browser does, but neither an
+// origin nor a fetch site: an app written in Node can call.
+func TestAnAppCallsWithNodesFetch(t *testing.T) {
+	t.Parallel()
+	f := newAppCalls(t, true)
+	p := f.grantBoard(t)
+	bob := apitest.PersonID("bob")
+	f.agree(t, bob, p)
+	// The headers fetch of Node 20, 22 and 24 sends, read off a server.
+	if w, _ := f.call(t, f.mint(t, bob, f.bob, plans.StoredID(p.ID)), "fake__echo", `{}`,
+		"Accept", "*/*", "Accept-Language", "*", "Sec-Fetch-Mode", "cors", "User-Agent", "node", "Accept-Encoding", "gzip, deflate"); w.Code != http.StatusOK {
+		t.Fatalf("a call by Node's fetch: %d %s", w.Code, w.Body)
+	}
+}
+
+// An app has only a few writes waiting for one person at a time, also when
+// it asks for many at once; the rest are refused in plain words until they
+// decide one. Another app, another person and the person's own agents keep
+// theirs.
+func TestAnAppCannotFloodAPersonWithApprovals(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newAppCalls(t, true)
+	p := f.grantBoard(t)
+	bob, carol := apitest.PersonID("bob"), apitest.PersonID("carol")
+	f.agree(t, bob, p)
+	tok := f.mint(t, bob, f.bob, plans.StoredID(p.ID))
+	post := func() (*httptest.ResponseRecorder, appcalls.Answer) {
+		return f.call(t, tok, "fake__post", `{"text":"hi"}`)
+	}
+	type got struct {
+		code int
+		a    appcalls.Answer
+	}
+	answers := make(chan got)
+	const asked = store.MaxPendingPerApp + 6
+	for range asked {
+		go func() {
+			w, a := post()
+			answers <- got{w.Code, a}
+		}()
+	}
+	waiting := ""
+	n := 0
+	for range asked {
+		switch g := <-answers; {
+		case g.code == http.StatusAccepted:
+			n, waiting = n+1, g.a.PlanID
+		case g.code != http.StatusTooManyRequests || g.a.Outcome != appcalls.OutcomeTooMany || !strings.Contains(g.a.Message, "already wait for your approval") || !strings.HasSuffix(g.a.FixURL, "/approvals"):
+			t.Errorf("refused with %d %+v", g.code, g.a)
+		}
+	}
+	if stored, err := f.Db.Plans().Pending(ctx, bob); err != nil || len(stored) != store.MaxPendingPerApp || n != store.MaxPendingPerApp {
+		t.Fatalf("%d plans wait, %d accepted, %v", len(stored), n, err)
+	}
+	for name, other := range map[string]store.Plan{
+		"another app":      {ID: "other-app", Owner: bob, App: "a-2"},
+		"another person":   {ID: "other-person", Owner: carol, App: f.board.ID},
+		"bob's own agents": {ID: "own", Owner: bob},
+	} {
+		other.State, other.Body = store.PlanPending, json.RawMessage(`{}`)
+		if err := f.Db.Plans().Create(ctx, other); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if w := f.Do("POST", "/api/plans/"+waiting+"/reject", "", f.bob); w.Code != http.StatusOK {
+		t.Fatalf("turn one down: %d %s", w.Code, w.Body)
+	}
+	if w, _ := post(); w.Code != http.StatusAccepted {
+		t.Fatalf("after bob decided one: %d %s", w.Code, w.Body)
 	}
 }
 

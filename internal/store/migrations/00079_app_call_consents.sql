@@ -14,5 +14,11 @@ CREATE TABLE app_call_consents (
     PRIMARY KEY (person, app_id)
 );
 
+-- The app that asked for a plan as the person using it, by its row id, which
+-- what it has waiting for them is counted by; '' for every other plan, and
+-- for one a version without this column stores.
+ALTER TABLE plans ADD COLUMN app_id TEXT NOT NULL DEFAULT '';
+
 -- +goose Down
+ALTER TABLE plans DROP COLUMN app_id;
 DROP TABLE app_call_consents;

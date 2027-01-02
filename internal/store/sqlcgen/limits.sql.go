@@ -73,6 +73,23 @@ func (q *Queries) CountPendingPlans(ctx context.Context, arg CountPendingPlansPa
 	return count, err
 }
 
+const countPendingPlansOfApp = `-- name: CountPendingPlansOfApp :one
+SELECT COUNT(*) FROM plans WHERE owner = $1 AND state = $2 AND app_id = $3
+`
+
+type CountPendingPlansOfAppParams struct {
+	Owner string
+	State string
+	AppID string
+}
+
+func (q *Queries) CountPendingPlansOfApp(ctx context.Context, arg CountPendingPlansOfAppParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countPendingPlansOfApp, arg.Owner, arg.State, arg.AppID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countPersonalTokens = `-- name: CountPersonalTokens :one
 SELECT COUNT(*) FROM api_tokens t JOIN people p ON p.id = t.person_id
 WHERE p.name = $1 AND t.app_id IS NULL AND t.job_id IS NULL

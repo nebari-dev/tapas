@@ -96,6 +96,7 @@ var limitMessages = map[store.Limit]reasons.MessageCode{
 	store.LimitRunsPerPerson: reasons.MsgLimitRunsPerPerson,
 	store.LimitAPITokens:     reasons.MsgLimitAPITokens,
 	store.LimitPendingPlans:  reasons.MsgLimitPendingPlans,
+	store.LimitAppPlans:      reasons.MsgLimitAppPlans,
 }
 
 // Limit is the 409 for a write a per-person cap refused, with the cap in its

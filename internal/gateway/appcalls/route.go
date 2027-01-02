@@ -22,6 +22,7 @@ import (
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/connectors/broker"
+	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/plans"
@@ -42,9 +43,11 @@ const maxBody = broker.MaxArguments + 4<<10
 const auditTimeout = 10 * time.Second
 
 // consentPath and connectionsPath are the pages a person agrees to an app's
-// calls at, and connects their accounts at.
+// calls at, and connects their accounts at; approvalsPath lists what waits
+// for them.
 const (
 	connectionsPath = "/settings/connections"
+	approvalsPath   = "/approvals"
 	consentPath     = connectionsPath + "?app="
 )
 
@@ -183,12 +186,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Principal: who, Roles: authz.RolesOf(who, h.Roles), Client: "app",
 		App: &connectors.AppCaller{ID: app.ID, Name: app.Name, Object: app.ObjectName(), DisplayName: app.DisplayName, Owner: app.Owner, Grant: *app.Connectors},
 	}
-	caller.Propose = h.proposer(caller, app)
+	var full *problem.Details
+	caller.Propose = h.proposer(caller, app, &full)
 	args := in.Arguments
 	if len(bytes.TrimSpace(args)) == 0 {
 		args = json.RawMessage(`{}`)
 	}
 	res, end := h.Broker.AppCall(ctx, caller, in.Tool, args)
+	if full != nil {
+		h.answer(w, http.StatusTooManyRequests, Answer{Outcome: OutcomeTooMany, Message: full.Title, FixURL: h.link(approvalsPath)})
+		return
+	}
 	h.answerCall(w, res, end)
 }
 
@@ -213,13 +221,14 @@ func (h *Handler) refuse(ctx context.Context, w http.ResponseWriter, claims Clai
 }
 
 // fromBrowser is true for a request a browser sent: it names an origin or
-// a fetch site, or carries a cookie. A call token is for the app's server;
+// a fetch site, or carries a cookie. Sec-Fetch-Mode says nothing here: the
+// fetch of Node sends it too, without the others, and a browser never sends
+// it without Sec-Fetch-Site. A call token is for the app's server;
 // a page that was handed one cannot use it from the person's browser, with
 // or without their cookies, nor can another site make the person's browser
 // send it.
 func fromBrowser(r *http.Request) bool {
-	return r.Header.Get("Origin") != "" || r.Header.Get("Sec-Fetch-Site") != "" || r.Header.Get("Sec-Fetch-Mode") != "" ||
-		r.Header.Get("Cookie") != ""
+	return r.Header.Get("Origin") != "" || r.Header.Get("Sec-Fetch-Site") != "" || r.Header.Get("Cookie") != ""
 }
 
 // person is the person claims names as they are now: their ui session must
@@ -276,8 +285,9 @@ func (h *Handler) app(ctx context.Context, claims Claims, who authz.Principal) (
 }
 
 // proposer stores the write the broker planned for the person using app as
-// their own plan, naming the app and its owner.
-func (h *Handler) proposer(caller connectors.Caller, app model.App) func(context.Context, actions.Proposal) (connectors.Proposed, error) {
+// their own plan, naming the app and its owner. full is set when too many
+// already wait for them (store.MaxPendingPerApp, or their own cap).
+func (h *Handler) proposer(caller connectors.Caller, app model.App, full **problem.Details) func(context.Context, actions.Proposal) (connectors.Proposed, error) {
 	return func(ctx context.Context, p actions.Proposal) (connectors.Proposed, error) {
 		ctx = plans.Proposing(ctx)
 		pl, err := h.Planner.PlanFor(ctx, caller, p)
@@ -288,8 +298,14 @@ func (h *Handler) proposer(caller connectors.Caller, app model.App) func(context
 		case err != nil:
 			return connectors.Proposed{}, err
 		}
-		stored, err := h.Plans.Create(ctx, caller.Principal.ID, plans.SourceApp,
-			plans.Requester{App: app.Name, AppName: appName(app), AppOwner: app.Owner}, pl)
+		by := plans.Requester{App: app.Name, AppName: appName(app), AppID: app.ID}
+		if app.Owner != caller.Principal.ID {
+			by.AppOwner, by.AppOwnerName = app.Owner, personName(ctx, h.DB, app.Owner)
+		}
+		stored, err := h.Plans.Create(ctx, caller.Principal.ID, plans.SourceApp, by, pl)
+		if *full = problem.Limit(err); *full != nil {
+			return connectors.Proposed{}, &connectors.ProposalRefused{Text: (*full).Title}
+		}
 		if err != nil {
 			return connectors.Proposed{}, err
 		}

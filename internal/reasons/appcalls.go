@@ -26,16 +26,19 @@ const (
 	MsgAppCallDeniedByAppRule         MessageCode = "AppCallDeniedByAppRule"         // args: the tool, why
 	MsgAppCallDeniedByAppRuleNoReason MessageCode = "AppCallDeniedByAppRuleNoReason" // arg: the tool
 
-	MsgAppCallsOff               MessageCode = "AppCallsOff"
-	MsgAppCallsNeedAppsHost      MessageCode = "AppCallsNeedAppsHost"
-	MsgAppCallFromBrowser        MessageCode = "AppCallFromBrowser"
-	MsgAppCallTokenInvalid       MessageCode = "AppCallTokenInvalid"
-	MsgAppCallBodyInvalid        MessageCode = "AppCallBodyInvalid"
-	MsgAppCallNoAccess           MessageCode = "AppCallNoAccess"
-	MsgAppCallNotApproved        MessageCode = "AppCallNotApproved"
-	MsgAppCallNotAgreed          MessageCode = "AppCallNotAgreed" // arg: the app's name
-	MsgAppCallTooOften           MessageCode = "AppCallTooOften"
-	MsgAppCallAwaitingApproval   MessageCode = "AppCallAwaitingApproval"
+	MsgAppCallsOff             MessageCode = "AppCallsOff"
+	MsgAppCallsNeedAppsHost    MessageCode = "AppCallsNeedAppsHost"
+	MsgAppCallFromBrowser      MessageCode = "AppCallFromBrowser"
+	MsgAppCallTokenInvalid     MessageCode = "AppCallTokenInvalid"
+	MsgAppCallBodyInvalid      MessageCode = "AppCallBodyInvalid"
+	MsgAppCallNoAccess         MessageCode = "AppCallNoAccess"
+	MsgAppCallNotApproved      MessageCode = "AppCallNotApproved"
+	MsgAppCallNotAgreed        MessageCode = "AppCallNotAgreed" // arg: the app's name
+	MsgAppCallTooOften         MessageCode = "AppCallTooOften"
+	MsgAppCallAwaitingApproval MessageCode = "AppCallAwaitingApproval"
+	// MsgLimitAppPlans takes how many of an app's writes may wait for one
+	// person.
+	MsgLimitAppPlans             MessageCode = "LimitAppPlans"
 	MsgAppCallAskChanged         MessageCode = "AppCallAskChanged"
 	MsgAppCallConsentSessionOnly MessageCode = "AppCallConsentSessionOnly"
 )
@@ -71,6 +74,7 @@ var appCallMessages = map[MessageCode]string{
 	MsgAppCallNotApproved:        "The app's owner has not approved the calls this app makes, or something changed since they did. Ask the app's owner to approve them again.",
 	MsgAppCallNotAgreed:          "You have not let %s use your connected accounts. Open the link to see what it may do, then agree if you want it to.",
 	MsgAppCallTooOften:           "This app made too many calls for you in a short time. Wait a moment, then try again.",
+	MsgLimitAppPlans:             "%d changes this app asked for already wait for your approval, the most one app may have. Approve or turn down some first.",
 	MsgAppCallAwaitingApproval:   "This change waits for your approval. Open the link to see it and approve it.",
 	MsgAppCallAskChanged:         "What this app may do changed since you opened this page. Read it again, then agree.",
 	MsgAppCallConsentSessionOnly: "Only you, signed in in the browser, can see or change which apps may use your connected accounts. No API token can.",

@@ -8695,6 +8695,10 @@
             "description": "Identity name of the owner of the app, when the plan's owner was using someone else's app",
             "type": "string"
           },
+          "appOwnerName": {
+            "description": "Display name of the owner of the app, when the plan's owner was using someone else's app",
+            "type": "string"
+          },
           "job": {
             "description": "A job's own token proposed the plan",
             "type": "boolean"
