@@ -359,3 +359,27 @@ func TestARunSetsItsResult(t *testing.T) {
 		}
 	}
 }
+
+// A person chooses what they are told and where, in the browser only, and
+// only for themselves.
+func TestAPersonChoosesWhatTheyAreTold(t *testing.T) {
+	t.Parallel()
+	a := newAsking(t)
+	is := func(want workflowrun.NoticeSettings, c *http.Cookie) {
+		t.Helper()
+		if got := apitest.Decode[workflowrun.NoticeSettings](t, a.Do("GET", "/api/notices/settings", "", c)); got != want {
+			t.Errorf("settings %+v, want %+v", got, want)
+		}
+	}
+	is(workflowrun.NoticeSettings{Mail: true, SlackRuns: true}, a.bobC)
+	if w := a.Do("PUT", "/api/notices/settings", `{"mail":true,"slackRuns":false}`, a.bobC); w.Code != http.StatusOK {
+		t.Fatalf("switch off: %d %s", w.Code, w.Body)
+	}
+	is(workflowrun.NoticeSettings{Mail: true}, a.bobC)
+	is(workflowrun.NoticeSettings{Mail: true, SlackRuns: true}, a.carolC)
+	for _, method := range []string{"GET", "PUT"} {
+		if w := a.Bearer(method, "/api/notices/settings", `{"mail":false,"slackRuns":false}`, a.aliceToken, nil); w.Code != http.StatusForbidden {
+			t.Errorf("a token may %s it: %d", method, w.Code)
+		}
+	}
+}

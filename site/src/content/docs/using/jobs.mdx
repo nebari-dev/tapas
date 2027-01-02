@@ -132,9 +132,15 @@ A call Tapas refuses fails the run with a reason, even when the script itself en
 A job acts as you only while your last sign-in to Tapas is recent: by default no more than 7 days old (your admin sets the limit). A weekly job whose last sign-in was eight days ago fails with **Owner needs to sign in**. Open Tapas and sign in, then run the job again. A job that runs rarely needs you to sign in between its runs.
 </Aside>
 
-## Failure notices
+## Failure and success notices
 
-When your admin has set up notifications, a failed run sends a notice to the recipients the admin configured and to the job owner's verified email. The job page shows what the job notifies on. The notice carries at most the first 500 characters of the failure message, with mentions and links made inactive. A job that keeps failing sends at most one notice every 5 minutes.
+When your admin has set up notifications, a failed run sends a notice to the recipients the admin configured. The job page shows what the job notifies on. The notice carries at most the first 500 characters of the failure message, with mentions and links made inactive. A job that keeps failing sends those recipients at most one notice every 5 minutes.
+
+You, the job's owner, are told when the job starts to fail, and once when it works again. While it goes on failing you are told at most every 4 hours, with how many runs failed since the last notice. `notify: {onFailure: false}` on the job stops both. With `notify: {onSuccess: true}` you are also told when a run succeeds, at most once every 5 minutes. A notice has the job's name and a link to the run, never its output, and one that could not reach you within 4 hours is dropped.
+
+It reaches you in Slack when you connected it and your admin turned Slack on, otherwise by email at your verified address when your admin set up email. **Settings > Notifications** switches the emails off, and the Slack messages about your runs.
+
+You are not told anything while your last sign-in is older than your admin's limit (7 days by default), by Slack or by email. That includes a job that fails with **Owner needs to sign in**: look at the job's page if you have not signed in for a while.
 
 ## Share a workflow
 
