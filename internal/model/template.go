@@ -113,6 +113,12 @@ type TemplateSpec struct {
 	// Environment.
 	ServesKernels bool `json:"servesKernels,omitempty"`
 
+	// SpareEnvironment says Environment is large and seldom used: when the
+	// home is nearly full after a run, or after a failed install, it is
+	// removed, and the next run installs it again (pod/files/spare-env.sh).
+	// For a jobOnly template with an environment.
+	SpareEnvironment bool `json:"spareEnvironment,omitempty"`
+
 	// PodFiles gives the pod the platform's files at PodFilesDir
 	// (pod-user.sh, the samples, the terminal page, the environments),
 	// copied from the platform's own image, and a passwd entry for the uid
@@ -406,7 +412,7 @@ type Template struct {
 
 var agentNameRE = regexp.MustCompile(`^[a-z0-9-]+$`)
 
-var templateKinds = []string{"jupyterlab", "streamlit", "vscode", "marimo", "pluto", "rstudio", "panel", "bokeh", "dash", "gradio", "voila", "custom", "fastapi", "container", "static", "claude-code", "pi", "chat", "herdr", "terminal", "whybook", "harf", "python", "julia", "r", "go", "node"}
+var templateKinds = []string{"jupyterlab", "streamlit", "vscode", "marimo", "pluto", "rstudio", "panel", "bokeh", "dash", "gradio", "voila", "custom", "fastapi", "container", "static", "claude-code", "pi", "chat", KindChannel, "herdr", "terminal", "whybook", "harf", "python", "julia", "r", "go", "node"}
 
 // Activity values (TemplateSpec.Activity).
 const (
@@ -509,6 +515,9 @@ func (s *TemplateSpec) Validate() error {
 	}
 	if s.ServesKernels && s.Environment == "" {
 		v.add("spec.servesKernels", "needs an environment of the template's own, which runs the program beside the picked one")
+	}
+	if s.SpareEnvironment && (s.Environment == "" || !s.JobOnly) {
+		v.add("spec.spareEnvironment", "needs an environment of the template's own and jobOnly: an app keeps its environment")
 	}
 	if s.UserImage && s.Environment != "" {
 		v.add("spec.environment", "a userImage template runs the image as it is, without an environment")
@@ -653,7 +662,7 @@ func (j *TemplateJobs) validate(v *validator, field string) {
 
 // privateOnlyKinds hand whoever opens the app a shell, a notebook kernel or
 // a coding agent that runs as the owner, with the owner's files.
-var privateOnlyKinds = []string{"terminal", "jupyterlab", "whybook", "claude-code", "pi", "chat", "herdr", "harf"}
+var privateOnlyKinds = []string{"terminal", "jupyterlab", "whybook", "claude-code", "pi", "chat", KindChannel, "herdr", "harf"}
 
 // codeEditorKinds are IDEs and editable notebooks: whoever opens the app can
 // run any code or command as its owner.

@@ -49,7 +49,7 @@ Under the form, **Chat models** is the models people pick among in the chat, whi
 
 - The list starts from `ai.agent.model` (or `ai.model`), `ai.agent.models` and `ai.agent.imageModels`. **Save models** stores it in their place; the provider, address and key stay as they are. **Use the platform config's models** goes back to the Helm lists.
 - **Add a model** offers the models the provider lists at its `/models`, read with the key in force and kept for five minutes. A provider that does not list them says so, and you type a model id instead.
-- The radio button picks the default: new conversations and coding agents start on it.
+- The radio button picks the default: coding agents start on it, and so do new conversations of everyone who set no default of their own in **Settings > Model**.
 - Where the provider says which models take images, as OpenRouter does, the list shows **Sees images** or **Text only**. For a model it says nothing of, tick **Sees images** yourself: the chat sends a message's images only to a model marked so.
 - The chat and the gateway use a change at once. An agent app gets it when it restarts. Each save and reset is on the audit log as `ai.models.update` or `ai.models.reset`.
 
@@ -60,7 +60,7 @@ Under the form, **Chat models** is the models people pick among in the chat, whi
 - The key from `ai.apiKeySecret` is sent only to the server set in Helm (same scheme, host and port; an empty `ai.baseURL` is the provider's own API, `api.anthropic.com` or `api.openai.com`). So with `provider: anthropic` in Helm, saving `https://api.anthropic.com/v1/` keeps using the Helm key. Saving another server without a key sends no key (fine for a server that needs none).
 - The address must be `https` and may not name a link-local or cloud metadata address (such as 169.254.169.254 or metadata.google.internal); the gateway also refuses to connect to one, whatever a name resolves to. A plain `http` server inside the cluster stays a Helm setting. The model is at most 200 characters and the key at most 4096.
 - Each save and reset is on the audit log (`GET /api/admin/audit`, actions `ai.settings.update` and `ai.settings.reset`) with who made it and which fields changed, never the key.
-- Members see only the line in **Settings > Model**, which names the model their coding agents use now.
+- Members see only **Settings > Model**: a line naming the model you set or, where you allow more than one, the **Default model** their new chats start on, which names yours as the platform default.
 
 ## The coding agent's model
 
@@ -79,6 +79,7 @@ config:
       models: []         # more models an agent may ask for; any other is replaced by model
       imageModels: []    # of model and models, those that take images
       appTools: deferred # hidden, deferred or direct: see below
+      skills: {}         # skills for everyone, see below
       template: pi       # what Build with pi starts
       maxRequestBytes: 8388608
       limits: {}         # token limits per model, see below
@@ -87,7 +88,21 @@ config:
 - The gateway serves `/api/ai/openai/v1/chat/completions` (streamed answers too) and `/api/ai/openai/v1/models`. Only the own API token of an app whose template sets `agentModel`, or of an app with [model access](#apps-that-call-the-model), may call it: not personal tokens, not other apps, not the browser. It forwards with the key from `ai.apiKeySecret`, which never enters a pod, on the agent model. Only the OpenAI chat completions fields an agent needs go to the provider (messages, model, stream, sampling, stop, tools, tool_choice, response_format, seed, user and the output limit); others, such as `n` or a provider's routing and plugin fields, are dropped. The output limit is at most 32000 tokens, and 32000 when the request names none. `/models` also gives each model's context window and longest answer (`context_length`, `top_provider.max_completion_tokens`) when the provider's own list says them, as OpenRouter's does, and a llama.cpp server's own window (`meta.n_ctx`, the size it refuses a longer request at); the pi template reads them when the app starts, so pi sizes its answers and compacts a long conversation by the model's real window. Taking the template away from the app's owner takes the endpoint and the deploy rights away from the app at once. `dailyTokensPerUser` does not apply to it: cap the spend at the provider (such as a credit limit on the OpenRouter key). Prompts and answers are never logged; each call logs the person, the model and the token counts.
 - While the agent model is on, New app's **Describe it** box suggests whole descriptions as the person types (after a short pause, from three characters), like a search box. Each suggestion call goes to the agent model with the person's templates and the names at the top of their home folder (names only, at most 40, never file contents), asks for a short answer (at most 600 output tokens) and waits at most 10 seconds. Unlike the agent's own calls, it counts against `dailyTokensPerUser`. A model that fails or an allowance that is used up shows no suggestions. Characters a person cannot see (zero-width, bidirectional, tag and other format or control characters) are taken out of each suggestion and of the first prompt an agent gets. The typed text is never logged; each call logs one `ai.call` line with `feature=suggest`, the person and the token counts.
 - List in `imageModels` the agent models that take images, such as `anthropic/claude-sonnet-5.5`. The chat then shows such a model up to 4 images of a message, of at most 5 MiB each; pi resizes each to at most 1568 pixels a side and 1 MiB. Other models, and a person's own model, get the files by path, and the composer says so. A conversation's images go to the model with every message, so they count toward `maxRequestBytes`: when a message's images would not fit, the chat says to start a new one. Pi's `read` tool also shows such a model an image file it opens. A model wrongly listed gets images it cannot read, and its provider's error shows in the reply. A change applies when an agent app restarts.
-- `appTools` is how the chat and pi reach Tapas's own read tools of the person's apps and jobs on Tapas's MCP server, already connected in every coding-agent app as the server `tapas` with the person's access: list apps, an app, its diagnosis, its events and logs, shared apps, list jobs, a job. `deferred` (the default) lists the server in pi's system prompt and finds the tools with pi's `tool_search` when needed, about 250 tokens on every request. `direct` declares the eight tools on every request, about 800 tokens more, so the agent calls them at once. `hidden` leaves them out: the agent reads the same with `javo-api` in its shell. Writes are never among them: a change is always a plan the person approves. A person may set their own way (see [Chat](/using/chat/#apps-and-jobs-in-the-chat)). A change applies when an agent app restarts.
+- `appTools` is how the chat and pi reach Tapas's own read tools of the person's apps and jobs on Tapas's MCP server, already connected in every coding-agent app as the server `tapas` with the person's access: list apps, an app, its diagnosis, its events and logs, shared apps, list jobs, a job. `deferred` (the default) names them in a line of pi's system prompt and finds them with pi's `tool_search` when needed, about 25 tokens on every request. The tools of connected accounts are always found this way, whatever is set here. `direct` declares the eight tools on every request, about 800 tokens more, so the agent calls them at once. `hidden` leaves them out: the agent reads the same with `javo-api` in its shell. Writes are never among them: a change is always a plan the person approves. A person may set their own way (see [Chat](/using/chat/#apps-and-jobs-in-the-chat)). A change applies when an agent app restarts.
+- `skills` gives everyone's coding agents (the chat, pi, Claude Code) skills beside the ones Tapas ships (`demo-video`), without a new image: the text of a `SKILL.md` by the skill's name. It must start with front matter that has the same `name` and a `description`, and all of them together hold at most 48 KiB; anything else is refused when Tapas starts. The name of a shipped skill replaces its instructions and keeps its other files, and an empty text turns it off. A person's own skill of the same name wins. The text is in the pod's definition, so put no secret in it. A chat gets a change once nobody has used it for about ten minutes, other agent apps when they restart. Skills made of several files, and `javo local` and `executor: process`, are not covered.
+
+  ```yaml
+  agent:
+    skills:
+      house-style: |
+        ---
+        name: house-style
+        description: How we write. Use for any text other people read.
+        ---
+        Write short sentences.
+      demo-video: ""   # turns the shipped skill off
+  ```
+
 - Where the provider's model list does not say a model's window, or says the wrong one (a gateway that lists no limits, or a llama.cpp router, which lists the window the model was trained with), set it in `ai.agent.limits`:
 
   ```yaml

@@ -222,6 +222,7 @@ func errAgentNeedsPerson() error {
 // credentials (holdsCredentials: no secret, repository token, API token,
 // Nebi token or connector grant): such an app or job is the agent's to
 // manage, any other is the person's. Reads and every other caller pass.
+// An app others may open is not a channel's agent's to change either.
 // Every app and job route that changes something finds its target through
 // it.
 func AgentTarget(ctx context.Context, db *store.Store, target authz.Object) error {
@@ -245,6 +246,11 @@ func AgentTarget(ctx context.Context, db *store.Store, target authz.Object) erro
 	}
 	if owner == "" || owner != authn.User(ctx).ID {
 		return errAgentNeedsPerson()
+	}
+	// What people outside a channel see is its owner's to change, not what
+	// somebody in the channel asks its agent for.
+	if target.App != nil && authn.AgentCapsOf(ctx).Channel != "" && !target.App.Sharing.OwnerOnly() {
+		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgChannelAppShared))
 	}
 	held, err := holdsCredentials(ctx, db, target)
 	if err != nil {

@@ -7,15 +7,16 @@ import { Button } from '../../components/Button'
 import { fileViewUrl, formatSize, isHtmlPage, rawFileUrl } from '../../lib/files'
 import { ApiError, problemText } from '../../lib/http'
 import { useHomeFolder } from '../../lib/queries'
-import { readHomeFile, saveHomeFile, type FileRead } from './fileApi'
+import { useUnsavedGuard } from '../../lib/useUnsavedGuard'
+import { isSettingsPath } from '../settings/sections'
+import { DeleteButton } from './DeleteFile'
+import { fileKey, readHomeFile, saveHomeFile, type FileRead } from './fileApi'
 import { fileKind, languageOf, type Language } from './fileKind'
 import type { CodeToken } from './fileSyntax'
 import type { EditorHandle } from './editor'
 
 // The Markdown renderer loads when a Markdown file is first shown rendered.
 const MarkdownView = lazy(() => import('./MarkdownView').then((m) => ({ default: m.MarkdownView })))
-
-const fileKey = (path: string) => ['home-file', path] as const
 
 /** Home, then each folder of path's parent, as links to the folder in the file browser. */
 export function folderCrumbs(dir: string): { label: string; to: string }[] {
@@ -24,30 +25,6 @@ export function folderCrumbs(dir: string): { label: string; to: string }[] {
     { label: 'Home', to: '/files' },
     ...parts.map((p, i) => ({ label: p, to: `/files?path=${encodeURIComponent(parts.slice(0, i + 1).join('/'))}` })),
   ]
-}
-
-/** Asks before leaving the page (reload, close, or a link) while there are unsaved changes. */
-function useUnsavedGuard(dirty: boolean) {
-  useEffect(() => {
-    if (!dirty) return
-    const unload = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      e.returnValue = ''
-    }
-    const click = (e: MouseEvent) => {
-      const a = e.target instanceof Element ? e.target.closest('a[href]') : null
-      if (a && !a.hasAttribute('download') && !window.confirm('Leave without saving your changes?')) {
-        e.preventDefault()
-        e.stopPropagation()
-      }
-    }
-    window.addEventListener('beforeunload', unload)
-    document.addEventListener('click', click, true)
-    return () => {
-      window.removeEventListener('beforeunload', unload)
-      document.removeEventListener('click', click, true)
-    }
-  }, [dirty])
 }
 
 /** The text with line numbers; coloured once its grammar has loaded (plain until then). */
@@ -140,7 +117,8 @@ function TextFile({ path, name, dir, source, read }: { path: string; name: strin
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const editor = useRef<EditorHandle | null>(null)
-  useUnsavedGuard(editing && dirty)
+  // Settings opens over the page, which stays as it is under it.
+  useUnsavedGuard(editing && dirty, isSettingsPath)
 
   const stop = () => {
     setEditing(false)
@@ -213,6 +191,7 @@ function TextFile({ path, name, dir, source, read }: { path: string; name: strin
                 <Download size={16} aria-hidden="true" />
                 Download
               </a>
+              <DeleteButton path={path} />
               <Button
                 variant="primary"
                 icon={Pencil}
@@ -258,10 +237,13 @@ function DownloadOnly({ path, name, why }: { path: string; name: string; why: st
       tone="info"
       title={why}
       actions={
-        <a className="btn" href={rawFileUrl(path)} download={name}>
-          <Download size={16} aria-hidden="true" />
-          Download
-        </a>
+        <>
+          <a className="btn" href={rawFileUrl(path)} download={name}>
+            <Download size={16} aria-hidden="true" />
+            Download
+          </a>
+          <DeleteButton path={path} />
+        </>
       }
     />
   )
@@ -275,6 +257,7 @@ function DownloadBar({ path, name }: { path: string; name: string }) {
           <Download size={16} aria-hidden="true" />
           Download
         </a>
+        <DeleteButton path={path} />
       </span>
     </div>
   )
@@ -320,6 +303,7 @@ export function FileView() {
               <Download size={16} aria-hidden="true" />
               Download
             </a>
+            <DeleteButton path={path} />
           </span>
         </div>
         <Banner tone="info" title="This page was written by whoever made the file. It cannot reach the network; do not type a password into it." />

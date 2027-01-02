@@ -378,7 +378,7 @@ func (s *Workspaces) ownApps(ctx context.Context, u authz.Principal, previews bo
 	out := apps[:0]
 	for i := range apps {
 		d := authz.Decide(u, roles, authz.ActManageApp, authz.Object{App: &apps[i]})
-		if d.Allowed && d.Via == "owner" {
+		if d.Allowed && d.Via == "owner" && forItsChannel(ctx, &apps[i]) {
 			out = append(out, apps[i])
 		}
 	}
@@ -433,10 +433,18 @@ func (s *Workspaces) byName(ctx context.Context, in *nameInput) (*model.App, err
 		return nil, errNotFound()
 	case err != nil:
 		return nil, problem.Internal("read workspace", err)
-	case !app.DeletedAt.IsZero():
+	case !app.DeletedAt.IsZero(), !forItsChannel(ctx, &app):
 		return nil, errNotFound()
 	}
 	return &app, nil
+}
+
+// forItsChannel reports whether app is there for the caller: for the agent
+// that works for a Slack channel only what it made for that channel is, not
+// the app it runs in itself; for everyone else every app is.
+func forItsChannel(ctx context.Context, app *model.App) bool {
+	channel := authn.AgentCapsOf(ctx).Channel
+	return channel == "" || app.Channel == channel && app.MadeBy != ""
 }
 
 // updateApp changes app's spec with fn, on the version the caller read: if
@@ -485,6 +493,11 @@ func (s *Workspaces) Templates(ctx context.Context) (map[string]*model.Template,
 func (s *Workspaces) create(ctx context.Context, in *createInput) (*workspaceOutput, error) {
 	b := in.Body
 	u := authn.User(ctx)
+	channel := authn.AgentCapsOf(ctx).Channel
+	if channel != "" && (b.Source != nil || b.Environment != nil || b.Team != "" || len(b.Folders) > 0) {
+		// Each names something of the person's, or of another place.
+		return nil, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgTokenChannelOnly))
+	}
 	app := appRequest{displayName: b.DisplayName, template: b.Template, file: b.File, size: b.Size, resources: b.Resources, team: b.Team, apiAccess: b.APIAccess, idleStop: b.IdleStopMinutes, launch: b.launch(), source: b.Source.model(), env: b.Env, environment: b.Environment, folders: b.Folders}
 	if len(b.Folders) > 0 {
 		if err := foldersOwnerOnly(ctx, u.ID); err != nil {
@@ -515,7 +528,14 @@ func (s *Workspaces) create(ctx context.Context, in *createInput) (*workspaceOut
 		}
 		app = withSample(t, app)
 	}
-	return s.createFor(ctx, u, app)
+	out, err := s.createFor(ctx, u, app)
+	var taken nameTaken
+	if channel != "" && errors.As(err, &taken) {
+		// Which names the person's apps have is not for the channel.
+		app.displayName += " " + channel[len(channel)-6:]
+		return s.createFor(ctx, u, app)
+	}
+	return out, err
 }
 
 // withSample points app at t's sample. A folder sample is copied into the
@@ -612,6 +632,9 @@ type appRequest struct {
 	// madeBy is the coding agent whose approved create-app plan makes the
 	// app; the app is marked as its (model.App.MadeBy). "" for none.
 	madeBy string
+	// answersChannel is set by StartChannel alone: nothing else makes an app
+	// that answers in a Slack channel.
+	answersChannel bool
 	launch
 }
 
@@ -669,9 +692,22 @@ func (s *Workspaces) planCreate(ctx context.Context, u authz.Principal, b appReq
 		if b.madeBy != "" && envvars.AppGetsToken(app, &tpl) {
 			return nil, store.AppExtras{}, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgAppPlanAgentToken, tpl.Name))
 		}
+		if ch := authn.AgentCapsOf(ctx).Channel; ch != "" {
+			// The store gives it the channel's id.
+			made := *app
+			made.Channel = ch
+			if err := s.channelAppProblem(ctx, &made, &tpl); err != nil {
+				return nil, store.AppExtras{}, err
+			}
+		}
 		extras := len(bindings) > 0 || b.secrets != (store.RepoSecrets{}) || (app.Source != nil && app.Source.Previews != nil)
 		if err := envvars.AgentCreate(ctx, app, nil, &tpl, extras); err != nil {
 			return nil, store.AppExtras{}, err
+		}
+		// It is the agent's, so it starts in the agent's lock: one that
+		// cannot is refused here, not made and left unable to start.
+		if why := workspace.AppCannotLock(&tpl, app); why != "" && s.cfg.Run.LockAgents {
+			return nil, store.AppExtras{}, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgAgentAppCannotLock, why))
 		}
 	}
 	return app, store.AppExtras{Repo: b.secrets, Secrets: bindings, Environment: files}, nil
@@ -746,7 +782,7 @@ func (s *Workspaces) check(ctx context.Context, u authz.Principal, b appRequest)
 	if err != nil {
 		return nil, err
 	}
-	if t.Spec.JobOnly {
+	if t.Spec.JobOnly || t.Spec.Kind == model.KindChannel && !b.answersChannel {
 		return nil, problem.FieldError("template", reasons.MsgTemplateUnavailable)
 	}
 	if err := s.checkOneChatApp(ctx, u, t); err != nil {

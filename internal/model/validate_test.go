@@ -1015,6 +1015,18 @@ func TestTemplateBuildOutputDefaultsToDist(t *testing.T) {
 
 // A template that serves kernels installs a picked environment beside its
 // own, so it needs an environment of its own.
+func TestASpareEnvironmentIsAJobTemplatesOwn(t *testing.T) {
+	job := func(s *model.TemplateSpec) {
+		s.JobOnly, s.Jobs = true, &model.TemplateJobs{Engines: []string{"command"}}
+	}
+	wantInvalid(t, newTemplate(func(s *model.TemplateSpec) { job(s); s.SpareEnvironment = true }).Validate(), "spec.spareEnvironment", "environment")
+	wantInvalid(t, newTemplate(func(s *model.TemplateSpec) { s.SpareEnvironment, s.Image, s.Environment = true, "", "jobs-render" }).Validate(), "spec.spareEnvironment", "jobOnly")
+	valid(t, newTemplate(func(s *model.TemplateSpec) {
+		job(s)
+		s.SpareEnvironment, s.Image, s.Environment = true, "", "jobs-render"
+	}).Validate())
+}
+
 func TestServesKernelsNeedsAnEnvironment(t *testing.T) {
 	wantInvalid(t, newTemplate(func(s *model.TemplateSpec) { s.ServesKernels = true }).Validate(), "spec.servesKernels", "environment")
 	valid(t, newTemplate(func(s *model.TemplateSpec) { s.ServesKernels, s.Image, s.Environment = true, "", "jupyterlab" }).Validate())
@@ -1185,7 +1197,7 @@ func TestTemplateAgentName(t *testing.T) {
 // The shipped coding agent templates name their agent.
 func TestShippedTemplatesNameTheirAgent(t *testing.T) {
 	for file, want := range map[string]string{
-		"pi.yaml": "pi", "chat.yaml": "pi", "claude-code.yaml": "claude-code", "jupyterlab.yaml": "",
+		"pi.yaml": "pi", "chat.yaml": "pi", "channel.yaml": "pi", "claude-code.yaml": "claude-code", "jupyterlab.yaml": "",
 	} {
 		t.Run(file, func(t *testing.T) {
 			data, err := os.ReadFile("../../deploy/helm/javo/files/templates/" + file)

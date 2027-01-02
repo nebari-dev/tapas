@@ -82,10 +82,12 @@ func TestTranslateEveryAction(t *testing.T) {
 
 		"app.agent_use": {detail: `{"method":"POST","path":"/upload","status":201,"outcome":"ok"}`, outcome: "ok"},
 
-		"file.create": {detail: `{"bytes":0}`, bytes: n(0)},
-		"file.read":   {detail: `{"bytes":512}`, bytes: n(512)},
-		"file.save":   {detail: `{"bytes":512}`, bytes: n(512)},
-		"file.upload": {detail: `{"bytes":5368709120}`, bytes: n(5368709120)},
+		"file.create":        {detail: `{"bytes":0}`, bytes: n(0)},
+		"file.delete":        {detail: `{"bytes":512}`, bytes: n(512)},
+		"file.delete_folder": {},
+		"file.read":          {detail: `{"bytes":512}`, bytes: n(512)},
+		"file.save":          {detail: `{"bytes":512}`, bytes: n(512)},
+		"file.upload":        {detail: `{"bytes":5368709120}`, bytes: n(5368709120)},
 
 		"job.prune_runs":       {detail: `{"removed":7,"keep":20}`, count: n(7)},
 		"restore.hold":         {detail: `{"apps":0}`, count: n(0)},
@@ -122,6 +124,7 @@ func TestTranslateEveryAction(t *testing.T) {
 		"job.review", "job.run", "job.set_env", "job.update",
 		"job.workflow_version",
 		"person.create", "secret.create", "secret.delete", "secret.set_note", "secret.set_value", "session.create", "session.delete",
+		"slack_post.cancel", "slack_post.post",
 		"storage.probe", "storage.retry", "storage.schedule", "template.delete", "template.put", "token.create", "token.revoke",
 		"workflow.import", "workflow.publish", "workflow.withdraw",
 	} {
@@ -173,6 +176,9 @@ func TestTranslateEveryOutcome(t *testing.T) {
 			"connector_changed": "connector_changed", "proposed": "proposed",
 		}},
 		"app.agent_use": {"outcome", map[string]string{"sent": "sent", "ok": "ok", "no_answer": "no_answer"}},
+		"slack_post.post": {"outcome", map[string]string{
+			"posted": "posted", "without_files": "without_files", "refused": "refused", "changed": "changed", "unconfirmed": "unconfirmed",
+		}},
 		"connector.disconnect": {"revoke", map[string]string{
 			"ok": "revoked", "failed": "revoke_failed", "none": "revoke_unsupported", "skipped": "revoke_skipped",
 		}},

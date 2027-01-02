@@ -1,28 +1,20 @@
 // The line under a message that asked pi to remember something: whether the
 // memory was saved. The gateway stores it in the background after the reply
 // and reports nothing back, so this reads the person's memories and looks for
-// it there. It can say that a memory was not saved, not why.
+// it there. It can say why a memory was not saved only when the text was too
+// long (remember.ts); for anything else it says that it was not.
 import { useQueryClient } from '@tanstack/react-query'
 import { Brain } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { keys, useMemories } from '../../lib/queries'
 import { useAgentStatus } from '../ai/ai'
+import { tooLongToRemember } from './remember'
 
 /** How often the memories are read again while a save is awaited. */
 export const MEMORY_POLL_MS = 3000
 /** How long after the reply a save is awaited before it counts as not saved. */
 export const MEMORY_WAIT_MS = 30_000
-
-// The gateway's own trigger (internal/ai/agentproxy/memory.go, rememberRE): a
-// message that starts with "remember that" or "remember:".
-const REMEMBER_RE = /^\s*remember(?:\s+that|:)\s+(.+)$/is
-
-/** What a message asks to have stored as written; undefined for any other message. */
-export function rememberText(message: string): string | undefined {
-  const got = REMEMBER_RE.exec(message)?.[1].trim()
-  return got || undefined
-}
 
 const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase()
 
@@ -52,7 +44,8 @@ export function MemoryNote({ said, live, replied }: Props) {
   })
 
   const [gaveUp, setGaveUp] = useState(false)
-  const waiting = live && replied && !saved && !gaveUp && list !== undefined
+  const tooLong = tooLongToRemember(said)
+  const waiting = live && replied && !saved && !gaveUp && !tooLong && list !== undefined
   useEffect(() => {
     if (!waiting) return
     const again = () => void qc.invalidateQueries({ queryKey: keys.memories, exact: true })
@@ -78,6 +71,8 @@ export function MemoryNote({ said, live, replied }: Props) {
             View
           </Link>
         </>
+      ) : tooLong ? (
+        `Not saved to memory. ${tooLong}`
       ) : gaveUp ? (
         <>
           Not saved to memory

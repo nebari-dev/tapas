@@ -49,6 +49,23 @@ type JobPlan struct {
 	Calls    []JobPlanCall    `json:"calls"`
 	Rules    []JobPlanRule    `json:"rules"`
 	Examples []JobPlanExample `json:"examples"`
+	// DisplayName is what people call the job, before the change of one.
+	DisplayName string `json:"displayName,omitempty"`
+	// Settings is all the job is set to, a line each in Tapas's words; From
+	// is set only where the plan changes it. Empty in a plan stored before
+	// it existed, which then does not show the whole job.
+	Settings []Change `json:"settings,omitempty" doc:"All the job is set to, a line each; from is empty where the plan changes nothing"`
+	// Unshown names what the job has that Settings has no words for.
+	Unshown []string `json:"unshown,omitempty" doc:"What the job has that settings does not show"`
+	// Had is what the job may call now; nil for a new job, or one whose
+	// calls are not approved.
+	Had *JobPlanHad `json:"had,omitempty" doc:"What the job may call before this change; absent when it may call nothing"`
+}
+
+// JobPlanHad is the calls and rules a job has before a plan changes them.
+type JobPlanHad struct {
+	Calls []JobPlanCall `json:"calls"`
+	Rules []JobPlanRule `json:"rules"`
 }
 
 // JobPlanCall is one tool on the job's call list: its connector's short
@@ -56,8 +73,13 @@ type JobPlan struct {
 type JobPlanCall struct {
 	Connector     string `json:"connector"`
 	ConnectorName string `json:"connectorName"`
-	Tool          string `json:"tool"`
-	Mode          string `json:"mode"`
+	// Address is the connector's: two may have one name, and one may move.
+	Address string `json:"address,omitempty" doc:"Where the connector is"`
+	Tool    string `json:"tool"`
+	Mode    string `json:"mode"`
+	// Unchecked is true for a write whose only rule is how often it is
+	// called: the job may send it anything.
+	Unchecked bool `json:"unchecked,omitempty" doc:"No rule checks what the job sends"`
 }
 
 // JobPlanRule is one use of a built-in job rule template, in Tapas's words.

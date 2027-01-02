@@ -543,6 +543,10 @@ func NewServer(cfg Config) *Server {
 		Homes: chatHomes, Usage: cfg.Usage, Namespaces: nss, UploadLimit: cfg.ChatUploadBytes, UploadReadTimeout: limits.UploadReadTimeout.Duration,
 		RequestCap: requestCap(cfg.AgentModel), Frames: framesOn(cfg),
 	}
+	if runsOnKubernetes(cfg.Runs) {
+		// Elsewhere no network policy holds what a channel's app reaches.
+		chatAPI.StartChannel = ws.StartChannel
+	}
 	chatAPI.Register(api)
 	gapsAPI.Chats = chatAPI
 	gapsAPI.Register(api)

@@ -2,7 +2,9 @@ package podcmd
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"time"
@@ -15,6 +17,14 @@ import (
 // settleEvery is the wait between requests to a target that answers while
 // the dialer settles.
 const settleEvery = 2 * time.Second
+
+// How `netprobe held` looks: each connection within heldTimeout, again
+// after heldEvery, for at most heldWithin.
+const (
+	heldTimeout = 1500 * time.Millisecond
+	heldEvery   = 500 * time.Millisecond
+	heldWithin  = time.Minute
+)
 
 // NewNetprobe holds the two entrypoints of the isolation probe: the
 // controller starts a listener and a dialer from this image, as pods on
@@ -68,6 +78,24 @@ func NewNetprobe() *cobra.Command {
 	_ = dial.MarkFlagRequired("control")
 	_ = dial.MarkFlagRequired("target")
 
-	root.AddCommand(listen, dial)
+	var allowed string
+	held := &cobra.Command{
+		Use:   "held",
+		Short: "Wait until this pod's network policy is in force",
+		Long: "Wait until the control URL answers and the cluster's Kubernetes API does not. The API is the one address " +
+			"that always answers while a pod starts: without it no pod does.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			api := net.JoinHostPort(os.Getenv("KUBERNETES_SERVICE_HOST"), os.Getenv("KUBERNETES_SERVICE_PORT"))
+			if os.Getenv("KUBERNETES_SERVICE_HOST") == "" {
+				return errors.New("KUBERNETES_SERVICE_HOST is not set: there is no address to test the network policy with")
+			}
+			return netprobe.Held(cmd.Context(), allowed, api, heldTimeout, heldEvery, heldWithin)
+		},
+	}
+	held.Flags().StringVar(&allowed, "control", "", "URL the policy allows (the gateway)")
+	_ = held.MarkFlagRequired("control")
+
+	root.AddCommand(listen, dial, held)
 	return root
 }

@@ -57,7 +57,7 @@ var AgentDeployWrites = []string{
 // holds no private key, and one that starts locked in opens only its
 // folders), and these would hand it the rest. A files route added later
 // goes here.
-var HomeFiles = []string{"listFiles", "getRawFile", "saveRawFile", "uploadArchive"}
+var HomeFiles = []string{"listFiles", "getRawFile", "saveRawFile", "deleteRawFile", "deleteHomeFolder", "uploadArchive"}
 
 // WorkloadTokensReadOnly is API middleware that refuses a workload token on
 // every operation that is not a read and not in WorkloadTokenWrites, and on

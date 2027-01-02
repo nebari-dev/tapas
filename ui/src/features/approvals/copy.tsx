@@ -8,7 +8,7 @@ import { visibleText } from '../../lib/visibleText'
 import { brand, shortName } from '../../lib/brand'
 import { YOUR_FEEDBACK } from '../gaps/BackLink'
 import { CreateAppFiles, planFiles } from './CreateAppFiles'
-import { JobConnectorsPlan } from './JobConnectorsPlan'
+import { connectorLabel, JobConnectorsPlan } from './JobConnectorsPlan'
 import { fieldsOf, type Field } from './values'
 
 /** How a consequence weighs on the person: safe or reversible, interrupts an app, cannot be undone. */
@@ -291,7 +291,7 @@ export function describe(plan: Plan): Request {
         const j = p.job
         // Without the job there is nothing to show: the server's own summary.
         if (!j) break
-        const services = andList([...new Set((j.calls ?? []).map((c) => c.connectorName || c.connector))]) || 'connectors'
+        const services = andList([...new Set((j.calls ?? []).map((c) => connectorLabel(c) || c.connector))]) || 'connectors'
         const to = `/jobs/${encodeURIComponent(p.target)}`
         // A job the plan creates has no page yet.
         const job = j.creates ? <b>{app}</b> : <Link className="app-ref" to={to}>{app}</Link>
@@ -314,7 +314,7 @@ export function describe(plan: Plan): Request {
           toast: `${done} The job ${app} may make these calls.`,
           verb: j.creates ? `create ${app}` : `let ${app} make these calls`,
           past: j.creates ? `You created ${app}.` : 'You allowed the calls.',
-          body: <JobConnectorsPlan job={j} />,
+          body: <JobConnectorsPlan job={j} words={p.params?.words} />,
           details: [{ label: 'Job', value: app }, { label: 'Template', value: j.template }, { label: 'Runs as', value: <code>{j.runsAs}</code> }],
         }
       }
@@ -431,8 +431,8 @@ export function describe(plan: Plan): Request {
           verb: 'send the report',
           afterFailure: 'It was not sent.',
           past: 'You sent it.',
-          // One at a time, in the report's order. fieldsOf reads JSON and this is plain text; two chats have one name.
-          values: (p.changes ?? []).flatMap((c, i) => fieldsOf([{ ...c, to: JSON.stringify(c.to) }]).map((f) => ({ ...f, key: `${c.field} ${i}` }))),
+          // One at a time, in the report's order. Two chats have one name.
+          values: (p.changes ?? []).flatMap((c, i) => fieldsOf([c]).map((f) => ({ ...f, key: `${c.field} ${i}` }))),
         }
       }
       case 'delete':

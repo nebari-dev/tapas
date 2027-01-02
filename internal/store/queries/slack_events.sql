@@ -1,5 +1,5 @@
 -- name: InsertSlackEvent :execrows
-INSERT INTO slack_events (event_id, taken_at, payload, held_until, holder, conversation, sender) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (event_id) DO NOTHING;
+INSERT INTO slack_events (event_id, taken_at, payload, held_until, holder, conversation, sender, message) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING;
 
 -- name: SweepSlackEvents :execrows
 DELETE FROM slack_events WHERE taken_at < $1;

@@ -1133,11 +1133,12 @@ const pendingPlans = [
     id: 'a4', source: 'mcp:pi', requestedBy: { app: 'pi-chat', appName: 'Chat', appKind: 'chat' }, createdAt: minutesAgo(1),
     planned: { action: 'connector-call', target: 'github__create_issue', targetName: 'GitHub', params: { arguments: '{}' }, destructive: false,
       summary: 'GitHub: create_issue', changes: [
-        { field: 'owner', from: '', to: '"openteams-ai"' },
-        { field: 'repo', from: '', to: '"powershift"' },
-        { field: 'title', from: '', to: '"Add a copy button for the draft"' },
-        { field: 'body', from: '', to: JSON.stringify('## Problem\n\nThe draft a chat writes has **no copy button**, so people select the text by hand.\n\n## Proposed solution\n\n- A copy button on every draft\n- It says "Copied" for a moment\n\nSee `ui/src/features/chat` for where drafts render.') },
-        { field: 'labels', from: '', to: '["enhancement","ui"]' },
+        { field: 'owner', from: '', to: 'example-org' },
+        { field: 'repo', from: '', to: 'example-app' },
+        { field: 'title', from: '', to: 'Add a copy button for the draft' },
+        { field: 'body', from: '', to: '## Problem\n\nThe draft a chat writes has **no copy button**, so people select the text by hand.\n\n## Proposed solution\n\n- A copy button on every draft\n- It says "Copied" for a moment\n\nSee `ui/src/features/chat` for where drafts render.' },
+        { field: 'labels › #1', from: '', to: 'enhancement' },
+        { field: 'labels › #2', from: '', to: 'ui' },
       ] },
   }),
   // Pi asks to post a Slack message; with the GitHub issue above it makes two routine requests to approve together.
@@ -1145,8 +1146,8 @@ const pendingPlans = [
     id: 'a5', source: 'mcp:pi', requestedBy: { app: 'pi-chat', appName: 'Chat', appKind: 'chat' }, createdAt: minutesAgo(3),
     planned: { action: 'connector-call', target: 'slack__post_message', targetName: 'Slack', params: { arguments: '{}' }, destructive: false,
       summary: 'Slack: post_message', changes: [
-        { field: 'channel', from: '', to: '"#parser"' },
-        { field: 'text', from: '', to: '"The parser PR is open for review."' },
+        { field: 'channel', from: '', to: '#parser' },
+        { field: 'text', from: '', to: 'The parser PR is open for review.' },
       ] },
   }),
   // Pi asks to create a job with the connector calls it may make. ?jobplans=off: the install has such plans off, so approving it is refused.
@@ -1218,7 +1219,7 @@ const chatPlan = () =>
     id: 'chat1', source: 'mcp:pi', requestedBy: { app: 'pi-chat', appName: 'Chat', appKind: 'chat' }, createdAt: minutesAgo(1),
     state: decidedPlans.has('chat1') ? 'applied' : 'pending',
     planned: { action: 'connector-call', target: 'notion__notion-create-pages', targetName: 'Notion', params: { arguments: '{"title":"Sales by month"}' }, destructive: false,
-      summary: 'Notion: notion-create-pages', changes: [{ field: 'title', from: '', to: '"Sales by month"' }] },
+      summary: 'Notion: notion-create-pages', changes: [{ field: 'title', from: '', to: 'Sales by month' }] },
   })
 
 /** An ISO time this many hours ago. */
@@ -1455,7 +1456,7 @@ const chatHistory = [
       { type: 'step-start' },
       {
         type: 'dynamic-tool', toolName: 'mcp__tapas__propose_plan', toolCallId: 'c6', state: 'output-available',
-        input: { action: 'job-connectors', target: jobConnectorsPlan.planned.target, params: { job: '{"job":{"displayName":"nightly-sync"},"calls":["fake__echo","fake__post"]}' } },
+        input: { action: 'job-connectors', target: jobConnectorsPlan.planned.target, params: { job: '{"job":{"displayName":"nightly-sync"},"calls":["fake__echo","fake__post"]}', words: 'Syncs your Fake records every morning and posts a summary.' } },
         output: { content: [{ type: 'text', text: JSON.stringify({ planId: jobConnectorsPlan.id, state: 'awaiting_approval' }) }] },
         toolMetadata: { tapas: { kind: 'approval', planId: jobConnectorsPlan.id } },
       },
@@ -2163,6 +2164,24 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (key === 'GET /api/files/raw' && url.searchParams.get('path') === 'plots/app.py') {
     const text = 'from bokeh.plotting import curdoc, figure\n\np = figure(title="Plots")\np.line([1, 2, 3], [4, 6, 5])\ncurdoc().add_root(p)\n'
     return new Response(text, { status: 200, headers: { 'Content-Type': 'text/plain', ETag: '"92-1"', 'Content-Length': String(text.length) } })
+  }
+  if (key === 'DELETE /api/files/folder') {
+    const p = url.searchParams.get('path') ?? ''
+    const dir = folders[p.slice(0, Math.max(p.lastIndexOf('/'), 0))]
+    const at = dir?.findIndex((e) => e.kind === 'folder' && e.name === p.slice(p.lastIndexOf('/') + 1)) ?? -1
+    if (!p.includes('/')) return reply(422, { status: 422, title: 'Folders at the top of your home folder cannot be deleted here, because apps and workflows keep their files in them. Delete what is inside instead.' })
+    if (at < 0) return reply(404, { status: 404, title: 'That folder does not exist' })
+    dir.splice(at, 1)
+    for (const f of Object.keys(folders)) if (f === p || f.startsWith(`${p}/`)) delete folders[f]
+    return reply(204, null)
+  }
+  if (key === 'DELETE /api/files/raw') {
+    const p = url.searchParams.get('path') ?? ''
+    const dir = folders[p.slice(0, Math.max(p.lastIndexOf('/'), 0))]
+    const at = dir?.findIndex((e) => e.kind === 'file' && e.name === p.slice(p.lastIndexOf('/') + 1)) ?? -1
+    if (at < 0) return reply(404, { status: 404, title: 'That file does not exist' })
+    dir.splice(at, 1)
+    return reply(204, null)
   }
   if (key === 'GET /api/info') return reply(200, { apiDocs: tokenParams.get('docs') !== '0', tokenMaxDays: 90, audit: !!auditView })
   if (key === 'GET /api/audit/access') return reply(200, { show: auditAccess === 'admitted', reason: auditAccess })

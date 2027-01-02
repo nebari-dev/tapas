@@ -362,3 +362,73 @@ func TestNoMemoryHeaderKeepsMemoryOut(t *testing.T) {
 		t.Fatalf("sent %q", content)
 	}
 }
+
+func TestAgentIsToldThatTapasSavesARememberMessage(t *testing.T) {
+	const saves, tooLong = "Tapas saves it to their memory on its own", "Tapas does not save it"
+	cases := []struct {
+		name, text string
+		want       []string
+		never      []string
+	}{
+		{"remember that", "remember that I prefer tabs", []string{saves, "AGENTS.md", "Knowledge > Memories"}, []string{tooLong}},
+		{"remember:", "remember: I prefer tabs", []string{saves}, []string{tooLong}},
+		{"the longest text saved", "remember that " + strings.Repeat("ü", 1000), []string{saves}, []string{tooLong}},
+		{"one character too long", "remember that " + strings.Repeat("ü", 1001), []string{tooLong, "at most 1000 characters", "has 1001"}, []string{saves}},
+		{"too long to learn from at all", "remember that " + strings.Repeat("ü", 9000), []string{tooLong, "has 9000"}, []string{saves}},
+		{"any other message", "do you remember that report?", nil, []string{saves, tooLong}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			u := newUpstream(t)
+			h := memProxy(u, &fakeMemory{results: []memory.Memory{{Text: "I use Go"}}}, agentproxy.NewRecallCache(), time.Second)
+			// The call that answers the person, then the agent's step after a tool result.
+			turn := `{"role":"system","content":"You are a coding agent."},{"role":"user","content":` + quote(tc.text) + `}`
+			step := `,{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"ls","arguments":"{}"}}]},{"role":"tool","tool_call_id":"c1","content":"main.go"}`
+			for i, msgs := range []string{turn, turn + step} {
+				if w := post(h, `{"messages":[`+msgs+`]}`); w.Code != http.StatusOK {
+					t.Fatalf("call %d: %d %s", i+1, w.Code, w.Body)
+				}
+				role, content := firstMessage(t, u.body)
+				if role != "system" || !strings.HasPrefix(content, "You are a coding agent.") {
+					t.Fatalf("call %d: the agent's own prompt is not first: %q %q", i+1, role, content)
+				}
+				for _, s := range tc.want {
+					if !strings.Contains(content, s) {
+						t.Errorf("call %d: the agent is not told %q: %q", i+1, s, content)
+					}
+				}
+				for _, s := range tc.never {
+					if strings.Contains(content, s) {
+						t.Errorf("call %d: the agent is told %q: %q", i+1, s, content)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestRememberNoteKeepsTheRecalledMemories(t *testing.T) {
+	u := newUpstream(t)
+	h := memProxy(u, &fakeMemory{results: []memory.Memory{{Text: "I use Go"}}}, nil, time.Second)
+	post(h, `{"messages":[{"role":"user","content":"remember that I prefer tabs"}]}`)
+	msgs, _ := u.body["messages"].([]any)
+	_, content := firstMessage(t, u.body)
+	if len(msgs) != 2 || !strings.Contains(content, "I use Go") || !strings.Contains(content, "Tapas saves it") {
+		t.Fatalf("want one system message with both notes before the person's, got %d messages: %q", len(msgs), content)
+	}
+}
+
+func TestNoRememberNoteWhereMemoryIsNotUsed(t *testing.T) {
+	u := newUpstream(t)
+	post(memProxy(u, nil, nil, time.Second), `{"messages":[{"role":"user","content":"remember that I prefer tabs"}]}`)
+	if msgs, _ := u.body["messages"].([]any); len(msgs) != 1 {
+		t.Fatalf("upstream got %d messages, want the original 1", len(msgs))
+	}
+	r := httptest.NewRequest(http.MethodPost, agentproxy.Route+"/chat/completions",
+		strings.NewReader(`{"messages":[{"role":"user","content":"remember that I prefer tabs"}]}`))
+	r.Header.Set(agentproxy.NoMemoryHeader, "1")
+	memProxy(u, &fakeMemory{}, nil, time.Second).ServeHTTP(httptest.NewRecorder(), r)
+	if msgs, _ := u.body["messages"].([]any); len(msgs) != 1 {
+		t.Fatalf("with %s, upstream got %d messages, want the original 1", agentproxy.NoMemoryHeader, len(msgs))
+	}
+}

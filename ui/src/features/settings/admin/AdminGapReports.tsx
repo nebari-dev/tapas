@@ -15,7 +15,7 @@ import { SettingsPage } from '../SettingsPage'
 const MAX_LISTED = 500
 
 const KINDS = ['bug', 'feature']
-const ISSUES = ['open', 'closed', 'none']
+const ISSUES = ['any', 'open', 'closed', 'none']
 
 const issueOf = (r: GapReportView) => (!r.issue ? 'none' : r.issue.state === 'closed' ? 'closed' : 'open')
 
@@ -23,7 +23,9 @@ const issueOf = (r: GapReportView) => (!r.issue ? 'none' : r.issue.state === 'cl
  * Admin, Feedback: every bug and feature request people sent. The filters
  * work on the list already here, because the server records each list of
  * every report in the audit log, and are kept in the page's address, so Back
- * from a report returns to the same list.
+ * from a report returns to the same list. Only open issues are listed until
+ * another filter is picked, or every report while none was filed as an issue
+ * (no repository is set up).
  */
 export function AdminGapReports() {
   const reports = useAllGapReports(true)
@@ -31,7 +33,6 @@ export function AdminGapReports() {
   const oneOf = (name: string, known: string[]) => known.find((k) => k === params.get(name)) ?? ''
   const query = params.get('q') ?? ''
   const kind = oneOf('kind', KINDS)
-  const issue = oneOf('issue', ISSUES)
   const set = (name: string, value: string) =>
     setParams(
       (p) => {
@@ -43,14 +44,15 @@ export function AdminGapReports() {
     )
 
   const all = reports.data ?? []
+  const issue = oneOf('issue', ISSUES) || (all.some((r) => r.issue) ? 'open' : 'any')
   const asked = query.trim().toLowerCase()
   const shown = all.filter(
     (r) =>
       (!kind || kindOf(r.kind) === kind) &&
-      (!issue || issueOf(r) === issue) &&
+      (issue === 'any' || issueOf(r) === issue) &&
       [r.title, r.reporter?.displayName, r.reporter?.username].some((s) => s?.toLowerCase().includes(asked)),
   )
-  const filtered = !!(asked || kind || issue)
+  const filtered = !!(asked || kind || issue !== 'any')
   const total = `${all.length} ${all.length === 1 ? 'item' : 'items'}`
 
   return (
@@ -76,7 +78,7 @@ export function AdminGapReports() {
                 <option value="feature">Feature requests</option>
               </Select>
               <Select aria-label="Issue" value={issue} onValueChange={(v) => set('issue', v)}>
-                <option value="">Any issue</option>
+                <option value="any">Any issue</option>
                 <option value="open">Open</option>
                 <option value="closed">Closed</option>
                 <option value="none">Not filed</option>
@@ -89,7 +91,7 @@ export function AdminGapReports() {
               <h2>No feedback matches</h2>
               <p>Try another word, kind or issue.</p>
               <div className="wf-actions">
-                <Button onClick={() => setParams({}, { replace: true })}>Clear filters</Button>
+                <Button onClick={() => setParams({ issue: 'any' }, { replace: true })}>Clear filters</Button>
               </div>
             </div>
           ) : (

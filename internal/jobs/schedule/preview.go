@@ -19,6 +19,10 @@ const MinInterval = time.Minute
 var (
 	// ErrCronInvalid wraps a cron expression the parser rejects.
 	ErrCronInvalid = errors.New("invalid cron expression")
+	// ErrCronRefused wraps a cron expression no job is given, though one
+	// already stored is read: it never runs, or a field of it names no time.
+	// The error wraps ErrCronInvalid too.
+	ErrCronRefused = errors.New("schedule refused")
 	// ErrTimeZoneInvalid wraps a time zone name Go cannot load.
 	ErrTimeZoneInvalid = errors.New("invalid time zone")
 )
@@ -63,7 +67,18 @@ func Next(spec, zone string, from time.Time, n int) (Preview, error) {
 // parse checks the cron and zone the way Kubernetes does. It rejects the zone
 // "Local" and any schedule naming a zone itself (TZ= or CRON_TZ=) when
 // timeZone is set.
+//
+// A stored schedule that no job may be given any more (Validate) is read; one
+// that never runs is never.
 func parse(spec, zone string) (cron.Schedule, *time.Location, error) {
+	sched, loc, err := read(spec, zone)
+	if s, ok := sched.(*cron.SpecSchedule); ok && !runs(s) {
+		return never{}, loc, nil
+	}
+	return sched, loc, err
+}
+
+func read(spec, zone string) (cron.Schedule, *time.Location, error) {
 	loc, err := time.LoadLocation(zone)
 	if err != nil || zone == "" || strings.EqualFold(zone, "Local") {
 		return nil, nil, fmt.Errorf("%w: %q", ErrTimeZoneInvalid, zone)
@@ -80,6 +95,43 @@ func parse(spec, zone string) (cron.Schedule, *time.Location, error) {
 		return nil, nil, fmt.Errorf("%w: it runs more often than once a minute", ErrCronInvalid)
 	}
 	return sched, loc, nil
+}
+
+// never is a schedule that has no run, such as one on 31 February. cron
+// answers the zero time for its next one after a walk through five years.
+type never struct{}
+
+func (never) Next(time.Time) time.Time { return time.Time{} }
+
+// starBit is how cron.SpecSchedule marks a field given as "*".
+const starBit = 1 << 63
+
+// field is a field's own values, from lo to hi.
+func field(bits uint64, lo, hi uint) uint64 { return bits & (1<<(hi+1) - 1<<lo) }
+
+// anyEmpty reports whether a field of s names no time: the parser takes a
+// list of nothing (",").
+func anyEmpty(s *cron.SpecSchedule) bool {
+	return field(s.Minute, 0, 59) == 0 || field(s.Hour, 0, 23) == 0 || field(s.Dom, 1, 31) == 0 || field(s.Month, 1, 12) == 0 || field(s.Dow, 0, 6) == 0
+}
+
+// runs reports whether some date has a run of s. A run is on a day both day
+// fields allow when one of them is "*", else on a day either allows.
+func runs(s *cron.SpecSchedule) bool {
+	if field(s.Minute, 0, 59) == 0 || field(s.Hour, 0, 23) == 0 || field(s.Month, 1, 12) == 0 {
+		return false
+	}
+	dow := field(s.Dow, 0, 6) != 0
+	dom := false
+	for m := uint(1); m <= 12; m++ {
+		// 2000 had a 29 February.
+		last := uint(time.Date(2000, time.Month(m)+1, 0, 0, 0, 0, 0, time.UTC).Day())
+		dom = dom || s.Month&(1<<m) != 0 && field(s.Dom, 1, last) != 0
+	}
+	if s.Dom&starBit != 0 || s.Dow&starBit != 0 {
+		return dom && dow
+	}
+	return dom || dow
 }
 
 // lookbacks are the windows Previous scans, smallest first, so a frequent
@@ -167,7 +219,7 @@ func daylightSaving(sched cron.Schedule, loc *time.Location, from time.Time) []W
 // zone: the first and last wall time and how many.
 func affected(sched cron.Schedule, change time.Time, d time.Duration, fixed *time.Location) (Warning, bool) {
 	var w Warning
-	for r := sched.Next(change.Add(-time.Second).In(fixed)); r.Before(change.Add(d)); r = sched.Next(r) {
+	for r := sched.Next(change.Add(-time.Second).In(fixed)); !r.IsZero() && r.Before(change.Add(d)); r = sched.Next(r) {
 		if w.Runs == 0 {
 			w.Time = r.Format("15:04")
 		}
@@ -184,12 +236,30 @@ func everyHour(sched cron.Schedule) bool {
 	return ok && s.Hour&day == day
 }
 
-// Validate checks a cron and zone the way Next does, without computing runs.
-// The error wraps ErrCronInvalid or ErrTimeZoneInvalid.
+// Validate checks a cron and zone a job is given: as Next does, without
+// computing runs, and that it runs at all. The error wraps ErrCronInvalid or
+// ErrTimeZoneInvalid, and ErrCronRefused for one that Next reads.
 func Validate(spec, zone string) error {
-	_, _, err := parse(spec, zone)
-	return err
+	sched, _, err := read(spec, zone)
+	if err != nil {
+		return err
+	}
+	switch s, ok := sched.(*cron.SpecSchedule); {
+	case !ok:
+		return nil
+	case anyEmpty(s):
+		return refused{"a field of it names no time"}
+	case !runs(s):
+		return refused{"it never runs"}
+	}
+	return nil
 }
+
+// refused is ErrCronRefused with why.
+type refused struct{ why string }
+
+func (r refused) Error() string   { return ErrCronInvalid.Error() + ": " + r.why }
+func (r refused) Unwrap() []error { return []error{ErrCronInvalid, ErrCronRefused} }
 
 // Between returns the run times of a cron after from and before to, in
 // order, at most limit of them; more is true when the range holds others.

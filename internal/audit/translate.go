@@ -135,9 +135,12 @@ var actions = map[string]mapping{
 	"device.deny":    {},
 
 	"file.create": {bytes: "bytes"},
-	"file.read":   {bytes: "bytes"},
-	"file.save":   {bytes: "bytes"},
-	"file.upload": {bytes: "bytes"},
+	"file.delete": {bytes: "bytes"},
+	// A folder's size is not counted.
+	"file.delete_folder": {},
+	"file.read":          {bytes: "bytes"},
+	"file.save":          {bytes: "bytes"},
+	"file.upload":        {bytes: "bytes"},
 
 	"folder.create": {},
 	"folder.delete": {},
@@ -185,6 +188,11 @@ var actions = map[string]mapping{
 	"session.create":     {},
 	"session.delete":     {},
 	"session.delete_for": {count: "sessions"},
+
+	// A post in a Slack channel (slackbot): what became of a person's press.
+	// The channel and the files' names stay in the row.
+	"slack_post.cancel": {},
+	"slack_post.post":   {outcome: "outcome", outcomes: same("posted", "without_files", "refused", "changed", "unconfirmed")},
 
 	"storage.probe":    {},
 	"storage.retry":    {},

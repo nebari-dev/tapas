@@ -378,7 +378,7 @@ describe('the Apps page keeps up with its apps', () => {
     await screen.findByText('Sales app')
     await act(() => vi.advanceTimersByTimeAsync(2000))
     await waitFor(() => expect(location()).toBe('/login?next=%2Fapps'))
-    expect(screen.getByText('Your session ended. Sign in again.')).toBeTruthy()
+    expect(await screen.findByText('Your session ended. Sign in again.')).toBeTruthy()
   })
 
   it.each([
