@@ -555,7 +555,18 @@ var sessionOnlyRoutes = []struct {
 	{anyMethod(IsJobStateRead), reasons.MsgJobStateSessionOnly},
 	{anyMethod(IsNoticesRoute), reasons.MsgNoticesSessionOnly},
 	{anyMethod(IsAppCallConsent), reasons.MsgAppCallConsentSessionOnly},
+	{anyMethod(IsEventAddressDecision), reasons.MsgEventAddressSessionOnly},
 	{anyMethod(IsShareLook), reasons.MsgShareChannelSessionOnly},
+}
+
+// IsEventAddressDecision is true for /api/jobs/<name>/event-address/approve,
+// where a copy's owner turns on an event address an API token made, and
+// .../old-secrets, where they end its old secrets: only they can, in the
+// browser. The path is cleaned first, as IsPlanDecision does.
+func IsEventAddressDecision(p string) bool {
+	rest, ok := strings.CutPrefix(path.Clean("/"+p), "/api/jobs/")
+	name, tail, _ := strings.Cut(rest, "/")
+	return ok && name != "" && (tail == "event-address/approve" || tail == "event-address/old-secrets")
 }
 
 // IsShareLook is true for /api/workspaces/<name>/sharing/look, where a person

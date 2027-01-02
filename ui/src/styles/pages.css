@@ -42,6 +42,7 @@ ul.plain{list-style:none;margin:6px 0 0;padding:0}
 .atable .col-type,.atable .col-file{color:var(--text-2);white-space:nowrap}
 .atable thead th.col-type,.atable thead th.col-file{color:var(--text-3)}
 .run-when{white-space:nowrap}
+.run-event{overflow-wrap:anywhere}
 @media (max-width:640px){.run-when{white-space:normal}}
 .atable .col-act{text-align:right;white-space:nowrap}
 .atable .atable-acts{display:inline-flex;gap:8px;justify-content:flex-end}

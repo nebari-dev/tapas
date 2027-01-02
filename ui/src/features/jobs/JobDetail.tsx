@@ -21,13 +21,15 @@ import { useMe } from '../../lib/queries'
 import { choiceOf, SizeSetting } from '../sizes/SizeSetting'
 import { openFileUrl } from '../../lib/files'
 import { problemText } from '../../lib/http'
-import { cronText, duration, engineKind, outcomeLabel, outcomeStatus, runPath, triggerLabel, when, whenUtc, dateUtc } from './format'
+import { cronText, duration, engineKind, isPaused, outcomeLabel, outcomeStatus, runPath, triggerLabel, when, whenUtc, dateUtc } from './format'
 import { useRunNow } from './firstRun'
 import { NextRun } from './JobsList'
 import { RunNow } from './RunNow'
 import { isRunning, useDeleteJob, useEngines, useJob, useJobActions, useRemoveJobConnectors, useSetJobEnv, useSetJobSize } from './queries'
 import type { SizeChoice } from '../../lib/sizes'
 import { InstalledFrom } from '../workflows/InstalledFrom'
+import { EventAddress } from '../workflows/EventAddress'
+import { visibleText } from '../../lib/visibleText'
 import { JobState } from '../questions/JobState'
 import { PublishJob } from '../workflows/PublishJob'
 
@@ -58,6 +60,7 @@ function RunRow({ job, run, logOpen, onLog }: { job: JobDetailData; run: RunView
         <th scope="row">
           <span className="block run-when">{when(run.startTime ?? run.scheduledTime, zone) || 'Waiting to start'}</span>
           <span className="block muted small">{triggerLabel(run.trigger)}</span>
+          {run.event && <span className="block muted small run-event">{visibleText(run.event.id)}</span>}
         </th>
         <td>
           <Pill status={outcomeStatus(run.outcome)} label={outcomeLabel(run.outcome)} />
@@ -322,7 +325,8 @@ export function JobDetail() {
   const fromLastRun = !!last && job.problem?.reason === last.reason
   // A run that kept no inputs cannot be repeated for a job that has some: an empty body would run the saved defaults.
   const inputsLost = (job.parameters?.length ?? 0) > 0 && !last?.parameters
-  const paused = job.schedule?.paused ?? false
+  const paused = isPaused(job)
+  const onEvents = !!job.installed?.events
   const resume = () => {
     setConfirmResume(false)
     setPaused.mutate(false)
@@ -347,9 +351,9 @@ export function JobDetail() {
         <div className="actions-col">
           <div className="actions">
             <RunNow job={job} run={run} />
-            {job.schedule && (
+            {(job.schedule || onEvents || paused) && (
               <Button icon={paused ? Play : Pause} disabled={setPaused.isPending} onClick={() => (!paused ? setPaused.mutate(true) : job.resumeNotice ? setConfirmResume(true) : resume())}>
-                {paused ? 'Resume schedule' : 'Pause schedule'}
+                {paused ? 'Resume' : 'Pause'}{job.schedule && !onEvents ? ' schedule' : ''}
               </Button>
             )}
             <Link className="btn" to={`/jobs/${encodeURIComponent(job.name)}/edit`}>
@@ -490,6 +494,7 @@ export function JobDetail() {
           <Details job={job} size={{ picked: pickedSize, setPicked: setPickedSize, reveal: revealSize }} />
         </div>
         <InstalledFrom job={job} />
+        <EventAddress job={job} />
         <JobState job={job} />
         {job.connectors && <Connectors job={job} grant={job.connectors} />}
       </div>

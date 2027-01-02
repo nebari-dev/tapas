@@ -1,5 +1,5 @@
 import cronstrue from 'cronstrue'
-import type { Engine, RunView, ScheduleView, Template } from '../../api'
+import type { Engine, JobView, RunView, ScheduleView, Template } from '../../api'
 import type { Status } from '../../components/Pill'
 
 /** Whether the locale (the reader's when not given) tells time on a 12 hour clock. */
@@ -71,6 +71,9 @@ export function when(iso: string | undefined, timeZone = 'UTC'): string {
   return iso ? inZone(iso, timeZone, true) : ''
 }
 
+/** Whether the job starts no run by itself: its schedule is paused or, for a copy that events start, it is. */
+export const isPaused = (job: Pick<JobView, 'paused' | 'schedule'>): boolean => !!(job.paused || job.schedule?.paused)
+
 /** "05:00 UTC" style text for the same instant. */
 export function whenUtc(iso: string): string {
   return inZone(iso, 'UTC', true)
@@ -106,7 +109,7 @@ export function outcomeLabel(outcome: string): string {
   return outcome.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/ [A-Z]/g, (m) => m.toLowerCase())
 }
 
-const TRIGGER_LABELS: Record<RunView['trigger'], string> = { answer: 'After an answer', manual: 'Started by hand', schedule: 'On schedule' }
+const TRIGGER_LABELS: Record<RunView['trigger'], string> = { answer: 'After an answer', event: 'From an event', manual: 'Started by hand', schedule: 'On schedule' }
 
 /** What started a run, in words. */
 export const triggerLabel = (trigger: RunView['trigger']): string => TRIGGER_LABELS[trigger]

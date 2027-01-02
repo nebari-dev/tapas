@@ -485,6 +485,12 @@ telemetry:
   # Empty sends nothing.
   otlpEndpoint: ""
 
+# Adds the dashboard Nebari Tapas Health to the Grafana of Nebari's lgtm pack:
+# requests, errors, response time, AI calls, refused connector calls and
+# Tapas's own pods. Needs telemetry.otlpEndpoint, which sends the metrics.
+grafanaDashboard:
+  enabled: false
+
 ingress:
   enabled: false
   className: ""

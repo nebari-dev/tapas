@@ -64,7 +64,7 @@ func TestParseWorkflowSpecChecksWhatRunsAndHowItStarts(t *testing.T) {
 		{"no task", "task", "", "task", "required"},
 		{"a task that is not a pixi task name", "task", " report; rm -rf ~", "task", "task name"},
 		{"no trigger", "triggers", "", "triggers", "at least one"},
-		{"an event trigger before events are supported", "triggers", "\n  - kind: github-push", "triggers[0].kind", "unsupported"},
+		{"a kind that does not exist", "triggers", "\n  - kind: github-push", "triggers[0].kind", "unsupported"},
 		{"a schedule with a cron that does not parse", "triggers", "\n  - kind: schedule\n    cron: every monday\n    timeZone: UTC", "triggers[0].cron", ""},
 		{"a schedule with an unknown time zone", "triggers", "\n  - kind: schedule\n    cron: \"0 8 * * 1\"\n    timeZone: Mars/Olympus", "triggers[0].timeZone", ""},
 		{"a cron without a time zone", "triggers", "\n  - kind: schedule\n    cron: \"0 8 * * 1\"", "triggers[0].timeZone", "together"},
@@ -214,4 +214,44 @@ func TestParseWorkflowSpecRefusesAKeyGivenTwice(t *testing.T) {
 	if _, err := model.ParseWorkflowSpec([]byte("task: report\ntask: other\ntriggers: [{kind: schedule}]\n")); err == nil {
 		t.Fatal("a key given twice was taken")
 	}
+}
+
+// A workflow may start when something happens: the event trigger names the
+// declared inputs an event fills, which the installer then does not.
+func TestParseWorkflowSpecTakesTheEventTrigger(t *testing.T) {
+	s, err := model.ParseWorkflowSpec([]byte("task: triage\ntriggers: [{kind: event, inputs: [title, count]}]\ninputs:\n" +
+		"  - {name: title, type: string}\n  - {name: count, type: integer}\n  - {name: team, type: string}\n"))
+	valid(t, err)
+	if !s.HasTrigger(model.WorkflowTriggerEvent) {
+		t.Fatalf("triggers = %+v", s.Triggers)
+	}
+	if got := s.EventInputs(); len(got) != 2 || got[0] != "title" || got[1] != "count" {
+		t.Errorf("EventInputs = %v", got)
+	}
+	if s.InstallerFills("title") || !s.InstallerFills("team") {
+		t.Errorf("InstallerFills: title %v, team %v; want the event to fill title and the installer team", s.InstallerFills("title"), s.InstallerFills("team"))
+	}
+}
+
+func TestParseWorkflowSpecChecksTheEventTrigger(t *testing.T) {
+	for _, tc := range []struct {
+		name, key, value, field, msg string
+	}{
+		{"an event filling an input it does not declare", "triggers", "\n  - kind: event\n    inputs: [owner]", "triggers[0].inputs[0]", "no input"},
+		{"an event filling an input twice", "triggers", "\n  - kind: event\n    inputs: [repo, repo]", "triggers[0].inputs[1]", "more than once"},
+		{"a schedule filling inputs", "triggers", "\n  - kind: schedule\n    inputs: [repo]", "triggers[0].inputs", "event"},
+		{"an event with a cron", "triggers", "\n  - kind: event\n    cron: \"0 8 * * 1\"\n    timeZone: UTC", "triggers[0].cron", "schedule"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := model.ParseWorkflowSpec(spec(t, tc.key, tc.value))
+			wantInvalid(t, err, tc.field, tc.msg)
+		})
+	}
+	// With the answer trigger, its inputs say a person answered: an event
+	// may not fill them. Without it they are inputs like any other.
+	inputs := "inputs:\n  - {name: answer, type: string}\n  - {name: title, type: string}\n"
+	_, err := model.ParseWorkflowSpec([]byte("task: run\ntriggers: [{kind: answer}, {kind: event, inputs: [title, answer]}]\n" + inputs))
+	wantInvalid(t, err, "triggers[1].inputs[1]", "answer trigger")
+	_, err = model.ParseWorkflowSpec([]byte("task: run\ntriggers: [{kind: event, inputs: [title, answer]}]\n" + inputs))
+	valid(t, err)
 }

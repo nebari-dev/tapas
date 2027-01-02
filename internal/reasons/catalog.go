@@ -144,6 +144,7 @@ const (
 	RunSkipped        Code = "RunSkipped"
 	RunMissed         Code = "RunMissed"
 	RunCancelled      Code = "RunCancelled"
+	RunVersionChanged Code = "RunVersionChanged"
 	RunLost           Code = "RunLost"
 	RunInstallFailed  Code = "RunInstallFailed"
 	RunInterrupted    Code = "RunInterrupted"
@@ -704,6 +705,11 @@ var catalog = []Reason{
 		Todo:  "Run it now if you still need it. Later runs are not affected.",
 		Blame: "The platform: it was not running the schedule at that time.",
 		Who:   "Cluster admins.", Blamed: PartyPlatform},
+	{Code: RunVersionChanged, Title: "The workflow moved to another version",
+		What:  "An event asked for this run, and your copy moved to another version before it started. An event starts only the version that took it.",
+		Todo:  "Have the sender send the event again under a new id if the new version should run for it.",
+		Blame: "Your move to another version, working as set.",
+		Who:   "You.", Blamed: PartyUser},
 	{Code: RunCancelled, Title: "Run cancelled",
 		What:  "The run was stopped before it finished, on request.",
 		Todo:  "Run it again when you are ready.",

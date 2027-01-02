@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 	"github.com/nebari-dev/javo/internal/store/sqlcgen"
 )
@@ -280,7 +281,9 @@ func (j *Jobs) Review(ctx context.Context, actor model.Actor, id string, version
 // InstallVersion moves an installed copy to the workflow version inst: fn
 // gives the job that version's spec, and in the same write the job's mark
 // becomes inst and its connector grant and secret bindings are taken off,
-// so the owner gives the new version's code its credentials again.
+// so the owner gives the new version's code its credentials again. The runs
+// events requested of the version it leaves that have not started end as
+// cancelled, with reason RunVersionChanged.
 // ErrConflict when the job moved from version; audited as
 // job.workflow_version.
 func (j *Jobs) InstallVersion(ctx context.Context, actor model.Actor, id string, version int64, inst model.JobInstalled, fn func(*model.Job) error) (model.Job, error) {
@@ -293,6 +296,10 @@ func (j *Jobs) InstallVersion(ctx context.Context, actor model.Actor, id string,
 		return nil
 	}, func(q *sqlcgen.Queries, _ *model.Job) (any, error) {
 		if err := q.DeleteJobSecrets(ctx, id); err != nil {
+			return nil, err
+		}
+		waiting := sqlcgen.CancelWaitingEventRunsParams{Outcome: model.RunOutcomeCancelled, Reason: string(reasons.RunVersionChanged), FinishedAt: nullTime(now()), JobID: id}
+		if err := q.CancelWaitingEventRuns(ctx, waiting); err != nil {
 			return nil, err
 		}
 		return map[string]any{"workflow": inst.Workflow, "version": inst.Version}, nil
@@ -781,13 +788,17 @@ func insertRun(ctx context.Context, q *sqlcgen.Queries, r model.Run) error {
 	if err != nil {
 		return err
 	}
-	n, err := q.InsertRun(ctx, sqlcgen.InsertRunParams{
+	p := sqlcgen.InsertRunParams{
 		ID: r.ID, JobID: r.JobID, Handle: r.Handle, Trigger: r.Trigger, CreatedAt: dbtime.From(now()),
 		RequestedAt: nullTime(r.RequestedAt), ScheduledAt: nullTime(r.ScheduledTime),
 		StartedAt: nullTime(r.StartTime), FinishedAt: nullTime(r.FinishTime), Outcome: r.Outcome,
 		Reason: r.Reason, Message: r.Message, OutputPath: r.OutputPath, Outputs: outputs, Parameters: params,
 		CancelRequested: r.CancelRequested, NotifiedAt: nullTime(r.NotifiedAt), Slot: nullTime(r.Slot),
-	})
+	}
+	if e := r.Event; e != nil {
+		p.EventSource, p.EventID, p.EventAt, p.EventVersion = e.Source, e.ID, nullTime(e.At), e.Version
+	}
+	n, err := q.InsertRun(ctx, p)
 	if err == nil && n == 0 {
 		err = ErrExists
 	}
@@ -851,6 +862,9 @@ func runOf(r sqlcgen.JobRun) (model.Run, error) {
 		ScheduledTime: timeOf(r.ScheduledAt), StartTime: timeOf(r.StartedAt), FinishTime: timeOf(r.FinishedAt),
 		Outcome: r.Outcome, Reason: r.Reason, Message: r.Message, OutputPath: r.OutputPath,
 		NotifiedAt: timeOf(r.NotifiedAt), CancelRequested: r.CancelRequested, Slot: timeOf(r.Slot), Result: r.Result,
+	}
+	if r.EventID != "" {
+		run.Event = &model.RunEvent{Source: r.EventSource, ID: r.EventID, At: timeOf(r.EventAt), Version: r.EventVersion}
 	}
 	if err := unmarshal(r.Outputs, &run.Outputs); err != nil {
 		return model.Run{}, err

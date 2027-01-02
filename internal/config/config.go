@@ -729,7 +729,29 @@ type WorkflowsCfg struct {
 	Registry WorkflowRegistryCfg `json:"registry"`
 	// Imports is where workflows may be imported from.
 	Imports WorkflowImportsCfg `json:"imports"`
+	// Events lets an installed copy start when an event is delivered to
+	// its signed web address; off by default.
+	Events WorkflowEventsCfg `json:"events"`
 }
+
+// WorkflowEventsCfg turns on starting installed copies from events (#547):
+// a copy whose version has the event trigger can have a signed web address
+// its owner makes, and each event delivered there starts a run. Off by
+// default: the address routes answer 404 and nothing is received. Needs
+// workflows.enabled.
+type WorkflowEventsCfg struct {
+	Enabled bool `json:"enabled"`
+	// RunsPerHour is how many runs events may start of one copy in any
+	// hour; 0 means DefaultEventRunsPerHour.
+	RunsPerHour int `json:"runsPerHour,omitempty"`
+}
+
+// DefaultEventRunsPerHour, and at most MaxEventRunsPerHour, runs events
+// start of one copy in an hour.
+const (
+	DefaultEventRunsPerHour = 60
+	MaxEventRunsPerHour     = 3600
+)
 
 // WorkflowImportsCfg bounds importing workflows from Git repositories and
 // OCI registries: over https only, from public addresses only, except the
@@ -1641,6 +1663,9 @@ func (p *Platform) applyDefaults() {
 	if p.Workflows.Registry.Set() {
 		setStr(&p.Workflows.Registry.CredentialsDir, DefaultWorkflowRegistryCredentialsDir)
 	}
+	if p.Workflows.Events.RunsPerHour == 0 {
+		p.Workflows.Events.RunsPerHour = DefaultEventRunsPerHour
+	}
 	setStr(&p.Memory.APIKeySecret.Name, "mem0-admin-key")
 	setStr(&p.Memory.APIKeySecret.Key, "api-key")
 	setDur(&p.Frames.Timeout, 10*time.Second)
@@ -1816,6 +1841,12 @@ func (p Platform) Validate() error {
 		if _, _, _, err := r.endpoint(); err != nil {
 			bad("workflows.registry.url", "%v", err)
 		}
+	}
+	if e := p.Workflows.Events; e.Enabled && !p.Workflows.Enabled {
+		bad("workflows.events.enabled", "needs workflows.enabled")
+	}
+	if n := p.Workflows.Events.RunsPerHour; n < 1 || n > MaxEventRunsPerHour {
+		bad("workflows.events.runsPerHour", "must be 1 to %d", MaxEventRunsPerHour)
 	}
 	for i, h := range p.Workflows.Imports.AllowHosts {
 		if h == "" || strings.ContainsAny(h, ":/@?# \t") {

@@ -17,7 +17,7 @@ import (
 // RunRef is one run of the workflow, as its runs read it.
 type RunRef struct {
 	ID         string     `json:"id"`
-	Trigger    string     `json:"trigger" enum:"schedule,manual,answer"`
+	Trigger    string     `json:"trigger" enum:"schedule,manual,answer,event"`
 	StartedAt  *time.Time `json:"startedAt,omitempty"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 	Outcome    string     `json:"outcome,omitempty"`

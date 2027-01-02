@@ -4,7 +4,9 @@
 # pg_restore from the same pinned image.
 # The container (image pinned by digest) is removed when the command ends.
 # Docker publishes it on a random loopback port; the password is random.
-# Durability is off (fsync and friends): the data lives only for the tests.
+# Durability is off (fsync and friends) and the data is in memory: it lives
+# only for the tests, each of which makes and drops a database of about a
+# thousand files, which a slow disk takes longer over than the tests.
 #
 # Usage: scripts/test/postgres-test.sh <command> [args...]
 set -eu
@@ -17,6 +19,7 @@ password=$(openssl rand -hex 24)
 docker run -d --rm --name "$name" \
   -e POSTGRES_PASSWORD="$password" \
   -p 127.0.0.1::5432 \
+  --tmpfs /var/lib/postgresql/data \
   "$image" \
   -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT

@@ -1298,6 +1298,20 @@
         ],
         "type": "object"
       },
+      "ApproveEventAddressInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The id of the address you saw, so one replaced meanwhile is not turned on",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
       "Approver": {
         "additionalProperties": false,
         "properties": {
@@ -4253,6 +4267,58 @@
         ],
         "type": "object"
       },
+      "EventAddress": {
+        "additionalProperties": false,
+        "properties": {
+          "approved": {
+            "description": "It takes events. False while it waits for the copy's owner to turn it on in the browser",
+            "type": "boolean"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The address's random id; name it to turn on an address that waits",
+            "type": "string"
+          },
+          "oldSecretsUntil": {
+            "description": "Until when each secret before the current one still works, the last first; absent when none does",
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "Where events are delivered: POST a JSON object, signed (see the docs)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "approved",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "EventAddressOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "$ref": "#/components/schemas/EventAddress",
+            "description": "The copy's address; null when it has none"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "type": "object"
+      },
       "EventListOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -5656,6 +5722,10 @@
       "InstalledView": {
         "additionalProperties": false,
         "properties": {
+          "events": {
+            "description": "Its version has the event trigger: it can have an event address",
+            "type": "boolean"
+          },
           "version": {
             "format": "int64",
             "type": "integer"
@@ -5926,6 +5996,10 @@
               "array",
               "null"
             ]
+          },
+          "paused": {
+            "description": "It starts no run by itself: none of its schedule's and, for a copy that events start, none for an event",
+            "type": "boolean"
           },
           "phase": {
             "type": "string"
@@ -6472,6 +6546,10 @@
               "array",
               "null"
             ]
+          },
+          "paused": {
+            "description": "It starts no run by itself: none of its schedule's and, for a copy that events start, none for an event",
+            "type": "boolean"
           },
           "phase": {
             "type": "string"
@@ -7160,6 +7238,54 @@
         },
         "required": [
           "approvers"
+        ],
+        "type": "object"
+      },
+      "NewEventAddress": {
+        "additionalProperties": false,
+        "properties": {
+          "approved": {
+            "description": "It takes events. False while it waits for the copy's owner to turn it on in the browser",
+            "type": "boolean"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The address's random id; name it to turn on an address that waits",
+            "type": "string"
+          },
+          "notice": {
+            "type": "string"
+          },
+          "oldSecretsUntil": {
+            "description": "Until when each secret before the current one still works, the last first; absent when none does",
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "secret": {
+            "description": "The signing secret, shown once: sign each event with it",
+            "type": "string"
+          },
+          "url": {
+            "description": "Where events are delivered: POST a JSON object, signed (see the docs)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret",
+          "notice",
+          "id",
+          "url",
+          "approved",
+          "createdAt"
         ],
         "type": "object"
       },
@@ -9195,6 +9321,33 @@
         ],
         "type": "object"
       },
+      "RunEventView": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "When the sender says it happened",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The sender's id for the event: text from outside, shown as it is",
+            "type": "string"
+          },
+          "source": {
+            "description": "Where it came from: address, the copy's signed web address",
+            "enum": [
+              "address"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "id",
+          "at"
+        ],
+        "type": "object"
+      },
       "RunInfo": {
         "additionalProperties": false,
         "properties": {
@@ -9403,7 +9556,8 @@
             "enum": [
               "schedule",
               "manual",
-              "answer"
+              "answer",
+              "event"
             ],
             "type": "string"
           }
@@ -9524,6 +9678,10 @@
       "RunView": {
         "additionalProperties": false,
         "properties": {
+          "event": {
+            "$ref": "#/components/schemas/RunEventView",
+            "description": "The event that started the run (trigger event)"
+          },
           "finishTime": {
             "format": "date-time",
             "type": "string"
@@ -9581,7 +9739,8 @@
             "enum": [
               "schedule",
               "manual",
-              "answer"
+              "answer",
+              "event"
             ],
             "type": "string"
           }
@@ -11953,6 +12112,15 @@
         "properties": {
           "cron": {
             "type": "string"
+          },
+          "inputs": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "kind": {
             "type": "string"
@@ -23537,6 +23705,471 @@
         ]
       }
     },
+    "/api/jobs/{name}/event-address": {
+      "delete": {
+        "description": "With an API token (an agent's included) only an address that waits; you remove one that works in the browser.",
+        "operationId": "removeJobEventAddress",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Remove your installed copy's event address: it takes no event from then on",
+        "tags": [
+          "workflows"
+        ]
+      },
+      "get": {
+        "operationId": "getJobEventAddress",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventAddressOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Your installed copy's event address, never its secret",
+        "tags": [
+          "workflows"
+        ]
+      },
+      "post": {
+        "description": "Each event POSTed there, a JSON object signed with the secret, starts a run of the copy with the inputs its event trigger names filled from the event's fields. Where the address works already it stays, and its old secret works for 24 more hours, as does each one before it until its own 24 hours are over, at most 5 (409 beyond); only you, in the browser, can do that. Made with an API token (an agent's included), a new address waits until you turn it on in the browser.",
+        "operationId": "setJobEventAddress",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewEventAddress"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Make your installed copy an event address and secret, or its address a new secret (shown once)",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
+    "/api/jobs/{name}/event-address/approve": {
+      "post": {
+        "operationId": "approveJobEventAddress",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveEventAddressInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventAddressOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Turn on the event address an API token made for your copy (browser session only)",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
+    "/api/jobs/{name}/event-address/old-secrets": {
+      "delete": {
+        "description": "For a secret someone else got hold of: make a new one first, then end the old ones. The address and its current secret stay.",
+        "operationId": "endJobEventOldSecrets",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "End every old secret of your copy's event address at once (browser session only)",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
     "/api/jobs/{name}/pause": {
       "post": {
         "operationId": "pauseJob",
@@ -23624,7 +24257,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Pause a job's schedule",
+        "summary": "Pause a job: its schedule and, for a copy that events start, its events",
         "tags": [
           "jobs"
         ]
@@ -23949,7 +24582,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Resume a job's schedule",
+        "summary": "Resume a paused job",
         "tags": [
           "jobs"
         ]

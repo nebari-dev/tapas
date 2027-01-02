@@ -59,6 +59,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/clusterview"
 	gwconnectors "github.com/nebari-dev/javo/internal/gateway/connectors"
 	"github.com/nebari-dev/javo/internal/gateway/environments"
+	"github.com/nebari-dev/javo/internal/gateway/eventhooks"
 	"github.com/nebari-dev/javo/internal/gateway/frames"
 	"github.com/nebari-dev/javo/internal/gateway/gaps"
 	"github.com/nebari-dev/javo/internal/gateway/home"
@@ -491,7 +492,7 @@ func NewServer(cfg Config) *Server {
 	// Report a gap: its report-gap action joins the plan catalog, so an
 	// agent's report is filed once the person approves it.
 	gapsAPI := &gaps.API{DB: cfg.Store, Off: !cfg.GapReports.IsEnabled(), Reviewers: cfg.GapReports.Reviewers, Repository: cfg.GapReports.GitHub.Repository, Roles: cfg.Roles, People: cfg.People, Decodes: decodes, Now: now}
-	wf := &workflows.API{DB: cfg.Store, Roles: cfg.Roles, Homes: cfg.Homes, Jobs: jobsAPI, Options: cfg.Workflows}
+	wf := &workflows.API{DB: cfg.Store, Roles: cfg.Roles, Homes: cfg.Homes, Jobs: jobsAPI, URLs: cfg.URLs, Options: cfg.Workflows}
 	// Folder uploads, and the files of a create-app plan, are bound by api.limits.
 	st := &storage.API{
 		DB: cfg.Store, Spec: cfg.Storage, Cluster: cfg.Cluster, Sizes: cfg.Sizes, Namespaces: nss, Roles: cfg.Roles,
@@ -601,6 +602,12 @@ func NewServer(cfg Config) *Server {
 	if cfg.CodeHosts != nil {
 		mux.Handle("POST "+hooks.Route, &hooks.Receiver{
 			DB: cfg.Store, Hosts: cfg.CodeHosts, Trusted: cfg.TrustedProxies, Limiter: ratelimit.NewBuckets(), Now: now,
+		})
+	}
+	if w := cfg.Workflows; w.Enabled && w.Events.Enabled {
+		mux.Handle("POST "+eventhooks.Route, &eventhooks.Receiver{
+			DB: cfg.Store, Trusted: cfg.TrustedProxies, Limiter: ratelimit.NewBuckets(), Limit: w.Events.Limit, Now: now,
+			Lookups: make(chan struct{}, eventhooks.MaxLookups),
 		})
 	}
 	if cfg.Exposure != nil && cfg.Exposure.SeparateHost() {

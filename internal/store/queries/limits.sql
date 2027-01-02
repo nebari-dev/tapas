@@ -21,12 +21,19 @@ SELECT COUNT(*) FROM apps WHERE owner = $1 AND deleted_at IS NULL AND parent_id 
 SELECT COUNT(*) FROM jobs WHERE owner = $1 AND deleted_at IS NULL;
 
 -- Runs not finished: requested ones waiting for their Job and running ones.
+-- A run an event requested that has not started is left out: it waits for
+-- room (Store.Events.Deliver bounds how many do) and takes none from the
+-- person's own.
 -- name: CountActiveRunsByJob :one
-SELECT COUNT(*) FROM job_runs WHERE job_id = $1 AND finished_at IS NULL;
+SELECT COUNT(*) FROM job_runs WHERE job_id = $1 AND finished_at IS NULL AND NOT (trigger = 'event' AND handle = '');
 
 -- name: CountActiveRunsByOwner :one
 SELECT COUNT(*) FROM job_runs r JOIN jobs j ON j.id = r.job_id
-WHERE j.owner = $1 AND j.deleted_at IS NULL AND r.finished_at IS NULL;
+WHERE j.owner = $1 AND j.deleted_at IS NULL AND r.finished_at IS NULL AND NOT (r.trigger = 'event' AND r.handle = '');
+
+-- Runs events requested of a job that have not started (Store.Events.Deliver).
+-- name: CountWaitingEventRuns :one
+SELECT COUNT(*) FROM job_runs WHERE job_id = $1 AND finished_at IS NULL AND trigger = 'event' AND handle = '';
 
 -- Personal tokens only (no app or job) that have not expired.
 -- name: CountPersonalTokens :one

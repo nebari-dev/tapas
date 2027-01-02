@@ -174,7 +174,10 @@ jobs:
         include:
           - db: postgres
             shard: 1
-            of: 1
+            of: 2
+          - db: postgres
+            shard: 2
+            of: 2
     env:
       GO_CACHE: go-test
     steps:

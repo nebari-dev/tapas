@@ -58,7 +58,7 @@ func TestReadImportWritesASpecWithoutOne(t *testing.T) {
 			if err != nil {
 				t.Fatalf("the written spec does not parse: %v\n%s", err, got.SpecFile)
 			}
-			if !reflect.DeepEqual(back, got.Spec) || len(back.Triggers) != 1 || back.Triggers[0] != (model.WorkflowTrigger{Kind: model.WorkflowTriggerSchedule}) {
+			if !reflect.DeepEqual(back, got.Spec) || len(back.Triggers) != 1 || !reflect.DeepEqual(back.Triggers[0], model.WorkflowTrigger{Kind: model.WorkflowTriggerSchedule}) {
 				t.Errorf("spec %+v", back)
 			}
 			if !strings.Contains(strings.Join(got.Tasks, ","), tc.want) {

@@ -55,6 +55,14 @@ describe('a run of a workflow, shown as the chat shows a reply', () => {
     expect(mail.textContent).toContain('Allowed: Mail goes only to you')
   })
 
+  it('names the event that started it, as text', async () => {
+    const activity = morningActivity as { run: object }
+    open({ ...activity, run: { ...activity.run, trigger: 'event', event: { source: 'address', id: 'ev-<42>', at: '2026-12-30T09:00:00Z' } } })
+    renderApp(`/jobs/${MORNING_JOB}/runs/${MORNING_RUN}`)
+    expect(await screen.findByText(/From an event/, {}, { timeout: 5000 })).toBeTruthy()
+    expect(screen.getByText('ev-<42>')).toBeTruthy()
+  })
+
   it('leads with the line the run set for people, when it set one', async () => {
     const activity = morningActivity as { run: object }
     open({ ...activity, run: { ...activity.run, result: 'Both accepted the next steps.' } })

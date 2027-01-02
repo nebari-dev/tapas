@@ -76,6 +76,8 @@ type Options struct {
 	// GitHub gives a person's GitHub connection's token, for importing
 	// from a private github.com repository; nil reads public ones only.
 	GitHub GitHubTokens
+	// Events is starting installed copies from events; off by default.
+	Events EventOptions
 }
 
 // API serves the workflow routes.
@@ -91,6 +93,9 @@ type API struct {
 	JobPolicy policy.JobChecker
 	// Jobs makes the installed copies, with the jobs routes' checks.
 	Jobs *jobs.API
+	// URLs is where the platform is served: an event address is absolute
+	// on its UI host.
+	URLs config.URLs
 	Options
 
 	// archives holds a slot per bundle being pulled (slots).
@@ -107,6 +112,7 @@ func (a *API) Register(api huma.API) {
 	a.registerWithdraw(api)
 	a.registerMove(api)
 	a.registerImport(api)
+	a.registerEvents(api)
 }
 
 func tagged(op huma.Operation) huma.Operation {

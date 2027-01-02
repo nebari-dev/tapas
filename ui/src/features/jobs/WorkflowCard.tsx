@@ -5,7 +5,7 @@ import type { JobView, Template } from '../../api'
 import { ConnectorLogo } from '../../components/KindLogo'
 import { chatWithPrompt } from '../chat/shell'
 import type { DiscoverWorkflow } from './discover'
-import { isFailedOutcome, scheduleText } from './format'
+import { isFailedOutcome, isPaused, scheduleText } from './format'
 import { isRunning } from './queries'
 import { FeaturedPreview, RunsPreview, WorkflowPreview } from './WorkflowPreview'
 
@@ -35,9 +35,9 @@ function WorkflowCard({ title, to, body, schedule, status, preview }: WorkflowCa
 }
 
 /** When a job runs, in the words its card shows and a search matches. */
-export function jobSchedule({ schedule: s }: Pick<JobView, 'schedule'>): string {
-  if (!s) return 'On demand'
-  return s.paused ? 'Paused' : scheduleText(s)
+export function jobSchedule(job: Pick<JobView, 'paused' | 'schedule'>): string {
+  if (isPaused(job)) return 'Paused'
+  return job.schedule ? scheduleText(job.schedule) : 'On demand'
 }
 
 function JobStatus({ job, waiting }: { job: JobView; waiting: boolean }) {
