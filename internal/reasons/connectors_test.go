@@ -17,7 +17,8 @@ func TestConnectorMessagesAreInCatalogAndTakeTheirArguments(t *testing.T) {
 		MsgConnectorScopesInvalid, MsgConnectorGroupsInvalid, MsgConnectorToolModesInvalid,
 		MsgConnectorEndpointsPaired, MsgConnectorCatalogUnknown, MsgConnectorServerMoved, MsgConnectorClientRejected,
 		MsgConnectorArgumentsInvalid, MsgConnectorNoAnswer, MsgConnectorCallFailed, MsgConnectorRangeNotNarrowed,
-		MsgConnectorCheckTooSoon, MsgCalendarSessionOnly, MsgCalendarRange, MsgCalendarOff, MsgCalendarNone, MsgCalendarFailed,
+		MsgConnectorCheckTooSoon, MsgConnectorKeyHeaderNotAllowed, MsgConnectorKeyInvalid, MsgConnectorSharedNotFound,
+		MsgConnectorSharedName, MsgConnectorSharedNameTaken, MsgConnectorSharedSameAccount, MsgConnectorSharedOtherAccount, MsgConnectorConnectionMoved, MsgConnectorAnswerWithheld, MsgCalendarSessionOnly, MsgCalendarRange, MsgCalendarOff, MsgCalendarNone, MsgCalendarFailed,
 		MsgFramesPageSessionOnly, MsgFramesPageOff, MsgFramesPageSignIn, MsgFramesPageDenied, MsgFramesPageFailed, MsgFrameName,
 	}
 	for _, c := range plain {
@@ -45,6 +46,13 @@ func TestConnectorMessagesAreInCatalogAndTakeTheirArguments(t *testing.T) {
 		{MsgFrameNotFound, []any{"brand-voice"}},
 		{MsgJobCallSettingsChanged, []any{"gdrive__search", "Google Drive", "https://tapas.example.org/settings/connections"}},
 		{MsgJobCallUnavailable, []any{"gdrive__search", "Google Drive"}},
+		{MsgJobCallConnectionChanged, []any{"gdrive__search"}},
+		{MsgJobCallSharedLapsed, []any{"gdrive__search", "Sales (sales@example.com)", "Google Drive"}},
+		{MsgConnectorSharedLapsed, []any{"Sales (sales@example.com)", "Google Drive"}},
+		{MsgConnectorSharedGone, []any{"Google Drive", "https://tapas.example.org/settings/connections"}},
+		{MsgConnectorViaShared, []any{"Sales (sales@example.com)"}},
+		{MsgConnectorToolShared, []any{"Google Drive", "Sales (sales@example.com)"}},
+		{MsgConnectorAnswerShared, []any{"Google Drive", "Sales (sales@example.com)"}},
 	}
 	for _, c := range withArgs {
 		got := Msg(c.code, c.args...)

@@ -27,6 +27,9 @@ type Planned struct {
 	// AtOnce is true for a change made without asking the person
 	// (internal/consent): it never waited for them.
 	AtOnce bool `json:"atOnce,omitempty" doc:"The change was made at once, without waiting for the person"`
+	// Account names the shared account a connector call is made with; "" for
+	// the person's own, and for every other action.
+	Account string `json:"account,omitempty" doc:"The shared account a connector call is made with; absent for the person's own"`
 	// Job is what the approval page shows of a job-connectors plan; nil for
 	// every other action, which then has no job key at all.
 	Job *JobPlan `json:"job,omitempty" doc:"The job, its connector calls and job rules, for a job-connectors plan only"`
@@ -85,6 +88,9 @@ type JobPlanCall struct {
 	// Unchecked is true for a write whose only rule is how often it is
 	// called: the job may send it anything.
 	Unchecked bool `json:"unchecked,omitempty" doc:"No rule checks what the job sends"`
+	// Account names the shared account the call is made with; "" for the
+	// owner's own.
+	Account string `json:"account,omitempty" doc:"The shared account the call is made with; absent for the owner's own"`
 }
 
 // JobPlanRule is one use of a built-in job rule template, in Tapas's words.

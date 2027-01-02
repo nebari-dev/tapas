@@ -321,9 +321,12 @@ func (c *JobConnectors) UnmarshalJSON(raw []byte) error {
 
 type JobConnectorCall struct {
 	Tool         string `json:"tool"`         // <slug>__<tool>
-	ConnectorID  string `json:"connectorId"`  // pinned at approval
+	ConnectorID  string `json:"connectorId"`  // pinned at approval, with the shared connection it goes through (connectors.PinOf)
 	ConnectorURL string `json:"connectorUrl"` // pinned at approval
 	Mode         string `json:"mode"`         // the admin's mode at approval; a later change voids the grant
+	// Account names the shared account the call was approved with, to show;
+	// "" for the owner's own. Which one it is, is in ConnectorID.
+	Account string `json:"account,omitempty"`
 }
 
 type JobRuleUse struct {

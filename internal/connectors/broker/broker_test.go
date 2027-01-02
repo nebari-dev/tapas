@@ -23,6 +23,7 @@ import (
 	"github.com/nebari-dev/javo/internal/connectors/connectorstest"
 	"github.com/nebari-dev/javo/internal/connectors/policy"
 	"github.com/nebari-dev/javo/internal/connectors/registry"
+	"github.com/nebari-dev/javo/internal/connectors/vault"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/plans"
 	"github.com/nebari-dev/javo/internal/reasons"
@@ -45,9 +46,14 @@ type fixture struct {
 	fake  *connectorstest.Connector
 	b     *broker.Broker
 	conn  connectors.Connector
+	// vault holds the connections when options.vault was set.
+	vault *vault.Vault
 }
 
 type options struct {
+	// vault keeps the connections in a real vault over the fixture's
+	// database (fixture.vault) instead of tokens.
+	vault     bool
 	tokens    connectors.TokenSource
 	policy    policy.Checker
 	forwarder client.Forwarder
@@ -71,6 +77,11 @@ func newFixture(t *testing.T, o options) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var v *vault.Vault
+	if o.vault {
+		v = vault.New(vault.Config{DB: db, Seal: key})
+		o.tokens = v
+	}
 	if o.tokens == nil {
 		o.tokens = connectorstest.StaticToken(bearer)
 	}
@@ -89,7 +100,7 @@ func newFixture(t *testing.T, o options) *fixture {
 		PublicURL: "https://tapas.example.org", Now: o.now,
 		Plans: ps, HoldPoll: 5 * time.Millisecond, HoldPing: 20 * time.Millisecond,
 	})
-	return &fixture{db: db, plans: ps, reg: reg, fake: fake, b: b, conn: conn.Connector}
+	return &fixture{db: db, plans: ps, reg: reg, fake: fake, b: b, conn: conn.Connector, vault: v}
 }
 
 func alice() connectors.Caller {

@@ -336,7 +336,7 @@ func TestIsFoldersChangeCleansThePath(t *testing.T) {
 
 func TestIsConnectorSignInCleansThePath(t *testing.T) {
 	for _, p := range []string{
-		"/api/connectors/c-1/connect", "/api/connectors/c-1/connection", "/api/connectors/oauth/complete", "/api//connectors/oauth/complete/",
+		"/api/connectors/c-1/connect", "/api/connectors/c-1/connection", "/api/connectors/c-1/use", "/api/connectors/oauth/complete", "/api//connectors/oauth/complete/",
 		"/api/connectors/x/../c-1/connect", "/api/connectors/{id}/connect",
 	} {
 		if !authn.IsConnectorSignIn(p) {
@@ -742,6 +742,36 @@ func TestLiveCallerTellsATokenPausedBySignInAgeFromOtherRefusals(t *testing.T) {
 				t.Errorf("record = %+v, want %+v", got, want)
 			}
 		})
+	}
+}
+
+// An app's token for the model alone is nobody for MCP, connectors and
+// Frames, which ask here and not by path.
+func TestLiveCallerRefusesATokenForTheModelAlone(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := storetest.New(t)
+	people := db.People(store.IDRange{First: 100000, Last: 199999})
+	bob, err := people.Ensure(ctx, store.Claims{Issuer: "https://idp.example", Subject: "u-bob", Username: "bob", Email: "bob@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := db.Apps().Create(ctx, model.Actor{Person: bob.Name}, &model.App{Namespace: "javo-apps", Name: "form", Owner: bob.Name, Template: "streamlit"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokens := &token.DBStore{Tokens: db.Tokens()}
+	for scope, refused := range map[token.Scope]bool{token.ScopeRead: false, token.ScopeModel: true} {
+		text, _, err := tokens.Create(t.Context(), model.Actor{System: model.SystemController}, token.Token{
+			Name: "form", Owner: bob.Name, Scope: scope, App: &token.App{Namespace: app.Namespace, Name: app.ObjectName(), Short: "form"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := &authn.Authenticator{People: people, Tokens: tokens, GroupsMaxAge: 30 * 24 * time.Hour,
+			Apps: func(context.Context, token.App, token.Scope) (bool, error) { return true, nil }}
+		if _, _, _, err := a.LiveCaller(t.Context(), text); errors.Is(err, token.ErrInvalid) != refused {
+			t.Errorf("%s: %v, want refused %v", scope, err, refused)
+		}
 	}
 }
 

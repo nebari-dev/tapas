@@ -380,7 +380,7 @@ func (a *Authenticator) tokenPrincipal(ctx context.Context, w http.ResponseWrite
 		problem.Write(w, http.StatusForbidden, reasons.Msg(code))
 		return authz.Principal{}, token.Token{}, false
 	}
-	if !tok.Scope.Allows(r.Method, r.URL.Path) {
+	if !tok.Scope.Allows(r.Method, r.URL.Path) && !a.readerCallsModel(ctx, tok, r) {
 		// A job's connectors token is allowed nothing under /api/ but its
 		// run's own routes (token.RunRoute): it is for its job's calls on
 		// /mcp and those.
@@ -389,6 +389,8 @@ func (a *Authenticator) tokenPrincipal(ctx context.Context, w http.ResponseWrite
 			return refuse(http.StatusForbidden, "insufficient_scope", reasons.MsgTokenConnectorsOnly)
 		case token.ScopeChannel:
 			return refuse(http.StatusForbidden, "insufficient_scope", reasons.MsgTokenChannelOnly)
+		case token.ScopeModel:
+			return refuse(http.StatusForbidden, "insufficient_scope", reasons.MsgTokenModelOnly)
 		}
 		return refuse(http.StatusForbidden, "insufficient_scope", reasons.MsgTokenReadOnly)
 	}
@@ -416,14 +418,15 @@ var ErrSignInAgain = errors.New("authn: the token's owner must sign in again")
 // its owner's sign-in age is the one refusal that also wraps
 // ErrSignInAgain and comes with the token's record, so a job's run can be
 // told why its calls stopped. The owner gets no admin role: nothing it is
-// used for (the MCP endpoint) is admin work. A channel's token is refused:
-// what asks here (connectors, Frames) is the person's.
+// used for (the MCP endpoint) is admin work. A channel's token and one for
+// the model alone are refused: what asks here (connectors, Frames) is the
+// person's.
 func (a *Authenticator) LiveCaller(ctx context.Context, text string) (token.Token, authz.Principal, AgentCaps, error) {
 	tok, err := a.Tokens.Authenticate(ctx, text)
 	if err != nil {
 		return token.Token{}, authz.Principal{}, AgentCaps{}, err
 	}
-	if tok.Scope == token.ScopeChannel {
+	if tok.Scope == token.ScopeChannel || tok.Scope == token.ScopeModel {
 		return token.Token{}, authz.Principal{}, AgentCaps{}, token.ErrInvalid
 	}
 	owner, why, err := a.liveToken(ctx, tok)
@@ -1155,9 +1158,10 @@ func isAppRoute(p, verb string) bool {
 }
 
 // IsConnectorSignIn is true for the routes that connect or disconnect an
-// account at a connector's vendor, or finish connecting one, which only a
+// account at a connector's vendor, finish connecting one, or choose between
+// a person's own account and a shared one, which only a
 // signed-in person in the browser may use: no token, so no agent, can
-// connect an account it would then use. The path is cleaned first, as
+// connect or choose an account it would then use. The path is cleaned first, as
 // IsPlanDecision does; OpenAPI path templates ({id}) match too.
 func IsConnectorSignIn(p string) bool {
 	p = path.Clean("/" + p)
@@ -1169,7 +1173,7 @@ func IsConnectorSignIn(p string) bool {
 		return false
 	}
 	id, verb, ok := strings.Cut(rest, "/")
-	return ok && id != "" && (verb == "connect" || verb == "connection")
+	return ok && id != "" && (verb == "connect" || verb == "connection" || verb == "use")
 }
 
 // connectorsAdminRoute is where the platform admin's connector routes live.

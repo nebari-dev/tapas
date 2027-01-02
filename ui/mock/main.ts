@@ -2,7 +2,7 @@
 // looked at without a cluster (pnpm mock). Not part of the production build,
 // which starts from ui/index.html.
 import catalogJSON from '../../internal/connectors/catalog/catalog.json?raw'
-import type { ApprovalRequest, CatalogEntry } from '../src/api'
+import type { ApprovalRequest, CatalogEntry, Workspace } from '../src/api'
 import { FakeXHR } from '../src/test/xhr'
 import {
   allReady,
@@ -376,6 +376,11 @@ const adminStorage = quiet
     }
 
 
+// Model access of an app whose template allows it, on a platform that allows it.
+function modelAccessOf(on: boolean): Partial<Workspace> {
+  return { modelAccess: on, modelAccessAvailable: true, modelAccessNotice: undefined }
+}
+
 const apps = [
   // Coding-agent apps built from a prompt: a short one and one long enough to fold.
   ws('stock-explorer', 'Nvidia stock explorer', 'Running', allReady(), {
@@ -418,7 +423,21 @@ const apps = [
   ws('notebook', 'Idle notebook', 'Stopped', stoppedIdle('60 minutes'), { kind: 'jupyterlab', template: 'jupyterlab', file: '', idleStopMinutes: 60, stoppedIdleAfter: 60 }),
   ws('gpu-run', 'GPU run', 'Stopped', stoppedByAdmin(), { kind: 'jupyterlab', template: 'jupyterlab', file: '' }),
   ws('restored', 'Restored dashboard', 'Pending', heldSteps(), { kind: 'panel', template: 'panel', file: 'dash/app.py' }),
-  ws('orders-api', 'Orders API', 'Running', allReady(), { kind: 'custom', template: 'custom', file: '', command: './orders-api --port={{.Port}}', apiAccess: 'Read' }),
+  ws('orders-api', 'Orders API', 'Running', allReady(), {
+    kind: 'custom',
+    template: 'custom',
+    file: '',
+    command: './orders-api --port={{.Port}}',
+    apiAccess: 'Read',
+    ...modelAccessOf(false),
+  }),
+  // Made by the agent in a Slack channel, which turning model access on ends.
+  ws('lunch-votes', 'Lunch votes', 'Running', allReady(), {
+    template: 'streamlit',
+    ...modelAccessOf(false),
+    modelAccessNotice:
+      'The agent in a Slack channel made this app. Once you turn on model access, that agent can no longer change this app, or any other app it made there.',
+  }),
   ws('clock', 'Server clock', 'Running', allReady(), {
     template: 'custom',
     kind: 'custom',
@@ -965,9 +984,27 @@ function saveConnections() {
     // Nothing kept: the next page load starts over.
   }
 }
+// Each connector's shared accounts, by connector id (never a key), and the one the person chose
+// instead of their own. ?shared=none starts with none.
+type MockShared = { id: string; rev: string; name: string; account: string; confirmed: boolean; credential: 'oauth' | 'key'; header?: string; groups: string[]; connectedBy: string; connectedAt: string; state: string }
+const mockShared: Record<string, MockShared[]> =
+  params.get('shared') === 'none'
+    ? {}
+    : {
+        'c-1': [
+          { id: 's-1', rev: 'r-1', name: 'Alerts bot', account: '', confirmed: true, credential: 'key', header: 'X-Api-Key', groups: ['*'], connectedBy: 'alice', connectedAt: at(-86400 * 3), state: 'connected' },
+          { id: 's-2', rev: 'r-1', name: 'Sales', account: 'sales@example.com', confirmed: true, credential: 'oauth', groups: ['sales'], connectedBy: 'alice', connectedAt: at(-86400 * 2), state: 'connected' },
+          { id: 's-3', rev: 'r-1', name: 'Support', account: 'support@example.com', confirmed: false, credential: 'oauth', groups: ['support'], connectedBy: 'alice', connectedAt: at(-3600), state: 'connected' },
+        ],
+      }
+const mockUsing: Record<string, string> = {}
+const sharedOf = (c: MockConnector) => mockShared[c.id] ?? []
+function addShared(c: MockConnector, s: Omit<MockShared, 'id' | 'rev' | 'confirmed' | 'connectedBy' | 'connectedAt' | 'state'>) {
+  mockShared[c.id] = [...sharedOf(c), { ...s, id: `s-${hex(4)}`, rev: 'r-1', confirmed: false, connectedBy: me.id, connectedAt: new Date().toISOString(), state: 'connected' }]
+}
 // The admin view of c with how many people connected it, as the gateway answers it.
 function withConnections(c: MockConnector): MockConnector {
-  return { ...c, connections: mockConnections[c.id] ? 3 : 2 }
+  return { ...c, connections: mockConnections[c.id] ? 3 : 2, shared: sharedOf(c) }
 }
 // The member view of c, as GET /api/connectors answers it.
 function myConnector(c: MockConnector) {
@@ -981,6 +1018,8 @@ function myConnector(c: MockConnector) {
     state: !conn ? 'not_connected' : conn.status === 'needs_reauth' ? 'needs_reconnect' : 'connected',
     ...(conn ? { status: conn.status, connectedAt: conn.connectedAt, stateSince: conn.connectedAt } : {}),
     connectUrl: `${window.location.origin}/settings/connections`, tools,
+    shared: sharedOf(c).filter((s) => s.confirmed).map(({ id, name, account, state }) => ({ id, name, account, state })),
+    using: mockUsing[c.id] ?? '',
   }
 }
 // The vendor's sign-in, faked: it sends the browser straight back to the callback with a state and code.
@@ -1995,16 +2034,28 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (key === 'POST /api/connectors/oauth/complete') {
       const b = await req.json()
       // As the gateway does, the answer must come back on the page of the connector it was started for.
+      const shared = connectors.find((x) => `mock-shared-${x.id}` === b.state && x.slug === b.slug)
+      if (shared && b.code) {
+        const what = JSON.parse(window.sessionStorage.getItem(`javo.mock.shared.${shared.id}`) ?? '{}') as { name?: string; groups?: string[]; connection?: string }
+        if (!what.connection) addShared(shared, { name: what.name ?? 'Shared', account: 'team@example.com', credential: 'oauth', groups: what.groups ?? [] })
+        return reply(200, { connector: myConnector(shared), shared: true })
+      }
       const c = connectors.find((x) => `mock-${x.id}` === b.state && x.slug === b.slug)
       if (!c || !b.code) return reply(400, { status: 400, title: 'This sign-in expired or was already used. Connect again from Connected accounts.' })
       mockConnections[c.id] = { connectedAt: new Date().toISOString(), status: 'active' }
       saveConnections()
       return reply(200, { connector: myConnector(c) })
     }
-    const m = url.pathname.match(/^\/api\/connectors\/([^/]+)\/(connect|connection|check)$/)
+    const m = url.pathname.match(/^\/api\/connectors\/([^/]+)\/(connect|connection|check|use)$/)
     const c = m ? connectors.find((x) => x.id === m[1] && x.enabled) : undefined
     if (!c) return reply(404, { status: 404, title: 'No such connector, or you may not use it.' })
     if (req.method === 'POST' && m?.[2] === 'connect') return reply(200, { authorizeUrl: mockAuthorize(c) })
+    if (req.method === 'PUT' && m?.[2] === 'use') {
+      const id = (await req.json()).shared as string
+      if (id && !sharedOf(c).some((s) => s.id === id && s.confirmed)) return reply(404, { status: 404, title: 'No such shared account, or it is not open to you.' })
+      mockUsing[c.id] = id
+      return reply(200, { connector: myConnector(c) })
+    }
     if (req.method === 'POST' && m?.[2] === 'check') {
       if (!mockConnections[c.id]) return reply(404, { status: 404, title: 'You have not connected this connector.' })
       return reply(200, { connector: myConnector(c) })
@@ -2012,7 +2063,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (req.method === 'DELETE' && m?.[2] === 'connection') {
       delete mockConnections[c.id]
       saveConnections()
-      return reply(204, null)
+      return reply(200, { revoke: 'kept', accessUrl: 'https://accounts.example.com/access' })
     }
   }
   if (url.pathname.startsWith('/api/admin/connectors')) {
@@ -2029,6 +2080,33 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const extra = { name: `new_tool_${tools.length + 1}`, description: 'A tool the server added since the last snapshot', readOnlyHint: false }
       connectors[j] = { ...c, tools: [...tools, extra], rev: `r-${++connectorRev}`, updatedAt: new Date().toISOString() }
       return reply(200, withConnections(connectors[j]))
+    }
+    const sh = url.pathname.match(/^\/api\/admin\/connectors\/([^/]+)\/shared(?:\/([^/]+))?(?:\/(confirm|key))?$/)
+    if (sh) {
+      const c = connectors.find((x) => x.id === sh[1])
+      if (!c) return reply(404, { status: 404, title: 'No such connector, or you may not use it.' })
+      const b = req.method === 'DELETE' || sh[3] === 'confirm' ? {} : await req.json()
+      if (b.name && sharedOf(c).some((s) => s.name.toLowerCase() === b.name.toLowerCase()))
+        return reply(409, { status: 409, title: 'This connector already has a shared account with that name. Pick another name.' })
+      if (sh[2] === 'connect') {
+        window.sessionStorage.setItem(`javo.mock.shared.${c.id}`, JSON.stringify(b))
+        return reply(200, { authorizeUrl: mockAuthorize(c).replace(`state=mock-${c.id}`, `state=mock-shared-${c.id}`) })
+      }
+      if (!sh[2]) {
+        if (b.header && /^(authorization|host|cookie|connection)$/i.test(b.header))
+          return reply(422, { status: 422, title: 'Unprocessable Entity', errors: [{ location: 'body.header', message: 'Name a header of up to 64 letters, digits and dashes, such as X-Api-Key, or leave it empty to send the key as a bearer token.' }] })
+        addShared(c, { name: b.name, account: '', credential: 'key', header: b.header, groups: b.groups ?? [] })
+        return reply(200, withConnections(c))
+      }
+      const s = sharedOf(c).find((x) => x.id === sh[2])
+      if (!s) return reply(404, { status: 404, title: 'No such shared account, or it is not open to you.' })
+      if (req.method === 'DELETE') {
+        mockShared[c.id] = sharedOf(c).filter((x) => x !== s)
+        return reply(200, s.credential === 'key' ? { revoke: 'skipped' } : { revoke: 'kept', accessUrl: 'https://accounts.example.com/access' })
+      }
+      if (sh[3]) s.confirmed = sh[3] === 'confirm'
+      else if (!sh[3]) s.groups = b.groups ?? []
+      return reply(200, withConnections(c))
     }
     if (key === 'POST /api/admin/connectors') {
       const b = await req.json()
@@ -2119,6 +2197,13 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const w = apps.find((a) => a.name === access[1])
     if (!w) return reply(404, { title: 'No app with that name.' })
     w.apiAccess = (await req.json()).apiAccess
+    return reply(200, w)
+  }
+  const modelAccessPath = url.pathname.match(/^\/api\/workspaces\/([^/]+)\/model-access$/)
+  if (req.method === 'PUT' && modelAccessPath) {
+    const w = apps.find((a) => a.name === modelAccessPath[1])
+    if (!w) return reply(404, { title: 'No app with that name.' })
+    Object.assign(w, modelAccessOf((await req.json()).modelAccess))
     return reply(200, w)
   }
   const opens = url.pathname.match(/^\/api\/workspaces\/([^/]+)\/folders$/)

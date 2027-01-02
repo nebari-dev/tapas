@@ -23,6 +23,7 @@ func TestEveryOutcomeIsExported(t *testing.T) {
 		words  []string
 	}{
 		{"connector.disconnect", revokeWords(t)},
+		{"connector.unshare", revokeWords(t)},
 		{"connector.refresh_failed", reauthReasons(t)},
 	} {
 		t.Run(tc.action, func(t *testing.T) {

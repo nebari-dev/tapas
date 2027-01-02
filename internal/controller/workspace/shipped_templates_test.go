@@ -906,3 +906,122 @@ func TestHarfWorksInTheChosenFolder(t *testing.T) {
 		})
 	}
 }
+
+// Every shipped template that allows model access gives its server program
+// JAVO_URL and JAVO_TOKEN once the owner turns model access on, and a new
+// app, which gets the template's default access, has neither. The
+// start command runs here through the real pod-user.sh against a stub of the
+// server program that prints the variables it was started with.
+func TestModelAccessTemplatesGiveTheServerTheTokenOnlyOnceItIsOn(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join("..", "..", "..", "deploy", "helm", "javo", "files", "templates")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	podUser, err := filepath.Abs(filepath.Join("..", "..", "..", "pod", "files", "pod-user.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const url = "https://tapas.example.org"
+	checked := 0
+	for _, e := range entries {
+		tpl := shippedTemplate(t, strings.TrimSuffix(e.Name(), ".yaml"))
+		if !tpl.Spec.ModelAccess {
+			continue
+		}
+		checked++
+		t.Run(tpl.Name, func(t *testing.T) {
+			ws := &model.App{ID: "app-1", Namespace: "javo-apps", Name: "app", Owner: "alice", Template: tpl.Name}
+			switch {
+			case tpl.Spec.UserImage:
+				ws.Image, ws.Port = "example.org/app:1", 8080
+			case tpl.Spec.UserCommand == model.UserCommandRequired:
+				ws.Command = "server --port={{.Port}}"
+			default:
+				ws.Sample, ws.File = true, SampleFileOf(tpl)
+			}
+			main := func() corev1.Container {
+				t.Helper()
+				s, err := Plan(Inputs{App: ws, Template: tpl, BaseURL: "/u/a/app/", Layout: testLayout(FixedUID), Images: testImages,
+					APIAccess: model.TokenAccessOf(ws, tpl), APIURL: url})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return podOf(s).Spec.Containers[0]
+			}
+			envOf := func(c corev1.Container) map[string]corev1.EnvVar {
+				env := map[string]corev1.EnvVar{}
+				for _, v := range c.Env {
+					env[v.Name] = v
+				}
+				return env
+			}
+			if got := model.APIAccessOf(ws, tpl); got != model.APIAccessNone {
+				t.Fatalf("a new app gets %s API access, want None", got)
+			}
+			for _, name := range []string{envURL, envToken} {
+				if _, ok := envOf(main())[name]; ok {
+					t.Fatalf("a new app's server gets %s", name)
+				}
+			}
+			ws.ModelAccess = true
+			c := main()
+			env := envOf(c)
+			if env[envURL].Value != url {
+				t.Fatalf("JAVO_URL %+v", env[envURL])
+			}
+			if ref := env[envToken].ValueFrom; ref == nil || ref.SecretKeyRef == nil || ref.SecretKeyRef.Name != APITokenSecretName(ws.ObjectName()) {
+				t.Fatalf("JAVO_TOKEN %+v", env[envToken])
+			}
+			argv := slices.Concat(c.Command, c.Args)
+			if len(argv) == 0 {
+				// The image's own entrypoint is the server: the container's
+				// variables are its own.
+				if !tpl.Spec.UserImage || c.Image != ws.Image {
+					t.Fatalf("no command, image %q", c.Image)
+				}
+				return
+			}
+			if argv[0] != "/opt/javo/pod-user.sh" {
+				t.Fatalf("command %q, want it to start with pod-user.sh", argv)
+			}
+			stubs, empty := t.TempDir(), t.TempDir()
+			if err := os.WriteFile(filepath.Join(stubs, serverProgram(argv[1:])), []byte("#!/bin/sh\necho \"JAVO_URL=$JAVO_URL\"\necho \"JAVO_TOKEN=$JAVO_TOKEN\"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(podUser, argv[1:]...)
+			cmd.Env = []string{"PATH=" + stubs + ":/usr/bin:/bin", "HOME=" + empty, "JAVO_ENV_DIR=" + empty, "JAVO_FILES_DIR=" + empty,
+				envURL + "=" + url, envToken + "=tok-1"}
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("%q: %v\n%s", argv, err, out)
+			}
+			lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+			if !slices.Contains(lines, "JAVO_URL="+url) || !slices.Contains(lines, "JAVO_TOKEN=tok-1") {
+				t.Fatalf("the server got %q", lines)
+			}
+		})
+	}
+	if checked == 0 {
+		t.Fatal("no shipped template allows model access")
+	}
+}
+
+// serverProgram is the program argv runs, looking past env and the
+// variables and -u options it is given.
+func serverProgram(argv []string) string {
+	if argv[0] != "env" {
+		return argv[0]
+	}
+	for i := 1; i < len(argv); i++ {
+		switch a := argv[i]; {
+		case a == "-u":
+			i++
+		case strings.Contains(a, "="):
+		default:
+			return a
+		}
+	}
+	return ""
+}

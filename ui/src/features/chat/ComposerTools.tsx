@@ -19,7 +19,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { usePromptInputController } from '@/components/ai-elements/prompt-input'
+import type { MyConnector } from '../../api'
 import { useMyConnectors } from '../../lib/queries'
+import { hasWorkingAccount, sharedInUse } from '../../lib/sharedAccount'
+import { visibleText } from '../../lib/visibleText'
 import { ConnectorLogo } from '../../components/KindLogo'
 import { ModelLogo } from '../../components/ModelLogo'
 import { useAgentStatus } from '../ai/ai'
@@ -120,20 +123,26 @@ export function Attachments({ files, onRemove, onRetry }: { files: ComposerFile[
   )
 }
 
+/** The shared account c uses, by name. */
+function sharedName(c: MyConnector): string {
+  const s = sharedInUse(c)
+  return s && s !== 'gone' ? `Shared: ${visibleText(s.name)}` : 'The shared account is gone'
+}
+
 /**
  * A plug and n: the connected accounts, each with a check while pi may use
  * it in the chat, and where to connect more. Choosing one turns it off or on
  * from the next message (connectors.ts); n counts the ones that are on. An
  * account the vendor no longer accepts is listed off and cannot be chosen
- * until it is connected again: pi has no tools from it.
+ * until it is connected again: pi has no tools from it. Where the person chose
+ * a shared account, its name is under the connector's.
  */
 export function ConnectorsChip() {
   const all = useMyConnectors().data
   const off = useConnectorsOff()
   if (!all || all.length === 0) return null
-  const connected = all.filter((c) => c.connected)
-  const usable = (c: (typeof connected)[number]) => c.status !== 'needs_reauth'
-  const on = connected.filter((c) => usable(c) && !off.includes(c.slug)).length
+  const connected = all.filter((c) => c.connected || c.using)
+  const on = connected.filter((c) => hasWorkingAccount(c) && !off.includes(c.slug)).length
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<button type="button" className="composer-chip" aria-label={`Connectors: ${on} of ${connected.length} on`} title="Connectors" />}>
@@ -148,12 +157,15 @@ export function ConnectorsChip() {
             <DropdownMenuCheckboxItem
               key={c.id}
               className="composer-connector"
-              checked={usable(c) && !off.includes(c.slug)}
-              disabled={!usable(c)}
+              checked={hasWorkingAccount(c) && !off.includes(c.slug)}
+              disabled={!hasWorkingAccount(c)}
               onCheckedChange={(checked) => setChatConnector(c.slug, checked)}
             >
               <ConnectorLogo catalogId={c.catalogId} inline />
-              <span className="composer-connector-name">{c.name}</span>
+              <span className="composer-connector-name">
+                {c.name}
+                {c.using && <span className="faint small block">{sharedName(c)}</span>}
+              </span>
             </DropdownMenuCheckboxItem>
           ))}
         </DropdownMenuGroup>

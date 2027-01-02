@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -127,6 +128,44 @@ func TestAShardRunsOnlyItsPackagesAndReportsTheirTimes(t *testing.T) {
 	times := s[strings.Index(s, "::group::test times"):]
 	if !strings.Contains(times, "example.com/m/b ") {
 		t.Fatalf("no time for example.com/m/b in the test times group:\n%s", s)
+	}
+}
+
+// go test stops a test's clock while its parallel subtests run, so the
+// heaviest test of a package could be listed as taking no time.
+func TestATestWeighsItsParallelSubtestsToo(t *testing.T) {
+	dir := newModule(t, []string{"a"}, "")
+	write(t, dir, "a/sub_test.go", `package a
+
+import (
+	"testing"
+	"time"
+)
+
+func TestParallelParts(t *testing.T) {
+	for _, n := range []string{"x", "y"} {
+		t.Run(n, func(t *testing.T) { t.Parallel(); time.Sleep(300 * time.Millisecond) })
+	}
+}
+
+func TestPartsInTurn(t *testing.T) {
+	for _, n := range []string{"x", "y"} {
+		t.Run(n, func(t *testing.T) { time.Sleep(300 * time.Millisecond) })
+	}
+}
+`)
+	out, err := shardCmd(dir, "1", "1", "./...").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, name := range []string{"TestParallelParts", "TestPartsInTurn"} {
+		found := regexp.MustCompile(`(?m)^example\.com/m/a `+name+` ([0-9.]+)$`).FindAllStringSubmatch(string(out), -1)
+		if len(found) != 1 {
+			t.Fatalf("%d times for %s, want one:\n%s", len(found), name, out)
+		}
+		if s, _ := strconv.ParseFloat(found[0][1], 64); s < 0.55 || s > 5 {
+			t.Errorf("%s weighs %v s, want about 0.6, the time of its two subtests", name, s)
+		}
 	}
 }
 

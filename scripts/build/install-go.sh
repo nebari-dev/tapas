@@ -13,7 +13,7 @@ want=$(awk '$1 == "toolchain" { print $2 }' go.mod)
 [ -n "$want" ] || { echo "go.mod names no toolchain" >&2; exit 1; }
 mkdir -p "$dir"
 # Its own module cache: the Go caches restore into the build's at the same time.
-goroot=$(GOMODCACHE="$dir/mod" GOTOOLCHAIN="$want" go env GOROOT)
+goroot=$(GOMODCACHE="$dir/mod" GOTOOLCHAIN="$want" "$(dirname "$0")/retry.sh" "fetch $want" go env GOROOT)
 got=$(GOTOOLCHAIN=local "$goroot/bin/go" env GOVERSION)
 if [ "$got" != "$want" ]; then
   echo "go.mod names toolchain $want, installed $got" >&2

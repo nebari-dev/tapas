@@ -3,6 +3,7 @@ package connectors
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/auth/token"
@@ -48,6 +49,11 @@ type Caller struct {
 	// the call open until the plan is decided, instead of answering with
 	// the plan. nil for every other caller.
 	Notify func(ctx context.Context, message string) error
+	// OwnOnly refuses shared connections: the caller's calls use the
+	// person's own account or none, whatever the person chose for their
+	// agents. Set it for whatever shows or does things as the person
+	// themselves: Tapas's own pages, and an app calling as its visitor.
+	OwnOnly bool
 	// Job is the job and run a job's connectors token calls for. Set only
 	// for a token whose Job is set and whose scope is connectors; nil for
 	// every other caller.
@@ -94,6 +100,15 @@ type TokenSource interface {
 
 // ErrNotConnected is a connector with no usable connection for the subject.
 var ErrNotConnected = errors.New("connectors: not connected")
+
+// Why there is no usable connection (ErrNotConnected) when the one to use is
+// a shared one. Another is never used in its place.
+var (
+	// ErrSharedGone: it was removed, or is not open to the person.
+	ErrSharedGone = fmt.Errorf("%w: the shared connection is gone", ErrNotConnected)
+	// ErrSharedLapsed: an admin must connect it again.
+	ErrSharedLapsed = fmt.Errorf("%w: the shared connection needs an admin", ErrNotConnected)
+)
 
 // ErrNotForCaller is a connector this caller may never use, whatever the
 // person does: a built-in connector for certain agents only (Frames). The

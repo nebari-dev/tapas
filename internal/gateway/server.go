@@ -615,6 +615,7 @@ func NewServer(cfg Config) *Server {
 			ok := authn.ViaAgentModelToken(ctx) || authn.ViaRunModelToken(ctx) || (p.Credentials != nil && authn.ViaModelJobToken(ctx))
 			return authn.User(ctx).ID, ok
 		}
+		p.App = authn.AppOf
 		p.Register(apiMux)
 	}
 	// A regular app's own token with model access (ai.agent.apps) is
@@ -627,6 +628,13 @@ func NewServer(cfg Config) *Server {
 			return person, ok || authn.ViaAppModelToken(ctx)
 		}
 		p.NoMemory = func(ctx context.Context) bool { return !authn.ViaAgentModelToken(ctx) && authn.ViaAppModelToken(ctx) }
+		calls := ratelimit.NewBuckets()
+		p.Limit = func(ctx context.Context) (time.Duration, bool) {
+			if authn.ViaAgentModelToken(ctx) || !authn.ViaAppModelToken(ctx) {
+				return 0, true
+			}
+			return calls.Take(ratelimit.Bucket{Key: authn.AppOf(ctx), Spec: appModelRate})
+		}
 	}
 	// A workflow run's prompts may hold other people's answers: its calls
 	// never touch its owner's memories either.
@@ -689,6 +697,15 @@ func NewServer(cfg Config) *Server {
 		old: newOldAppAddresses(cfg.URLs, cfg.Exposure)}
 	return srv
 }
+
+// appModelRate is how often one app may call the model as its owner,
+// whoever uses it: the gateway sees the app's server, not its visitors. A
+// visitor's question is one or a few calls and each takes seconds to answer,
+// so 30 at once serve several visitors asking together, or a page that asks
+// for a row each, and one every 2 seconds keeps a busy app going. A loop or a
+// crowd spends at most 30 calls a minute of its owner's money after that.
+// Each gateway replica counts on its own.
+var appModelRate = ratelimit.Spec{Every: 2 * time.Second, Burst: 30}
 
 // readyFor is how long one answer of the readiness check is reused.
 const readyFor = time.Second

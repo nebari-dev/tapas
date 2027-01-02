@@ -38,7 +38,7 @@ func ReadJobProposal(raw string) (job json.RawMessage, calls []string, rules []J
 
 // Offered is t as Tapas offers it to an agent of conn.
 func Offered(conn connectors.Connector, t *sdk.Tool) *sdk.Tool {
-	return offered(conn, t, nil)
+	return offered(conn, connectors.Connection{}, t, nil)
 }
 
 // WithNow is a broker with b's settings and the clock now.

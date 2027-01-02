@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import {
   authOptions,
   checkConnection,
+  chooseConnection,
   completeConnectorSignIn,
   connectConnector,
   disconnectConnector,
@@ -963,13 +964,11 @@ export function useConnectAccount() {
   })
 }
 
-/** Disconnect the person's own account from a connector. */
+/** Disconnect the person's own account from a connector: answers how the access at the service ended. */
 export function useDisconnectAccount() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (id: string) => {
-      await disconnectConnector({ path: { id }, throwOnError: true })
-    },
+    mutationFn: async (id: string) => (await disconnectConnector({ path: { id }, throwOnError: true })).data,
     onSettled: () => void qc.invalidateQueries({ queryKey: keys.myConnectors }),
   })
 }
@@ -984,11 +983,21 @@ export function useCheckConnection() {
   })
 }
 
-/** Finish a sign-in with what the vendor sent the browser back with. */
+/** Choose the account the person's calls to a connector use: a shared one by its id, or '' for their own; the row takes the answer. */
+export function useChooseConnection() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, shared }: { id: string; shared: string }) =>
+      (await chooseConnection({ path: { id }, body: { shared }, throwOnError: true })).data.connector,
+    onSuccess: (chosen) => qc.setQueryData<MyConnector[]>(keys.myConnectors, (list) => list?.map((c) => (c.id === chosen.id ? chosen : c))),
+  })
+}
+
+/** Finish a sign-in with what the vendor sent the browser back with: the connector, and whether it was an admin's for a shared account. */
 export function useCompleteSignIn() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (body: CompleteInput) => (await completeConnectorSignIn({ body, throwOnError: true })).data.connector,
+    mutationFn: async (body: CompleteInput) => (await completeConnectorSignIn({ body, throwOnError: true })).data,
     onSuccess: () => void qc.invalidateQueries({ queryKey: keys.myConnectors }),
   })
 }
