@@ -52,7 +52,7 @@ Events come from the places in Tapas that change something or use a right. The m
 | Kind | Example actions |
 |---|---|
 | Sign-in | `session.create` |
-| People, groups and local accounts | `person.create`, `person.mail.set` (a person switching the notice emails off or on), `group.create`, `account.put` |
+| People, groups and local accounts | `person.create`, `person.notices.set` (a person choosing what they are told by email and in Slack), `group.create`, `account.put` |
 | Apps | `app.create`, `app.delete`, `app.admin_open` (an admin opening another person's app), `app.agent_use` (the chat sending a request to an app of its person's: one event when it is sent, one when the app answered or did not) |
 | Jobs | `job.create`, `job.update`, `job.run`, `job.cancel`, `job.delete` |
 | Templates | `template.put` |
