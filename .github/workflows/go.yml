@@ -149,7 +149,14 @@ jobs:
       - *restore
       - *wait-go
       - *trim-start
-      - run: make test-local
+      # make test-local's three steps; its tests through shard.sh, which
+      # runs a long package (internal/gateway) in parts at once. One after
+      # another: run at once, each go command compiles the same packages
+      # for itself (the job took 154 s instead of 97 s).
+      - run: go build -tags local ./...
+      - run: go vet -tags local ./...
+      - name: Test with the tag local
+        run: scripts/test/shard.sh 1 1 $(make -s local-packages) -- -tags local -vet=off
       - *trim-finish
       - *save
 

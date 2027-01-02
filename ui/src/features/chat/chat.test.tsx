@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentStatus, ChatStatus } from '../../api'
 import { go, location, mockApi, renderApp, type Reply } from '../../test/api'
+import { passUntil } from '../../test/clock'
 import { allReady, me, plan, stepsAt, templates, ws } from '../../test/fixtures'
 import { FakeXHR } from '../../test/xhr'
 import { ownAddress } from '../../components/LinkSafety'
@@ -12,6 +13,8 @@ import { setChatConnector } from './connectors'
 import { setDefaultChatModel } from './model'
 import { titleOf } from './shell'
 import { DEFAULTS } from './suggestions'
+
+afterEach(() => vi.useRealTimers())
 
 const CONV = '11111111-2222-4333-8444-555555555555'
 const ID = /^\/chat\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -1038,6 +1041,7 @@ describe('The chat at /chat', () => {
   })
 
   it('stays in the conversation when a check of chat’s status fails', { timeout: 10_000 }, async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     let down = false
     api(
       () => (down ? { status: 503, body: { title: 'The gateway is busy.' } } : { body: { enabled: true, template: 'chat', app: { name: 'pi-chat', phase: 'Running' } } }),
@@ -1054,9 +1058,9 @@ describe('The chat at /chat', () => {
     await (await log()).findByText('Small plates.')
     await userEvent.type(await composer(), 'And churros?{Enter}')
     // A 503 is tried three times, about three seconds, before it shows.
-    expect(await screen.findByText('The gateway is busy.', {}, { timeout: 6000 })).toBeTruthy()
+    await passUntil(() => screen.getByText('The gateway is busy.'))
     // A move to Apps would follow the failure by a render or two.
-    await new Promise((r) => setTimeout(r, 300))
+    await act(() => vi.advanceTimersByTimeAsync(300))
     expect(location()).toBe(`/chat/${CONV}`)
   })
 

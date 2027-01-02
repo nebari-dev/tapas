@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mockApi, renderApp, type Reply } from '../../test/api'
@@ -270,17 +270,23 @@ describe('Publishing a workflow', () => {
         hold: held,
       },
     })
-    renderApp('/jobs/weekly-report')
-    const d = await dialog()
-    const counted = async () => {
-      const line = await within(d).findByText(/^Reading the folder \(\d+ s\)$/, {}, { timeout: 5000 })
-      return Number(line.textContent?.match(/\d+/)?.[0])
+    // The count's clock is the test's: a second passes when the test says
+    // so, however busy the machine is (the requests keep real timers).
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    try {
+      renderApp('/jobs/weekly-report')
+      const d = await dialog()
+      expect(within(d).queryByText(/Reading the folder \(/)).toBeNull()
+      await act(() => vi.advanceTimersByTimeAsync(1000))
+      expect(await within(d).findByText('Reading the folder (1 s)')).toBeTruthy()
+      await act(() => vi.advanceTimersByTimeAsync(1000))
+      expect(await within(d).findByText('Reading the folder (2 s)')).toBeTruthy()
+      release()
+      expect(await within(d).findByText(/took longer than 20 seconds/)).toBeTruthy()
+      expect(within(d).getByRole('button', { name: 'Choose a folder' })).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
     }
-    const first = await counted()
-    await waitFor(async () => expect(await counted()).toBeGreaterThan(first), { timeout: 5000 })
-    release()
-    expect(await within(d).findByText(/took longer than 20 seconds/)).toBeTruthy()
-    expect(within(d).getByRole('button', { name: 'Choose a folder' })).toBeTruthy()
   })
 
   it('is not offered while sharing is off', async () => {
