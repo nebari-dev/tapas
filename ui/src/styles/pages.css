@@ -42,6 +42,7 @@ ul.plain{list-style:none;margin:6px 0 0;padding:0}
 .atable .col-type,.atable .col-file{color:var(--text-2);white-space:nowrap}
 .atable thead th.col-type,.atable thead th.col-file{color:var(--text-3)}
 .run-when{white-space:nowrap}
+.run-event{overflow-wrap:anywhere}
 @media (max-width:640px){.run-when{white-space:normal}}
 .atable .col-act{text-align:right;white-space:nowrap}
 .atable .atable-acts{display:inline-flex;gap:8px;justify-content:flex-end}
@@ -694,6 +695,11 @@ p.sub.con-setup{margin:0 0 16px}
 .con-callback{display:flex;flex-direction:column;gap:16px;max-width:640px}
 .atable .col-act .btn + .btn{margin-left:8px}
 .con-tools-line{overflow-wrap:anywhere}
+.con-accts{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.con-acct{display:flex;align-items:flex-start;gap:8px;font-size:var(--fs-sm);cursor:pointer;overflow-wrap:anywhere}
+.con-acct input{flex:none;margin:3px 0 0}
+.shared-acct{display:flex;flex-direction:column;gap:12px;padding:14px;margin:8px 0;border:1px solid var(--border);border-radius:var(--radius-lg)}
+.shared-acct .field{margin:0}
 
 /* The chat: the main column fills the window, with no page padding. A conversation reads at 800px; a new chat's composer stays at the design's 672px. */
 .main-chat{--chat-width:800px}

@@ -66,6 +66,10 @@ sql:
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: NullTime}
           - column: "job_runs.slot"
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: NullTime}
+          - column: "workflow_event_old_secrets.works_until"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
+          - column: "job_runs.event_at"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: NullTime}
           - column: "usage_intervals.stopped_at"
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: NullTime}
           - column: "plans.decided_at"
@@ -93,6 +97,16 @@ sql:
           - column: "person_models.fetched_at"
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
           - column: "person_agent_blocks.blocked_at"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
+          - column: "shared_connections.confirmed_at"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: NullTime}
+          - column: "shared_connections.problem_at"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: NullTime}
+          - column: "shared_connections.expires_at"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: NullTime}
+          - column: "shared_connections.refreshing_until"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
+          - column: "shared_connection_sign_ins.expires_at"
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
           - column: "connector_connections.expires_at"
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: NullTime}

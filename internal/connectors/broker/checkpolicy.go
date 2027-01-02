@@ -138,6 +138,7 @@ func (c *call) policyInput() (policy.Input, bool) {
 		Who:        policy.Who{Person: c.caller.Principal.ID, Groups: c.caller.Principal.Groups},
 		Agent:      agentOf(c.caller),
 		Where:      policy.Where{Connector: c.conn.Slug, Tool: c.tool, Mode: string(c.mode)},
+		Connection: connectionOf(c.used),
 		What:       policy.What{Arguments: c.args},
 	}
 	if j := c.job; j != nil {
@@ -179,6 +180,14 @@ func (c *call) policyInput() (policy.Input, bool) {
 		in.Approval = &policy.Approval{Plan: c.plan, By: c.caller.Principal.ID}
 	}
 	return in, true
+}
+
+// connectionOf is used as the policy sees it: nil for the person's own.
+func connectionOf(used connectors.Connection) *policy.Connection {
+	if !used.Shared() {
+		return nil
+	}
+	return &policy.Connection{ID: used.ID, Name: used.Name, Account: used.Account}
 }
 
 // agentOf is what made a call for caller.

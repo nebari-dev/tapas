@@ -554,7 +554,18 @@ var sessionOnlyRoutes = []struct {
 	{anyMethod(IsQuestionsRoute), reasons.MsgQuestionsSessionOnly},
 	{anyMethod(IsJobStateRead), reasons.MsgJobStateSessionOnly},
 	{anyMethod(IsNoticesRoute), reasons.MsgNoticesSessionOnly},
+	{anyMethod(IsEventAddressDecision), reasons.MsgEventAddressSessionOnly},
 	{anyMethod(IsShareLook), reasons.MsgShareChannelSessionOnly},
+}
+
+// IsEventAddressDecision is true for /api/jobs/<name>/event-address/approve,
+// where a copy's owner turns on an event address an API token made, and
+// .../old-secrets, where they end its old secrets: only they can, in the
+// browser. The path is cleaned first, as IsPlanDecision does.
+func IsEventAddressDecision(p string) bool {
+	rest, ok := strings.CutPrefix(path.Clean("/"+p), "/api/jobs/")
+	name, tail, _ := strings.Cut(rest, "/")
+	return ok && name != "" && (tail == "event-address/approve" || tail == "event-address/old-secrets")
 }
 
 // IsShareLook is true for /api/workspaces/<name>/sharing/look, where a person
@@ -1147,9 +1158,10 @@ func isAppRoute(p, verb string) bool {
 }
 
 // IsConnectorSignIn is true for the routes that connect or disconnect an
-// account at a connector's vendor, or finish connecting one, which only a
+// account at a connector's vendor, finish connecting one, or choose between
+// a person's own account and a shared one, which only a
 // signed-in person in the browser may use: no token, so no agent, can
-// connect an account it would then use. The path is cleaned first, as
+// connect or choose an account it would then use. The path is cleaned first, as
 // IsPlanDecision does; OpenAPI path templates ({id}) match too.
 func IsConnectorSignIn(p string) bool {
 	p = path.Clean("/" + p)
@@ -1161,7 +1173,7 @@ func IsConnectorSignIn(p string) bool {
 		return false
 	}
 	id, verb, ok := strings.Cut(rest, "/")
-	return ok && id != "" && (verb == "connect" || verb == "connection")
+	return ok && id != "" && (verb == "connect" || verb == "connection" || verb == "use")
 }
 
 // connectorsAdminRoute is where the platform admin's connector routes live.

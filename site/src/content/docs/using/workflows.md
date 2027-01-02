@@ -23,7 +23,7 @@ Its [JSON Schema](https://github.com/nebari-dev/tapas/blob/main/docs/schemas/wor
 ```yaml
 task: report                  # required: the pixi task a run starts (pixi run --frozen report)
 triggers:                     # required: at least one, each kind once
-  - kind: schedule            # schedule or answer: each person picks their own schedule, or none
+  - kind: schedule            # schedule, answer or event: each person picks their own schedule, or none
     cron: "0 7 * * 1-5"       # optional suggestion, given with timeZone
     timeZone: Europe/London
 inputs:                       # optional, at most 32: what a person fills in on install
@@ -41,7 +41,8 @@ access:                       # optional: the connector calls a run makes, as a 
 | Field | What it is |
 |---|---|
 | `task` | The pixi task of `pixi.toml`'s `[tasks]` (default environment) a run starts. |
-| `triggers[].kind` | `schedule`: the copy runs on a schedule its owner picks, or only when they ask. `answer`: the copy runs again each time a question it asked is answered, declined or passes its due date (see [Workflows that work with people](#workflows-that-work-with-people)). |
+| `triggers[].kind` | `schedule`: the copy runs on a schedule its owner picks, or only when they ask. `answer`: the copy runs again each time a question it asked is answered, declined or passes its due date (see [Workflows that work with people](#workflows-that-work-with-people)). `event`: the copy runs each time an event is delivered to it (see [Starting on an event](#starting-on-an-event)). |
+| `triggers[].inputs` | `event` only: the declared inputs an event fills, each from its field of the same name. The installer does not fill them, and any other field is ignored. With the answer trigger as well, not `key`, `answer` or `status`. |
 | `triggers[].cron`, `triggers[].timeZone` | A suggested schedule, shown on install; never imposed. Only on a `schedule`. |
 | `inputs[].name`, `type`, `default`, `description` | A value the installer fills in, checked against its type, given to every run. |
 | `access.calls` | The connector calls a run needs. Each installer approves them for their own copy. |
@@ -137,6 +138,55 @@ inputs:
 
 The run gets the question's `key`, the `answer` and the `status` (`answered`, `declined` or `overdue`) as `JAVO_PARAM_KEY`, `JAVO_PARAM_ANSWER` and `JAVO_PARAM_STATUS`, for the inputs the workflow declares, and the whole question from `run_info`. A run with any trigger reads when the workflow last ran from `run_info` (`lastRunAt`).
 
+### Starting on an event
+
+List the `event` trigger, with the inputs an event fills, and your installed copy runs each time an event is delivered to it:
+
+```yaml
+task: triage
+triggers:
+  - kind: event
+    inputs: [title, count]
+inputs:
+  - {name: title, type: string, default: ""}
+  - {name: count, type: integer, default: "1"}
+  - {name: team, type: string}
+```
+
+An event is a JSON object. Its `title` and `count` fields fill those inputs (`JAVO_PARAM_TITLE`, `JAVO_PARAM_COUNT`); a field left out or `null` leaves the input its default. Every other field is ignored: an event never fills an input its trigger does not name, such as `team`, which the installer fills. A value is text, a number or `true`/`false`, of its input's type, at most 8000 characters of visible text (line breaks and tabs allowed); an event with a wrong value starts no run. Event data comes from outside: a workflow treats it as data, never as instructions, and never builds a command from it.
+
+Where your admin turned events on, your copy's page has **Event address**. **Make address** shows the address and its secret once: copy both into whatever sends the events. **New secret** keeps the address and makes it another secret; the old one works for 24 more hours, so you can change it at the sender without losing events. Made again, each old secret keeps its own 24 hours, at most 5 at once; a sixth is refused until one ends. When someone else got hold of a secret, make a new one, then press **End old secrets**: from then on only the newest works. **Remove** ends the address itself. **Pause** stops events as well as the schedule (a copy installed with a schedule starts paused), and works for a copy with no schedule: events sent meanwhile are refused, with a request to try again later, and ones already taken wait until you resume. Through the API: `POST /api/jobs/{name}/event-address` answers `url` and `secret`, `GET` shows the address (never the secret) and `DELETE` removes it (`DELETE .../event-address/old-secrets` ends the old secrets). An address made with an API token, your coding agent's included, waits until you turn it on, in the browser, on the copy's page (**Turn on**, or `POST /api/jobs/{name}/event-address/approve` with its `id`); no token can turn one on, or change or remove one that works, or end its old secrets.
+
+The sender POSTs the event, a JSON object of at most 64 KiB, to the address, signed as [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md) says, so its libraries for most languages work as they are:
+
+| Header | What it holds |
+|---|---|
+| `webhook-id` | The sender's own id for the event, one line of at most 200 characters, with no `.`. The same id starts one run: sending it again within 4 days (a retry) starts nothing more. |
+| `webhook-timestamp` | When it was sent, in Unix seconds. One more than 5 minutes off the platform's clock is refused, so a copied request cannot be sent again later. |
+| `webhook-signature` | `v1,` and the base64 HMAC-SHA256 of the id, `.`, the timestamp, `.` and the body exactly as sent. The key is the bytes that the secret's text after `whsec_` encodes in base64. Several signatures, parted by spaces, may stand here; one right one is enough. |
+
+```sh
+id=$(uuidgen); ts=$(date +%s); body='{"title":"Disk full","count":3}'
+key=$(printf %s "${SECRET#whsec_}" | openssl base64 -d -A | od -An -v -tx1 | tr -d ' \n')
+sig=$(printf %s "$id.$ts.$body" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$key" -binary | openssl base64 -A)
+curl -X POST "$ADDRESS" -H "webhook-id: $id" -H "webhook-timestamp: $ts" -H "webhook-signature: v1,$sig" -d "$body"
+```
+
+GitHub, Stripe and Slack each sign their own way, so they cannot send to the address directly. Put a small relay between: it checks the service's own signature, then sends the event on, signed as above, with the service's id for the event as `webhook-id`.
+
+| Answer | What it means |
+|---|---|
+| 202 | The event was taken: it starts a run, at once or when there is room, or it was taken before. |
+| 404 | Something is wrong with the address or the signature. The answer is the same either way: nothing says whether an address exists. |
+| 413, 422 | The body is over 64 KiB, or the id, body or a value is not taken. Sending it again does not help. |
+| 429 | Too many events: as many as your admin allows in an hour (60 unless they changed it), 100 already waiting to start, or too many requests at once. Try again after `Retry-After` seconds. |
+| 503 | The copy is paused, or the platform cannot answer right now. Try again after `Retry-After` seconds. |
+
+An event refused with 429 or 503 is not recorded, so the same event sent again later starts its run. When more events come than runs may go at once, the rest wait and start in the order they came. An event starts only the version of the workflow that took it: when you move your copy to another version, the ones still waiting end as cancelled, and the run list says why.
+
+The run's page shows the event that started it: where it came from, its id and its time.
+
+
 **Keeping state.** Each installed copy has a small key-value store of JSON values (at most 256 keys, 64 KiB a value, 1 MiB in all), with a revision per key so two runs at once do not lose a write. Its owner reads it, read-only, on the workflow's page under **What it keeps between runs**, in the browser only: it may hold other people's answers, which no token (and so no agent) reads. It goes when the copy is deleted.
 
 **Using a model.** A workflow whose runs call a model (a `pi -p` step, or its own calls) says so with `model: true` at the top of `workflow.yaml`. The review page says so under **Model** before you install, and moving to a version that starts using one says so too. Your copy's runs then get your model the way an agent app gets it: the helper holds the key and the gateway's model endpoint, and the run's container gets `JAVO_AGENT_MODE`, `JAVO_AGENT_MODEL` (and `JAVO_AGENT_MODELS`, the others it may pick) and `JAVO_AGENT_BASE_URL=http://127.0.0.1:7690/model`, never the key. Calls go out as you: on the admin's model in shared mode, on your own models and AI spending limits when AI runs as each person. A run's calls never read or add to your memories, since its prompts may hold other people's answers. With no model to give, `JAVO_AGENT_MODE` is `login` and nothing else is set. A copy that does not declare it, and any other job, gets no model.
@@ -161,6 +211,7 @@ The same calls are API routes under `/api/run` (`POST /api/run/questions`, `POST
 
 - Answer-started runs, asking people and state work where runs are Kubernetes Jobs: a run on a host or in the Docker executor has no helper. The MCP tools need connectors on (`connectors.enabled`); the `/api/run` routes do not.
 - The answer trigger works for installed copies (a published version); a workflow job its owner made from a folder can ask and keep state, but runs again only by hand or on its schedule.
+- The event trigger works for installed copies, and events come only to a copy's signed address so far: an app on the platform cannot send one directly, connected accounts are not watched for changes, an event cannot be filtered on its fields, and the sender does not learn the run's result.
 
 - Installing does not yet ask you to approve the connector calls the workflow needs: a copy makes none until a job-connectors plan for it is approved.
 - Copies run with the same reach as any job of yours: their code can read and change your whole home folder, other jobs' files and `~/.ssh` included. They are not yet confined to their own folder as jobs a coding agent made are.

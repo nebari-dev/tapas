@@ -131,10 +131,13 @@ func TestSchemaAgreesOnTriggers(t *testing.T) {
 			"{kind: "+kind+", cron: \"0 7 * * 1-5\", timeZone: Europe/London}",
 			"{kind: "+kind+", cron: \"0 7 * * 1-5\"}",
 			"{kind: "+kind+", timeZone: Europe/London}",
+			"{kind: "+kind+", inputs: [title]}",
+			"{kind: "+kind+", inputs: [title, title]}",
+			"{kind: "+kind+", inputs: []}",
 		)
 	}
 	for _, trigger := range triggers {
-		yml := "task: run\ntriggers: [" + trigger + "]\n"
+		yml := "task: run\ntriggers: [" + trigger + "]\ninputs: [{name: title, type: string}]\n"
 		_, codeErr := model.ParseWorkflowSpec([]byte(yml))
 		j, err := model.YAMLToJSON([]byte(yml))
 		if err != nil {

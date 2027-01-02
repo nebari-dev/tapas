@@ -37,7 +37,13 @@ const (
 	loginSlots    = 1 << 16
 )
 
-const limiterSweep = time.Minute
+const (
+	limiterSweep = time.Minute
+	// maxEntries bounds a set's memory. Past it a new key takes the place of
+	// any other, whose bucket is then full again: a flood from that many
+	// keys costs limits, never memory, and locks nobody out.
+	maxEntries = 1 << 16
+)
 
 // Spec is a bucket's refill interval and size.
 type Spec struct {
@@ -52,8 +58,9 @@ type Bucket struct {
 }
 
 // Buckets is a set of token buckets by key. One that is full again is
-// dropped: a key with no bucket gets a full one. Every limiter of the gateway
-// is one of these.
+// dropped: a key with no bucket gets a full one. A refused request adds none,
+// and there are at most maxEntries. Every limiter of the gateway is one of
+// these.
 type Buckets struct {
 	mu        sync.Mutex
 	entries   map[string]*rate.Limiter
@@ -88,15 +95,31 @@ func (b *Buckets) TakeBack(wanted ...Bucket) (giveBack func(), wait time.Duratio
 		b.lastSweep = now
 	}
 	rs := make([]*rate.Reservation, len(wanted))
+	var added []string
 	for i, w := range wanted {
-		rs[i] = b.reserve(w.Key, w.Spec, now, 1)
+		e, ok := b.entries[w.Key]
+		if !ok {
+			e = rate.NewLimiter(rate.Every(w.Spec.Every), w.Spec.Burst)
+			b.entries[w.Key] = e
+			added = append(added, w.Key)
+		}
+		rs[i] = e.ReserveN(now, 1)
 		wait = max(wait, rs[i].DelayFrom(now))
 	}
 	if wait > 0 {
 		for _, r := range rs {
 			r.CancelAt(now)
 		}
+		for _, k := range added {
+			delete(b.entries, k)
+		}
 		return nil, wait, false
+	}
+	for other := range b.entries {
+		if len(b.entries) <= maxEntries {
+			break
+		}
+		delete(b.entries, other)
 	}
 	return sync.OnceFunc(func() {
 		b.mu.Lock()
@@ -104,19 +127,12 @@ func (b *Buckets) TakeBack(wanted ...Bucket) (giveBack func(), wait time.Duratio
 		for _, w := range wanted {
 			// Not Cancel, which does nothing once a reservation's time has
 			// come. Taking -1 adds a token; a bucket never holds more than
-			// its burst.
-			b.reserve(w.Key, w.Spec, b.now(), -1)
+			// its burst, and one dropped meanwhile is full.
+			if e, ok := b.entries[w.Key]; ok {
+				e.ReserveN(b.now(), -1)
+			}
 		}
 	}), 0, true
-}
-
-func (b *Buckets) reserve(key string, spec Spec, now time.Time, n int) *rate.Reservation {
-	e, ok := b.entries[key]
-	if !ok {
-		e = rate.NewLimiter(rate.Every(spec.Every), spec.Burst)
-		b.entries[key] = e
-	}
-	return e.ReserveN(now, n)
 }
 
 // Login limits sign-in attempts: token buckets per client address and per
@@ -148,7 +164,7 @@ func NewLogin(now func() time.Time) *Login {
 
 // Allow takes one attempt from the per-address buckets.
 func (l *Login) Allow(ip, username string) (time.Duration, bool) {
-	addr := addrKey(ip)
+	addr := AddrKey(ip)
 	return l.Take(
 		Bucket{"ip:" + addr, perIPLimit},
 		Bucket{"userip:" + username + "\x00" + addr, perUserIPLimit},
@@ -213,9 +229,9 @@ func (l *Login) Attempt(username string) (settle func(Outcome), wait time.Durati
 	}, 0, true
 }
 
-// addrKey is the key of a client address: an IPv6 address by its /64, which
+// AddrKey is the key of a client address: an IPv6 address by its /64, which
 // one client usually holds whole.
-func addrKey(ip string) string {
+func AddrKey(ip string) string {
 	a, err := netip.ParseAddr(ip)
 	if err != nil || !a.Is6() || a.Is4In6() {
 		return ip

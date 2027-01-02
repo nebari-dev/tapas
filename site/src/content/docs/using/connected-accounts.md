@@ -20,7 +20,17 @@ Click **Check** on a connected row to have Tapas try your connection with the se
 
 When an agent's call fails for one of these reasons, the agent is told the same thing, so a chat says why instead of showing a generic error.
 
-**Disconnect** asks the service to forget the sign-in and deletes it in Tapas.
+**Disconnect** deletes the sign-in in Tapas and asks the service to forget it. At Google that would also stop your other connections to the same account, so while one may be left, Tapas does not ask. The page then says so and links to where you can end the access yourself.
+
+## Shared accounts
+
+Your admin can share accounts with your group, such as a team mailbox. A connector that has one shows **Your agents use**, with your own account and each shared one, by name and by the account it is at the service. When the service did not say which account it is, the row says so.
+
+- Your agents use your own account until you choose another. Without one of your own, calls do not work until you **Connect** or choose a shared account.
+- Your choice stays until you change it. When the account you chose stops working, or is no longer shared with you, calls stop too. They never move to another account on their own, also not after **Disconnect**.
+- A shared account is not yours: everyone it is shared with sees what it can see. Your agents are told so, and which account it is.
+
+Every call through a shared account is recorded under your name, with the account. A change it proposes waits for your approval, which names the account and holds for that account alone. Pages that show you your own data, such as the calendar on Home, always use your own account. If you leave the group, you can use the account until Tapas next reads your groups.
 
 ## Ask from Slack
 

@@ -34,6 +34,9 @@ type fakeOAuth struct {
 	refuse    bool
 	noRotate  bool
 	failRev   error
+	// reaches, when set, are the connectors whose connections revoking one
+	// token can end.
+	reaches []string
 	// failRefresh is a refusal that may pass (the server unreachable).
 	failRefresh error
 	gate        chan struct{}
@@ -68,8 +71,8 @@ func (f *fakeOAuth) Refresh(_ context.Context, _ connectors.Connector, refresh s
 	return t, nil
 }
 
-func (f *fakeOAuth) RevokerFor(context.Context, connectors.Connector) (vault.RevokeToken, error) {
-	return func(ctx context.Context, token, hint string) error {
+func (f *fakeOAuth) RevokerFor(context.Context, connectors.Connector) (vault.Revoker, error) {
+	r := vault.Revoker{Revoke: func(ctx context.Context, token, hint string) error {
 		// Like a real request, a revoke on an ended context never arrives.
 		if err := ctx.Err(); err != nil {
 			return err
@@ -78,7 +81,12 @@ func (f *fakeOAuth) RevokerFor(context.Context, connectors.Connector) (vault.Rev
 		defer f.mu.Unlock()
 		f.revoked = append(f.revoked, hint+":"+token)
 		return f.failRev
-	}, nil
+	}}
+	if f.reaches != nil {
+		r.AccessURL = accessURL
+		r.Reaches = func(ctx context.Context) ([]string, error) { return f.reaches, ctx.Err() }
+	}
+	return r, nil
 }
 
 func (f *fakeOAuth) refreshCount() int {
@@ -320,8 +328,8 @@ func TestRefreshThatDoesNotStore(t *testing.T) {
 			<-f.oauth.entered // the refresh is under way
 			f.put(t, "alice", vault.Tokens{Access: "newer", Refresh: "refresh-new", Expiry: time.Now().Add(time.Hour)})
 			close(f.oauth.gate)
-			if err := <-done; !errors.Is(err, store.ErrConflict) {
-				t.Fatalf("Token = %v, want a conflict", err)
+			if err := <-done; err != nil {
+				t.Fatalf("Token = %v, want the newer connection's", err)
 			}
 			// The newer connection stays, untouched by the stale refresh.
 			if got, err := f.v.Token(ctx, f.conn, "alice"); err != nil || got != "newer" {
@@ -430,7 +438,7 @@ func TestDeleteRevokesThenDeletes(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.put(t, "alice", vault.Tokens{Access: "a1", Refresh: "r1", Expiry: time.Now().Add(time.Hour)})
-	if err := f.v.Delete(ctx, alice, f.conn, "alice"); err != nil {
+	if _, err := f.v.Delete(ctx, alice, f.conn, "alice"); err != nil {
 		t.Fatal(err)
 	}
 	if want := "refresh_token:r1,access_token:a1"; strings.Join(f.oauth.revoked, ",") != want {
@@ -442,7 +450,7 @@ func TestDeleteRevokesThenDeletes(t *testing.T) {
 
 	f.oauth.failRev = errors.New("revocation endpoint unavailable")
 	f.put(t, "bob", vault.Tokens{Access: "a2", Expiry: time.Now().Add(time.Hour)})
-	if err := f.v.Delete(ctx, alice, f.conn, "bob"); err != nil {
+	if _, err := f.v.Delete(ctx, alice, f.conn, "bob"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.db.ConnectorConnections().Get(ctx, f.conn.ID, "bob"); !errors.Is(err, store.ErrNotFound) {
@@ -455,7 +463,7 @@ func TestDeleteRevokesThenDeletes(t *testing.T) {
 	if events[0].Action != "connector.disconnect" || !strings.Contains(string(events[0].Detail), `"revoke":"failed"`) {
 		t.Fatalf("latest audit row = %+v %s", events[0], events[0].Detail)
 	}
-	if err := f.v.Delete(ctx, alice, f.conn, "bob"); !errors.Is(err, connectors.ErrNotConnected) {
+	if _, err := f.v.Delete(ctx, alice, f.conn, "bob"); !errors.Is(err, connectors.ErrNotConnected) {
 		t.Fatalf("Delete of no connection = %v, want ErrNotConnected", err)
 	}
 }
@@ -535,28 +543,6 @@ func TestRevokerOutlivesTheRequest(t *testing.T) {
 	}
 }
 
-// Tokens a sign-in got but that are not kept (the person may no longer
-// connect, or the connector changed meanwhile) are revoked, refresh token
-// first, even when the request has ended; nothing is stored.
-func TestDiscardRevokesTokensThatAreNotKept(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	revoke, err := f.oauth.RevokerFor(ctx, f.conn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ended, cancel := context.WithCancel(ctx)
-	cancel()
-	f.v.Discard(ended, vault.Grant{Connector: f.conn, Revoke: revoke,
-		Tokens: vault.Tokens{Access: "a1", Refresh: "r1", Expiry: time.Now().Add(time.Hour)}})
-	if got := strings.Join(f.oauth.revoked, ","); got != "refresh_token:r1,access_token:a1" {
-		t.Fatalf("revoked %q, want the refresh then the access token", got)
-	}
-	if _, err := f.db.ConnectorConnections().Get(ctx, f.conn.ID, "alice"); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("a connection was stored: %v", err)
-	}
-}
-
 // Every connection is one person's own: none is stored without a person,
 // and a stray row with no person (one left from before, sealed and
 // otherwise valid) is never used, listed or disconnected.
@@ -577,7 +563,7 @@ func TestAConnectionWithNoPersonIsNeverUsed(t *testing.T) {
 	if all, err := f.v.ForConnector(ctx, f.conn.ID); err != nil || len(all) != 0 {
 		t.Fatalf("ForConnector = %+v, %v; want the stray row left out", all, err)
 	}
-	if err := f.v.Delete(ctx, alice, f.conn, ""); !errors.Is(err, connectors.ErrNotConnected) {
+	if _, err := f.v.Delete(ctx, alice, f.conn, ""); !errors.Is(err, connectors.ErrNotConnected) {
 		t.Fatalf("Delete with no person = %v, want ErrNotConnected", err)
 	}
 }

@@ -123,6 +123,34 @@ func TestAJobIsShownWholeOnItsCard(t *testing.T) {
 	}
 }
 
+// A call made with a shared account says so, and whose it is, in the title
+// and the list, also when that alone changed; nothing then says that the
+// account is the reader's.
+func TestAJobsCardNamesTheSharedAccount(t *testing.T) {
+	t.Parallel()
+	pl := movedJob()
+	pl.Job.Calls[1].Account = "Sales (sales@example.com)"
+	pl.Job.Had.Calls = append(pl.Job.Had.Calls, pl.Job.Calls[1])
+	pl.Job.Had.Calls[1].Account = ""
+	f, _ := withPlan(t, pl)
+	f.card()
+	card := f.shown[1]
+	for _, want := range []string{
+		"Change the job Candidates waiting and let it call Hiring and Chat (shared account Sales (sales@example.com))",
+		"• Chat (shared account Sales (sales@example.com)): post (writes)",
+		"• Chat: post (writes)",
+		"Each service sees the calls as made by the account you connected, or by the shared account named beside it. " +
+			"This approval covers the command, not the contents of the files it runs. If a script changes later, the job keeps these calls.",
+	} {
+		if !slices.Contains(card.Notes, want) {
+			t.Errorf("no line %q in\n%s", want, strings.Join(card.Notes, "\n"))
+		}
+	}
+	if !slices.Equal(card.Buttons, []string{"Approve plan_approve", "Deny plan_deny"}) {
+		t.Errorf("buttons %q", card.Buttons)
+	}
+}
+
 // What a job could call before a change is said also when it is the same, or
 // nothing.
 func TestAChangedJobsCardSaysWhatItCouldCall(t *testing.T) {

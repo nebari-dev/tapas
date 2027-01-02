@@ -264,6 +264,13 @@ type ClusterFact struct {
 	ObservedAt dbtime.Time
 }
 
+type ConnectionChoice struct {
+	ConnectorID  string
+	Subject      string
+	ConnectionID string
+	UpdatedAt    dbtime.Time
+}
+
 type Connector struct {
 	ID                      string
 	Slug                    string
@@ -495,6 +502,10 @@ type JobRun struct {
 	NotifiedAt      dbtime.NullTime
 	Slot            dbtime.NullTime
 	Result          string
+	EventSource     string
+	EventID         string
+	EventAt         dbtime.NullTime
+	EventVersion    int64
 }
 
 type JobRunCall struct {
@@ -666,6 +677,53 @@ type Session struct {
 	Version      int64
 }
 
+type SharedConnection struct {
+	ID              string
+	ConnectorID     string
+	Name            string
+	AccountID       string
+	AccountName     string
+	Credential      string
+	KeyHeader       string
+	Binding         string
+	ConnectedBy     string
+	ConfirmedBy     string
+	ConfirmedAt     dbtime.NullTime
+	Resource        string
+	AccessSealed    []byte
+	RefreshSealed   []byte
+	Scopes          string
+	Status          string
+	Problem         string
+	ProblemAt       dbtime.NullTime
+	ExpiresAt       dbtime.NullTime
+	RefreshingUntil dbtime.Time
+	Rev             string
+	CreatedAt       dbtime.Time
+	UpdatedAt       dbtime.Time
+}
+
+type SharedConnectionPlace struct {
+	ConnectionID string
+	Kind         string
+	Place        string
+}
+
+type SharedConnectionSignIn struct {
+	StateHash        []byte
+	ConnectorID      string
+	ConnectorBinding string
+	Person           string
+	VerifierSealed   []byte
+	RedirectUri      string
+	Issuer           string
+	CreatedAt        dbtime.Time
+	ExpiresAt        dbtime.Time
+	Name             string
+	Places           string
+	ConnectionID     string
+}
+
 type SharedFolder struct {
 	ID        string
 	Namespace string
@@ -776,6 +834,28 @@ type Workflow struct {
 	SourceKind  string
 	SourceUrl   string
 	SourcePath  string
+}
+
+type WorkflowEventDelivery struct {
+	JobID     string
+	Source    string
+	EventID   string
+	RunID     string
+	CreatedAt dbtime.Time
+}
+
+type WorkflowEventHook struct {
+	JobID     string
+	HookID    string
+	Secret    string
+	Approved  int64
+	CreatedAt dbtime.Time
+}
+
+type WorkflowEventOldSecret struct {
+	HookID     string
+	Secret     string
+	WorksUntil dbtime.Time
 }
 
 type WorkflowNotice struct {

@@ -65,6 +65,7 @@ type PolicyTry struct {
 	Mode      string          `json:"mode,omitempty" enum:"read,write" doc:"The tool's mode; default write"`
 	Person    string          `json:"person,omitempty" maxLength:"256" doc:"Who the call is for; default the admin asking"`
 	Groups    []string        `json:"groups,omitempty" maxItems:"100" doc:"That person's groups"`
+	Shared    string          `json:"shared,omitempty" maxLength:"60" doc:"The name of the shared account the call goes through; empty: the person's own"`
 	Approved  bool            `json:"approved,omitempty" doc:"Check the call as a plan a person approved, about to run"`
 	Arguments json.RawMessage `json:"arguments,omitempty" doc:"The call's arguments, a JSON object"`
 	Rule      string          `json:"rule,omitempty" maxLength:"300" doc:"A rule's id: the answer also says how each of its checks went"`
@@ -176,6 +177,9 @@ func tryInput(admin string, t PolicyTry) policy.Input {
 	}
 	if in.Who.Person == "" {
 		in.Who.Person = admin
+	}
+	if t.Shared != "" {
+		in.Connection = &policy.Connection{Name: t.Shared}
 	}
 	switch {
 	case t.Approved:

@@ -16,9 +16,11 @@ import (
 )
 
 // connectorParam and urlParam are the proposal's parameters that pin the
-// connector the person approved a call to: its id and its address. A
-// connector moved elsewhere, or deleted and made again under the same short
-// name, is not that one, and the plan fails.
+// connector the person approved a call to, and the connection it goes
+// through: the connector's id, with the shared connection's when it is not
+// their own (connectors.PinOf), and its address. A connector moved
+// elsewhere, or deleted and made again under the same short name, is not
+// that one, nor is another account, and the plan fails.
 const (
 	connectorParam = "connector"
 	urlParam       = "url"
@@ -47,10 +49,16 @@ type CallAction struct {
 // PlanAudit names what a plan of p acts on in the audit log: the connector
 // by its short name and by the ID Plan found for that name and pinned in
 // the plan (connectorParam), and the tool in the detail. A plan with no
-// pinned ID names no connector that was found, and records no ID.
+// pinned ID names no connector that was found, and records no ID. The
+// shared connection it goes through is in the detail (connectionId).
 func (a *CallAction) PlanAudit(p actions.Proposal) plans.Audit {
 	slug, tool, _ := connectors.SplitTool(p.Target)
-	return plans.Audit{Kind: "connector", Name: slug, ID: p.Params[connectorParam], Owner: p.Owner, Detail: map[string]string{"tool": tool}}
+	id, shared := connectors.SplitPin(p.Params[connectorParam])
+	detail := map[string]string{"tool": tool}
+	if shared != "" {
+		detail["connectionId"] = shared
+	}
+	return plans.Audit{Kind: "connector", Name: slug, ID: id, Owner: p.Owner, Detail: detail}
 }
 
 func (a *CallAction) Info() actions.Info {
@@ -95,12 +103,16 @@ func (a *CallAction) Plan(ctx context.Context, p actions.Proposal) (actions.Plan
 	var args bytes.Buffer
 	_ = json.Compact(&args, c.args)             // checked by resolve
 	agent, _ := json.Marshal(agentOf(c.caller)) // strings and a bool: cannot fail
+	params := map[string]string{actions.ArgumentsParam: args.String(), connectorParam: connectors.PinOf(c.conn.ID, c.used.ID), urlParam: c.conn.URL, agentParam: string(agent), actions.WordsParam: p.Params[actions.WordsParam]}
+	summary := c.conn.Name + ": " + c.tool
+	if c.used.Shared() {
+		summary += " " + reasons.Msg(reasons.MsgConnectorViaShared, c.used.Label())
+	}
 	return actions.Planned{
 		Proposal: actions.Proposal{
-			Action: actions.ConnectorCall, Target: p.Target, Owner: c.caller.Principal.ID,
-			Params: map[string]string{actions.ArgumentsParam: args.String(), connectorParam: c.conn.ID, urlParam: c.conn.URL, agentParam: string(agent), actions.WordsParam: p.Params[actions.WordsParam]},
+			Action: actions.ConnectorCall, Target: p.Target, Owner: c.caller.Principal.ID, Params: params,
 		},
-		TargetName: c.conn.Name, Summary: c.conn.Name + ": " + c.tool, Changes: changes,
+		TargetName: c.conn.Name, Account: c.used.Label(), Summary: summary, Changes: changes,
 		Destructive: destructive(c.listed),
 	}, nil
 }
@@ -156,7 +168,7 @@ func (a *CallAction) Apply(ctx context.Context, p actions.Proposal) error {
 func (a *CallAction) newCall(ctx context.Context, ph phase, p actions.Proposal) *call {
 	return &call{
 		phase: ph, caller: a.callerOf(ctx), name: p.Target, args: json.RawMessage(p.Params[actions.ArgumentsParam]), started: a.b.c.Now(),
-		approved: approvedConnector{ID: p.Params[connectorParam], URL: p.Params[urlParam]}, proposer: p.Params[agentParam],
+		approved: approvedFor(p.Params[connectorParam], p.Params[urlParam]), proposer: p.Params[agentParam],
 	}
 }
 

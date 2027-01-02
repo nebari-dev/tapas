@@ -22,10 +22,12 @@ import (
 )
 
 // Call is one tool call the connector answered: the tool, the bearer it
-// came with and its arguments exactly as received.
+// came with (the Authorization header without "Bearer "), the key it came
+// with in the header AcceptKey named, and its arguments exactly as received.
 type Call struct {
 	Tool      string
 	Bearer    string
+	Key       string
 	Arguments json.RawMessage
 }
 
@@ -59,6 +61,10 @@ type Connector struct {
 	server       *sdk.Server
 	echoes       map[string]bool
 	answers      map[string]string
+	results      map[string]*sdk.CallToolResult
+	// keyHeader and key are a key it also accepts, in that header, in
+	// place of a bearer (AcceptKey).
+	keyHeader, key string
 }
 
 // NewConnector starts a connector that accepts the bearers given. It stops
@@ -154,6 +160,10 @@ func (c *Connector) start(t *testing.T, as *AuthServer) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+		if c.keyed(r) {
+			h.ServeHTTP(w, r)
+			return
+		}
 		authed(w, r)
 	})
 	s := httptest.NewServer(mux)
@@ -193,16 +203,46 @@ func (c *Connector) verify(_ context.Context, raw string, _ *http.Request) (*aut
 	return &auth.TokenInfo{UserID: raw}, nil
 }
 
+// keyed reports whether r carries the key AcceptKey set, in its header,
+// and no Authorization header.
+func (c *Connector) keyed(r *http.Request) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.keyHeader != "" && r.Header.Get(c.keyHeader) == c.key && r.Header.Get("Authorization") == ""
+}
+
+// AcceptKey makes the connector also accept key sent in header, without a
+// bearer, as a service that takes an API key does.
+func (c *Connector) AcceptKey(header, key string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.keyHeader, c.key = header, key
+}
+
+// Accept makes the connector also accept bearer.
+func (c *Connector) Accept(bearer string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.bearers = append(c.bearers, bearer)
+}
+
 func (c *Connector) handle(name string) sdk.ToolHandler {
 	return func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
-		bearer := ""
+		bearer, key := "", ""
+		c.mu.Lock()
+		keyHeader := c.keyHeader
+		c.mu.Unlock()
 		if req.Extra != nil {
 			bearer = strings.TrimPrefix(req.Extra.Header.Get("Authorization"), "Bearer ")
+			if keyHeader != "" {
+				key = req.Extra.Header.Get(keyHeader)
+			}
 		}
 		c.mu.Lock()
-		c.calls = append(c.calls, Call{Tool: name, Bearer: bearer, Arguments: slices.Clone(req.Params.Arguments)})
+		c.calls = append(c.calls, Call{Tool: name, Bearer: bearer, Key: key, Arguments: slices.Clone(req.Params.Arguments)})
 		hang, oversize, toolError, echoes := c.hang, c.oversize, c.toolError, c.echoes[name]
 		answer, answers := c.answers[name]
+		result := c.results[name]
 		c.mu.Unlock()
 		if hang {
 			select {
@@ -213,6 +253,9 @@ func (c *Connector) handle(name string) sdk.ToolHandler {
 		}
 		if toolError {
 			return &sdk.CallToolResult{IsError: true, Content: []sdk.Content{&sdk.TextContent{Text: "channel not found"}}}, nil
+		}
+		if result != nil {
+			return result, nil
 		}
 		text := "posted"
 		switch {
@@ -256,6 +299,19 @@ func (c *Connector) AddAnswer(name, text string) {
 		c.answers = map[string]string{}
 	}
 	c.answers[name] = text
+	c.mu.Unlock()
+	tool := &sdk.Tool{Name: name, Description: "Answers what it was given", InputSchema: map[string]any{"type": "object"}, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}}
+	c.server.AddTool(tool, c.handle(name))
+}
+
+// AddResult offers one more read tool, called name, that answers res
+// whatever it is asked, before the connector is used.
+func (c *Connector) AddResult(name string, res *sdk.CallToolResult) {
+	c.mu.Lock()
+	if c.results == nil {
+		c.results = map[string]*sdk.CallToolResult{}
+	}
+	c.results[name] = res
 	c.mu.Unlock()
 	tool := &sdk.Tool{Name: name, Description: "Answers what it was given", InputSchema: map[string]any{"type": "object"}, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}}
 	c.server.AddTool(tool, c.handle(name))

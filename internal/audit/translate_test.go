@@ -79,6 +79,7 @@ func TestTranslateEveryAction(t *testing.T) {
 			outcome: "ok", operation: "notion-search"},
 		"connector.disconnect":     {detail: `{"revoke":"failed"}`, outcome: "revoke_failed"},
 		"connector.refresh_failed": {detail: `{"reason":"invalid_grant"}`, outcome: "invalid_grant"},
+		"connector.unshare":        {detail: `{"revoke":"ok"}`, outcome: "revoked"},
 
 		"app.agent_use": {detail: `{"method":"POST","path":"/upload","status":201,"outcome":"ok"}`, outcome: "ok"},
 
@@ -114,12 +115,12 @@ func TestTranslateEveryAction(t *testing.T) {
 		"app.token_revoked", "app.trust.expire", "app.trust.off", "app.trust.on", "app.update",
 		"approval.approve", "approval.cancel", "approval.create", "approval.decline", "approval.expire",
 		"audit.export.disabled", "audit.export.enabled", "audit.set_aside.discard", "audit.set_aside.retry",
-		"connector.connect", "connector.create", "connector.delete", "connector.update", "device.approve", "device.deny",
+		"connector.connect", "connector.create", "connector.delete", "connector.share", "connector.share_confirm", "connector.share_places", "connector.share_renew", "connector.update", "connector.use", "device.approve", "device.deny",
 		"folder.create", "folder.delete",
 		"gap_report.create", "gap_report.delete", "gap_report.delete_all", "gap_report.list_all", "gap_report.read",
 		"home.adopt", "home.delete", "home.restore",
 		"home_layout.reset", "home_layout.set",
-		"job.cancel", "job.connectors.remove", "job.create", "job.delete", "job.purge",
+		"job.cancel", "job.connectors.remove", "job.create", "job.delete", "job.event", "job.event_address.approve", "job.event_address.end_old_secrets", "job.event_address.remove", "job.event_address.rotate", "job.event_address.set", "job.purge",
 		"job.notice.tell", "job.question.answer", "job.question.ask", "job.question.decline", "job.question.overdue",
 		"job.review", "job.run", "job.set_env", "job.update",
 		"job.workflow_version",
@@ -180,10 +181,13 @@ func TestTranslateEveryOutcome(t *testing.T) {
 			"posted": "posted", "without_files": "without_files", "refused": "refused", "changed": "changed", "unconfirmed": "unconfirmed",
 		}},
 		"connector.disconnect": {"revoke", map[string]string{
-			"ok": "revoked", "failed": "revoke_failed", "none": "revoke_unsupported", "skipped": "revoke_skipped",
+			"ok": "revoked", "kept": "revoke_kept", "failed": "revoke_failed", "none": "revoke_unsupported", "skipped": "revoke_skipped",
 		}},
 		"connector.refresh_failed": {"reason", map[string]string{
 			"invalid_grant": "invalid_grant", "no_refresh_token": "no_refresh_token", "client_rejected": "client_rejected",
+		}},
+		"connector.unshare": {"revoke", map[string]string{
+			"ok": "revoked", "kept": "revoke_kept", "failed": "revoke_failed", "none": "revoke_unsupported", "skipped": "revoke_skipped",
 		}},
 	}
 	for _, action := range Actions() {

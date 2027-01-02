@@ -144,3 +144,28 @@ func TestWorkflowsRegistryRefusesABadAddress(t *testing.T) {
 		}
 	}
 }
+
+// Starting workflows from events is off unless turned on, needs workflows
+// on, and limits each copy to a number of runs an hour.
+func TestWorkflowEventsAreOffByDefaultAndBounded(t *testing.T) {
+	p, err := load(t, "auth:\n  local:\n    enabled: true\nworkflows:\n  enabled: true\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Workflows.Events.Enabled || p.Workflows.Events.RunsPerHour != DefaultEventRunsPerHour {
+		t.Fatalf("events = %+v, want off with the default limit", p.Workflows.Events)
+	}
+	on, err := load(t, "auth:\n  local:\n    enabled: true\nworkflows:\n  enabled: true\n  events:\n    enabled: true\n    runsPerHour: 5\n")
+	if err != nil || !on.Workflows.Events.Enabled || on.Workflows.Events.RunsPerHour != 5 {
+		t.Fatalf("events = %+v, %v", on.Workflows.Events, err)
+	}
+	for _, doc := range []string{
+		"workflows:\n  events:\n    enabled: true\n",
+		"workflows:\n  enabled: true\n  events:\n    enabled: true\n    runsPerHour: 100000\n",
+		"workflows:\n  enabled: true\n  events:\n    enabled: true\n    runsPerHour: -1\n",
+	} {
+		if _, err := load(t, "auth:\n  local:\n    enabled: true\n"+doc); err == nil {
+			t.Errorf("took %q", doc)
+		}
+	}
+}

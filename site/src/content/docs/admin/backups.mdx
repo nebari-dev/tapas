@@ -153,6 +153,8 @@ pg_dump --format=custom \
 
 After a restore nobody has a stored token, so people sign in again to turn agent access on. The tokens the replaced database held are not revoked at Keycloak: they end at the realm's offline session idle time or Offline Session Max, which is why [Keycloak needs the Max](/admin/agent-tokens/#set-up-keycloak). A restore brings back the admins' blocks as the backup had them, so a block set since the backup was taken has to be set again, under **Admin, Agents**: a person blocked after the backup can otherwise get agent access back with their next sign-in, which can happen without a click.
 
+Restoring an older database backup also brings back connected accounts that were removed since. A sign-in that was [only deleted in Tapas](/admin/connectors/#ending-the-access-at-the-service), not ended at the service, works again, for people and for shared accounts, and so does a shared account's key that the service still takes. After a restore, look through the shared accounts under **Admin, Connectors** and remove those again, or end the access at the service.
+
 A backup made outside Tapas (Velero, a volume or host backup) is not covered: it holds the stored tokens as they are, sealed under the sessions key. See [Secrets and keys](/admin/secrets-and-keys/#sessions) for keeping that backup apart from the key.
 
 ## Restore

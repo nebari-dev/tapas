@@ -9,46 +9,59 @@ import (
 	"strings"
 
 	"github.com/nebari-dev/javo/internal/connectors"
+	"github.com/nebari-dev/javo/internal/connectors/catalog"
 	"github.com/nebari-dev/javo/internal/connectors/vault"
 )
 
 // Revoke revokes token at c's revocation endpoint (RFC 7009); hint is
 // refresh_token or access_token. vault.ErrNoRevocation when there is none.
 func (s *Service) Revoke(ctx context.Context, c connectors.Connector, token, hint string) error {
-	revoke, err := s.RevokerFor(ctx, c)
+	r, err := s.RevokerFor(ctx, c)
 	if err != nil {
 		return err
 	}
-	return revoke(ctx, token, hint)
+	return r.Revoke(ctx, token, hint)
 }
 
 // RevokerFor reads c's revocation endpoint and client secret now and
 // returns what revokes a token with them, also once c changed or is gone.
 // vault.ErrNoRevocation when there is no endpoint.
-func (s *Service) RevokerFor(ctx context.Context, c connectors.Connector) (vault.RevokeToken, error) {
+func (s *Service) RevokerFor(ctx context.Context, c connectors.Connector) (vault.Revoker, error) {
 	e, err := pinnedEndpoints(c)
 	if err != nil {
-		return nil, err
+		return vault.Revoker{}, err
 	}
 	if e.revoke == "" {
-		return nil, vault.ErrNoRevocation
+		return vault.Revoker{}, vault.ErrNoRevocation
 	}
 	secret, err := s.c.Clients.ClientSecret(ctx, c.ID)
 	if err != nil {
-		return nil, err
+		return vault.Revoker{}, err
 	}
-	return s.revokerWith(c, e, secret), nil
+	r := vault.Revoker{Revoke: func(ctx context.Context, token, hint string) error {
+		return s.revoke(ctx, c, e, secret, token, hint)
+	}}
+	if page, ends := catalog.RevokeEndsAccount(e.revoke); ends {
+		r.AccessURL = page
+		r.Reaches = func(ctx context.Context) ([]string, error) { return s.revokingAt(ctx, e.revoke) }
+	}
+	return r, nil
 }
 
-// revokerWith revokes a token at e with c's client id and secret as given;
-// nil when e has no revocation endpoint.
-func (s *Service) revokerWith(c connectors.Connector, e endpoints, secret string) vault.RevokeToken {
-	if e.revoke == "" {
-		return nil
+// revokingAt is the ids of the connectors whose tokens are revoked at the
+// endpoint revoke, as they are now.
+func (s *Service) revokingAt(ctx context.Context, revoke string) ([]string, error) {
+	all, err := s.c.Clients.List(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return func(ctx context.Context, token, hint string) error {
-		return s.revoke(ctx, c, e, secret, token, hint)
+	var out []string
+	for _, c := range all {
+		if e, err := pinnedEndpoints(c); err == nil && e.revoke == revoke {
+			out = append(out, c.ID)
+		}
 	}
+	return out, nil
 }
 
 func (s *Service) revoke(ctx context.Context, c connectors.Connector, e endpoints, secret, token, hint string) error {
