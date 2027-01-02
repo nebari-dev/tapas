@@ -150,6 +150,13 @@ const (
 	WorkflowTriggerEvent    = "event"
 )
 
+// WorkflowTriggerKinds is every trigger kind a workflow may list. The
+// published schema (internal/workflow/workflow.schema.json) lists the same,
+// which a test checks.
+func WorkflowTriggerKinds() []string {
+	return []string{WorkflowTriggerSchedule, WorkflowTriggerAnswer, WorkflowTriggerEvent}
+}
+
 // HasTrigger reports whether the spec lists a trigger of kind.
 func (s *WorkflowSpec) HasTrigger(kind string) bool {
 	for _, t := range s.Triggers {
@@ -181,7 +188,7 @@ func (s *WorkflowSpec) Validate() error {
 	seen := map[string]bool{}
 	for i, t := range s.Triggers {
 		f := indexed("triggers", i)
-		v.oneOf(f+".kind", t.Kind, false, WorkflowTriggerSchedule, WorkflowTriggerAnswer, WorkflowTriggerEvent)
+		v.oneOf(f+".kind", t.Kind, false, WorkflowTriggerKinds()...)
 		if seen[t.Kind] {
 			v.add(f+".kind", fmt.Sprintf("kind %q is listed more than once", t.Kind))
 		}

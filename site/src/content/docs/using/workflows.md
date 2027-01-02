@@ -23,7 +23,7 @@ Its [JSON Schema](https://github.com/nebari-dev/tapas/blob/main/docs/schemas/wor
 ```yaml
 task: report                  # required: the pixi task a run starts (pixi run --frozen report)
 triggers:                     # required: at least one, each kind once
-  - kind: schedule            # the only kind so far: each person picks their own schedule, or none
+  - kind: schedule            # schedule, answer or event: each person picks their own schedule, or none
     cron: "0 7 * * 1-5"       # optional suggestion, given with timeZone
     timeZone: Europe/London
 inputs:                       # optional, at most 32: what a person fills in on install
@@ -41,9 +41,9 @@ access:                       # optional: the connector calls a run makes, as a 
 | Field | What it is |
 |---|---|
 | `task` | The pixi task of `pixi.toml`'s `[tasks]` (default environment) a run starts. |
-| `triggers[].kind` | `schedule`: the copy runs on a schedule its owner picks, or only when they ask. `event`: the copy runs when an event is delivered to it (see [Starting on an event](#starting-on-an-event)). |
+| `triggers[].kind` | `schedule`: the copy runs on a schedule its owner picks, or only when they ask. `answer`: the copy runs again each time a question it asked is answered, declined or passes its due date (see [Workflows that work with people](#workflows-that-work-with-people)). `event`: the copy runs each time an event is delivered to it (see [Starting on an event](#starting-on-an-event)). |
 | `triggers[].inputs` | `event` only: the declared inputs an event fills, each from its field of the same name. The installer does not fill them, and any other field is ignored. With the answer trigger as well, not `key`, `answer` or `status`. |
-| `triggers[].cron`, `triggers[].timeZone` | A suggested schedule, shown on install; never imposed. |
+| `triggers[].cron`, `triggers[].timeZone` | A suggested schedule, shown on install; never imposed. Only on a `schedule`. |
 | `inputs[].name`, `type`, `default`, `description` | A value the installer fills in, checked against its type, given to every run. |
 | `access.calls` | The connector calls a run needs. Each installer approves them for their own copy. |
 | `access.rules` | Built-in job rules on those calls, shown to the installer in the platform's words, never the author's. |

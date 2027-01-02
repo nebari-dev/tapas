@@ -13,7 +13,7 @@
       "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,63}$"
     },
     "triggers": {
-      "description": "The kinds of trigger the workflow supports, each listed once. Only schedule exists so far.",
+      "description": "The kinds of trigger the workflow supports, each listed once.",
       "type": "array",
       "minItems": 1,
       "items": { "$ref": "#/$defs/trigger" }
@@ -40,11 +40,11 @@
       "required": ["kind"],
       "properties": {
         "kind": {
-          "description": "schedule: the installer may run it on a schedule of their own, or only when they ask. event: a run starts each time an event is delivered to the installer's copy.",
-          "enum": ["schedule", "event"]
+          "description": "schedule: the installer may run it on a schedule of their own, or only when they ask. answer: an installed copy runs again each time a question it asked is answered, declined or passes its due date. event: an installed copy runs each time an event is delivered to it.",
+          "enum": ["schedule", "answer", "event"]
         },
         "cron": {
-          "description": "A suggested schedule, five-field cron. Only a suggestion: the installer picks their own. Given together with timeZone.",
+          "description": "A suggested schedule, five-field cron. Only a suggestion: the installer picks their own. Given together with timeZone, and only on a schedule.",
           "type": "string"
         },
         "timeZone": {
@@ -59,7 +59,9 @@
           "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$" }
         }
       },
-      "dependentRequired": { "cron": ["timeZone"], "timeZone": ["cron"] }
+      "dependentRequired": { "cron": ["timeZone"], "timeZone": ["cron"] },
+      "if": { "properties": { "kind": { "const": "schedule" } } },
+      "else": { "properties": { "cron": false, "timeZone": false } }
     },
     "input": {
       "type": "object",
