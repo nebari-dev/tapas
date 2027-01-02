@@ -1,11 +1,12 @@
 import { Check, KeyRound, Link2, Plus, Save, Trash2 } from 'lucide-react'
 import { useId, useState, type KeyboardEvent } from 'react'
-import type { AdminConnector, AdminShared } from '../../../api'
+import type { AccessEnded, AdminConnector, AdminShared } from '../../../api'
 import { Button } from '../../../components/Button'
 import { InlineConfirm, useAsking } from '../../../components/InlineConfirm'
 import { fieldErrors, problemText } from '../../../lib/http'
 import { UNNAMED_ACCOUNT } from '../../../lib/sharedAccount'
 import { visibleText } from '../../../lib/visibleText'
+import { AccessEndedNote } from '../AccessEndedNote'
 import { when } from './format'
 import { useAddSharedKey, useConfirmShared, useConnectShared, useDeleteShared, useRenewSharedKey, useSetSharedGroups } from './queries'
 
@@ -69,7 +70,7 @@ function Field(p: FieldProps) {
 const GROUPS_HINT = 'Separated by commas, among the allowed groups. * means everyone allowed.'
 
 /** One shared account: which it is, who may use it, and what an admin may do with it. */
-function Account({ c, s }: { c: AdminConnector; s: AdminShared }) {
+function Account({ c, s, onRemoved }: { c: AdminConnector; s: AdminShared; onRemoved: (ended: AccessEnded) => void }) {
   const head = useId()
   const confirm = useConfirmShared()
   const connect = useConnectShared()
@@ -122,7 +123,7 @@ function Account({ c, s }: { c: AdminConnector; s: AdminShared }) {
       ) : renewing.asking ? (
         <InlineConfirm
           title={`Give a new key for ${visibleText(s.name)}?`}
-          body="A key does not say whose it is. Use one of the same account: what people chose and approved goes on with it. For another account, add a new shared account."
+          body="A key does not say whose it is. Use one of the same account: what people chose and approved stays on it. Nobody can use it until you confirm the account again. For another account, add a new shared account."
           details={<Field label="New key" mono secret maxLength={4096} value={secret} onChange={setSecret} />}
           confirm="It is the same account"
           icon={KeyRound}
@@ -155,7 +156,14 @@ function Account({ c, s }: { c: AdminConnector; s: AdminShared }) {
           danger
           busy={remove.isPending}
           error={remove.isError ? remove.error : undefined}
-          onConfirm={() => remove.mutate(at, { onSuccess: removing.close })}
+          onConfirm={() =>
+            remove.mutate(at, {
+              onSuccess: (ended) => {
+                onRemoved(ended)
+                removing.close()
+              },
+            })
+          }
           onCancel={() => {
             remove.reset()
             removing.cancel()
@@ -263,6 +271,7 @@ function AddAccount({ c, onDone }: { c: AdminConnector; onDone: () => void }) {
 export function SharedAccounts({ c }: { c: AdminConnector }) {
   const head = useId()
   const [adding, setAdding] = useState(false)
+  const [ended, setEnded] = useState<AccessEnded>()
   const all = c.shared ?? []
   return (
     <div className="field" role="group" aria-labelledby={head}>
@@ -275,10 +284,11 @@ export function SharedAccounts({ c }: { c: AdminConnector }) {
       {all.length > 0 && (
         <ul className="plain" aria-label="Shared accounts">
           {all.map((s) => (
-            <Account key={s.id} c={c} s={s} />
+            <Account key={s.id} c={c} s={s} onRemoved={setEnded} />
           ))}
         </ul>
       )}
+      {ended && <AccessEndedNote ended={ended} service={c.name} />}
       {adding ? (
         <AddAccount c={c} onDone={() => setAdding(false)} />
       ) : (

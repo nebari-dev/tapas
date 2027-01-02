@@ -1,6 +1,6 @@
 import { Link2, RefreshCw, Unlink } from 'lucide-react'
 import { useId, useState } from 'react'
-import type { MyConnector, MyShared } from '../../api'
+import type { AccessEnded, MyConnector, MyShared } from '../../api'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
@@ -11,6 +11,7 @@ import { ApiError, problemText } from '../../lib/http'
 import { useCheckConnection, useChooseConnection, useConnectAccount, useDisconnectAccount, useMyConnectors } from '../../lib/queries'
 import { sharedInUse, UNNAMED_ACCOUNT } from '../../lib/sharedAccount'
 import { visibleText } from '../../lib/visibleText'
+import { AccessEndedNote } from './AccessEndedNote'
 import { SettingsPage } from './SettingsPage'
 import { brand, shortName } from '../../lib/brand'
 
@@ -108,6 +109,7 @@ function ConnectionRow({ c, onError }: { c: MyConnector; onError: (msg: string) 
   const check = useCheckConnection()
   const choose = useChooseConnection()
   const { asking, trigger, ask, cancel, close } = useAsking()
+  const [ended, setEnded] = useState<AccessEnded>()
   const st = statusOf(c)
   const tools = toolsLine(c)
   const go = () => {
@@ -120,6 +122,7 @@ function ConnectionRow({ c, onError }: { c: MyConnector; onError: (msg: string) 
       <div className="con-main">
         <h3 className="con-name">{c.name}</h3>
         <span className={`con-status ${st.tone}`}>{st.text}</span>
+        {ended && !c.connected && <AccessEndedNote ended={ended} service={c.name} />}
         {tools && <span className="faint small con-tools-line">{tools}</span>}
         <AccountChoice
           c={c}
@@ -167,13 +170,20 @@ function ConnectionRow({ c, onError }: { c: MyConnector; onError: (msg: string) 
       {asking && (
         <InlineConfirm
           title={`Disconnect ${c.name}?`}
-          body={`Your agents stop using ${c.name} as you at once. ${shortName(brand().name)} asks ${c.name} to forget the sign-in and deletes it here. You can connect again any time.`}
+          body={`Your agents stop using ${c.name} as you at once. ${shortName(brand().name)} deletes the sign-in here and asks ${c.name} to forget it, unless another connected account would stop too. You can connect again any time.`}
           confirm="Disconnect"
           icon={Unlink}
           danger
           busy={disconnect.isPending}
           error={disconnect.isError ? disconnect.error : undefined}
-          onConfirm={() => disconnect.mutate(c.id, { onSuccess: close })}
+          onConfirm={() => 
+            disconnect.mutate(c.id, {
+              onSuccess: (how) => {
+                setEnded(how)
+                close()
+              },
+            })
+          }
           onCancel={() => {
             disconnect.reset()
             cancel()

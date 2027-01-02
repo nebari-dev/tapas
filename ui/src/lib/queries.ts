@@ -964,13 +964,11 @@ export function useConnectAccount() {
   })
 }
 
-/** Disconnect the person's own account from a connector. */
+/** Disconnect the person's own account from a connector: answers how the access at the service ended. */
 export function useDisconnectAccount() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (id: string) => {
-      await disconnectConnector({ path: { id }, throwOnError: true })
-    },
+    mutationFn: async (id: string) => (await disconnectConnector({ path: { id }, throwOnError: true })).data,
     onSettled: () => void qc.invalidateQueries({ queryKey: keys.myConnectors }),
   })
 }

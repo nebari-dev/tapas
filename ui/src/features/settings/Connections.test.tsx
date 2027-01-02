@@ -159,7 +159,7 @@ describe('Connected accounts', () => {
   it('disconnects only after asking', async () => {
     const m = api({
       'GET /api/connectors': [{ body: { items: [chat] } }, { body: { items: [{ ...chat, connected: false, status: undefined, state: 'not_connected', connectedAt: undefined }] } }],
-      'DELETE /api/connectors/c-1/connection': { status: 204 },
+      'DELETE /api/connectors/c-1/connection': { body: { revoke: 'kept', accessUrl: 'https://chat.example.org/access' } },
     })
     renderApp('/settings/connections')
     await userEvent.click(within(await row('Team chat')).getByRole('button', { name: 'Disconnect Team chat' }))
@@ -169,6 +169,10 @@ describe('Connected accounts', () => {
     await vi.waitFor(() => expect(m.count('DELETE', '/api/connectors/c-1/connection')).toBe(1))
     await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     expect(await within(await row('Team chat')).findByRole('button', { name: 'Connect Team chat' })).toBeTruthy()
+    // The access may live on at the service: says why, and where to end it.
+    const line = await row('Team chat')
+    expect(line.textContent).toContain('Team chat was not asked to end the access')
+    expect(within(line).getByRole('link', { name: 'End it at Team chat' }).getAttribute('href')).toBe('https://chat.example.org/access')
   })
 
   describe('with shared accounts', () => {

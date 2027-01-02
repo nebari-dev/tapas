@@ -127,6 +127,17 @@ export type AiStatus = {
     selfTest?: SelfTestResult;
 };
 
+export type AccessEnded = {
+    /**
+     * The service's page where the account's owner ends the access themselves, when it is known
+     */
+    accessUrl?: string;
+    /**
+     * ok: the service ended it; kept: left, since another connected account can be the same one and would have ended too; failed: the service did not end it; none: the service has no way to end it from here; skipped: it was not asked, as for a key
+     */
+    revoke: 'ok' | 'kept' | 'failed' | 'none' | 'skipped';
+};
+
 export type AccessLevel = {
     label: string;
     value: 'Restricted' | 'SignedIn' | 'Public';
@@ -1537,7 +1548,9 @@ export type EditorsView = {
 };
 
 export type Endpoints = {
+    accessUrl?: string;
     authorizeUrl?: string;
+    revokeEndsAccount?: boolean;
     revokeUrl?: string;
     tokenUrl?: string;
 };
@@ -4196,7 +4209,7 @@ export type SharedKeyRenewal = {
      */
     key: string;
     /**
-     * You say that the key is of the same account: a key does not say whose it is, and what people chose and approved stays on it. For another account, add a new one (422 when false)
+     * You say that the key is of the same account: a key does not say whose it is, and what people chose and approved stays on it, once an admin confirms it again. For another account, add a new one (422 when false)
      */
     sameAccount: boolean;
 };
@@ -6951,9 +6964,9 @@ export type AdminDeleteSharedConnectionError = AdminDeleteSharedConnectionErrors
 
 export type AdminDeleteSharedConnectionResponses = {
     /**
-     * No Content
+     * OK
      */
-    204: void;
+    200: AccessEnded;
 };
 
 export type AdminDeleteSharedConnectionResponse = AdminDeleteSharedConnectionResponses[keyof AdminDeleteSharedConnectionResponses];
@@ -9293,9 +9306,9 @@ export type DisconnectConnectorError = DisconnectConnectorErrors[keyof Disconnec
 
 export type DisconnectConnectorResponses = {
     /**
-     * No Content
+     * OK
      */
-    204: void;
+    200: AccessEnded;
 };
 
 export type DisconnectConnectorResponse = DisconnectConnectorResponses[keyof DisconnectConnectorResponses];

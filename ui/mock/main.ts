@@ -2029,7 +2029,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (req.method === 'DELETE' && m?.[2] === 'connection') {
       delete mockConnections[c.id]
       saveConnections()
-      return reply(204, null)
+      return reply(200, { revoke: 'kept', accessUrl: 'https://accounts.example.com/access' })
     }
   }
   if (url.pathname.startsWith('/api/admin/connectors')) {
@@ -2068,9 +2068,9 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       if (!s) return reply(404, { status: 404, title: 'No such shared account, or it is not open to you.' })
       if (req.method === 'DELETE') {
         mockShared[c.id] = sharedOf(c).filter((x) => x !== s)
-        return reply(204, null)
+        return reply(200, s.credential === 'key' ? { revoke: 'skipped' } : { revoke: 'kept', accessUrl: 'https://accounts.example.com/access' })
       }
-      if (sh[3] === 'confirm') s.confirmed = true
+      if (sh[3]) s.confirmed = sh[3] === 'confirm'
       else if (!sh[3]) s.groups = b.groups ?? []
       return reply(200, withConnections(c))
     }

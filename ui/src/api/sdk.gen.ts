@@ -621,7 +621,7 @@ export const adminConnectSharedConnection = <ThrowOnError extends boolean = fals
 /**
  * Remove a shared account of a connector (platform admins, browser session only)
  *
- * Revokes a signed-in account's tokens at the vendor when it allows it, and deletes the credential whatever it answered. Calls that used it stop at once, and use no other account until their person chooses one.
+ * Revokes a signed-in account's tokens at the vendor when it allows it and no other connection would end with them, and deletes the credential whatever it answered. Says how the access at the vendor ended. Calls that used it stop at once, and use no other account until their person chooses one.
  */
 export const adminDeleteSharedConnection = <ThrowOnError extends boolean = false>(options: Options<AdminDeleteSharedConnectionData, ThrowOnError>): RequestResult<AdminDeleteSharedConnectionResponses, AdminDeleteSharedConnectionErrors, ThrowOnError> => (options.client ?? client).delete<AdminDeleteSharedConnectionResponses, AdminDeleteSharedConnectionErrors, ThrowOnError>({
     security: [{
@@ -668,7 +668,7 @@ export const adminConfirmSharedConnection = <ThrowOnError extends boolean = fals
 /**
  * Give a new key of the same shared account (platform admins, browser session only)
  *
- * What people chose and approved goes on with the new key, so it must be the same account's.
+ * What people chose and approved stays on the account, so the key must be the same one's. Nobody can use it before an admin confirms the account again.
  */
 export const adminRenewSharedKey = <ThrowOnError extends boolean = false>(options: Options<AdminRenewSharedKeyData, ThrowOnError>): RequestResult<AdminRenewSharedKeyResponses, AdminRenewSharedKeyErrors, ThrowOnError> => (options.client ?? client).put<AdminRenewSharedKeyResponses, AdminRenewSharedKeyErrors, ThrowOnError>({
     security: [{
@@ -1434,7 +1434,7 @@ export const connectConnector = <ThrowOnError extends boolean = false>(options: 
 /**
  * Disconnect your account from a connector (browser session only)
  *
- * Revokes the tokens at the vendor when it allows it, and deletes them whatever it answered.
+ * Revokes the tokens at the vendor when it allows it and no other connection would end with them, and deletes them whatever it answered. Says how the access at the vendor ended.
  */
 export const disconnectConnector = <ThrowOnError extends boolean = false>(options: Options<DisconnectConnectorData, ThrowOnError>): RequestResult<DisconnectConnectorResponses, DisconnectConnectorErrors, ThrowOnError> => (options.client ?? client).delete<DisconnectConnectorResponses, DisconnectConnectorErrors, ThrowOnError>({
     security: [{

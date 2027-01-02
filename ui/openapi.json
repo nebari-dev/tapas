@@ -230,6 +230,30 @@
         ],
         "type": "object"
       },
+      "AccessEnded": {
+        "additionalProperties": false,
+        "properties": {
+          "accessUrl": {
+            "description": "The service's page where the account's owner ends the access themselves, when it is known",
+            "type": "string"
+          },
+          "revoke": {
+            "description": "ok: the service ended it; kept: left, since another connected account can be the same one and would have ended too; failed: the service did not end it; none: the service has no way to end it from here; skipped: it was not asked, as for a key",
+            "enum": [
+              "ok",
+              "kept",
+              "failed",
+              "none",
+              "skipped"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "revoke"
+        ],
+        "type": "object"
+      },
       "AccessLevel": {
         "additionalProperties": false,
         "properties": {
@@ -3722,8 +3746,14 @@
       "Endpoints": {
         "additionalProperties": false,
         "properties": {
+          "accessUrl": {
+            "type": "string"
+          },
           "authorizeUrl": {
             "type": "string"
+          },
+          "revokeEndsAccount": {
+            "type": "boolean"
           },
           "revokeUrl": {
             "type": "string"
@@ -9902,7 +9932,7 @@
             "type": "string"
           },
           "sameAccount": {
-            "description": "You say that the key is of the same account: a key does not say whose it is, and what people chose and approved stays on it. For another account, add a new one (422 when false)",
+            "description": "You say that the key is of the same account: a key does not say whose it is, and what people chose and approved stays on it, once an admin confirms it again. For another account, add a new one (422 when false)",
             "type": "boolean"
           }
         },
@@ -15048,7 +15078,7 @@
     },
     "/api/admin/connectors/{id}/shared/{shared}": {
       "delete": {
-        "description": "Revokes a signed-in account's tokens at the vendor when it allows it, and deletes the credential whatever it answered. Calls that used it stop at once, and use no other account until their person chooses one.",
+        "description": "Revokes a signed-in account's tokens at the vendor when it allows it and no other connection would end with them, and deletes the credential whatever it answered. Says how the access at the vendor ended. Calls that used it stop at once, and use no other account until their person chooses one.",
         "operationId": "adminDeleteSharedConnection",
         "parameters": [
           {
@@ -15071,8 +15101,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessEnded"
+                }
+              }
+            },
+            "description": "OK"
           },
           "401": {
             "content": {
@@ -15369,7 +15406,7 @@
     },
     "/api/admin/connectors/{id}/shared/{shared}/key": {
       "put": {
-        "description": "What people chose and approved goes on with the new key, so it must be the same account's.",
+        "description": "What people chose and approved stays on the account, so the key must be the same one's. Nobody can use it before an admin confirms the account again.",
         "operationId": "adminRenewSharedKey",
         "parameters": [
           {
@@ -19607,7 +19644,7 @@
     },
     "/api/connectors/{id}/connection": {
       "delete": {
-        "description": "Revokes the tokens at the vendor when it allows it, and deletes them whatever it answered.",
+        "description": "Revokes the tokens at the vendor when it allows it and no other connection would end with them, and deletes them whatever it answered. Says how the access at the vendor ended.",
         "operationId": "disconnectConnector",
         "parameters": [
           {
@@ -19621,8 +19658,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessEnded"
+                }
+              }
+            },
+            "description": "OK"
           },
           "401": {
             "content": {

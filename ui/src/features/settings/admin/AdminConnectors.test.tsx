@@ -644,6 +644,7 @@ describe('Connectors (admin)', () => {
       await userEvent.click(within(item).getByRole('button', { name: 'New key for Alerts bot' }))
       const ask = within(item).getByRole('alertdialog')
       expect(ask.textContent).toContain('For another account, add a new shared account.')
+      expect(ask.textContent).toContain('Nobody can use it until you confirm the account again.')
       await userEvent.type(within(ask).getByLabelText('New key'), 'k-2')
       await userEvent.click(within(ask).getByRole('button', { name: 'It is the same account' }))
       await vi.waitFor(() => expect(m.count('PUT', `${at}/s-2/key`)).toBe(1))
@@ -651,7 +652,7 @@ describe('Connectors (admin)', () => {
     })
 
     it('removes one only after asking', async () => {
-      const m = api({ 'GET /api/admin/connectors': [list(sales), list()], [`DELETE ${at}/s-1`]: { status: 204 } })
+      const m = api({ 'GET /api/admin/connectors': [list(sales), list()], [`DELETE ${at}/s-1`]: { body: { revoke: 'failed' } } })
       renderApp('/admin/connectors')
       const g = await sharedGroup()
       await userEvent.click(within(g).getByRole('button', { name: 'Remove Sales' }))
@@ -660,6 +661,7 @@ describe('Connectors (admin)', () => {
       await userEvent.click(within(ask).getByRole('button', { name: 'Remove' }))
       await vi.waitFor(() => expect(m.count('DELETE', `${at}/s-1`)).toBe(1))
       await vi.waitFor(() => expect(within(g).queryByRole('listitem', { name: 'Sales' })).toBeNull())
+      expect(within(g).getByRole('status').textContent).toContain('did not confirm that the access ended')
     })
   })
 })
