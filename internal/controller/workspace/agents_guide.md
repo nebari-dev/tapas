@@ -809,7 +809,8 @@ admin has to turn it on, and do not work around it with a token.
 
 Only an app whose code only its owner writes can have calls: one with editors,
 code the platform keeps, or a preview is refused. Any change to what the app
-runs (its command, file, image, source or environment), a new owner, or an
+runs (its command, file, image, source or environment), opening an app made in
+a Slack channel to others or giving them a newer copy of it, a new owner, or an
 admin changing a listed tool's mode or a connector's address voids the
 approval: propose the plan again and the owner approves it again. A changed
 list also asks every person again.
@@ -852,6 +853,15 @@ for this app, for two minutes). A request with no person signed in has
 neither: do not call then. Call from the app's server, never from the browser,
 with the token of the request you are answering. Do not keep it: it ends when
 the person signs out or loses access to the app.
+
+An app that gets its headers only when a websocket opens, as Streamlit does
+(`st.context.headers`), has the one token of that moment: after two minutes
+every call answers `invalid_token` until the person reloads the page. In such
+an app, make the calls as the page opens and keep their results for that
+person's session, and on `invalid_token` ask the person to reload. When the
+app must call later, as on a button pressed after a while, make it one that
+answers ordinary requests (Flask, FastAPI, Express), which get a new token
+each.
 
 ```sh
 curl -sS -X POST "$CALL_URL" -H "Authorization: Bearer $CALL_TOKEN" \
