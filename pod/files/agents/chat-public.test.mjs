@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { gzipSync } from 'node:zlib'
-import extension, { look, untar } from './chat-public.mjs'
+import extension, { LIMITS, look, untar } from './chat-public.mjs'
 
 function entry(name, body, type = '0') {
   const h = Buffer.alloc(512)
@@ -79,25 +79,98 @@ test('handing the question over ends the run', async () => {
   assert.match(event.systemPromptOptions.sections.channel, /Everyone in the channel reads your answer/)
 })
 
-// In whatever words: a refusal in the channel is what these are against.
-test('hands over what it cannot do or find, public or not, instead of saying so', () => {
+test('hands over only what is theirs, and says or asks the rest in the thread', () => {
   const { t, on } = tools(asGitHub([]))
   const event = { systemPromptOptions: { sections: {} } }
   on.before_agent_start(event)
   const rules = event.systemPromptOptions.sections.channel
   for (const [what, re] of [
     ["what is the organization's", /their organization/],
-    ['live public things', /issues and pull requests/],
-    ['to which of the two', /call work_here[^.]*nothing of theirs[^.]*answer_privately/i],
-    ['no refusal', /never say that you cannot do, see or find/i],
-    ['no sending them away', /never send them elsewhere/i],
+    ['what alone is handed over', /answer_privately is only for what is theirs or their organization's/i],
+    ['to ask when unsure', /not sure what they mean[^.]*ask them here/i],
+    ['to say what it did not find', /cannot find[^.]*say so/i],
+    ['public issues', /issues and pull requests/],
+    ['the limit', /limit[^.]*one plain line/i],
+    ['whose words those are', /other people's words/],
   ]) {
     assert.match(rules, re, `the rules do not have ${what}`)
   }
-  assert.doesNotMatch(rules, /if you do not know/i)
-  assert.match(t.answer_privately.description, /cannot do or find/)
+  assert.doesNotMatch(rules, /in doubt/i)
+  assert.doesNotMatch(t.answer_privately.description, /cannot do or find/)
   assert.match(t.work_here.description, /internet/)
-  assert.match(t.public_repo.description, /not its issues or pull requests/i)
+})
+
+// asApi answers each address of GitHub's API with what routes has for it.
+const asApi = (asked, routes) => async (url, init) => {
+  if (String(url).includes('/api/branding')) return { ok: false }
+  const { pathname, search, origin } = new URL(url)
+  asked.push([origin + pathname + search, init])
+  const [status, body, headers = {}] = routes[pathname] ?? [404, { message: 'Not Found' }]
+  return { ok: status < 300, status, headers: new Headers(headers), body: [Buffer.from(JSON.stringify(body))] }
+}
+const issue = (number, more) => ({ number, title: `Title ${number}`, state: 'open', user: { login: 'alice' }, created_at: '2026-12-01T10:00:00Z', updated_at: '2026-12-30T10:00:00Z', comments: 0, labels: [{ name: 'bug' }], body: 'It breaks.', ...more })
+const ask = async (t, more) => (await t.public_repo.execute('c', { repo: 'a/b', ...more })).content[0].text
+
+test('lists, reads and searches the issues and pull requests anyone can see', async () => {
+  const asked = []
+  const pull = issue(8, { state: 'closed', draft: false, pull_request: { merged_at: '2026-12-31T10:00:00Z' } })
+  const { t } = tools(asApi(asked, {
+    '/repos/a/b/issues': [200, [issue(7, { comments: 2 }), pull]],
+    '/repos/a/b/pulls': [200, [{ ...pull, pull_request: undefined, merged_at: '2026-12-31T10:00:00Z' }]],
+    '/repos/a/b/issues/7': [200, issue(7, { comments: 2 })],
+    '/repos/a/b/issues/7/comments': [200, [{ user: { login: 'bob' }, created_at: '2026-12-02T10:00:00Z', body: 'Same here.' }, { user: null, created_at: '2026-12-03T10:00:00Z', body: null }]],
+    '/search/issues': [200, { total_count: 1, items: [issue(7)] }],
+  }))
+  const issues = await ask(t, { of: 'issues' })
+  assert.match(issues, /#7 open issue .*alice.*2026-12-30.*2 comments.*bug.*Title 7/)
+  assert.doesNotMatch(issues, /#8/)
+  assert.match(await ask(t, { of: 'pull_requests', state: 'all', page: 2 }), /#8 merged pull request .*Title 8/)
+  const one = await ask(t, { of: 'issues', number: 7 })
+  for (const re of [/#7 open issue/, /It breaks\./, /bob, 2026-12-02:\nSame here\./]) assert.match(one, re)
+  assert.match(await ask(t, { of: 'issues', search: 'login & fails' }), /#7/)
+  const at = asked.map(([u]) => new URL(u))
+  assert.deepEqual(at.map((u) => u.pathname), ['/repos/a/b/issues', '/repos/a/b/pulls', '/repos/a/b/issues/7', '/repos/a/b/issues/7/comments', '/search/issues'])
+  assert.equal(at[0].searchParams.get('state'), 'open')
+  assert.equal(at[1].searchParams.get('state'), 'all')
+  assert.equal(at[1].searchParams.get('page'), '2')
+  assert.equal(at[4].searchParams.get('q'), 'login & fails repo:a/b is:issue')
+  for (const [u, init] of asked) {
+    assert.equal(new URL(u).origin, 'https://api.github.com')
+    assert.equal(init.redirect, 'manual')
+    assert.equal(init.credentials, 'omit')
+    assert.equal(new Headers(init.headers).get('authorization'), null)
+    assert.ok(init.signal)
+  }
+  for (const more of [{ number: 1.5 }, { number: -1 }, { number: '7/../8' }]) await assert.rejects(ask(t, { of: 'issues', ...more }))
+  await assert.rejects(t.public_repo.execute('c', { repo: 'a/..', of: 'issues' }))
+  assert.equal(asked.length, 5)
+})
+
+test('says what GitHub has not, and when its limit is used up', async () => {
+  const answers = (status, headers, body = {}) => tools(asApi([], { '/repos/a/b/issues': [status, body, headers] })).t
+  const list = (t) => ask(t, { of: 'issues' })
+  await assert.rejects(list(answers(404)), /no public repository a\/b/)
+  await assert.rejects(list(answers(301, { location: 'https://api.github.com/repositories/1' })), /renamed/)
+  await assert.rejects(list(answers(410)), /no issues/)
+  await assert.rejects(list(answers(403)), /GitHub answered 403/)
+  await assert.rejects(list(answers(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1700000000' })), /limit.*22:13 UTC.*one plain line/s)
+  await assert.rejects(list(answers(429, { 'retry-after': '60' })), /limit/)
+  assert.match(await list(answers(200, {}, [])), /none/i)
+  await assert.rejects(ask(tools(asApi([], { '/search/issues': [422, {}] })).t, { of: 'issues', search: 'x' }), /no public repository a\/b/)
+  await assert.rejects(ask(tools(asApi([], {})).t, { of: 'issues', number: 9 }), /no #9/)
+})
+
+test('reads only so much of what GitHub answers', async () => {
+  const long = 'x'.repeat(LIMITS.output * 2)
+  const { t } = tools(asApi([], {
+    '/repos/a/b/issues/7': [200, issue(7, { comments: 1, body: long })],
+    '/repos/a/b/issues/7/comments': [200, [{ user: { login: 'bob' }, created_at: '2026-12-02T10:00:00Z', body: 'Same here.' }]],
+    '/repos/a/b/issues': [200, 'x'.repeat(LIMITS.answer + 1)],
+  }))
+  const one = await ask(t, { of: 'issues', number: 7 })
+  assert.ok(one.length < LIMITS.output + 100)
+  assert.match(one, /Same here/)
+  await assert.rejects(ask(t, { of: 'issues' }), /too large/)
 })
 
 test('only a message that did not mention the app may be left alone', async () => {
