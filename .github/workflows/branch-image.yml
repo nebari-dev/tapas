@@ -258,26 +258,6 @@ jobs:
           CHART_DIGEST: ${{ steps.chart.outputs.digest }}
         run: echo "chart \`${CHARTS}/javo\` version \`${CHART_VERSION}\`, \`${CHART_DIGEST}\`" | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # Whether this push changed what the cnpg job tests: on main since the push
-  # before, on a branch since it left main.
-  changed:
-    name: Changed paths
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      cnpg: ${{ steps.paths.outputs.cnpg }}
-    steps:
-      - id: paths
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.ref == 'refs/heads/main' && github.event.before || 'main' }}
-        run: |
-          files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$GITHUB_SHA" --jq '.files[].filename')
-          # GitHub lists 300 files at most: past that, run it.
-          if [ "$(wc -l <<<"$files")" -ge 300 ] || grep -E '^(deploy/helm/|internal/(store|cli/dbcmd)/|scripts/install/sqlite-to-postgres\.sh$|scripts/test/cnpg-move\.sh$|scripts/build/wait-digest\.sh$|\.github/workflows/branch-image\.yml$)' <<<"$files"; then
-            echo "cnpg=true" >> "$GITHUB_OUTPUT"
-          fi
-
   # The image this run pushes, moved from SQLite to a database CloudNativePG
   # makes, in a kind cluster (kind and kubectl are on the runner). It starts
   # with the image job, not after it: the cluster, the operator and the
@@ -287,19 +267,36 @@ jobs:
   # for that: actions: read.
   cnpg:
     name: Move to CloudNativePG
-    needs: changed
-    if: needs.changed.outputs.cnpg == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
       actions: read
     steps:
+      # Whether this push changed what this job tests: on main since the push
+      # before, on a branch since it left main. A step, not a job before this
+      # one: that waited up to 48 s for a second runner, while the cluster
+      # needs about a minute to be ready for the image.
+      - name: Changed paths
+        id: paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.ref == 'refs/heads/main' && github.event.before || 'main' }}
+        run: |
+          files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$GITHUB_SHA" --jq '.files[].filename')
+          # GitHub lists 300 files at most: past that, run it.
+          if [ "$(wc -l <<<"$files")" -ge 300 ] || grep -E '^(deploy/helm/|internal/(store|cli/dbcmd)/|scripts/install/sqlite-to-postgres\.sh$|scripts/test/cnpg-move\.sh$|scripts/build/wait-digest\.sh$|\.github/workflows/branch-image\.yml$)' <<<"$files"; then
+            echo "cnpg=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "not run: nothing it tests changed" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - *source
 
       - *helm
 
       - name: Move an install from SQLite to CloudNativePG
+        if: steps.paths.outputs.cnpg == 'true'
         env:
           BRANCH: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
