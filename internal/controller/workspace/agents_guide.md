@@ -541,7 +541,8 @@ a signed web address: `POST /api/jobs/{name}/event-address` answers `url` and
 `secret` once (made with your token it waits, `approved: false`, until the
 owner turns it on on the copy's page); `GET` shows it, `DELETE` removes one that waits.
 Once it works your token can neither change its secret nor remove it (403):
-only the owner can, in the browser. The sender signs as Standard Webhooks says (there are
+only the owner can, in the browser. Events still waiting when the
+owner moves the copy to another version end as cancelled. The sender signs as Standard Webhooks says (there are
 libraries): headers `webhook-id` (its own id, no `.`: the same id starts one
 run), `webhook-timestamp` (Unix seconds, within 5 minutes) and
 `webhook-signature: v1,<base64 HMAC-SHA256 of "<id>.<timestamp>.<body>">`,
