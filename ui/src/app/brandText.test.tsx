@@ -81,11 +81,18 @@ const TIMED_MS = 5000
 const STEP_MS = 1000
 const realTimeout = globalThis.setTimeout
 
-/** Lets ms pass on the page's clock, then waits until its requests are answered and it has rendered what they said. */
+/**
+ * Lets ms pass on the page's clock, then waits, in real time, until the code
+ * it loads on demand (lazy) is there, its requests are answered and it has
+ * rendered both.
+ */
 async function pass(ms: number) {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms)
-    for (let quiet = 0; quiet < 5; quiet = pending === 0 ? quiet + 1 : 0) await new Promise((r) => realTimeout(r, 0))
+    for (let quiet = 0; quiet < 5; quiet = pending === 0 ? quiet + 1 : 0) {
+      await vi.dynamicImportSettled()
+      await new Promise((r) => realTimeout(r, 0))
+    }
   })
 }
 

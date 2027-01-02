@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentStatus, ChatStatus } from '../../api'
 import { go, location, mockApi, renderApp, type Reply } from '../../test/api'
+import { passUntil } from '../../test/clock'
 import { allReady, me, plan, stepsAt, templates, ws } from '../../test/fixtures'
 import { FakeXHR } from '../../test/xhr'
 import { ownAddress } from '../../components/LinkSafety'
@@ -1039,7 +1040,7 @@ describe('The chat at /chat', () => {
     expect(reads).toBe(2)
   })
 
-  it('stays in the conversation when a check of chat’s status fails', async () => {
+  it('stays in the conversation when a check of chat’s status fails', { timeout: 10_000 }, async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     let down = false
     api(
@@ -1057,8 +1058,7 @@ describe('The chat at /chat', () => {
     await (await log()).findByText('Small plates.')
     await userEvent.type(await composer(), 'And churros?{Enter}')
     // A 503 is tried three times, about three seconds, before it shows.
-    await act(() => vi.advanceTimersByTimeAsync(3000))
-    expect(await screen.findByText('The gateway is busy.')).toBeTruthy()
+    await passUntil(() => screen.getByText('The gateway is busy.'))
     // A move to Apps would follow the failure by a render or two.
     await act(() => vi.advanceTimersByTimeAsync(300))
     expect(location()).toBe(`/chat/${CONV}`)

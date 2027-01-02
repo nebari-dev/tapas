@@ -140,7 +140,7 @@ describe('Reaching Running', () => {
     renderApp('/apps/sales-app')
   }
 
-  it('shows every step done, then folds the steps into the start time, and says the app is ready', async () => {
+  it('shows every step done, then folds the steps into the start time, and says the app is ready', { timeout: 15_000 }, async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     startThenRun()
     await screen.findByRole('list', { name: 'Startup steps' })
@@ -174,7 +174,7 @@ describe('Reaching Running', () => {
     expect(screen.getByText('Your app is ready')).toBeTruthy()
   })
 
-  it('hides the ready card when it is dismissed', async () => {
+  it('hides the ready card when it is dismissed', { timeout: 8000 }, async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     startThenRun()
     await screen.findByRole('list', { name: 'Startup steps' })

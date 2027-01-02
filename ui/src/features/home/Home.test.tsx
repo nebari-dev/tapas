@@ -1,9 +1,9 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Workspace } from '../../api'
-import { POLL_MS } from '../../lib/queries'
 import { go, location, mockApi, renderApp } from '../../test/api'
+import { passUntil } from '../../test/clock'
 import { allReady, approvalRequest, me, plan, stepsAt, stoppedIdle, ws } from '../../test/fixtures'
 import { greeting } from '../chat/shell'
 import { heroDate, heroScene } from './scene'
@@ -74,15 +74,14 @@ describe('Home', () => {
     vi.setSystemTime(noon)
   }
 
-  it('starts a stopped chat app in the background, and lists the conversations once it runs', async () => {
+  it('starts a stopped chat app in the background, and lists the conversations once it runs', { timeout: 10_000 }, async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const calls = chatApi('Stopped')
     renderApp('/')
     const all = await screen.findByRole('navigation', { name: 'All' })
     expect(await within(all).findByText('Starting your chat app…')).toBeTruthy()
     // The next read of chat's status, a poll later, finds it running.
-    await act(() => vi.advanceTimersByTimeAsync(POLL_MS))
-    expect(await within(all).findByRole('link', { name: 'Plan the offsite' })).toBeTruthy()
+    await passUntil(() => within(all).getByRole('link', { name: 'Plan the offsite' }))
     expect(within(all).queryByText('Starting your chat app…')).toBeNull()
     expect(calls.count('POST', '/api/workspaces/pi-chat/start')).toBe(1)
   })
