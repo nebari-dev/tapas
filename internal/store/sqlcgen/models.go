@@ -338,6 +338,7 @@ type Delivery struct {
 	SlackOnly int64
 	State     string
 	Channel   string
+	JobID     string
 }
 
 type DeliveryTry struct {

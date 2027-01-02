@@ -277,16 +277,16 @@ func TestSuccessNoticesOfOneJobAreSpacedOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	start := time.Now().Add(-time.Hour).Truncate(time.Millisecond)
 	var runs []model.Run
-	for i, after := range []time.Duration{0, time.Minute, deliver.MinGap - time.Second, deliver.MinGap} {
-		r, err := db.Jobs().RecordRun(ctx, model.Run{JobID: j.ID, Trigger: "schedule", Handle: fmt.Sprintf("often-%d", i), Outcome: model.RunOutcomeSucceeded, FinishTime: start.Add(after)})
+	for i, later := range []time.Duration{0, time.Minute, deliver.MinGap - 2*time.Minute, time.Minute} {
+		pass(t, db, later)
+		r, err := db.Jobs().RecordRun(ctx, model.Run{JobID: j.ID, Trigger: "schedule", Handle: fmt.Sprintf("often-%d", i), Outcome: model.RunOutcomeSucceeded, FinishTime: time.Now()})
 		if err != nil {
 			t.Fatal(err)
 		}
 		runs = append(runs, r)
 	}
-	got := take(t, mailbox(db), time.Now())
+	got := take(t, mailbox(db), time.Now().Add(mailGrace))
 	if len(got) != 2 || got[0].Item != "run/"+runs[0].ID || got[1].Item != "run/"+runs[3].ID {
 		t.Fatalf("offered %+v, want the first run and the one %v later", got, deliver.MinGap)
 	}
@@ -328,13 +328,13 @@ func TestAFailureRightAfterASuccessIsTold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	at := time.Now().Add(-time.Hour)
 	for i, outcome := range []string{model.RunOutcomeSucceeded, model.RunOutcomeFailed, model.RunOutcomeFailed} {
-		if _, err := db.Jobs().RecordRun(ctx, model.Run{JobID: j.ID, Trigger: "schedule", Handle: fmt.Sprintf("often-%d", i), Outcome: outcome, FinishTime: at.Add(time.Duration(i) * time.Minute)}); err != nil {
+		if _, err := db.Jobs().RecordRun(ctx, model.Run{JobID: j.ID, Trigger: "schedule", Handle: fmt.Sprintf("often-%d", i), Outcome: outcome, FinishTime: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	got := take(t, mailbox(db), time.Now())
+	got := take(t, mailbox(db), time.Now().Add(mailGrace))
+	slices.SortFunc(got, func(a, b deliver.Notice) int { return strings.Compare(string(b.Kind), string(a.Kind)) })
 	if len(got) != 2 || got[0].Kind != deliver.Info || got[1].Kind != deliver.Failed {
 		t.Fatalf("offered %+v, want the success and the first failure", got)
 	}
@@ -476,21 +476,32 @@ func TestNoNoticeOnceTheVersionBeforeEndedTheQuestion(t *testing.T) {
 	}
 }
 
-// runsOf records a run of j every gap from start, one per outcome, each told
-// of as it ends, and answers the notices that waited for alice by mail, in
-// order, as if it were looked for after every run.
-func runsOf(t *testing.T, db *store.Store, j model.Job, start time.Time, gap time.Duration, outcomes ...string) []string {
+// pass has d go by, for all the outbox knows.
+func pass(t *testing.T, db *store.Store, d time.Duration) {
+	t.Helper()
+	ms := d.Milliseconds()
+	storetest.Exec(t, db, "UPDATE job_notices SET told_at = told_at - ?, succeeded_at = succeeded_at - ?", ms, ms)
+	storetest.Exec(t, db, "UPDATE deliveries SET send_at = send_at - ?, held_until = held_until - ?", ms, ms)
+	storetest.Exec(t, db, "UPDATE delivery_tries SET held_until = held_until - ?", ms)
+}
+
+// runsOf records a run of j every gap, one per outcome, and answers the
+// notices that waited for alice by mail, in order, as if it were looked for
+// after every run.
+func runsOf(t *testing.T, db *store.Store, j model.Job, gap time.Duration, outcomes ...string) []string {
 	t.Helper()
 	box := db.Deliveries().ByEmail(0, 365*24*time.Hour)
 	var told []string
 	for i, outcome := range outcomes {
-		at := start.Add(time.Duration(i) * gap)
-		if _, err := db.Jobs().RecordRun(context.Background(), model.Run{JobID: j.ID, Trigger: "schedule", Handle: fmt.Sprintf("%s-%d", j.Name, at.UnixMilli()), Outcome: outcome, FinishTime: at}); err != nil {
+		if i > 0 {
+			pass(t, db, gap)
+		}
+		if _, err := db.Jobs().RecordRun(context.Background(), model.Run{JobID: j.ID, Trigger: "schedule", Handle: fmt.Sprintf("%s-%d", j.Name, i), Outcome: outcome, FinishTime: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 		// What a job keeps of its runs must not matter.
 		storetest.Exec(t, db, "DELETE FROM job_runs WHERE job_id = ?", j.ID)
-		for _, n := range take(t, box, at) {
+		for _, n := range take(t, box, time.Now()) {
 			sent(t, box, n)
 			told = append(told, n.Words)
 		}
@@ -523,7 +534,7 @@ func TestAFailingJobTellsWhenItStartsThenRarely(t *testing.T) {
 		outcomes = append(outcomes, model.RunOutcomeFailed)
 	}
 	outcomes = append(outcomes, model.RunOutcomeSucceeded, model.RunOutcomeSucceeded)
-	got := runsOf(t, db, j, time.Now().Add(-9*time.Hour), 10*time.Minute, outcomes...)
+	got := runsOf(t, db, j, 10*time.Minute, outcomes...)
 	want := []string{
 		"Report failed.",
 		"Report keeps failing: 24 runs failed since the last notice.",
@@ -546,16 +557,15 @@ func TestAJobThatFailsInTurnsIsToldRarely(t *testing.T) {
 	for range 60 { // a minute each, for 2 hours
 		outcomes = append(outcomes, model.RunOutcomeFailed, model.RunOutcomeSucceeded)
 	}
-	start := time.Now().Add(-10 * time.Hour).Truncate(time.Millisecond)
-	got := runsOf(t, db, j, start, time.Minute, append(outcomes, model.RunOutcomeFailed)...)
+	got := runsOf(t, db, j, time.Minute, append(outcomes, model.RunOutcomeFailed)...)
 	if want := []string{"Report failed.", "Report works again."}; !slices.Equal(got, want) {
 		t.Fatalf("told %q, want %q", got, want)
 	}
 	box := db.Deliveries().ByEmail(0, 365*24*time.Hour)
-	if early := take(t, box, start.Add(deliver.RepeatEvery-time.Minute)); len(early) != 0 {
+	if early := take(t, box, time.Now().Add(deliver.RepeatEvery-2*time.Hour-time.Minute)); len(early) != 0 {
 		t.Fatalf("told early: %+v", early)
 	}
-	late := take(t, box, start.Add(deliver.RepeatEvery))
+	late := take(t, box, time.Now().Add(deliver.RepeatEvery-2*time.Hour))
 	if len(late) != 1 || late[0].Words != "Report keeps failing: 60 runs failed since the last notice." {
 		t.Fatalf("told %+v of the failure that lasts", late)
 	}
@@ -568,13 +578,57 @@ func TestANoticeAboutARunGoesStale(t *testing.T) {
 	ctx := context.Background()
 	db := storetest.New(t)
 	j := reportJob(t, db, model.JobNotify{OnSuccess: true})
-	start := time.Now().Add(-24 * time.Hour)
 	for i := range 48 {
-		if _, err := db.Jobs().RecordRun(ctx, model.Run{JobID: j.ID, Trigger: "schedule", Handle: fmt.Sprintf("r-%d", i), Outcome: model.RunOutcomeFailed, FinishTime: start.Add(time.Duration(i) * 30 * time.Minute)}); err != nil {
+		pass(t, db, 30*time.Minute)
+		if _, err := db.Jobs().RecordRun(ctx, model.Run{JobID: j.ID, Trigger: "schedule", Handle: fmt.Sprintf("r-%d", i), Outcome: model.RunOutcomeFailed, FinishTime: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := take(t, mailbox(db), start.Add(23*time.Hour+45*time.Minute)); len(got) != 1 {
+	if got := take(t, mailbox(db), time.Now().Add(15*time.Minute)); len(got) != 1 {
 		t.Fatalf("offered %d notices, want the latest: %+v", len(got), got)
+	}
+}
+
+// What the platform learns of late, as after its controller was down, is told
+// all the same: its age counts from then. Many at once are told as one.
+func TestAFailureLearnedOfLateIsTold(t *testing.T) {
+	t.Parallel()
+	db := storetest.New(t)
+	j := reportJob(t, db, model.JobNotify{})
+	ended := time.Now().Add(-48 * time.Hour)
+	for i := range 20 {
+		if _, err := db.Jobs().RecordRun(context.Background(), model.Run{JobID: j.ID, Trigger: "schedule", Handle: fmt.Sprintf("r-%d", i), Outcome: model.RunOutcomeFailed, FinishTime: ended.Add(time.Duration(i) * time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := take(t, mailbox(db), time.Now().Add(mailGrace)); len(got) != 1 || got[0].Words != "Report failed." {
+		t.Fatalf("offered %+v, want the failure once", got)
+	}
+}
+
+// Nobody is told of the runs of a job that was deleted: neither what waited,
+// though the run itself is no longer kept, nor a run that ends after it.
+func TestADeletedJobTellsNothing(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	j := reportJob(t, db, model.JobNotify{OnSuccess: true})
+	record := func(handle, outcome string) {
+		t.Helper()
+		if _, err := db.Jobs().RecordRun(ctx, model.Run{JobID: j.ID, Trigger: "schedule", Handle: handle, Outcome: outcome, FinishTime: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record("r-1", model.RunOutcomeFailed)
+	storetest.Exec(t, db, "DELETE FROM job_runs WHERE job_id = ?", j.ID)
+	if err := db.Jobs().MarkDeleted(ctx, model.Actor{Person: j.Owner}, j.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := take(t, mailbox(db), time.Now().Add(mailGrace)); len(got) != 0 {
+		t.Fatalf("offered %+v", got)
+	}
+	record("r-2", model.RunOutcomeSucceeded)
+	if got := take(t, mailbox(db), time.Now().Add(mailGrace)); len(got) != 0 {
+		t.Fatalf("offered %+v of a run that ended after", got)
 	}
 }

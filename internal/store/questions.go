@@ -100,7 +100,7 @@ func addQuestionDeliveries(ctx context.Context, tx *sqlcgen.Queries, q model.Que
 	if err != nil {
 		return err
 	}
-	if err := addDelivery(ctx, tx, n, q.CreatedAt, false); err != nil {
+	if err := addDelivery(ctx, tx, n, q.JobID, q.CreatedAt, false); err != nil {
 		return err
 	}
 	at, ok := deliver.RemindAt(q.CreatedAt, q.DueAt)
@@ -108,7 +108,7 @@ func addQuestionDeliveries(ctx context.Context, tx *sqlcgen.Queries, q model.Que
 		return nil
 	}
 	n.Kind = deliver.Reminder
-	return addDelivery(ctx, tx, n, at, false)
+	return addDelivery(ctx, tx, n, q.JobID, at, false)
 }
 
 // questionNotice is the notice that q, asked by job, waits for its person. It

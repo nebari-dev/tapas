@@ -5,9 +5,9 @@
 -- run/<id>); origin says who asks it (deliver.Asker) and words are the
 -- item's text, both written by someone else; link is a path inside the
 -- platform. Nothing is sent before send_at, after due_at (NULL: no due
--- date), once its question is no longer open, nor about a run that ended too
--- long ago (deliver.RepeatEvery). held_until is until when
--- the channel sending it now has it for itself. state is pending until a
+-- date), once its question is no longer open, nor about a run the platform
+-- learned of too long ago (deliver.RepeatEvery). job_id is the job it is
+-- about. held_until is until when the channel sending it now has it for itself. state is pending until a
 -- channel delivered it (sent, with that channel's name). slack_only is 1 for
 -- a question asked before this table, or by a version without it: nobody is
 -- mailed old ones.
@@ -24,6 +24,7 @@ CREATE TABLE deliveries (
     slack_only BIGINT NOT NULL,
     state      TEXT NOT NULL,
     channel    TEXT NOT NULL,
+    job_id     TEXT NOT NULL,
     PRIMARY KEY (item, kind)
 );
 CREATE INDEX deliveries_pending ON deliveries (send_at) WHERE state = 'pending';

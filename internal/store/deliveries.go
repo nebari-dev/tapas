@@ -101,7 +101,7 @@ func (x *Deliveries) QueueOld(ctx context.Context, c Connector, team string, lim
 		if err != nil {
 			return err
 		}
-		if err := addDelivery(ctx, x.s.q, n, q.CreatedAt, true); err != nil {
+		if err := addDelivery(ctx, x.s.q, n, q.JobID, q.CreatedAt, true); err != nil {
 			return err
 		}
 	}
@@ -177,11 +177,11 @@ func (o outbox) Sent(ctx context.Context, channel string, ns []deliver.Notice) e
 	})
 }
 
-// addDelivery puts n in the outbox, to go from sendAt, by Slack only if
+// addDelivery puts n, about the job jobID, in the outbox, to go from sendAt, by Slack only if
 // slackOnly; an item has one notice of each kind.
-func addDelivery(ctx context.Context, tx *sqlcgen.Queries, n deliver.Notice, sendAt time.Time, slackOnly bool) error {
+func addDelivery(ctx context.Context, tx *sqlcgen.Queries, n deliver.Notice, jobID string, sendAt time.Time, slackOnly bool) error {
 	p := sqlcgen.AddDeliveryParams{
-		Kind: string(n.Kind), Item: n.Item, Person: n.Person, Origin: n.From, Words: n.Words, Link: n.Link, DueAt: nullTime(n.DueAt), SendAt: dbtime.From(sendAt),
+		Kind: string(n.Kind), Item: n.Item, Person: n.Person, Origin: n.From, Words: n.Words, Link: n.Link, DueAt: nullTime(n.DueAt), SendAt: dbtime.From(sendAt), JobID: jobID,
 	}
 	if slackOnly {
 		p.SlackOnly = 1

@@ -21,28 +21,29 @@ func failedRun(outcome string) bool {
 // then at most every deliver.RepeatEvery while it goes on, with how many runs
 // failed since; once when it works again after that; and of its other
 // successes, when it asks for them (spec.notify.onSuccess), at most every
-// deliver.MinGap. before is run's outcome until now.
+// deliver.MinGap. All of it counts from when the platform learned of the
+// runs, which is later than they ended when its controller was down. A
+// deleted job tells nothing. before is run's outcome until now.
 func tellEnded(ctx context.Context, q *sqlcgen.Queries, run model.Run, before string) error {
 	failed := failedRun(run.Outcome)
 	if !failed && run.Outcome != model.RunOutcomeSucceeded || failed && failedRun(before) {
 		return nil
 	}
-	job, err := readJob(ctx, q, run.JobID)
+	// Before the job is read, so that it is not deleted meanwhile
+	// (forgetRunNotices).
+	told, err := q.LockJobNotices(ctx, run.JobID)
 	if err != nil {
+		return err
+	}
+	job, err := readJob(ctx, q, run.JobID)
+	if err != nil || !job.DeletedAt.IsZero() {
 		return err
 	}
 	onFailure := job.Spec.Notify.OnFailure == nil || *job.Spec.Notify.OnFailure
 	if failed && !onFailure {
 		return nil
 	}
-	told, err := q.LockJobNotices(ctx, job.ID)
-	if err != nil {
-		return err
-	}
-	at := run.FinishTime
-	if at.IsZero() {
-		at = now()
-	}
+	at := now()
 	n := deliver.Notice{Item: runItemPrefix + run.ID, Person: job.Owner, Link: "/jobs/" + job.Name + "/runs/" + run.ID}
 	name := cmpOr(job.Spec.DisplayName, job.Name)
 	sendAt := at
@@ -71,12 +72,21 @@ func tellEnded(ctx context.Context, q *sqlcgen.Queries, run model.Run, before st
 	if err != nil || n.Words == "" {
 		return err
 	}
-	return addDelivery(ctx, q, n, sendAt, false)
+	return addDelivery(ctx, q, n, job.ID, sendAt, false)
 }
 
-// tellFailed counts in told a run that failed at at, and is what to say of
-// it under item and when; "" when it is only counted. A job that fails
-// again soon after its last notice, having worked in between, is told of
+// forgetRunNotices drops what waits to be told of the runs of the job id, as
+// it is deleted.
+func forgetRunNotices(ctx context.Context, q *sqlcgen.Queries, id string) error {
+	if _, err := q.LockJobNotices(ctx, id); err != nil {
+		return err
+	}
+	return q.DeleteRunDeliveriesByJob(ctx, id)
+}
+
+// tellFailed counts in told a run that failed, learned of at at, and is what
+// to say of it under item and when; "" when it is only counted. A job that
+// fails again soon after its last notice, having worked in between, is told of
 // once deliver.RepeatEvery passed, unless it works again by then (endFailing).
 func tellFailed(told *sqlcgen.JobNotice, name, item string, at time.Time) (string, time.Time) {
 	started := told.Failing == 0
@@ -102,8 +112,8 @@ func tellFailed(told *sqlcgen.JobNotice, name, item string, at time.Time) (strin
 	return words, sendAt
 }
 
-// endFailing records in told that a run succeeded at at, and is whether the
-// owner was told that the job fails. A failure notice still waiting for its
+// endFailing records in told that a run succeeded, learned of at at, and is
+// whether the owner was told that the job fails. A failure notice still waiting for its
 // time is taken back.
 func endFailing(ctx context.Context, q *sqlcgen.Queries, told *sqlcgen.JobNotice, at time.Time) (bool, error) {
 	if told.Failing == 0 {
@@ -114,7 +124,7 @@ func endFailing(ctx context.Context, q *sqlcgen.Queries, told *sqlcgen.JobNotice
 		told.Missed = 0
 		return true, nil
 	}
-	n, err := q.CancelDelivery(ctx, sqlcgen.CancelDeliveryParams{Item: told.ToldItem, Kind: string(deliver.Failed), HeldUntil: dbtime.From(now())})
+	n, err := q.CancelDelivery(ctx, sqlcgen.CancelDeliveryParams{Item: told.ToldItem, Kind: string(deliver.Failed), HeldUntil: dbtime.From(at)})
 	if err != nil || n == 0 {
 		return err == nil, err
 	}

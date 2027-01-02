@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -262,6 +263,7 @@ func TestASucceededRunTellsItsOwnerInSlack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	a.now = time.Now()
 	a.h.ShowQuestions(ctx)
 	a.h.ShowQuestions(ctx)
 	posts, _ := a.got()
@@ -322,26 +324,31 @@ func TestANoticeGoesToDirectMessagesOnly(t *testing.T) {
 	}
 }
 
+// fail has a new job of alice's for each name fail once.
+func (a asks) fail(names ...string) {
+	a.t.Helper()
+	for _, name := range names {
+		job, err := a.db.Jobs().Create(ctx, model.Actor{Person: a.alice}, &model.Job{
+			Namespace: "javo-apps", Name: name, Owner: a.alice,
+			Spec: model.JobSpec{Template: "lab", Engine: "command", Command: []string{"run"}},
+		})
+		if err != nil {
+			a.t.Fatal(err)
+		}
+		if _, err := a.db.Jobs().RecordRun(ctx, model.Run{JobID: job.ID, Trigger: "manual", Handle: name + "-1", Outcome: model.RunOutcomeFailed, FinishTime: a.now}); err != nil {
+			a.t.Fatal(err)
+		}
+	}
+	// Nothing is sent before the platform learned of it.
+	a.now = time.Now()
+}
+
 // How alice's runs ended comes as one message, and not at all once she
 // switched it off; a question that waits for her answer still comes.
 func TestRunNoticesComeTogetherAndCanBeSwitchedOff(t *testing.T) {
 	t.Parallel()
 	a := workflowAsks(t)
-	fail := func(names ...string) {
-		for _, name := range names {
-			job, err := a.db.Jobs().Create(ctx, model.Actor{Person: a.alice}, &model.Job{
-				Namespace: "javo-apps", Name: name, Owner: a.alice,
-				Spec: model.JobSpec{Template: "lab", Engine: "command", Command: []string{"run"}},
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := a.db.Jobs().RecordRun(ctx, model.Run{JobID: job.ID, Trigger: "manual", Handle: name + "-1", Outcome: model.RunOutcomeFailed, FinishTime: a.now}); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	fail("one", "two", "three")
+	a.fail("one", "two", "three")
 	a.h.ShowQuestions(ctx)
 	posts, _ := a.got()
 	if len(posts) != 1 || posts[0].Channel != "D0001" || strings.Count(posts[0].Text, " failed.") != 3 || strings.Count(a.raw[0], "/runs/") != 3 {
@@ -350,10 +357,28 @@ func TestRunNoticesComeTogetherAndCanBeSwitchedOff(t *testing.T) {
 	if err := a.db.People(store.IDRange{}).SetNoticeSettings(ctx, model.Actor{Person: a.alice}, a.alice, store.NoticeSettings{Mail: true}); err != nil {
 		t.Fatal(err)
 	}
-	fail("four")
+	a.fail("four")
 	a.ask(model.Question{Person: a.alice, Text: "Approve?"})
 	a.h.ShowQuestions(ctx)
 	if posts, _ := a.got(); len(posts) != 2 || !strings.Contains(posts[1].Text, "Approve?") {
 		t.Fatalf("posted %+v, want the question only", posts)
+	}
+}
+
+// A question never waits behind what is only for information, however much
+// of that waits and however long already.
+func TestAQuestionGoesBeforeRunNotices(t *testing.T) {
+	t.Parallel()
+	a := workflowAsks(t)
+	var names []string
+	for i := range 30 {
+		names = append(names, "job-"+strconv.Itoa(i))
+	}
+	a.fail(names...)
+	a.now = a.now.Add(time.Minute)
+	a.ask(model.Question{Person: a.alice, Text: "Approve?"})
+	a.h.ShowQuestions(ctx)
+	if posts, _ := a.got(); len(posts) != 3 || !strings.Contains(posts[0].Text, "Approve?") {
+		t.Fatalf("posted %d, first %+v, want the question first", len(posts), posts[0])
 	}
 }

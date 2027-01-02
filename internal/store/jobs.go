@@ -54,8 +54,11 @@ var jobKind = rowKind[model.Job]{
 		if err != nil || n == 0 {
 			return n, err
 		}
-		// Its open questions wait on nobody once it is gone, and its
-		// state goes with it.
+		// Its open questions wait on nobody once it is gone, nobody is told
+		// of its runs, and its state goes with it.
+		if err := forgetRunNotices(ctx, q, id); err != nil {
+			return 0, err
+		}
 		if err := q.WithdrawQuestionsByJob(ctx, sqlcgen.WithdrawQuestionsByJobParams{AnsweredAt: nullTime(at), JobID: id}); err != nil {
 			return 0, err
 		}

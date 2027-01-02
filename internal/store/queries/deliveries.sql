@@ -1,6 +1,6 @@
 -- name: AddDelivery :exec
-INSERT INTO deliveries (kind, item, person, origin, words, link, due_at, send_at, held_until, slack_only, state, channel)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, $9, 'pending', '')
+INSERT INTO deliveries (kind, item, person, origin, words, link, due_at, send_at, held_until, slack_only, state, channel, job_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, $9, 'pending', '', $10)
 ON CONFLICT (item, kind) DO NOTHING;
 
 -- The pending notices due to go, held by nobody, not waiting to be tried by
@@ -8,7 +8,8 @@ ON CONFLICT (item, kind) DO NOTHING;
 -- about one, is open (whatever version of the platform ended it); one about
 -- a run only when it was due after $10 and its person did not switch those
 -- off in Slack. For people with an active connection to a connector made with
--- a Slack account of a team; the oldest first.
+-- a Slack account of a team; what is about a question first, as it waits for
+-- an answer, then the oldest.
 -- name: ListDeliveriesForSlack :many
 SELECT d.kind, d.item, d.person, d.origin, d.words, d.link, d.due_at, COALESCE(t.tries, 0) AS tries, c.account_user AS address FROM deliveries d
 JOIN connector_connections c ON c.subject = d.person AND c.connector_id = $1 AND c.account_team = $2
@@ -18,12 +19,12 @@ WHERE d.state = 'pending' AND d.send_at <= $6 AND d.held_until < $7 AND (t.held_
     AND (d.due_at IS NULL OR d.due_at > $9)
     AND ((d.item NOT LIKE 'question/%' AND d.send_at > $10
         AND NOT EXISTS (SELECT 1 FROM people p WHERE p.name = d.person AND p.slack_runs_off = 1)) OR EXISTS (SELECT 1 FROM workflow_questions q WHERE q.id = substr(d.item, 10) AND q.state = 'open'))
-ORDER BY d.send_at, d.item LIMIT $11;
+ORDER BY CASE WHEN d.item LIKE 'question/%' THEN 0 ELSE 1 END, d.send_at, d.item LIMIT $11;
 
 -- The same, for people with a verified email address whose last sign-in
 -- is after $1 (a sign-in their provider revoked is at the epoch) and who did
 -- not switch these mails off, but for what goes by Slack only; each person's
--- together.
+-- questions together.
 -- name: ListDeliveriesForEmail :many
 SELECT d.kind, d.item, d.person, d.origin, d.words, d.link, d.due_at, COALESCE(t.tries, 0) AS tries, p.email AS address FROM deliveries d
 JOIN people p ON p.name = d.person AND p.email <> '' AND p.last_login_at > $1 AND p.mail_off = 0
@@ -31,7 +32,7 @@ LEFT JOIN delivery_tries t ON t.item = d.item AND t.kind = d.kind AND t.channel 
 WHERE d.state = 'pending' AND d.slack_only = 0 AND d.send_at <= $3 AND d.held_until < $4 AND (t.held_until IS NULL OR t.held_until < $5)
     AND (d.due_at IS NULL OR d.due_at > $6)
     AND ((d.item NOT LIKE 'question/%' AND d.send_at > $7) OR EXISTS (SELECT 1 FROM workflow_questions q WHERE q.id = substr(d.item, 10) AND q.state = 'open'))
-ORDER BY d.person, d.send_at, d.item LIMIT $8;
+ORDER BY CASE WHEN d.item LIKE 'question/%' THEN 0 ELSE 1 END, d.person, d.send_at, d.item LIMIT $8;
 
 -- name: ClaimDelivery :execrows
 UPDATE deliveries SET held_until = $1 WHERE item = $2 AND kind = $3 AND state = 'pending' AND held_until < $4;
@@ -63,6 +64,10 @@ DELETE FROM deliveries WHERE send_at < $1
 -- Takes back a notice that no channel has sent or is sending at $3.
 -- name: CancelDelivery :execrows
 DELETE FROM deliveries WHERE item = $1 AND kind = $2 AND state = 'pending' AND held_until < $3;
+
+-- The notices about a deleted job's runs that no channel delivered.
+-- name: DeleteRunDeliveriesByJob :exec
+DELETE FROM deliveries WHERE job_id = $1 AND state = 'pending' AND item LIKE 'run/%';
 
 -- What a job's owner was told of its runs; the row is the caller's until its
 -- transaction ends.

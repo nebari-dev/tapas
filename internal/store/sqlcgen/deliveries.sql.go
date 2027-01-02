@@ -12,8 +12,8 @@ import (
 )
 
 const addDelivery = `-- name: AddDelivery :exec
-INSERT INTO deliveries (kind, item, person, origin, words, link, due_at, send_at, held_until, slack_only, state, channel)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, $9, 'pending', '')
+INSERT INTO deliveries (kind, item, person, origin, words, link, due_at, send_at, held_until, slack_only, state, channel, job_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, $9, 'pending', '', $10)
 ON CONFLICT (item, kind) DO NOTHING
 `
 
@@ -27,6 +27,7 @@ type AddDeliveryParams struct {
 	DueAt     dbtime.NullTime
 	SendAt    dbtime.Time
 	SlackOnly int64
+	JobID     string
 }
 
 func (q *Queries) AddDelivery(ctx context.Context, arg AddDeliveryParams) error {
@@ -40,6 +41,7 @@ func (q *Queries) AddDelivery(ctx context.Context, arg AddDeliveryParams) error 
 		arg.DueAt,
 		arg.SendAt,
 		arg.SlackOnly,
+		arg.JobID,
 	)
 	return err
 }
@@ -87,6 +89,16 @@ func (q *Queries) ClaimDelivery(ctx context.Context, arg ClaimDeliveryParams) (i
 	return result.RowsAffected()
 }
 
+const deleteRunDeliveriesByJob = `-- name: DeleteRunDeliveriesByJob :exec
+DELETE FROM deliveries WHERE job_id = $1 AND state = 'pending' AND item LIKE 'run/%'
+`
+
+// The notices about a deleted job's runs that no channel delivered.
+func (q *Queries) DeleteRunDeliveriesByJob(ctx context.Context, jobID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRunDeliveriesByJob, jobID)
+	return err
+}
+
 const listDeliveriesForEmail = `-- name: ListDeliveriesForEmail :many
 SELECT d.kind, d.item, d.person, d.origin, d.words, d.link, d.due_at, COALESCE(t.tries, 0) AS tries, p.email AS address FROM deliveries d
 JOIN people p ON p.name = d.person AND p.email <> '' AND p.last_login_at > $1 AND p.mail_off = 0
@@ -94,7 +106,7 @@ LEFT JOIN delivery_tries t ON t.item = d.item AND t.kind = d.kind AND t.channel 
 WHERE d.state = 'pending' AND d.slack_only = 0 AND d.send_at <= $3 AND d.held_until < $4 AND (t.held_until IS NULL OR t.held_until < $5)
     AND (d.due_at IS NULL OR d.due_at > $6)
     AND ((d.item NOT LIKE 'question/%' AND d.send_at > $7) OR EXISTS (SELECT 1 FROM workflow_questions q WHERE q.id = substr(d.item, 10) AND q.state = 'open'))
-ORDER BY d.person, d.send_at, d.item LIMIT $8
+ORDER BY CASE WHEN d.item LIKE 'question/%' THEN 0 ELSE 1 END, d.person, d.send_at, d.item LIMIT $8
 `
 
 type ListDeliveriesForEmailParams struct {
@@ -123,7 +135,7 @@ type ListDeliveriesForEmailRow struct {
 // The same, for people with a verified email address whose last sign-in
 // is after $1 (a sign-in their provider revoked is at the epoch) and who did
 // not switch these mails off, but for what goes by Slack only; each person's
-// together.
+// questions together.
 func (q *Queries) ListDeliveriesForEmail(ctx context.Context, arg ListDeliveriesForEmailParams) ([]ListDeliveriesForEmailRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDeliveriesForEmail,
 		arg.LastLoginAt,
@@ -175,7 +187,7 @@ WHERE d.state = 'pending' AND d.send_at <= $6 AND d.held_until < $7 AND (t.held_
     AND (d.due_at IS NULL OR d.due_at > $9)
     AND ((d.item NOT LIKE 'question/%' AND d.send_at > $10
         AND NOT EXISTS (SELECT 1 FROM people p WHERE p.name = d.person AND p.slack_runs_off = 1)) OR EXISTS (SELECT 1 FROM workflow_questions q WHERE q.id = substr(d.item, 10) AND q.state = 'open'))
-ORDER BY d.send_at, d.item LIMIT $11
+ORDER BY CASE WHEN d.item LIKE 'question/%' THEN 0 ELSE 1 END, d.send_at, d.item LIMIT $11
 `
 
 type ListDeliveriesForSlackParams struct {
@@ -209,7 +221,8 @@ type ListDeliveriesForSlackRow struct {
 // about one, is open (whatever version of the platform ended it); one about
 // a run only when it was due after $10 and its person did not switch those
 // off in Slack. For people with an active connection to a connector made with
-// a Slack account of a team; the oldest first.
+// a Slack account of a team; what is about a question first, as it waits for
+// an answer, then the oldest.
 func (q *Queries) ListDeliveriesForSlack(ctx context.Context, arg ListDeliveriesForSlackParams) ([]ListDeliveriesForSlackRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDeliveriesForSlack,
 		arg.ConnectorID,
