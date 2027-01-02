@@ -39,7 +39,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+          curl -fsSL --retry 5 -H "Authorization: Bearer $GH_TOKEN" \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" |
             tar -xz --strip-components=1
       # The environment's conda packages are fetched while the platform is
@@ -48,7 +48,7 @@ jobs:
         run: |
           scripts/build/background.sh start go-install scripts/build/install-go.sh "$RUNNER_TEMP/go"
           mkdir "$RUNNER_TEMP/pixi-cache" && chmod 777 "$RUNNER_TEMP/pixi-cache"
-          scripts/build/background.sh start packages docker run --rm --user 10001:10001 -e HOME=/tmp \
+          scripts/build/background.sh start packages scripts/build/retry.sh "fetch the packages" docker run --rm --user 10001:10001 -e HOME=/tmp \
             -e PIXI_CACHE_DIR=/cache -v "$RUNNER_TEMP/pixi-cache:/cache" -v "$PWD/pod/files/envs/jobs-render:/env:ro" \
             "$(sed -n 's/^ *pixiImage: //p' deploy/helm/javo/values.yaml)" \
             sh -c 'cp -r /env /tmp/env && cd /tmp/env && pixi install -q --frozen'

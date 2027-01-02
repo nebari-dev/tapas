@@ -33,6 +33,11 @@ const WORKFLOWS = 'GET /api/workflows'
 const GAPS = 'GET /api/gaps/status'
 const APP_CONSENTS = 'GET /api/app-calls/consents'
 
+let answering = 0
+
+/** How many requests the mock is answering now, without those a test holds. */
+export const requestsInFlight = () => answering
+
 /**
  * Replaces fetch with a table keyed by "METHOD /path" (query string ignored
  * in the key). An array answers in order and repeats its last entry.
@@ -41,7 +46,7 @@ const APP_CONSENTS = 'GET /api/app-calls/consents'
 export function mockApi(routes: Record<string, Handler | Handler[]>) {
   const calls: Call[] = []
   const seen: Record<string, number> = {}
-  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  const answer = async (input: RequestInfo | URL, init?: RequestInit) => {
     const req = input instanceof Request ? input : new Request(new URL(String(input), window.location.origin), init)
     const url = new URL(req.url)
     const text = req.method === 'GET' ? '' : await req.text()
@@ -91,8 +96,15 @@ export function mockApi(routes: Record<string, Handler | Handler[]>) {
       h = entry[Math.min(i, entry.length - 1)]
     } else h = entry
     const reply = typeof h === 'function' ? h(call) : h
-    if (reply.hold) await reply.hold
+    if (reply.hold) {
+      answering--
+      await Promise.resolve(reply.hold).finally(() => answering++)
+    }
     return json(reply)
+  }
+  const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    answering++
+    return answer(input, init).finally(() => answering--)
   })
   vi.stubGlobal('fetch', fetchMock)
   return { calls, count: (method: string, path: string) => calls.filter((c) => c.method === method && c.path.split('?')[0] === path).length }

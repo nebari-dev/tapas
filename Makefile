@@ -43,19 +43,19 @@ PG_PACKAGES = ./internal/store/... ./internal/backup/... ./internal/gateway/agen
 
 # Some of these packages (internal/controller) have envtest tests, so both lines get the envtest binaries.
 test-db: $(SETUP_ENVTEST) $(RESTIC)
-	KUBEBUILDER_ASSETS="$$($(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN)/k8s -p path)" JAVO_TEST_DB=sqlite go test -count=1 $(DB_PACKAGES)
+	KUBEBUILDER_ASSETS="$$(scripts/build/retry.sh "fetch the envtest binaries" $(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN)/k8s -p path)" JAVO_TEST_DB=sqlite go test -count=1 $(DB_PACKAGES)
 	$(MAKE) test-postgres
 
 test-postgres: $(SETUP_ENVTEST) $(RESTIC)
-	KUBEBUILDER_ASSETS="$$($(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN)/k8s -p path)" scripts/test/postgres-test.sh env JAVO_TEST_DB=postgres go test -count=1 $(PG_PACKAGES)
+	KUBEBUILDER_ASSETS="$$(scripts/build/retry.sh "fetch the envtest binaries" $(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN)/k8s -p path)" scripts/test/postgres-test.sh env JAVO_TEST_DB=postgres go test -count=1 $(PG_PACKAGES)
 
 # Everything on SQLite (the default engine), then the engine-specific packages on Postgres.
 test: $(SETUP_ENVTEST) $(RESTIC) $(NEBI) test-postgres
-	KUBEBUILDER_ASSETS="$$($(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN)/k8s -p path)" go test ./...
+	KUBEBUILDER_ASSETS="$$(scripts/build/retry.sh "fetch the envtest binaries" $(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN)/k8s -p path)" go test ./...
 
 # The KUBEBUILDER_ASSETS path for the envtest binaries, downloading them if needed (CI).
 envtest-path: $(SETUP_ENVTEST)
-	@$(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN)/k8s -p path
+	@scripts/build/retry.sh "fetch the envtest binaries" $(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN)/k8s -p path
 
 # The packages the Postgres pass runs (CI).
 db-packages:
@@ -244,7 +244,7 @@ compose-e2e: compose-up
 	  KUBECONFIG=$(CURDIR)/.dev/compose.kubeconfig $(E2E_TEST) -timeout 40m ./test/e2e/
 
 $(CONTROLLER_GEN):
-	GOBIN=$(LOCALBIN) go install sigs.k8s.io/controller-tools/cmd/controller-gen@$(CONTROLLER_TOOLS_VERSION)
+	GOBIN=$(LOCALBIN) scripts/build/retry.sh "fetch a Go tool" go install sigs.k8s.io/controller-tools/cmd/controller-gen@$(CONTROLLER_TOOLS_VERSION)
 
 $(SQLC): scripts/build/fetch-sqlc.sh
 	scripts/build/fetch-sqlc.sh $(SQLC)
@@ -257,4 +257,4 @@ $(NEBI): scripts/build/fetch-nebi.sh
 	scripts/build/fetch-nebi.sh $(NEBI)
 
 $(SETUP_ENVTEST):
-	GOBIN=$(LOCALBIN) go install sigs.k8s.io/controller-runtime/tools/setup-envtest@$(SETUP_ENVTEST_VERSION)
+	GOBIN=$(LOCALBIN) scripts/build/retry.sh "fetch a Go tool" go install sigs.k8s.io/controller-runtime/tools/setup-envtest@$(SETUP_ENVTEST_VERSION)

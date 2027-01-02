@@ -63,17 +63,18 @@ who() { curl -fsS -b "$1" "$url/api/me" | jq -er .id; }
 step "kind cluster"
 sed -e "s/JAVO_HTTP_PORT/$port/" -e "s/JAVO_KEYCLOAK_PORT/$((port + 1))/" deploy/dev/kind.yaml >"$tmp/kind.yaml"
 trap finish EXIT
+scripts/build/retry.sh "pull the kind node" docker pull -q "$NODE"
 kind create cluster --name "$cluster" --image "$NODE" --config "$tmp/kind.yaml"
 
 # The chart's database image, pulled into the node while the rest is set up
 # (prepare would otherwise wait for it).
 pg_image=$(awk '$1 == "image:" && $2 ~ /^ghcr\.io\/cloudnative-pg\/postgresql:/ { print $2; exit }' deploy/helm/javo/values.yaml)
 [ -n "$pg_image" ] || { echo "no ghcr.io/cloudnative-pg/postgresql image in deploy/helm/javo/values.yaml" >&2; exit 1; }
-docker exec "$cluster-control-plane" crictl pull "$pg_image" >"$tmp/pg-pull.log" 2>&1 &
+scripts/build/retry.sh "pull the database image" docker exec "$cluster-control-plane" crictl pull "$pg_image" >"$tmp/pg-pull.log" 2>&1 &
 pg_pull=$!
 
 step "CloudNativePG $CNPG"
-curl -fsSLo "$tmp/cnpg.yaml" "https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v$CNPG/cnpg-$CNPG.yaml"
+scripts/build/retry.sh "fetch CloudNativePG" curl -fsSLo "$tmp/cnpg.yaml" "https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v$CNPG/cnpg-$CNPG.yaml"
 echo "$CNPG_MANIFEST_SHA256  $tmp/cnpg.yaml" | sha256sum -c -
 sed "s|\(ghcr.io/cloudnative-pg/cloudnative-pg:$CNPG\)\$|\1@$CNPG_IMAGE_DIGEST|" "$tmp/cnpg.yaml" |
   kubectl apply --server-side -f - >/dev/null
