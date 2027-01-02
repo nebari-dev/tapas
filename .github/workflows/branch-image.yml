@@ -190,6 +190,20 @@ jobs:
             ${{ env.IMAGE }}:${{ steps.tags.outputs.branch }}
           cache-from: type=gha,scope=branch-image
 
+      # For the cnpg job, which runs beside this one and so cannot read its
+      # outputs (scripts/build/wait-digest.sh). Kept as long as GitHub lets
+      # a run's failed jobs be run again.
+      - name: Write the image's digest down
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: echo "$DIGEST" > "$RUNNER_TEMP/image-digest"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-digest-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/image-digest
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Digests
         env:
           DIGEST: ${{ steps.image.outputs.digest }}
@@ -260,18 +274,26 @@ jobs:
         run: |
           files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$GITHUB_SHA" --jq '.files[].filename')
           # GitHub lists 300 files at most: past that, run it.
-          if [ "$(wc -l <<<"$files")" -ge 300 ] || grep -E '^(deploy/helm/|internal/(store|cli/dbcmd)/|scripts/install/sqlite-to-postgres\.sh$|scripts/test/cnpg-move\.sh$|\.github/workflows/branch-image\.yml$)' <<<"$files"; then
+          if [ "$(wc -l <<<"$files")" -ge 300 ] || grep -E '^(deploy/helm/|internal/(store|cli/dbcmd)/|scripts/install/sqlite-to-postgres\.sh$|scripts/test/cnpg-move\.sh$|scripts/build/wait-digest\.sh$|\.github/workflows/branch-image\.yml$)' <<<"$files"; then
             echo "cnpg=true" >> "$GITHUB_OUTPUT"
           fi
 
-  # The image just pushed, moved from SQLite to a database CloudNativePG
-  # makes, in a kind cluster (kind and kubectl are on the runner).
+  # The image this run pushes, moved from SQLite to a database CloudNativePG
+  # makes, in a kind cluster (kind and kubectl are on the runner). It starts
+  # with the image job, not after it: the cluster, the operator and the
+  # database's image are ready by the time the image is pushed, and the
+  # script then waits for that image's digest (scripts/build/wait-digest.sh,
+  # which stops if the image job fails). Reads the run's jobs and artifacts
+  # for that: actions: read.
   cnpg:
     name: Move to CloudNativePG
-    needs: [image, changed]
+    needs: changed
     if: needs.changed.outputs.cnpg == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
     steps:
       - *source
 
@@ -279,9 +301,11 @@ jobs:
 
       - name: Move an install from SQLite to CloudNativePG
         env:
-          DIGEST: ${{ needs.image.outputs.digest }}
-          TAG: ${{ needs.image.outputs.commit }}
-        run: scripts/test/cnpg-move.sh "$IMAGE" "$DIGEST" "$TAG"
+          BRANCH: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(scripts/build/branch-tag.sh "$BRANCH")-${GITHUB_SHA::7}"
+          scripts/test/cnpg-move.sh "$IMAGE" "job:Image" "$tag"
 
   # Deletes the Go cache entries main saved before this commit's
   # (scripts/build/prune-caches.sh). A job of its own, as the only one with
@@ -327,10 +351,23 @@ jobs:
           DIGEST: ${{ needs.image.outputs.digest }}
           COMMIT_TAG: ${{ needs.image.outputs.commit }}
           BRANCH_TAG: ${{ needs.image.outputs.branch }}
+        # Read from ghcr.io right after the push, which can answer "not
+        # found" for a layer for some seconds: 5 attempts, with short waits.
+        # Written out here, not scripts/build/retry.sh: no file of the branch
+        # runs beside the Quay login (test/workflows).
         run: |
-          docker buildx imagetools create \
+          wait=2
+          until docker buildx imagetools create \
             --tag "$QUAY_IMAGE:$COMMIT_TAG" --tag "$QUAY_IMAGE:$BRANCH_TAG" \
-            "$IMAGE@$DIGEST"
+            "$IMAGE@$DIGEST"; do
+            if [ "$wait" -gt 16 ]; then
+              echo "::error::the copy to Quay failed 5 times"
+              exit 1
+            fi
+            echo "the copy to Quay failed, trying again in ${wait}s"
+            sleep "$wait"
+            wait=$((wait * 2))
+          done
           {
             echo "quay \`${QUAY_IMAGE}@${DIGEST}\`"
             echo

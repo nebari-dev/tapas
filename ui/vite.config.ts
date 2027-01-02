@@ -2,6 +2,28 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { loadEnv } from 'vite'
 import { defineConfig } from 'vitest/config'
+import { BaseSequencer, type TestSpecification } from 'vitest/node'
+import { heaviestFirst, planShards } from './src/test/shard'
+import { timings } from './src/test/timings'
+
+// CI's shards of about equal time (src/test/shard.ts), by the seconds each
+// test file took on CI (src/test/timings.ts, scripts/test/update-ui-timings.sh).
+class TimedSequencer extends BaseSequencer {
+  // Each file by its path from ui/, as timings.ts names it.
+  private byFile(files: TestSpecification[]) {
+    const root = this.ctx.config.root.replace(/\/?$/, '/')
+    return new Map(files.map((f) => [f.moduleId.startsWith(root) ? f.moduleId.slice(root.length) : f.moduleId, f]))
+  }
+  async shard(files: TestSpecification[]) {
+    const { index, count } = this.ctx.config.shard!
+    const byFile = this.byFile(files)
+    return planShards([...byFile.keys()], timings, count)[index - 1].map((f) => byFile.get(f)!)
+  }
+  async sort(files: TestSpecification[]) {
+    const byFile = this.byFile(files)
+    return heaviestFirst([...byFile.keys()], timings).map((f) => byFile.get(f)!)
+  }
+}
 
 // The routes the gateway answers. With JAVO_DEV_PROXY set (a gateway URL,
 // e.g. http://k3s:30080), `vite` serves the UI with hot reload and sends
@@ -26,6 +48,7 @@ export default defineConfig(({ mode }) => {
       setupFiles: ['./src/test/setup.ts'],
       // Off, except the sheets in src/styles, which theme.test.ts and tailwind.test.ts read (?raw).
       css: { include: [/src\/styles\/[^/]+\.css/] },
+      sequence: { sequencer: TimedSequencer },
     },
   }
 })

@@ -64,7 +64,19 @@ jobs:
           restore-keys: pnpm-store-ui-
       # Lifecycle scripts stay off: no dependency runs code at install.
       - run: pnpm install --frozen-lockfile --ignore-scripts --store-dir ~/.pnpm-store
-      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/${{ matrix.of }}
+      # Shards of about equal time (src/test/shard.ts). Each file's time goes
+      # to the log (a group named "test times") for src/test/timings.ts
+      # (scripts/test/update-ui-timings.sh).
+      - name: Test
+        env:
+          SHARD: ${{ matrix.shard }}/${{ matrix.of }}
+        run: |
+          status=0
+          pnpm exec vitest run --shard="$SHARD" --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/vitest.json" || status=$?
+          echo "::group::test times"
+          node scripts/test-times.mjs "$RUNNER_TEMP/vitest.json" || true
+          echo "::endgroup::"
+          exit "$status"
 
   ui:
     name: UI build
