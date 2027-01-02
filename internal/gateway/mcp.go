@@ -239,7 +239,7 @@ func newConnectorBroker(cfg Config) connectorBroker {
 	return broker.New(broker.Config{
 		Connectors: conns, Forwarder: fwd, Tokens: tokens, Audit: cfg.Store.Audit(), Policy: cfg.ConnectorPolicy,
 		PublicURL: cfg.MCP.PublicURL, Now: cfg.Now, Plans: cfg.Plans,
-		Jobs: jobs.JobGrants(cfg.Store), JobPolicy: cfg.JobPolicy, Trace: cfg.CallTrace,
+		Jobs: jobs.JobGrants(cfg.Store, cfg.Now), JobPolicy: cfg.JobPolicy, Trace: cfg.CallTrace,
 	})
 }
 
@@ -362,7 +362,7 @@ func mountMCP(mux *http.ServeMux, doc *huma.OpenAPI, acts []actions.Info, a *aut
 	if cb != nil {
 		b = cb
 	}
-	verify := tokenVerifier(a.LiveCaller, cfg.Roles, mcpMint(a, cfg), jobs.JobGrants(cfg.Store), cfg.Now, cb != nil)
+	verify := tokenVerifier(a.LiveCaller, cfg.Roles, mcpMint(a, cfg), jobs.JobGrants(cfg.Store, cfg.Now), cfg.Now, cb != nil)
 	var authServers []string
 	if cfg.MCP.OAuth.Enabled {
 		if av, ok := accessVerifierOf(a); ok {

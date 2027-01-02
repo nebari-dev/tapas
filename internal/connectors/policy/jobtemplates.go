@@ -7,10 +7,13 @@ const (
 	TemplateRecipientIsOwner = "recipient-is-owner"
 	TemplateRepoInOrgs       = "repo-in-orgs"
 	TemplateMaxCallsPerRun   = "max-calls-per-run"
+	TemplateArgumentLimits   = "argument-limits"
 )
 
 // JobTemplates is the built-in job rule templates (Q54, Q62), in a fixed
-// order. The tools each covers, with every argument of each, are the live
+// order. argument-limits reads the arguments its use names, of any tool,
+// so it covers none by name: Describe checks them against the tool's listed
+// input schema. The tools each covers, with every argument of each, are the live
 // connectors' as checked on 2026-12-08 (spec checks file, C1); an argument
 // added upstream is unknown, so it fails closed until Tapas ships the new
 // shape. Each call returns its own copy.
@@ -100,6 +103,17 @@ var jobTemplates = []JobTemplate{
 		Params: []TemplateParam{
 			{Name: "tool", Doc: toolDoc},
 			{Name: "n", Doc: "How many calls of the tool one run may make, over all its attempts; at least 1."},
+		},
+	},
+	{
+		ID: TemplateArgumentLimits,
+		Params: []TemplateParam{
+			{Name: "tool", Doc: toolDoc},
+			{Name: "arguments", Doc: "Every argument the tool takes, by name, exactly as its input schema lists them; a call with any other is refused."},
+			{Name: "limits", Doc: `One to eight limits, each on another argument: {"argument": name, then one of "equals": value, ` +
+				`"oneOf": [values], or "isOwner": true}, with "list": true when the tool takes a list there (every item must then meet the limit). ` +
+				`A value is a string, a whole number or true or false, of the argument's type; isOwner is the job owner's verified email address. ` +
+				`Values are compared exactly; a call that leaves a limited argument out is refused.`},
 		},
 	},
 }

@@ -604,9 +604,8 @@ until they approve the plan.
    without a rule is refused with 422 and "The job's rules cannot be approved:
    <tool> is a write tool with no rule: give it one." Add the rule and propose
    again.
-3. Write the proposal to a file, for example `job.json`, with exactly these
-   three fields and no others. Tapas makes the examples the person sees, so
-   send none:
+3. Write the proposal to a file, for example `job.json`, with these fields
+   and no others. Tapas makes the examples the person sees, so send none:
 
    - `job`: the same body `POST /api/jobs` takes (name, template, engine,
      command, schedule). Its `displayName` decides the job's short name, which
@@ -615,6 +614,11 @@ until they approve the plan.
    - `calls`: the tools the job may call, each once, at most 16.
    - `rules`: the job rules that guard the calls, at most 16, each
      `{"template": "<id>", "params": {...}}`.
+   - `until` (optional): when the approval ends, as an RFC 3339 time such as
+     `"2027-01-31T18:00:00Z"`. It must be in the future. After it, every call
+     is refused until the person approves a new plan. Nobody is told
+     beforehand, so tell the person the date. Leave it out for an approval
+     that holds until the person removes it.
 
    Nightly at 3am, refresh a checklist from the person's GitHub reviews:
 
@@ -652,6 +656,28 @@ until they approve the plan.
        {"template": "repo-in-orgs", "params": {"tool": "github__list_issues", "orgs": ["nebari-dev"]}},
        {"template": "recipient-is-owner", "params": {"tool": "google-gmail__send_message"}},
        {"template": "max-calls-per-run", "params": {"tool": "google-gmail__send_message", "n": 1}}
+     ]
+   }
+   ```
+
+   Every weekday at 9am, post a summary to one channel of the team's chat. The
+   `chat` connector here stands for any connector: `argument-limits` works on
+   any tool, by the arguments `tools/list` shows for it:
+
+   ```json job-connectors
+   {
+     "job": {
+       "displayName": "Morning summary",
+       "template": "jobs-python",
+       "engine": "command",
+       "command": "python agents/morning-summary/run.py",
+       "schedule": {"cron": "0 9 * * 1-5", "timeZone": "Europe/London"}
+     },
+     "calls": ["chat__post_message"],
+     "rules": [
+       {"template": "argument-limits", "params": {"tool": "chat__post_message", "arguments": ["channel", "text", "thread"],
+         "limits": [{"argument": "channel", "equals": "C0123456789"}]}},
+       {"template": "max-calls-per-run", "params": {"tool": "chat__post_message", "n": 1}}
      ]
    }
    ```
@@ -702,9 +728,26 @@ least one rule. A `read` tool needs none, but a rule may still guard it.
 | `recipient-is-owner` | `tool` | the Gmail connector's `send_message`, `reply`, `forward`, `create_draft`, `update_draft` | Mail goes only to the job's owner: `to`, `cc` and `bcc` hold only their address. A saved draft is not sent. An argument the rule does not know is refused. |
 | `repo-in-orgs` | `tool`, `orgs` (a list of logins, at least one) | the GitHub connector's tools that take `owner` and `repo` (not the search tools) | Every repository and owner the call names is in one of `orgs`. Logins match whole names, ignoring case. |
 | `max-calls-per-run` | `tool`, `n` (a number, at least 1) | any tool | One run makes at most `n` calls of the tool, over all its attempts. |
+| `argument-limits` | `tool`, `arguments`, `limits` | any tool | Every limited argument is present and inside its limit, compared exactly (case included, no trimming). The call may pass only the arguments in `arguments`. |
+
+`argument-limits` takes:
+
+- `arguments`: every argument the tool takes, exactly the names in
+  `inputSchema.properties` of its `tools/list` entry. A call with any other
+  argument is refused, so an argument the tool gains later is refused until
+  the person approves a new plan.
+- `limits`: one to eight limits, each on another argument:
+  `{"argument": "<name>", "equals": <value>}`, `{"argument": "<name>", "oneOf": [<values>]}`
+  (at most 32), or `{"argument": "<name>", "isOwner": true}` (the job owner's
+  verified email address, exactly as written). A value is a string, a whole
+  number, or `true` or `false`, of the type the schema gives the argument. Add
+  `"list": true` when the schema's type is `array`: the call must then give a
+  list of at least one item, and every item must be inside the limit. A call
+  that leaves a limited argument out, gives a list where one value is
+  expected, or a value of another type, is refused.
 
 A write tool that `recipient-is-owner` or `repo-in-orgs` covers needs that
-rule: `max-calls-per-run` alone is refused. `tool` is the full
+rule: `max-calls-per-run` or `argument-limits` alone is refused. `tool` is the full
 `<connector>__<tool>` name and must be on `calls`. A template that does not
 cover the tool is refused, and so is any template not in this table: there are
 no free-form rules.
@@ -743,9 +786,9 @@ gets the job's usual failure notice:
 - `OwnerSignInNeeded`: the owner has not signed in to Tapas for too long (7
   days by default). They sign in, then run the job again.
 
-The approval stops holding when what the job runs or its schedule changes, when
-an admin changes the mode of a listed tool, or when the owner's email address
-changes. Until a new plan is approved the job makes no calls. The owner can
+The approval stops holding when its end date (`until`) passes, when what the
+job runs or its schedule changes, when an admin changes the mode of a listed
+tool, or when the owner's email address changes. Until a new plan is approved the job makes no calls. The owner can
 also remove the job's calls at any time on the job's page. You cannot.
 
 ## Report a gap

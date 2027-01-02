@@ -17,6 +17,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/connectors"
+	"github.com/nebari-dev/javo/internal/connectors/catalog"
 	"github.com/nebari-dev/javo/internal/connectors/policy"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/plans"
@@ -152,6 +153,9 @@ func (a *JobAction) Apply(ctx context.Context, p actions.Proposal) error {
 	if r != nil {
 		return r
 	}
+	if r := a.untilAhead(prop); r != nil {
+		return r
+	}
 	ap, r := readApproval(p.Params)
 	if r != nil {
 		return r
@@ -181,6 +185,23 @@ func (a *JobAction) Apply(ctx context.Context, p actions.Proposal) error {
 	}
 	grant := jobGrant(caller, prop, planned, listed, rules, examples, ap, a.b.c.Now())
 	return a.jobs.ApplyJob(ctx, p.Target, prop.Job, ap.pin, grant)
+}
+
+// untilAhead refuses a proposal whose approval would end now or earlier.
+func (a *JobAction) untilAhead(prop jobProposal) *Refusal {
+	if prop.Until != nil && !prop.Until.After(a.b.c.Now()) {
+		return &Refusal{Kind: RefusedRejected, Message: reasons.Msg(reasons.MsgJobPlanUntilPassed)}
+	}
+	return nil
+}
+
+// utc is t in UTC, nil for none.
+func utc(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	u := t.UTC()
+	return &u
 }
 
 // jobApproval is what applying a plan reads of it: the job and the calls
@@ -256,6 +277,7 @@ func jobGrant(caller connectors.Caller, prop jobProposal, planned connectors.Job
 	g := model.JobConnectors{
 		Plan: ap.plan, ApprovedBy: caller.Principal.ID, ApprovedAt: now,
 		ProposedBy: ap.agent.Name, ProposedByName: ap.agent.App, OwnerEmail: planned.OwnerEmail, RunsDigest: planned.RunsDigest,
+		Until: utc(prop.Until),
 	}
 	for _, l := range listed {
 		g.Calls = append(g.Calls, model.JobConnectorCall{Tool: l.name, ConnectorID: l.conn.ID, ConnectorURL: l.conn.URL, Mode: string(l.mode)})
@@ -293,6 +315,8 @@ type jobProposal struct {
 	Job   json.RawMessage   `json:"job"`
 	Calls []string          `json:"calls"`
 	Rules []jobRuleProposal `json:"rules"`
+	// Until is when the approval ends, an RFC 3339 time; nil for none.
+	Until *time.Time `json:"until"`
 }
 
 type jobRuleProposal struct {
@@ -339,6 +363,9 @@ func (a *JobAction) Plan(ctx context.Context, p actions.Proposal) (actions.Plann
 	}
 	prop, r := readJobProposal(p.Params[jobParam])
 	if r != nil {
+		return actions.Planned{}, r
+	}
+	if r := a.untilAhead(prop); r != nil {
 		return actions.Planned{}, r
 	}
 	if n := utf8.RuneCountInString(strings.TrimSpace(p.Params[actions.WordsParam])); n == 0 || n > maxJobWords {
@@ -439,14 +466,18 @@ func readJobProposal(raw string) (jobProposal, *Refusal) {
 // object) that is not one of its fields spelled exactly as declared, or of
 // one of its rules (inRule); "" when there is none. encoding/json matches
 // keys without case, and the stored proposal must keep the one spelling
-// every reader takes. ok is false when the rules are no list of objects.
+// every reader takes. ok is false when the rules are no list of objects, or
+// until is no string.
 func undeclared(raw []byte) (field string, inRule, ok bool) {
 	var top map[string]json.RawMessage
 	if json.Unmarshal(raw, &top) != nil {
 		return "", false, false
 	}
-	if k := keyNotAmong(top, "job", "calls", "rules"); k != "" {
+	if k := keyNotAmong(top, "job", "calls", "rules", "until"); k != "" {
 		return k, false, true
+	}
+	if until, ok := top["until"]; ok && !bytes.HasPrefix(bytes.TrimSpace(until), []byte(`"`)) {
+		return "", false, false // null would read as no end date
 	}
 	var rules []json.RawMessage
 	if top["rules"] != nil && json.Unmarshal(top["rules"], &rules) != nil {
@@ -571,7 +602,8 @@ func (b *Broker) checkJobRules(ctx context.Context, caller connectors.Caller, ag
 	for i, l := range listed {
 		// The catalogue id is the stored connector's, never the caller's
 		// word: coverage is decided by it.
-		tools[i] = policy.UsedTool{Catalog: l.conn.CatalogID, Tool: l.name, Mode: string(l.mode), Schema: l.schema}
+		tools[i] = policy.UsedTool{Catalog: l.conn.CatalogID, Tool: l.name, Mode: string(l.mode), Schema: l.schema,
+			Destinations: catalog.ToolDestinations(l.conn.CatalogID, l.tool)}
 		byName[l.name] = l
 	}
 	rulesRefused := func(err error) *Refusal {
@@ -708,13 +740,13 @@ func unchecked(c actions.JobPlanCall, rules []actions.JobPlanRule) bool {
 	})
 }
 
-// hadOf is the calls and rules of had, the job's grant before the plan, as
+// hadOf is the calls, rules and end date of had, the job's grant before the plan, as
 // the plan shows its own; a connector has the name it has among calls.
 func hadOf(had *model.JobConnectors, listed []listedTool) *actions.JobPlanHad {
 	if had == nil {
 		return nil
 	}
-	out := &actions.JobPlanHad{Calls: []actions.JobPlanCall{}, Rules: []actions.JobPlanRule{}}
+	out := &actions.JobPlanHad{Calls: []actions.JobPlanCall{}, Rules: []actions.JobPlanRule{}, Until: utc(had.Until)}
 	for i, r := range had.Described {
 		rule := actions.JobPlanRule{Template: r.Template, Title: r.Title, Description: r.Description}
 		if i < len(had.Rules) {
@@ -783,7 +815,7 @@ func jobPlanned(caller connectors.Caller, p actions.Proposal, prop jobProposal, 
 		Job: &actions.JobPlan{
 			Creates: planned.Creates, RunsAs: caller.Principal.ID, Template: planned.Template,
 			Schedule: planned.Schedule, Command: planned.Command, Secrets: planned.Secrets,
-			Calls: calls, Rules: worded, Examples: shown,
+			Calls: calls, Rules: worded, Examples: shown, Until: utc(prop.Until),
 			DisplayName: planned.DisplayName, Settings: planned.Settings, Unshown: unshown,
 			Had: hadOf(planned.Had, listed),
 		},

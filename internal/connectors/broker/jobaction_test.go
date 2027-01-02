@@ -872,6 +872,129 @@ func TestPlanningAJobDecidesCoverageByTheStoredCatalogue(t *testing.T) {
 	}
 }
 
+// A general limit on the argument the stored connector's catalogue entry
+// says names where a call goes reads as where it goes; on a connector of
+// another entry it reads by the argument's name.
+func TestPlanningAJobWordsLimitsByTheCataloguesDestinations(t *testing.T) {
+	t.Parallel()
+	limits := `{"template": "argument-limits", "params": {"tool": "github__create_branch", "arguments": ["branch", "from_branch", "owner", "repo"], ` +
+		`"limits": [{"argument": "repo", "equals": "tapas"}]}}`
+	for _, tc := range []struct{ catalog, words string }{
+		{"github", `Only to repository "tapas" (repo).`},
+		{"custom", `Only when repo is "tapas".`},
+	} {
+		t.Run(tc.catalog, func(t *testing.T) {
+			t.Parallel()
+			conn := ghConn
+			conn.CatalogID = tc.catalog
+			b := broker.New(broker.Config{
+				Connectors: jobConns{"github": conn},
+				Forwarder:  listings{ghConn.URL: {tool("create_branch", "branch", "from_branch", "owner", "repo")}},
+				Tokens:     connections{ghConn.ID: true}, Policy: &orgRules{}, JobPolicy: mustJobRules(t),
+			})
+			rules := "[" + limits + "]"
+			if tc.catalog == "github" {
+				rules = "[" + repoRule + "," + limits + "]"
+			}
+			pl, err := jobAction(b, piAgent(), &jobWriter{planned: scheduled()}, true).Plan(ctx, jobProposalOf(rules, "github__create_branch"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			last := pl.Job.Rules[len(pl.Job.Rules)-1]
+			if last.Template != "argument-limits" || !strings.HasPrefix(last.Description, tc.words) {
+				t.Fatalf("rule %+v, want %q", last, tc.words)
+			}
+		})
+	}
+}
+
+// A proposal may give the approval an end date, an RFC 3339 time after
+// now: the approval page shows it, and approving it before then copies it
+// into the grant. One that has passed, when proposed or when approved, or
+// that is not such a time, is refused, and nothing is written.
+func TestAJobPlanMayEndOnADate(t *testing.T) {
+	t.Parallel()
+	withUntil := func(until string) actions.Proposal {
+		p := jobProposalOf("["+repoRule+"]", "github__create_branch")
+		p.Params["job"] = strings.TrimSuffix(p.Params["job"], "}") + `, "until": ` + until + `}`
+		return p
+	}
+	end := approvedAt.Add(30 * 24 * time.Hour)
+	t.Run("a date ahead", func(t *testing.T) {
+		t.Parallel()
+		b := planBroker(t, &orgRules{}, nil)
+		w := &jobWriter{planned: scheduled()}
+		pl, err := jobAction(b, piAgent(), w, true).Plan(ctx, withUntil(`"`+end.In(time.FixedZone("x", 3600)).Format(time.RFC3339)+`"`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pl.Job.Until == nil || !pl.Job.Until.Equal(end) || pl.Job.Until.Location() != time.UTC {
+			t.Fatalf("planned until %v, want %v in UTC", pl.Job.Until, end)
+		}
+		if err := jobAction(b, aliceInBrowser(), w, true).Apply(ctx, pl.Proposal); err != nil {
+			t.Fatal(err)
+		}
+		if g := w.applied[0].grant; g.Until == nil || !g.Until.Equal(end) {
+			t.Fatalf("grant until %v, want %v", g.Until, end)
+		}
+	})
+	t.Run("none", func(t *testing.T) {
+		t.Parallel()
+		w := &jobWriter{planned: scheduled()}
+		b := planBroker(t, &orgRules{}, nil)
+		pl, err := jobAction(b, piAgent(), w, true).Plan(ctx, jobProposalOf("["+repoRule+"]", "github__create_branch"))
+		if err != nil || pl.Job.Until != nil {
+			t.Fatalf("%+v %v", pl.Job, err)
+		}
+		if err := jobAction(b, aliceInBrowser(), w, true).Apply(ctx, pl.Proposal); err != nil || w.applied[0].grant.Until != nil {
+			t.Fatalf("grant %+v %v", w.applied, err)
+		}
+	})
+	for _, tc := range []struct {
+		name, until string
+		msg         string
+	}{
+		{"a date passed", `"` + approvedAt.Add(-time.Minute).Format(time.RFC3339) + `"`, reasons.Msg(reasons.MsgJobPlanUntilPassed)},
+		{"now", `"` + approvedAt.Format(time.RFC3339) + `"`, reasons.Msg(reasons.MsgJobPlanUntilPassed)},
+		{"a day without a time", `"2027-01-31"`, reasons.Msg(reasons.MsgJobPlanBodyInvalid)},
+		{"a number", `1798761600`, reasons.Msg(reasons.MsgJobPlanBodyInvalid)},
+		{"null", `null`, reasons.Msg(reasons.MsgJobPlanBodyInvalid)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			w := &jobWriter{planned: scheduled()}
+			_, err := jobAction(planBroker(t, &orgRules{}, nil), piAgent(), w, true).Plan(ctx, withUntil(tc.until))
+			if r := refused(t, err); r.Kind != broker.RefusedRejected || r.Message != tc.msg {
+				t.Fatalf("refusal %+v, want %q", r, tc.msg)
+			}
+		})
+	}
+	t.Run("a key in another case", func(t *testing.T) {
+		t.Parallel()
+		p := jobProposalOf("["+repoRule+"]", "github__create_branch")
+		p.Params["job"] = strings.TrimSuffix(p.Params["job"], "}") + `, "Until": "` + end.Format(time.RFC3339) + `"}`
+		_, err := jobAction(planBroker(t, &orgRules{}, nil), piAgent(), &jobWriter{planned: scheduled()}, true).Plan(ctx, p)
+		if r := refused(t, err); r.Message != reasons.Msg(reasons.MsgJobPlanBodyField, "Until")+" "+reasons.Msg(reasons.MsgJobPlanBodyInvalid) {
+			t.Fatalf("refusal %+v", r)
+		}
+	})
+	t.Run("a date that passed before the approval", func(t *testing.T) {
+		t.Parallel()
+		w := &jobWriter{planned: scheduled()}
+		soon := approvedAt.Add(time.Minute)
+		pl, err := jobAction(planBroker(t, &orgRules{}, nil), piAgent(), w, true).Plan(ctx, withUntil(`"`+soon.Format(time.RFC3339)+`"`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		later := planBroker(t, &orgRules{}, nil)
+		later = broker.WithNow(later, func() time.Time { return soon })
+		err = jobAction(later, aliceInBrowser(), w, true).Apply(ctx, pl.Proposal)
+		if r := refused(t, err); r.Kind != broker.RefusedRejected || r.Message != reasons.Msg(reasons.MsgJobPlanUntilPassed) || len(w.applied) != 0 {
+			t.Fatalf("refusal %+v, applied %d", r, len(w.applied))
+		}
+	})
+}
+
 func mustJobRules(t *testing.T) *opa.JobRules {
 	t.Helper()
 	r, err := opa.NewJobRules(opa.JobConfig{})
