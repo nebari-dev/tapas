@@ -10,6 +10,8 @@ import (
 
 	"github.com/nebari-dev/javo/internal/activity"
 	"github.com/nebari-dev/javo/internal/auth/local"
+	"github.com/nebari-dev/javo/internal/config"
+	"github.com/nebari-dev/javo/internal/gateway/appcalls"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/gateway/proxy"
 	"github.com/nebari-dev/javo/internal/model"
@@ -61,11 +63,13 @@ func (f *Fixture) MountProxy(target string) {
 	if err != nil {
 		f.T.Fatal(err)
 	}
+	mint := &appcalls.Minter{Enabled: f.AppCallTokens != nil, Tokens: f.AppCallTokens, PublicURL: f.o.PublicURL}
 	f.Srv.Apps(proxy.New(proxy.Config{
 		Store: f.Db, Sessions: f.Store, Revalidator: f.Revalidator, Exposure: gatewaytest.OneHostExposure, Activity: activity.NewTracker(nil),
 		Resolve: func(context.Context, *model.App, *model.Template) (proxy.Backend, error) {
 			return proxy.Backend{URL: u}, nil
 		},
+		CallHeaders: mint.Headers, Sharing: config.SharingCfg{AllowOneHost: f.o.AllowOneHost},
 	}))
 }
 

@@ -35,7 +35,7 @@ func (b *Broker) resolve(ctx context.Context, c *call) *sdk.CallToolResult {
 		return noSuchTool(c, outcomeDeniedAuthz)
 	}
 	c.listed = tools[i]
-	if c.phase == phaseCall && c.caller.Job == nil {
+	if c.phase == phaseCall && c.caller.Job == nil && c.caller.App == nil {
 		c.mode = connectors.AgentModeOf(c.conn.ToolModes, c.tool, readOnly(c.listed))
 	}
 	args := bytes.TrimSpace(c.args)
@@ -47,7 +47,9 @@ func (b *Broker) resolve(ctx context.Context, c *call) *sdk.CallToolResult {
 		return errorResult(c, outcomeToolError, reasons.Msg(reasons.MsgConnectorArgumentsInvalid))
 	}
 	c.args = args
-	if c.phase == phaseCall && c.caller.Job == nil && c.mode == connectors.ToolWrite {
+	// An app's words are not shown to the person approving its write: the
+	// app is not theirs.
+	if c.phase == phaseCall && c.caller.Job == nil && c.caller.App == nil && c.mode == connectors.ToolWrite {
 		c.args, c.words = takeWords(c.listed, args)
 	}
 	return nil

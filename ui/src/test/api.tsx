@@ -31,6 +31,7 @@ const QUESTIONS = 'GET /api/questions'
 const LIMIT = 'GET /api/ai/limit'
 const WORKFLOWS = 'GET /api/workflows'
 const GAPS = 'GET /api/gaps/status'
+const APP_CONSENTS = 'GET /api/app-calls/consents'
 
 let answering = 0
 
@@ -82,6 +83,9 @@ export function mockApi(routes: Record<string, Handler | Handler[]>) {
     // The sidebar asks whether Report a gap is on; a test that does not
     // mock it runs where it is off.
     if (key === GAPS && !(key in routes)) return json({ body: { enabled: false } })
+    // Connected accounts lists the apps the person let use them; a test
+    // that does not mock it runs where app calls are off.
+    if (key === APP_CONSENTS && !(key in routes)) return json({ status: 404, body: { title: 'Apps cannot use connected accounts on this install.' } })
     calls.push(call)
     const entry = routes[key]
     if (!entry) return json({ status: 500, body: { title: `unmocked ${key}` } })

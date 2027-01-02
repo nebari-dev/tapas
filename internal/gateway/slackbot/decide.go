@@ -332,6 +332,8 @@ func askedBy(by plans.Requester) string {
 	switch {
 	case by.Person != "":
 		return "Asked by " + name(by.PersonName, by.Person)
+	case by.AppOwner != "":
+		return "Asked by the app " + name(by.AppName, by.App) + ", made by " + name(by.AppOwnerName, by.AppOwner)
 	case by.AppKind == "chat":
 		return "Asked by your agent"
 	case by.App != "":

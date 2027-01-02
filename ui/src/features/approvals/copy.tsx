@@ -8,7 +8,7 @@ import { visibleText } from '../../lib/visibleText'
 import { brand, shortName } from '../../lib/brand'
 import { YOUR_FEEDBACK } from '../gaps/BackLink'
 import { CreateAppFiles, planFiles } from './CreateAppFiles'
-import { connectorLabel, JobConnectorsPlan } from './JobConnectorsPlan'
+import { AppConnectorsPlan, connectorLabel, JobConnectorsPlan } from './JobConnectorsPlan'
 import { fieldsOf, type Field } from './values'
 
 /** How a consequence weighs on the person: safe or reversible, interrupts an app, cannot be undone. */
@@ -65,6 +65,8 @@ export interface Agent {
   kind: string
   /** "in Sales agent", "with your API token laptop"; empty for the person's own session. */
   where: string
+  /** "made by Bob Ruiz", for an app that is not the person's own. */
+  made?: string
 }
 
 // Agents whose names and logos Tapas knows, by template kind and by the name
@@ -80,9 +82,18 @@ export function askerName(by: NonNullable<Plan['requestedBy']>): string {
   return by.personName || 'someone who can edit the app'
 }
 
+/** An app that asks as the person uses it, never an agent: its name, and whose it is when not theirs. */
+function askingApp(by: NonNullable<Plan['requestedBy']>): Agent {
+  const app = visibleText(by.appName || by.app || '')
+  if (!by.appOwner) return { name: `Your app ${app}`, kind: '', where: `asked by your app ${app}` }
+  const made = `made by ${visibleText(by.appOwnerName || by.appOwner)}`
+  return { name: `The app ${app}`, kind: '', where: `asked by the app ${app}, ${made}`, made }
+}
+
 /** Who asked for plan: the agent's name and logo, and where it asked from. */
 export function agentOf(plan: Plan): Agent {
   const by = plan.requestedBy ?? {}
+  if (plan.source === 'app') return askingApp(by)
   const self = plan.source.startsWith('mcp:') ? plan.source.slice(4) : ''
   const kind = by.appKind || (AGENTS[key(self)] ? key(self) : '')
   // The chat app's agent goes by the install's name, as the sidebar shows it.
@@ -100,9 +111,16 @@ export function askedLine(plan: Plan, now = Date.now()): string {
   return [agentOf(plan).where, ago(plan.createdAt, now)].filter(Boolean).join(', ')
 }
 
+/** "Asked in Sales agent", "Asked by Bob Ruiz": what (askedLine, or an Agent's where) as a sentence of its own. */
+export const askedSentence = (what: string): string => (what.startsWith('asked ') ? cap(what) : `Asked ${what}`)
+
 /** The credential the gateway saw, in words, for Details. */
 function credential(plan: Plan): string {
   const by = plan.requestedBy ?? {}
+  if (plan.source === 'app') {
+    const a = askingApp(by)
+    return a.made ? `${a.name}, ${a.made} (${visibleText(by.appOwner ?? '')}), while you used it` : `${a.name}, while you used it`
+  }
   if (by.app) return `The token of your app ${by.appName || by.app}`
   if (by.token) return `Your API token ${by.token}`
   if (by.job) return 'The token of one of your jobs'
@@ -319,6 +337,40 @@ export function describe(plan: Plan): Request {
           past: j.creates ? `You created ${app}.` : 'You allowed the calls.',
           body: <JobConnectorsPlan job={j} words={p.params?.words} />,
           details: [{ label: 'Job', value: app }, { label: 'Template', value: j.template }, { label: 'Runs as', value: <code>{j.runsAs}</code> }],
+        }
+      }
+      case 'app-connectors': {
+        const a = p.app
+        if (!a) break
+        const services = andList([...new Set((a.calls ?? []).map((c) => c.connectorName || c.connector))]) || 'connectors'
+        const ask = `let the app ${app} call ${services} as the people using it?`
+        return {
+          ...base,
+          question: (
+            <>
+              Let the app <AppRef name={app} to={p.target} /> call {services} as the people using it?
+            </>
+          ),
+          questionText: cap(ask),
+          banner: `${agent} asks: ${ask}`,
+          bannerText: `${agent} asks: ${ask}`,
+          say: 'Each person who opens the app is asked first. Their calls use their own account, never yours.',
+          chips: [
+            { tone: 'ok', icon: User, text: 'Runs as each person', detail: `${services} sees each call as made by the person using the app, with the account they connected.` },
+            { tone: 'ok', icon: ListChecks, text: 'Only the calls listed', detail: 'A call that is not listed, or that a rule denies, is refused.' },
+            { tone: 'ok', icon: Undo2, text: 'Ends when the app changes', detail: 'A change to what the app runs, its owner or a listed tool needs a new approval.' },
+          ],
+          primary: 'Allow calls',
+          applied: (
+            <>
+              Done. <AppRef name={app} to={p.target} /> may ask people for these calls.
+            </>
+          ),
+          toast: `Done. ${app} may ask people for these calls.`,
+          verb: `let ${app} make these calls`,
+          past: 'You allowed the calls.',
+          body: <AppConnectorsPlan app={a} />,
+          details: [{ label: 'App', value: app }],
         }
       }
       case 'import-workflow': {

@@ -20,8 +20,8 @@ type PlanJSON struct {
 		AtOnce                              bool
 	}
 	RequestedBy struct {
-		Token, App, AppName, AppKind string
-		Job                          bool
+		Token, App, AppName, AppKind, AppOwner, AppOwnerName string
+		Job                                                  bool
 	}
 }
 

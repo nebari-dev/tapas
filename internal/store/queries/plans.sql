@@ -1,6 +1,6 @@
 -- name: InsertPlan :exec
-INSERT INTO plans (id, owner, source, state, body, created_at)
-VALUES ($1, $2, $3, $4, $5, $6);
+INSERT INTO plans (id, owner, source, state, body, created_at, app_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7);
 
 -- name: GetPlan :one
 SELECT * FROM plans WHERE id = $1;

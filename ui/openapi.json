@@ -830,6 +830,20 @@
         ],
         "type": "object"
       },
+      "AgreeInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "plan": {
+            "description": "The plan read in the ask: a yes is to that list only",
+            "maxLength": 128,
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan"
+        ],
+        "type": "object"
+      },
       "AiModelsInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -1016,6 +1030,54 @@
         "required": [
           "lines",
           "restarts"
+        ],
+        "type": "object"
+      },
+      "AppPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/JobPlanCall"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/JobPlanRule"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "until": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "displayName",
+          "owner",
+          "calls",
+          "rules"
         ],
         "type": "object"
       },
@@ -1271,6 +1333,117 @@
         },
         "type": "object"
       },
+      "Ask": {
+        "additionalProperties": false,
+        "properties": {
+          "agreed": {
+            "type": "boolean"
+          },
+          "agreedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "app": {
+            "$ref": "#/components/schemas/AskApp"
+          },
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/AskCall"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "plan": {
+            "description": "The approval of the app's calls the person says yes to",
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/AskRule"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "unavailable": {
+            "description": "The app cannot call as the person now: they can no longer open it, its owner's approval does not hold, it is gone, or app calls are off. Their yes still counts if that changes, until they take it back",
+            "type": "boolean"
+          },
+          "until": {
+            "description": "When the owner's approval ends",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app",
+          "plan",
+          "calls",
+          "rules",
+          "agreed"
+        ],
+        "type": "object"
+      },
+      "AskApp": {
+        "additionalProperties": false,
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "description": "Identity name of the app's owner",
+            "type": "string"
+          },
+          "ownerName": {
+            "description": "The owner's display name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "displayName",
+          "owner",
+          "ownerName"
+        ],
+        "type": "object"
+      },
+      "AskCall": {
+        "additionalProperties": false,
+        "properties": {
+          "connector": {
+            "type": "string"
+          },
+          "connectorName": {
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "read",
+              "write"
+            ],
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "connector",
+          "mode"
+        ],
+        "type": "object"
+      },
       "AskInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -1335,6 +1508,26 @@
         "required": [
           "person",
           "question"
+        ],
+        "type": "object"
+      },
+      "AskRule": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "title",
+          "description"
         ],
         "type": "object"
       },
@@ -7574,6 +7767,10 @@
           "action": {
             "type": "string"
           },
+          "app": {
+            "$ref": "#/components/schemas/AppPlan",
+            "description": "The app and the connector calls it may make as the people using it, for an app-connectors plan only"
+          },
           "atOnce": {
             "description": "The change was made at once, without waiting for the person",
             "type": "boolean"
@@ -8826,6 +9023,14 @@
           },
           "appName": {
             "description": "Display name of the app whose own token proposed the plan",
+            "type": "string"
+          },
+          "appOwner": {
+            "description": "Identity name of the owner of the app, when the plan's owner was using someone else's app",
+            "type": "string"
+          },
+          "appOwnerName": {
+            "description": "Display name of the owner of the app, when the plan's owner was using someone else's app",
             "type": "string"
           },
           "job": {
@@ -17101,6 +17306,354 @@
         "summary": "Which AI features are on",
         "tags": [
           "ai"
+        ]
+      }
+    },
+    "/api/app-calls/apps/{id}": {
+      "get": {
+        "description": "The app, its owner, and the connector calls and limits its owner approved, which the app makes as you, with your own connected accounts, once you agree. Browser session only.",
+        "operationId": "getAppCallAsk",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ask"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "What an app asks to call as you",
+        "tags": [
+          "app-calls"
+        ]
+      }
+    },
+    "/api/app-calls/apps/{id}/consent": {
+      "delete": {
+        "description": "Takes back your yes: the app's next call as you is refused. Works for every app on the list, also one that is unavailable. Browser session only.",
+        "operationId": "withdrawAppCalls",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Stop an app calling as you",
+        "tags": [
+          "app-calls"
+        ]
+      },
+      "put": {
+        "description": "Says yes to the calls in plan, the list the ask showed. A new approval of the app's calls asks again. Browser session only.",
+        "operationId": "agreeAppCalls",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgreeInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ask"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Let an app call as you",
+        "tags": [
+          "app-calls"
+        ]
+      }
+    },
+    "/api/app-calls/consents": {
+      "get": {
+        "description": "Each app you said yes to, with what it may call; agreed is false where its owner's approval changed since. One that cannot call as you now is unavailable, with no calls, named as it was when you agreed. Browser session only.",
+        "operationId": "listAppCallConsents",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Ask"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Apps you let call as you",
+        "tags": [
+          "app-calls"
         ]
       }
     },

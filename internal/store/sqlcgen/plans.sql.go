@@ -67,7 +67,7 @@ func (q *Queries) GetAIUsage(ctx context.Context, arg GetAIUsageParams) (int64, 
 }
 
 const getPlan = `-- name: GetPlan :one
-SELECT id, owner, source, state, body, error, created_at, decided_at, withdrawn FROM plans WHERE id = $1
+SELECT id, owner, source, state, body, error, created_at, decided_at, withdrawn, app_id FROM plans WHERE id = $1
 `
 
 func (q *Queries) GetPlan(ctx context.Context, id string) (Plan, error) {
@@ -83,6 +83,7 @@ func (q *Queries) GetPlan(ctx context.Context, id string) (Plan, error) {
 		&i.CreatedAt,
 		&i.DecidedAt,
 		&i.Withdrawn,
+		&i.AppID,
 	)
 	return i, err
 }
@@ -104,8 +105,8 @@ func (q *Queries) GetPlanFiles(ctx context.Context, planID string) (GetPlanFiles
 }
 
 const insertPlan = `-- name: InsertPlan :exec
-INSERT INTO plans (id, owner, source, state, body, created_at)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO plans (id, owner, source, state, body, created_at, app_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
 type InsertPlanParams struct {
@@ -115,6 +116,7 @@ type InsertPlanParams struct {
 	State     string
 	Body      string
 	CreatedAt dbtime.Time
+	AppID     string
 }
 
 func (q *Queries) InsertPlan(ctx context.Context, arg InsertPlanParams) error {
@@ -125,6 +127,7 @@ func (q *Queries) InsertPlan(ctx context.Context, arg InsertPlanParams) error {
 		arg.State,
 		arg.Body,
 		arg.CreatedAt,
+		arg.AppID,
 	)
 	return err
 }
@@ -145,7 +148,7 @@ func (q *Queries) InsertPlanFiles(ctx context.Context, arg InsertPlanFilesParams
 }
 
 const listDecidedPlans = `-- name: ListDecidedPlans :many
-SELECT id, owner, source, state, body, error, created_at, decided_at, withdrawn FROM plans WHERE owner = $1 AND decided_at >= $2 AND NOT withdrawn
+SELECT id, owner, source, state, body, error, created_at, decided_at, withdrawn, app_id FROM plans WHERE owner = $1 AND decided_at >= $2 AND NOT withdrawn
 ORDER BY decided_at DESC, id
 LIMIT $3
 `
@@ -176,6 +179,7 @@ func (q *Queries) ListDecidedPlans(ctx context.Context, arg ListDecidedPlansPara
 			&i.CreatedAt,
 			&i.DecidedAt,
 			&i.Withdrawn,
+			&i.AppID,
 		); err != nil {
 			return nil, err
 		}
@@ -191,7 +195,7 @@ func (q *Queries) ListDecidedPlans(ctx context.Context, arg ListDecidedPlansPara
 }
 
 const listPendingPlans = `-- name: ListPendingPlans :many
-SELECT id, owner, source, state, body, error, created_at, decided_at, withdrawn FROM plans WHERE owner = $1 AND state = $2
+SELECT id, owner, source, state, body, error, created_at, decided_at, withdrawn, app_id FROM plans WHERE owner = $1 AND state = $2
 ORDER BY created_at, id
 `
 
@@ -220,6 +224,7 @@ func (q *Queries) ListPendingPlans(ctx context.Context, arg ListPendingPlansPara
 			&i.CreatedAt,
 			&i.DecidedAt,
 			&i.Withdrawn,
+			&i.AppID,
 		); err != nil {
 			return nil, err
 		}

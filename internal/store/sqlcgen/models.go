@@ -95,6 +95,15 @@ type App struct {
 	TrustedUntil       dbtime.NullTime
 }
 
+type AppCallConsent struct {
+	Person   string
+	AppID    string
+	AppName  string
+	AppOwner string
+	Plan     string
+	AgreedAt dbtime.Time
+}
+
 type AppDraft struct {
 	AppID  string
 	Ref    string
@@ -627,6 +636,7 @@ type Plan struct {
 	CreatedAt dbtime.Time
 	DecidedAt dbtime.NullTime
 	Withdrawn bool
+	AppID     string
 }
 
 type PlanFile struct {

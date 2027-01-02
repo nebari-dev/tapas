@@ -88,6 +88,11 @@ type Config struct {
 	// Nil sets no route cookie, so root requests without a Referer go to no
 	// app.
 	Seal tink.AEAD
+	// CallHeaders are the headers that let an app call connectors as who,
+	// signed in in ui session uiSession, uses it (appcalls.Minter.Headers):
+	// set on the request after the viewer's, so neither the client nor a
+	// template can name them. nil, or no headers, sets none.
+	CallHeaders func(app *model.App, who authz.Principal, uiSession string) http.Header
 }
 
 // Backend is where a workspace's app listens and how the proxy talks to it.
@@ -312,8 +317,18 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	p.cfg.Activity.Touch(app.ID)
+	var calls http.Header
+	if signedIn && p.cfg.CallHeaders != nil {
+		calls = p.cfg.CallHeaders(app, who, a.uiID)
+	}
+	rewrite := p.rewrite(backend, who, signedIn)
 	rp := &httputil.ReverseProxy{
-		Rewrite:   p.rewrite(backend, who, signedIn),
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			rewrite(pr)
+			for k, v := range calls {
+				pr.Out.Header[k] = slices.Clone(v)
+			}
+		},
 		Transport: p.transport,
 		ModifyResponse: func(resp *http.Response) error {
 			if err := sanitizeResponse(resp, p.cfg.Exposure.BasePath(t.Owner, t.Name), p.framer()); err != nil || !stripped {

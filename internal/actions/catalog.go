@@ -33,6 +33,23 @@ type Planned struct {
 	// Job is what the approval page shows of a job-connectors plan; nil for
 	// every other action, which then has no job key at all.
 	Job *JobPlan `json:"job,omitempty" doc:"The job, its connector calls and job rules, for a job-connectors plan only"`
+	// App is what the approval page shows of an app-connectors plan; nil
+	// for every other action.
+	App *AppPlan `json:"app,omitempty" doc:"The app and the connector calls it may make as the people using it, for an app-connectors plan only"`
+}
+
+// AppPlan is an app and the connector calls it may make as the people
+// using it, as its owner sees them when approving. The rules' words are
+// the platform's own, as for a job.
+type AppPlan struct {
+	ID          string        `json:"id"`
+	Name        string        `json:"name"`
+	DisplayName string        `json:"displayName"`
+	Owner       string        `json:"owner"`
+	Calls       []JobPlanCall `json:"calls"`
+	Rules       []JobPlanRule `json:"rules"`
+	// Until is when the approval ends, in UTC; nil for none.
+	Until *time.Time `json:"until,omitempty"`
 }
 
 // JobPlan is a job and its connector calls as the person approving them

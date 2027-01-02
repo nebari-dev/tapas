@@ -48,6 +48,7 @@ import (
 	"github.com/nebari-dev/javo/internal/files"
 	"github.com/nebari-dev/javo/internal/gateway/admin"
 	"github.com/nebari-dev/javo/internal/gateway/agenttoken"
+	"github.com/nebari-dev/javo/internal/gateway/appcalls"
 	approvalsapi "github.com/nebari-dev/javo/internal/gateway/approvals"
 	"github.com/nebari-dev/javo/internal/gateway/apps"
 	"github.com/nebari-dev/javo/internal/gateway/audit"
@@ -304,6 +305,13 @@ type Config struct {
 	// owners approve, plans for jobs that call connectors (Q88). False
 	// refuses both; jobs approved already keep running.
 	JobPlans bool
+	// AppCalls is connectors.appCalls.enabled: apps may call connectors as the
+	// person using them, with their owner's approved list (#551).
+	AppCalls bool
+	// AppCallTokens opens the call tokens apps call with; the app proxy
+	// mounted with Apps mints them with the same key (appcalls.Minter).
+	// nil refuses every call.
+	AppCallTokens *appcalls.Tokens
 	// Workflows is workflows.enabled with the catalogue and registry
 	// shared workflows use; off answers 404 on every workflow route.
 	Workflows workflows.Options
@@ -503,6 +511,7 @@ func NewServer(cfg Config) *Server {
 		Streams: logStreams, Decodes: decodes, Agent: cfg.Agent, Limit: limitOf(pack),
 		ExtraActions: slices.Concat(connectorActions(cb, cfg.Roles, agentTokensOf(cfg)),
 			jobActions(cb, cfg.Roles, jobsAPI, runsOnKubernetes(cfg.Runs), cfg.JobPlans, ratelimit.NewBuckets()),
+			appActions(cb, cfg.Roles, cfg.Store, cfg.AppCalls, ratelimit.NewBuckets()),
 			[]actions.Action{gapsAPI.Action(), wf.ImportAction()}),
 	})
 	ws.Register(api)
@@ -570,6 +579,7 @@ func NewServer(cfg Config) *Server {
 	jobsAPI.Register(api)
 	questions := &workflowrun.API{DB: cfg.Store, People: cfg.Store.People(store.IDRange{}), Limiter: ratelimit.NewBuckets(), Now: cfg.Now}
 	questions.Register(api)
+	registerAppCallConsents(api, cfg, cb)
 	if cfg.Approvals != nil {
 		(&approvalsapi.API{Service: cfg.Approvals, Apps: cfg.Store.Apps()}).Register(api)
 	}
@@ -649,6 +659,8 @@ func NewServer(cfg Config) *Server {
 	apiMux.Handle(agenthelper.OpenRoute+"{app}", openApps)
 	apiMux.Handle(agenthelper.OpenRoute+"{app}/{path...}", openApps)
 	mux.Handle("/api/", noSniff(authn.SameOrigin(a.RequireUser(catalogFallback(apiMux)))))
+	// An app's calls take a call token only: not the API's sign-in.
+	mux.Handle("POST "+appcalls.Route, noSniff(appCallsHandler(cfg, cb)))
 	// The clone steps of app pods read the repositories Tapas keeps with
 	// each app's clone token, not a person's sign-in.
 	mux.Handle(apps.RepoClonePath, noSniff(apps.RepoClone(cfg.Store)))

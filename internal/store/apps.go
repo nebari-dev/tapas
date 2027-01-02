@@ -51,6 +51,8 @@ type appSpec struct {
 	ModelAccess bool `json:"modelAccess,omitempty"`
 	// EditorsPublish: see model.App; the editors are app_shares rows.
 	EditorsPublish bool `json:"editorsPublish,omitempty"`
+	// Connectors: see model.App. Only GrantConnectors changes it.
+	Connectors *model.AppConnectors `json:"connectors,omitempty"`
 	// Channel: see model.App.
 	Channel string `json:"channel,omitempty"`
 	// FixedFiles: see model.App.
@@ -148,6 +150,7 @@ func (a *Apps) CreateWith(ctx context.Context, actor model.Actor, in *model.App,
 // the app row exists.
 func (a *Apps) create(ctx context.Context, actor model.Actor, in *model.App, alsoWrite func(q *sqlcgen.Queries, id string) error) (model.App, error) {
 	app := *in
+	app.Connectors = nil // only GrantConnectors writes a grant
 	app.ApplyDefaults()
 	if err := app.Validate(); err != nil {
 		return model.App{}, err
@@ -332,7 +335,7 @@ func rowTemplate(a *model.App) string {
 func specOf(a model.App) appSpec {
 	return appSpec{DisplayName: a.DisplayName, File: a.File, Sample: a.Sample, Command: a.Command, Image: a.Image, Port: a.Port, APIAccess: a.APIAccess, AgentPrompt: a.AgentPrompt, Env: a.Env, Folders: a.Folders, MadeBy: a.MadeBy,
 		StoppedIdleAfter: a.StoppedIdleAfter, StartedOnOpenAt: a.StartedOnOpenAt, Source: a.Source, StoppedByAdmin: a.StoppedByAdmin, Environment: a.Environment, ModelAccess: a.ModelAccess,
-		EditorsPublish: a.EditorsPublish, Channel: a.Channel, FixedFiles: a.FixedFiles}
+		EditorsPublish: a.EditorsPublish, Channel: a.Channel, FixedFiles: a.FixedFiles, Connectors: a.Connectors}
 }
 
 // writeShares replaces the app's rows in app_shares: the people and groups
@@ -504,10 +507,50 @@ func (a *Apps) ListShared(ctx context.Context, person string, groups []string, p
 // the result and writes it only if the stored version is still version (else
 // ErrConflict), raising the version by one. An app marked deleted is
 // ErrNotFound. Status columns are not touched.
+// It keeps the stored Connectors whatever fn does to the field.
 func (a *Apps) UpdateSpec(ctx context.Context, actor model.Actor, id string, version int64, fn func(*model.App) error) (model.App, error) {
 	return appKind.update(ctx, a.s, actor, id, version, func(app *model.App) error {
 		app.StartedOnOpenAt = time.Time{} // a change after a start on open is not that start
-		return fn(app)
+		stored := app.Connectors
+		app.Connectors = nil
+		if stored != nil {
+			copied := *stored
+			app.Connectors = &copied
+		}
+		err := fn(app)
+		app.Connectors = stored
+		return err
+	})
+}
+
+// GrantConnectors stores c, the grant of an approved app-connectors plan,
+// on the app if it is still at version (else ErrConflict), raising the
+// version. The store sets c.RunsDigest from the app as stored, whatever
+// the caller put there; a grant that then fails its Validate writes
+// nothing. It is audited as app.connectors.grant with the plan and the
+// calls' tools.
+func (a *Apps) GrantConnectors(ctx context.Context, actor model.Actor, id string, version int64, c model.AppConnectors) (model.App, error) {
+	k := appKind
+	k.prepare = func(app *model.App) {
+		appKind.prepare(app)
+		app.Connectors.RunsDigest = app.RunsDigest()
+	}
+	k.validate = func(next, old *model.App) error {
+		if err := appKind.validate(next, old); err != nil {
+			return err
+		}
+		return next.Connectors.Validate()
+	}
+	return k.updateWith(ctx, a.s, actor, "app.connectors.grant", id, version, func(app *model.App) error {
+		granted := c
+		app.Connectors = &granted
+		return nil
+	}, func(_ *sqlcgen.Queries, app *model.App) (any, error) {
+		tools := make([]string, 0, len(app.Connectors.Calls))
+		for _, call := range app.Connectors.Calls {
+			tools = append(tools, call.Tool)
+		}
+		return map[string]any{"connectors": map[string]any{"plan": app.Connectors.Plan, "calls": tools}}, nil
 	})
 }
 
@@ -642,7 +685,7 @@ func appOf(r sqlcgen.App, shares []sqlcgen.AppShare) (model.App, error) {
 		RestartRequestedAt: timeOf(r.RestartRequestedAt), TokenRevoked: r.TokenRevoked, TrustedUntil: timeOf(r.TrustedUntil), Version: r.Version, CreatedAt: r.CreatedAt.Time(),
 		DeletedAt: timeOf(r.DeletedAt), IdleStopMinutes: r.IdleStopMinutes, StoppedIdleAfter: spec.StoppedIdleAfter, StartedOnOpenAt: spec.StartedOnOpenAt, StoppedByAdmin: spec.StoppedByAdmin,
 		LastActiveAt: timeOf(r.LastActiveAt), RestoreHold: r.RestoreHold, ReleaseAt: timeOf(r.RestoreReleaseAt),
-		ModelAccess: spec.ModelAccess, EditorsPublish: spec.EditorsPublish, Channel: spec.Channel, FixedFiles: spec.FixedFiles,
+		ModelAccess: spec.ModelAccess, EditorsPublish: spec.EditorsPublish, Channel: spec.Channel, FixedFiles: spec.FixedFiles, Connectors: spec.Connectors,
 	}
 	if app.Channel != "" {
 		app.Template = strings.TrimPrefix(app.Template, channelTemplate)

@@ -738,6 +738,42 @@ export const jobConnectorsPlan = {
   createdAt: '2026-12-11T09:38:52.043Z',
 }
 
+/** An app-connectors plan as GET /api/plans/{id} answers it: board may read with echo and post with post, one rule on post. */
+export const appConnectorsPlan = {
+  id: 'Ab2LcmXEdMAcGMOwJ6YwvQ',
+  source: 'mcp:agent',
+  requestedBy: { app: 'pi', appName: 'pi', appKind: 'claude-code' },
+  state: 'pending',
+  planned: {
+    action: 'app-connectors',
+    target: 'board',
+    owner: 'alice-e8cedb8d',
+    params: {
+      agent: '{"name":"pi","app":"alice-e8cedb8d-pi","token":"vninxkthhbqt6ql4"}',
+      agentTrusted: 'false',
+      app: '{"calls":["fake__echo","fake__post"],"rules":[]}',
+      appPin: '{"id":"a-1","owner":"alice-e8cedb8d","runsDigest":"dd2bca75c97295cfae3f79e75ebde4692f67e8e5d72709c28534280bc8f361b5"}',
+      pins: '[{"tool":"fake__echo","connectorId":"c-1","connectorUrl":"http://127.0.0.1:37545/mcp","mode":"read"}]',
+    },
+    targetName: 'Team board',
+    summary: 'Let Team board call connectors as the people using it',
+    changes: [],
+    destructive: false,
+    app: {
+      id: 'a-1',
+      name: 'board',
+      displayName: 'Team board',
+      owner: 'alice-e8cedb8d',
+      calls: [
+        { connector: 'fake', connectorName: 'Fake', tool: 'fake__echo', mode: 'read' },
+        { connector: 'fake', connectorName: 'Fake', tool: 'fake__post', mode: 'write' },
+      ],
+      rules: [],
+    },
+  },
+  createdAt: '2026-12-11T09:38:52.043Z',
+}
+
 /** What the gateway says when job plans are off on the install (connectors.jobs.enabled), as a 409's title. */
 export const JOB_PLANS_OFF =
   'Plans for jobs that call connectors are not turned on on this install (connectors.jobs.enabled in the platform config). Jobs whose calls were already approved keep running.'

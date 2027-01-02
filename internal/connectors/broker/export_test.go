@@ -36,6 +36,23 @@ func ReadJobProposal(raw string) (job json.RawMessage, calls []string, rules []J
 	return prop.Job, prop.Calls, rules, true
 }
 
+// ReadAppProposal reads raw as the app-connectors action reads a
+// proposal's app param, rules included, and returns its fields; refused is
+// the action's refusal, "" when it takes it.
+func ReadAppProposal(raw string) (calls []string, rules []JobRuleUse, refused string) {
+	prop, r := readAppProposal(raw)
+	if r != nil {
+		return nil, nil, r.Message
+	}
+	for i, u := range prop.Rules {
+		if r := appRuleRefusal(i, u); r != nil {
+			return nil, nil, r.Message
+		}
+		rules = append(rules, JobRuleUse{Template: u.Template, Params: u.Params})
+	}
+	return prop.Calls, rules, ""
+}
+
 // Offered is t as Tapas offers it to an agent of conn.
 func Offered(conn connectors.Connector, t *sdk.Tool) *sdk.Tool {
 	return offered(conn, connectors.Connection{}, t, nil)

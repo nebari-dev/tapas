@@ -830,6 +830,101 @@ job runs or its schedule changes, when an admin changes the mode of a listed
 tool, or when the owner's email address changes. Until a new plan is approved the job makes no calls. The owner can
 also remove the job's calls at any time on the job's page. You cannot.
 
+## Apps that use the connections of the people using them
+
+An app the person owns can call connectors as whoever uses it, each person with
+their own connection, when the person asks for that: "a team board that shows
+each viewer their own GitHub issues". Propose one `app-connectors` plan with
+the calls it needs. The owner approves it in the browser; then each person who
+opens the app sees which app, who owns it and the calls in plain words, and
+agrees before its first call as them. They can take it back at any time on
+Connected accounts.
+
+These plans are off unless the install turns them on
+(`connectors.appCalls.enabled` in the platform config), and they need a host
+for each app (`urls.mode` `subdomain`). While they are off, the proposal is refused with "Apps that
+call connectors are not turned on on this install". Tell the person their
+admin has to turn it on, and do not work around it with a token.
+
+Only an app whose code only its owner writes can have calls: one with editors,
+code the platform keeps, or a preview is refused. Any change to what the app
+runs (its command, file, image, source or environment), opening an app made in
+a Slack channel to others or giving them a newer copy of it, a new owner, or an
+admin changing a listed tool's mode or a connector's address voids the
+approval: propose the plan again and the owner approves it again. A changed
+list also asks every person again.
+
+### Propose the plan
+
+Find the tools as for a job (`tools/list`, names `<connector>__<tool>`). The
+`app` param is one JSON object with `calls`, `rules` and, optionally, `until`,
+as for a job but without `job`. A rule may be `repo-in-orgs`, or
+`argument-limits` without `isOwner`: nothing else, since the app acts for
+people other than its owner. A write tool may go without a rule: each of its
+calls then waits for the person using the app to approve it. A write a rule
+covers runs straight away within that rule.
+
+```json app-connectors
+{
+  "calls": ["github__list_issues", "github__create_issue"],
+  "rules": [
+    {"template": "repo-in-orgs", "params": {"tool": "github__list_issues", "orgs": ["nebari-dev"]}},
+    {"template": "repo-in-orgs", "params": {"tool": "github__create_issue", "orgs": ["nebari-dev"]}}
+  ]
+}
+```
+
+Send it with the app's name as `target`:
+
+```sh
+javo-api POST /api/plans "$(node -e 'process.stdout.write(JSON.stringify({source:"mcp:agent",proposal:{action:"app-connectors",target:process.argv[1],params:{app:require("fs").readFileSync(process.argv[2],"utf8")}}}))' team-board app.json)"
+```
+
+With `propose_plan`, send `action` `app-connectors`, the same `target`, and
+`params.app` the file's text as a string. The answer's `approveURL` is where
+the owner approves it, as for any plan.
+
+### The app's server makes the calls
+
+On each request from a signed-in person, the app gets two headers:
+`X-Tapas-Call-Url` (where to call) and `X-Tapas-Call-Token` (who is asking,
+for this app, for two minutes). A request with no person signed in has
+neither: do not call then. Call from the app's server, never from the browser,
+with the token of the request you are answering. Do not keep it: it ends when
+the person signs out or loses access to the app.
+
+An app that gets its headers only when a websocket opens, as Streamlit does
+(`st.context.headers`), has the one token of that moment: after two minutes
+every call answers `invalid_token` until the person reloads the page. In such
+an app, make the calls as the page opens and keep their results for that
+person's session, and on `invalid_token` ask the person to reload. When the
+app must call later, as on a button pressed after a while, make it one that
+answers ordinary requests (Flask, FastAPI, Express), which get a new token
+each.
+
+```sh
+curl -sS -X POST "$CALL_URL" -H "Authorization: Bearer $CALL_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"tool":"github__list_issues","arguments":{"owner":"nebari-dev","repo":"docs"}}'
+```
+
+The answer is JSON with `outcome`, `message` and, when the person can put it
+right, `fixUrl`. Show `message` and a link to `fixUrl`:
+
+| `outcome` | Status | Meaning |
+|---|---|---|
+| `ok` | 200 | Done; `result` is the tool's result. |
+| `awaiting_approval` | 202 | A write waits for the person; link `approveUrl`. |
+| `not_agreed` | 403 | The person has not agreed, or the list changed; link `fixUrl`. |
+| `not_connected` | 409 | The person has not connected the service; link `fixUrl`. |
+| `refused` | 403 | Not on the list, outside its limits, or refused by a company rule. |
+| `not_approved` | 403 | The owner's approval no longer holds. |
+| `invalid_token` | 401 | Missing or expired token: reload the page. |
+| `too_many` | 429 | Too many calls: wait a moment. With a `fixUrl`, 5 changes from this app already wait for the person: link it, and try again once they decided one. |
+
+Any other outcome means it cannot work as set up. Do not retry a refusal or
+look for another way.
+
 ## Report a gap
 
 When the person says something in this platform is broken or missing, or

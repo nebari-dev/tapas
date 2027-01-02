@@ -187,6 +187,20 @@ Every request to `/slack/events` and `/slack/interactions` must carry Slack's si
 
 After a long outage, Slack may have switched the app's events off, and then no message arrives though everything here runs: it does so when more than 95% of its deliveries fail within an hour, for apps that get 1,000 or more events an hour, and emails the app's creator and owner. To turn them on again, open [api.slack.com/apps](https://api.slack.com/apps), select the app, open **Event Subscriptions** and follow the prompts. When Slack holds events back because there are too many, the gateway logs `slack.rate_limited`, once a minute at most.
 
+## Apps that call connectors as the person using them
+
+Off by default. When on, a person's coding agent can propose the connector calls their app may make, the owner approves the list in the browser, and each signed-in person who opens the app agrees before its first call as them, with their own connection ([what they agree to](/using/connected-accounts/#apps-that-use-your-accounts)).
+
+```yaml
+connectors:
+  appCalls:
+    enabled: true
+```
+
+It needs a host for each app (`urls.mode: subdomain`): while apps share an address with the UI or with each other (one host, or paths on `urls.appsHost`), every call is refused, because another page on that address could agree for the person or call as them. Only an app whose code only its owner writes can have calls (no editors, kept code or previews). A change to what the app runs, a new copy of a Slack channel app's files, a new owner, or a change of a listed tool's mode or a connector's address ends the owner's approval until they approve again.
+
+Your organisation's rules see each such call with `input.app` (`id`, `name`, `owner`, `plan`) and `input.who` the person using the app. A deny refuses it; `require_approval` makes the person approve it. Nobody signed in, a public visitor, or the app's own background work cannot call. Each call is recorded as `connector.call` with the person, the app (`app`, `appName`, `appOwner`, `appPlan`) and the tool; agreeing and taking back are recorded as `app.call_consent.agree` and `app.call_consent.withdraw`. Turning this off stops every call at once but keeps what people agreed to, so turning it on again lets those apps call again; each person can take theirs back in the meantime.
+
 ## What is recorded
 
 Every call through a connector, every proposed write, every approved one and every one made without asking (`at_once` in its detail) adds a row to the audit log with the person, the agent, the connector, the tool and the outcome, and the id of the shared account it went through, if any. Adding, confirming, changing and removing a shared account, and each person's choice of account, are recorded too. Never the values sent, the answer, a key or a token.

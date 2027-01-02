@@ -160,6 +160,8 @@ sql:
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
           - column: "gap_reports.created_at"
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
+          - column: "app_call_consents.agreed_at"
+            go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
           - column: "gap_report_files.created_at"
             go_type: {import: github.com/nebari-dev/javo/internal/store/dbtime, type: Time}
           - column: "gap_report_chats.created_at"

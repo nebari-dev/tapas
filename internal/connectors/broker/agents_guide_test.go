@@ -17,6 +17,10 @@ import (
 // job-connectors proposal body.
 var guideExample = regexp.MustCompile("(?s)```json job-connectors\n(.*?)```")
 
+// guideAppExample is a fenced block the guide marks as an app-connectors
+// proposal's app param.
+var guideAppExample = regexp.MustCompile("(?s)```json app-connectors\n(.*?)```")
+
 // TestAgentsGuideExamplesAreProposalsTheActionTakes reads the worked
 // examples of internal/controller/workspace/agents_guide.md and checks each
 // as the job-connectors action does: it parses strictly (exactly the keys
@@ -114,5 +118,56 @@ func TestAgentsGuideExamplesAreProposalsTheActionTakes(t *testing.T) {
 	}
 	if sends == 0 {
 		t.Error("no guide example lists a send_message write tool, so the recipient-is-owner check ran on nothing")
+	}
+}
+
+// TestAgentsGuideAppExamplesAreProposalsTheActionTakes reads the guide's
+// app-connectors examples and checks each as the app-connectors action
+// does: it parses strictly, its rules are ones apps may use, and each rule
+// names a built-in template with exactly its parameters and guards a
+// listed tool.
+func TestAgentsGuideAppExamplesAreProposalsTheActionTakes(t *testing.T) {
+	t.Parallel()
+	guide, err := os.ReadFile(filepath.Join("..", "..", "controller", "workspace", "agents_guide.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks := guideAppExample.FindAllStringSubmatch(string(guide), -1)
+	if len(blocks) == 0 {
+		t.Fatal("the guide has no app-connectors example")
+	}
+	templates := map[string][]string{}
+	for _, def := range policy.JobTemplates() {
+		for _, p := range def.Params {
+			templates[def.ID] = append(templates[def.ID], p.Name)
+		}
+	}
+	for _, b := range blocks {
+		calls, rules, refused := broker.ReadAppProposal(b[1])
+		if refused != "" {
+			t.Errorf("the action refuses this guide example (%s):\n%s", refused, b[1])
+			continue
+		}
+		for _, u := range rules {
+			var params map[string]json.RawMessage
+			if err := json.Unmarshal(u.Params, &params); err != nil {
+				t.Errorf("%s params: %v", u.Template, err)
+				continue
+			}
+			var got []string
+			for k := range params {
+				got = append(got, k)
+			}
+			want := slices.Clone(templates[u.Template])
+			slices.Sort(got)
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Errorf("%s takes params %v, the example gives %v", u.Template, want, got)
+			}
+			var tool string
+			if err := json.Unmarshal(params["tool"], &tool); err != nil || !slices.Contains(calls, tool) {
+				t.Errorf("%s guards %q, which is not on calls %v", u.Template, tool, calls)
+			}
+		}
 	}
 }

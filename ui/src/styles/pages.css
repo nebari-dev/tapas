@@ -695,6 +695,16 @@ p.sub.con-setup{margin:0 0 16px}
 .con-callback{display:flex;flex-direction:column;gap:16px;max-width:640px}
 .atable .col-act .btn + .btn{margin-left:8px}
 .con-tools-line{overflow-wrap:anywhere}
+/* An app asking to call as the person: who made it, then each call on its own line. */
+.app-ask{display:flex;flex-direction:column;gap:12px}
+.app-ask p{margin:0}
+.app-ask-calls{margin:0;padding-left:20px;display:grid;gap:6px;overflow-wrap:anywhere}
+.app-ask-act{gap:8px;flex-wrap:wrap;align-items:center}
+.con-row.app-consent{grid-template-columns:minmax(0,1fr) auto}
+@media (max-width:600px){
+  .con-row.app-consent{grid-template-columns:minmax(0,1fr)}
+  .con-row.app-consent .con-row-act{grid-column:1}
+}
 .con-accts{display:flex;flex-direction:column;gap:8px;margin-top:8px}
 .con-acct{display:flex;align-items:flex-start;gap:8px;font-size:var(--fs-sm);cursor:pointer;overflow-wrap:anywhere}
 .con-acct input{flex:none;margin:3px 0 0}

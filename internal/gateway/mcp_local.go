@@ -11,11 +11,13 @@ import (
 	"github.com/nebari-dev/javo/internal/buildinfo"
 	"github.com/nebari-dev/javo/internal/config"
 	"github.com/nebari-dev/javo/internal/executor"
+	"github.com/nebari-dev/javo/internal/gateway/appcalls"
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/calendar"
 	"github.com/nebari-dev/javo/internal/gateway/frames"
 	"github.com/nebari-dev/javo/internal/gateway/jobs"
 	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
+	"github.com/nebari-dev/javo/internal/store"
 )
 
 // mountMCP is the agent endpoint of a binary built with the tag local:
@@ -47,6 +49,22 @@ func framesReader(connectorBroker, bool) frames.Reader { return nil }
 // binary built with the tag local leaves out.
 func jobActions(connectorBroker, config.Roles, *jobs.API, bool, bool, *ratelimit.Buckets) []actions.Action {
 	return nil
+}
+
+// appActions are none: an app's connector calls need the broker, which a
+// binary built with the tag local leaves out.
+func appActions(connectorBroker, config.Roles, *store.Store, bool, *ratelimit.Buckets) []actions.Action {
+	return nil
+}
+
+// appCallsHandler refuses every app's call: they need the broker, which a
+// binary built with the tag local leaves out.
+func appCallsHandler(Config, connectorBroker) http.Handler { return http.NotFoundHandler() }
+
+// registerAppCallConsents adds the consent routes switched off, so the API
+// document is the same in every build: each answers that app calls are off.
+func registerAppCallConsents(api huma.API, _ Config, _ connectorBroker) {
+	(&appcalls.ConsentAPI{}).Register(api)
 }
 
 // runsOnKubernetes is false: a binary built with the tag local runs no job

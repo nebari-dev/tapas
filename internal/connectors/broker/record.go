@@ -86,6 +86,14 @@ type callDetail struct {
 	Run            string   `json:"run,omitempty"`
 	JobPolicy      string   `json:"jobPolicy,omitempty"`
 	JobPolicyRules []string `json:"jobPolicyRules,omitempty"`
+	// App, AppName and AppOwner are the row id, short name and owner of
+	// the app a call was made through as the person using it, and AppPlan
+	// the plan its owner approved its calls in; absent for every other
+	// call.
+	App      string `json:"app,omitempty"`
+	AppName  string `json:"appName,omitempty"`
+	AppOwner string `json:"appOwner,omitempty"`
+	AppPlan  string `json:"appPlan,omitempty"`
 }
 
 // record writes the call's audit row once its outcome is known and returns
@@ -211,6 +219,9 @@ func auditRow(c *call, now time.Time) store.AuditEvent {
 	}
 	if app := c.caller.Token.App; app != nil {
 		d.Agent = app.Name
+	}
+	if a := c.appOf(); a != nil {
+		d.App, d.AppName, d.AppOwner, d.AppPlan = a.ID, a.Name, a.Owner, a.Plan
 	}
 	detail, _ := json.Marshal(d) // plain strings and a number: cannot fail
 	return store.AuditEvent{

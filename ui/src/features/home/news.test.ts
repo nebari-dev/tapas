@@ -94,6 +94,12 @@ describe('approvalUpdates', () => {
     expect(got[0].body).toMatch(/^Asked by Bo Diaz, \d+ hours? ago\.$/)
   })
 
+  it("names another person's app that asks", () => {
+    const app = { source: 'app', requestedBy: { app: 'board', appName: 'Team board', appOwner: 'bo-1', appOwnerName: 'Bo Diaz' }, createdAt: daysAgo(0.1) }
+    expect(approvalUpdates([plan(app)] as Plan[])[0].body).toMatch(/^Asked by the app Team board, made by Bo Diaz, \d+ hours? ago\.$/)
+    expect(decidedUpdates([plan({ ...app, state: 'applied' })] as Plan[])[0].body).toBe('Asked by the app Team board, made by Bo Diaz.')
+  })
+
   it('folds several waiting approvals into one, led by the newest', () => {
     const got = approvalUpdates([plan({ createdAt: daysAgo(2) }), plan({ id: 'p2', createdAt: daysAgo(1), planned: { action: 'restart', target: 'deals', targetName: 'Deals', summary: '', destructive: false, changes: [] } })] as Plan[])
     expect(got).toHaveLength(1)

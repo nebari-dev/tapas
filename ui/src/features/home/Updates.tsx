@@ -7,7 +7,7 @@ import { Link } from 'react-router'
 import type { AttentionEntry } from '..'
 import { useShared, useWorkspaces } from '../../lib/queries'
 import { useAttention } from '../apps/Attention'
-import { askedLine, describe } from '../approvals/copy'
+import { askedLine, askedSentence, describe } from '../approvals/copy'
 import { usePendingPlans, useWaitingRequests } from '../approvals/queries'
 import { appName } from '../approvals/RequestCard'
 import { useJobs } from '../jobs/queries'
@@ -26,7 +26,7 @@ function usePlanAttention(): AttentionEntry[] {
       key: `plan:${p.id}`,
       to: `/approvals/${encodeURIComponent(p.id)}`,
       name: describe(p).questionText,
-      note: `Asked ${askedLine(p)}`,
+      note: askedSentence(askedLine(p)),
       failed: false,
       action: 'Review',
     }))

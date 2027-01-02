@@ -70,26 +70,30 @@ var actions = map[string]mapping{
 	// An agent's request to an app of its person's (proxy.ServeAgent): a row
 	// when it is sent and one when it ended; the method, path and status stay
 	// in the row.
-	"app.agent_use":        {outcome: "outcome", outcomes: same("sent", "ok", "no_answer")},
-	"app.create":           {},
-	"app.delete":           {},
-	"app.editors.set":      {}, // nothing is exported from its detail until decided safe
-	"app.git_token_adopt":  {},
-	"app.git_token_remove": {},
-	"app.git_token_set":    {},
-	"app.preview_hook_set": {},
-	"app.purge":            {},
-	"app.repo.update":      {}, // nothing is exported from its detail until decided safe
-	"app.set_env":          {},
-	"app.start_on_open":    {},
-	"app.stop_idle":        {},
-	"app.thumbnail_remove": {},
-	"app.thumbnail_set":    {},
-	"app.token_revoked":    {},
-	"app.trust.expire":     {},
-	"app.trust.off":        {},
-	"app.trust.on":         {},
-	"app.update":           {},
+	"app.agent_use":             {outcome: "outcome", outcomes: same("sent", "ok", "no_answer")},
+	"app.call.refuse":           {}, // nothing is exported from its detail until decided safe
+	"app.call_consent.agree":    {}, // nothing is exported from its detail until decided safe
+	"app.call_consent.withdraw": {},
+	"app.connectors.grant":      {}, // nothing is exported from its detail until decided safe
+	"app.create":                {},
+	"app.delete":                {},
+	"app.editors.set":           {}, // nothing is exported from its detail until decided safe
+	"app.git_token_adopt":       {},
+	"app.git_token_remove":      {},
+	"app.git_token_set":         {},
+	"app.preview_hook_set":      {},
+	"app.purge":                 {},
+	"app.repo.update":           {}, // nothing is exported from its detail until decided safe
+	"app.set_env":               {},
+	"app.start_on_open":         {},
+	"app.stop_idle":             {},
+	"app.thumbnail_remove":      {},
+	"app.thumbnail_set":         {},
+	"app.token_revoked":         {},
+	"app.trust.expire":          {},
+	"app.trust.off":             {},
+	"app.trust.on":              {},
+	"app.update":                {},
 
 	"approval.approve": {},
 	"approval.cancel":  {},

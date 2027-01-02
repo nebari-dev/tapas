@@ -1111,6 +1111,14 @@ config:
   # connectors:
   #   jobs:
   #     enabled: true
+  # Apps that call connectors as the person using them: an app's owner
+  # approves the calls it may make, and each signed-in person agrees before
+  # its first call as them, with their own connection. Off by default. Works
+  # only with a host for each app (urls.mode subdomain); while apps share an
+  # address with the UI or with each other, every call is refused.
+  # connectors:
+  #   appCalls:
+  #     enabled: true
 
 # The Secret holding the model API key (used only with config.ai.enabled). A
 # key a platform admin saves in Admin > Models is used in its place.

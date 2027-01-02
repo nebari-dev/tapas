@@ -1270,6 +1270,19 @@ func TestTheCardSaysWhoAskedAndWhatHappens(t *testing.T) {
 	}
 }
 
+// A change another person's app asks for names that app and who made it,
+// never an app of the person's own.
+func TestTheCardNamesAnotherPersonsApp(t *testing.T) {
+	t.Parallel()
+	f, fp := withPlan(t, restart())
+	fp.plan.Source = plans.SourceApp
+	fp.plan.RequestedBy = plans.Requester{App: "board", AppName: "Team board", AppOwner: "bob-1", AppOwnerName: "Bob Ruiz"}
+	f.card()
+	if want := "Asked by the app Team board, made by Bob Ruiz"; !slices.Contains(f.shown[1].Notes, want) {
+		t.Errorf("card %q does not say %q", f.shown[1].Notes, want)
+	}
+}
+
 // A decision that could not be made leaves the change to decide.
 func TestAFailedDecisionKeepsTheButtons(t *testing.T) {
 	t.Parallel()

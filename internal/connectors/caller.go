@@ -58,6 +58,10 @@ type Caller struct {
 	// for a token whose Job is set and whose scope is connectors; nil for
 	// every other caller.
 	Job *JobCaller
+	// App is the app and its grant a call is made for, as the person in
+	// Principal, who uses the app: set only by the app calls route, for a
+	// caller with no token (#551); nil for every other caller.
+	App *AppCaller
 }
 
 // JobCaller is the job a call is made for: the job's row id, and the run's
@@ -81,6 +85,11 @@ func (e *ProposalRefused) Error() string { return e.Text }
 // the job's code, could make it act. Admission is not permission: a job's
 // calls are each decided by the broker against the job's grant.
 func (c Caller) MayUseConnectors() bool {
+	if c.App != nil {
+		// An app's call carries no token at all: the route checked who
+		// uses the app, and the broker checks the app's list.
+		return c.Token == (token.Token{}) && c.Job == nil
+	}
 	if c.Token.ID == "" {
 		return false
 	}
