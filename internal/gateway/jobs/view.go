@@ -88,6 +88,7 @@ type JobView struct {
 	Command     string        `json:"command,omitempty" doc:"The command line of a command job"`
 	Template    string        `json:"template"`
 	Schedule    *ScheduleView `json:"schedule,omitempty"`
+	Paused      bool          `json:"paused,omitempty" doc:"It starts no run by itself: none of its schedule's and, for a copy that events start, none for an event"`
 	NextRuns    []time.Time   `json:"nextRuns"`
 	Phase       string        `json:"phase"`
 	LastRun     *RunView      `json:"lastRun,omitempty"`
@@ -309,7 +310,7 @@ func jobView(j *model.Job, runs []model.Run) JobView {
 	v := JobView{
 		Name: j.Name, DisplayName: j.Spec.DisplayName, Engine: j.Spec.Engine,
 		Source: j.Spec.Source.Path, Template: j.Spec.Template, Schedule: scheduleView(j.Spec.Schedule),
-		NextRuns: []time.Time{}, Phase: phase, Recent: []string{}, AgentMade: j.MadeBy != "",
+		Paused: j.Spec.IsPaused(), NextRuns: []time.Time{}, Phase: phase, Recent: []string{}, AgentMade: j.MadeBy != "",
 	}
 	// Words that cannot be quoted (invalid UTF-8) only come from a
 	// definition written by hand; the job then shows no command line.

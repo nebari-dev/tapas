@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
-	"encoding/hex"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -52,6 +52,8 @@ type addressJSON struct {
 	Notice    string    `json:"notice"`
 	ID        string    `json:"id"`
 	CreatedAt time.Time `json:"createdAt"`
+
+	OldSecretUntil *time.Time `json:"oldSecretUntil"`
 }
 
 type addressViewJSON struct {
@@ -68,10 +70,11 @@ func makeAddress(t *testing.T, f *apitest.Fixture, job string, c *http.Cookie) a
 }
 
 func sign(secret, id, ts string, body []byte) string {
-	mac := hmac.New(sha256.New, []byte(secret))
+	key, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(secret, "whsec_"))
+	mac := hmac.New(sha256.New, key)
 	mac.Write([]byte(id + "." + ts + "."))
 	mac.Write(body)
-	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
+	return "v1," + base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
 // send posts body to the address at rawURL as event id, signed with secret
@@ -85,9 +88,9 @@ func send(t *testing.T, f *apitest.Fixture, rawURL, secret, id, body string, at 
 	ts := strconv.FormatInt(at.Unix(), 10)
 	r := httptest.NewRequest("POST", u.Path, strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("X-Event-Id", id)
-	r.Header.Set("X-Event-Timestamp", ts)
-	r.Header.Set("X-Event-Signature", sign(secret, id, ts, []byte(body)))
+	r.Header.Set("webhook-id", id)
+	r.Header.Set("webhook-timestamp", ts)
+	r.Header.Set("webhook-signature", sign(secret, id, ts, []byte(body)))
 	for i := 0; i+1 < len(header); i += 2 {
 		r.Header.Set(header[i], header[i+1])
 	}
@@ -120,7 +123,7 @@ func TestAnEventAtTheCopysAddressStartsOneRun(t *testing.T) {
 	job := bobsEventCopy(t, f, homes, eventSpec)
 	bob := f.Session(apitest.BobID)
 	a := makeAddress(t, f, job, bob)
-	if !a.Approved || len(a.Secret) < 40 || !strings.Contains(a.URL, "/hooks/events/") || a.Notice == "" {
+	if !a.Approved || !strings.HasPrefix(a.Secret, "whsec_") || len(a.Secret) < 40 || !strings.Contains(a.URL, "/hooks/events/") || a.Notice == "" {
 		t.Fatalf("address %+v", a)
 	}
 	view := f.Do("GET", "/api/jobs/"+job+"/event-address", "", bob)
@@ -174,6 +177,9 @@ func TestAnEventAddressAnswersTheSameForAnythingWrong(t *testing.T) {
 	job := bobsEventCopy(t, f, homes, eventSpec)
 	bob := f.Session(apitest.BobID)
 	old := makeAddress(t, f, job, bob)
+	if w := f.Do("DELETE", "/api/jobs/"+job+"/event-address", "", bob); w.Code != http.StatusNoContent {
+		t.Fatalf("remove: %d %s", w.Code, w.Body)
+	}
 	a := makeAddress(t, f, job, bob)
 	now := time.Now()
 	nothing := send(t, f, strings.Replace(a.URL, "/hooks/events/", "/hooks/events/x", 1), a.Secret, "ev-1", `{}`, now)
@@ -181,14 +187,14 @@ func TestAnEventAddressAnswersTheSameForAnythingWrong(t *testing.T) {
 		t.Fatalf("an unknown address: %d %s", nothing.Code, nothing.Body)
 	}
 	for name, w := range map[string]*httptest.ResponseRecorder{
-		"a replaced address":        send(t, f, old.URL, old.Secret, "ev-1", `{}`, now),
+		"a removed address":         send(t, f, old.URL, old.Secret, "ev-1", `{}`, now),
 		"another secret":            send(t, f, a.URL, old.Secret, "ev-1", `{}`, now),
-		"a changed body":            send(t, f, a.URL, a.Secret, "ev-1", `{}`, now, "X-Event-Id", "ev-2"),
-		"no signature":              send(t, f, a.URL, a.Secret, "ev-1", `{}`, now, "X-Event-Signature", ""),
-		"a signature not in hex":    send(t, f, a.URL, a.Secret, "ev-1", `{}`, now, "X-Event-Signature", "sha256=zz"),
+		"a changed body":            send(t, f, a.URL, a.Secret, "ev-1", `{}`, now, "webhook-id", "ev-2"),
+		"no signature":              send(t, f, a.URL, a.Secret, "ev-1", `{}`, now, "webhook-signature", ""),
+		"a signature not in base64": send(t, f, a.URL, a.Secret, "ev-1", `{}`, now, "webhook-signature", "v1,zz"),
 		"too old":                   send(t, f, a.URL, a.Secret, "ev-1", `{}`, now.Add(-6*time.Minute)),
 		"from the future":           send(t, f, a.URL, a.Secret, "ev-1", `{}`, now.Add(6*time.Minute)),
-		"a timestamp that is words": send(t, f, a.URL, a.Secret, "ev-1", `{}`, now, "X-Event-Timestamp", "soon"),
+		"a timestamp that is words": send(t, f, a.URL, a.Secret, "ev-1", `{}`, now, "webhook-timestamp", "soon"),
 	} {
 		if w.Code != nothing.Code || w.Body.String() != nothing.Body.String() {
 			t.Errorf("%s: %d %s, want the answer of no address", name, w.Code, w.Body)
@@ -232,46 +238,185 @@ func TestABadEventStartsNoRun(t *testing.T) {
 	}
 }
 
-// knock posts an unsigned event to path from the client at remote.
+// knock posts an event to path from the client at remote, signed by
+// guesswork.
 func knock(f *apitest.Fixture, path, remote string) int {
 	r := httptest.NewRequest("POST", path, strings.NewReader(`{}`))
 	r.RemoteAddr = remote
+	r.Header.Set("webhook-id", "ev-x")
+	r.Header.Set("webhook-timestamp", strconv.FormatInt(time.Now().Unix(), 10))
+	r.Header.Set("webhook-signature", "v1,Ceo5qEr07ixe2NLpvHk3FH9bwy/WavXrAFQ/9tdO6mc=")
 	w := httptest.NewRecorder()
 	f.Srv.ServeHTTP(w, r)
 	return w.Code
 }
 
-// The receiver turns away an address that cannot exist before counting
-// it, and limits deliveries per client, an IPv6 client by its /64, and
-// across all clients, before reading any address.
-func TestTheEventReceiverLimitsCallers(t *testing.T) {
+// Unsigned deliveries are limited per client, an IPv6 client by its /64,
+// and take nothing from a signed sender, at the address they hit included.
+func TestUnsignedEventsSpendNoSignedSendersLimit(t *testing.T) {
 	t.Parallel()
-	f, _, _ := published(t, eventsOn(60))
-	unknown := "/hooks/events/" + strings.Repeat("A", 22)
+	f, _, homes := published(t, eventsOn(60))
+	job := bobsEventCopy(t, f, homes, eventSpec)
+	a := makeAddress(t, f, job, f.Session(apitest.BobID))
+	u, err := url.Parse(a.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for range 100 {
 		if c := knock(f, "/hooks/events/not-an-address", "203.0.113.9:1"); c != http.StatusNotFound {
 			t.Fatalf("an address of the wrong shape: %d, want 404", c)
 		}
 	}
-	if c := knock(f, unknown, "203.0.113.9:1"); c != http.StatusNotFound {
+	if c := knock(f, u.Path, "203.0.113.9:1"); c != http.StatusNotFound {
 		t.Errorf("after addresses of the wrong shape: %d, want 404 (they count for nothing)", c)
 	}
-	for i := 0; knock(f, unknown, "[2001:db8::1]:1") != http.StatusTooManyRequests; i++ {
+	for i := 0; knock(f, u.Path, "[2001:db8::1]:1") != http.StatusTooManyRequests; i++ {
 		if i > 1000 {
 			t.Fatal("one client is never limited")
 		}
 	}
-	if c := knock(f, unknown, "[2001:db8::2]:1"); c != http.StatusTooManyRequests {
+	if c := knock(f, u.Path, "[2001:db8::2]:1"); c != http.StatusTooManyRequests {
 		t.Errorf("another address of the same /64: %d, want 429", c)
 	}
-	if c := knock(f, unknown, "[2001:db8:0:1::1]:1"); c != http.StatusNotFound {
-		t.Errorf("another /64: %d, want 404", c)
-	}
-	for i := 2; knock(f, unknown, fmt.Sprintf("[2001:db8:%x::1]:1", i)) != http.StatusTooManyRequests; i++ {
-		if i > 5000 {
-			t.Fatal("many clients together are never limited")
+	for i := range 1000 {
+		if c := knock(f, u.Path, fmt.Sprintf("[2001:db8:%x::1]:1", i+1)); c != http.StatusNotFound {
+			t.Fatalf("client %d: %d, want 404: the others' requests count against it", i, c)
 		}
 	}
+	if w := send(t, f, a.URL, a.Secret, "ev-1", `{}`, time.Now()); w.Code != http.StatusAccepted {
+		t.Errorf("a signed event after them all: %d %s", w.Code, w.Body)
+	}
+	// Behind a proxy nobody listed every client looks the same: nobody's
+	// guesses shut out the sender there either.
+	for range 200 {
+		knock(f, u.Path, "10.0.0.1:1")
+	}
+	if c := knock(f, u.Path, "10.0.0.1:1"); c != http.StatusNotFound {
+		t.Errorf("behind an unlisted proxy: %d, want 404", c)
+	}
+}
+
+// A signed sender has a limit of its own.
+func TestASignedSenderIsLimited(t *testing.T) {
+	t.Parallel()
+	f, _, homes := published(t, eventsOn(60))
+	job := bobsEventCopy(t, f, homes, eventSpec)
+	a := makeAddress(t, f, job, f.Session(apitest.BobID))
+	for i := 0; ; i++ {
+		w := send(t, f, a.URL, a.Secret, "ev-1", `{}`, time.Now())
+		if w.Code == http.StatusTooManyRequests {
+			if w.Header().Get("Retry-After") == "" {
+				t.Error("no Retry-After")
+			}
+			return
+		}
+		if w.Code != http.StatusAccepted || i > 1000 {
+			t.Fatalf("delivery %d: %d %s", i, w.Code, w.Body)
+		}
+	}
+}
+
+// A database that does not answer is no wrong signature: the sender is told
+// to try again, and does not take the address for gone.
+func TestADatabaseFaultIsNotAWrongSignature(t *testing.T) {
+	t.Parallel()
+	f, _, homes := published(t, eventsOn(60))
+	job := bobsEventCopy(t, f, homes, eventSpec)
+	a := makeAddress(t, f, job, f.Session(apitest.BobID))
+	if err := f.Db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if w := send(t, f, a.URL, a.Secret, "ev-1", `{}`, time.Now()); w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") == "" {
+		t.Errorf("signed event without a database: %d %s, want 503 with Retry-After", w.Code, w.Body)
+	}
+}
+
+// More events than may wait are refused before they are recorded, so the
+// sender's next try starts the run.
+func TestMoreEventsThanMayWaitAreRefusedAndTriedAgain(t *testing.T) {
+	t.Parallel()
+	f, _, homes := published(t, eventsOn(1000))
+	job := bobsEventCopy(t, f, homes, eventSpec)
+	a := makeAddress(t, f, job, f.Session(apitest.BobID))
+	id := ""
+	for _, j := range f.Jobs() {
+		if j.Owner == apitest.BobID {
+			id = j.ID
+		}
+	}
+	for i := range store.MaxWaitingEvents {
+		ev := model.WorkflowEvent{Source: model.EventSourceAddress, ID: fmt.Sprint("ev-", i), At: time.Now()}
+		if _, err := f.Db.Events().Deliver(t.Context(), id, ev, store.EventLimit{Runs: 1000, Per: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w := send(t, f, a.URL, a.Secret, "ev-late", `{}`, time.Now()); w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
+		t.Fatalf("one more: %d %s, want 429 with Retry-After", w.Code, w.Body)
+	}
+	started := bobsRuns(t, f)[0]
+	started.Handle, started.Outcome = "run-0", model.RunOutcomeRunning
+	if _, err := f.Db.Jobs().RecordRun(t.Context(), started); err != nil {
+		t.Fatal(err)
+	}
+	if w := send(t, f, a.URL, a.Secret, "ev-late", `{}`, time.Now()); w.Code != http.StatusAccepted {
+		t.Fatalf("tried again: %d %s", w.Code, w.Body)
+	}
+	if runs := bobsRuns(t, f); len(runs) != store.MaxWaitingEvents+1 || runs[0].Event.ID != "ev-late" {
+		t.Errorf("%d runs, want one for the event tried again", len(runs))
+	}
+}
+
+// Pause stops a copy's events, with a schedule or without one, until it is
+// resumed; the sender is told to try again. Editing the copy does not
+// resume it.
+func TestPauseStopsEvents(t *testing.T) {
+	t.Parallel()
+	f, _, homes := published(t, eventsOn(60))
+	job := bobsEventCopy(t, f, homes, eventSpec)
+	bob := f.Session(apitest.BobID)
+	a := makeAddress(t, f, job, bob)
+	type view struct {
+		Paused   bool            `json:"paused"`
+		Source   string          `json:"source"`
+		Command  string          `json:"command"`
+		Template string          `json:"template"`
+		Schedule json.RawMessage `json:"schedule"`
+	}
+	do := func(method, path, body string) view {
+		t.Helper()
+		w := f.Do(method, "/api/jobs/"+job+path, body, bob)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
+		}
+		return apitest.Decode[view](t, w)
+	}
+	expect := func(when, id string, code int) {
+		t.Helper()
+		if w := send(t, f, a.URL, a.Secret, id, `{}`, time.Now()); w.Code != code || code != http.StatusAccepted && w.Header().Get("Retry-After") == "" {
+			t.Errorf("%s: %d %s, want %d", when, w.Code, w.Body, code)
+		}
+	}
+	v := do("POST", "/pause", "")
+	if !v.Paused {
+		t.Error("the copy does not show as paused")
+	}
+	expect("paused", "ev-1", http.StatusServiceUnavailable)
+	edit := func(schedule string) view {
+		t.Helper()
+		return do("PUT", "", fmt.Sprintf(`{"displayName":"Sales copy","template":%q,"engine":"workflow","source":%q,"command":%q%s}`, v.Template, v.Source, v.Command, schedule))
+	}
+	if got := edit(`,"schedule":{"cron":"0 8 * * 1","timeZone":"UTC"}`); !got.Paused {
+		t.Error("giving a paused copy a schedule resumed it")
+	}
+	expect("paused, then given a schedule", "ev-1", http.StatusServiceUnavailable)
+	if got := edit(""); !got.Paused {
+		t.Error("taking a paused copy's schedule off resumed it")
+	}
+	expect("paused, then its schedule taken off", "ev-1", http.StatusServiceUnavailable)
+	if got := do("POST", "/resume", ""); got.Paused {
+		t.Error("still paused")
+	}
+	expect("resumed", "ev-1", http.StatusAccepted)
 }
 
 // A copy starts at most the configured runs from events per hour.
@@ -330,6 +475,33 @@ func TestAnAddressATokenMakesWaitsForTheOwner(t *testing.T) {
 	}
 	if w := send(t, f, a.URL, a.Secret, "ev-2", `{}`, time.Now()); w.Code != http.StatusNotFound {
 		t.Errorf("a removed address: %d %s", w.Code, w.Body)
+	}
+}
+
+// A new secret keeps the address, and events signed with the old one are
+// taken while it lasts. No token makes one for an address that works.
+func TestChangingTheSecretLosesNoEvent(t *testing.T) {
+	t.Parallel()
+	f, _, homes := published(t, eventsOn(60))
+	job := bobsEventCopy(t, f, homes, eventSpec)
+	bob := f.Session(apitest.BobID)
+	old := makeAddress(t, f, job, bob)
+	tok := f.NewToken(bob, `{"name":"cli","scope":"read-write"}`).Token
+	if w := f.Bearer("POST", "/api/jobs/"+job+"/event-address", "", tok, nil); w.Code != http.StatusForbidden {
+		t.Errorf("a token makes a working address a new secret: %d %s, want 403", w.Code, w.Body)
+	}
+	if w := send(t, f, old.URL, old.Secret, "ev-1", `{}`, time.Now()); w.Code != http.StatusAccepted {
+		t.Errorf("after the refused token: %d %s", w.Code, w.Body)
+	}
+	next := makeAddress(t, f, job, bob)
+	if next.URL != old.URL || next.Secret == old.Secret || next.OldSecretUntil == nil || !strings.Contains(next.Notice, "24") {
+		t.Fatalf("a new secret: %+v, want the same address and until when the old one works", next)
+	}
+	if w := send(t, f, old.URL, old.Secret, "ev-2", `{}`, time.Now()); w.Code != http.StatusAccepted {
+		t.Errorf("signed with the old secret: %d %s", w.Code, w.Body)
+	}
+	if w := send(t, f, next.URL, next.Secret, "ev-3", `{}`, time.Now()); w.Code != http.StatusAccepted {
+		t.Errorf("signed with the new secret: %d %s", w.Code, w.Body)
 	}
 }
 

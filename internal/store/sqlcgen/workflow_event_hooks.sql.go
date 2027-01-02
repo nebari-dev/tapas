@@ -41,7 +41,7 @@ func (q *Queries) DeleteEventHook(ctx context.Context, jobID string) (int64, err
 }
 
 const getEventHook = `-- name: GetEventHook :one
-SELECT job_id, hook_id, secret, approved, created_at FROM workflow_event_hooks WHERE job_id = $1
+SELECT job_id, hook_id, secret, old_secret, old_until, approved, created_at FROM workflow_event_hooks WHERE job_id = $1
 `
 
 func (q *Queries) GetEventHook(ctx context.Context, jobID string) (WorkflowEventHook, error) {
@@ -51,6 +51,8 @@ func (q *Queries) GetEventHook(ctx context.Context, jobID string) (WorkflowEvent
 		&i.JobID,
 		&i.HookID,
 		&i.Secret,
+		&i.OldSecret,
+		&i.OldUntil,
 		&i.Approved,
 		&i.CreatedAt,
 	)
@@ -58,13 +60,15 @@ func (q *Queries) GetEventHook(ctx context.Context, jobID string) (WorkflowEvent
 }
 
 const getLiveEventHook = `-- name: GetLiveEventHook :one
-SELECT h.job_id, h.secret FROM workflow_event_hooks h JOIN jobs j ON j.id = h.job_id
+SELECT h.job_id, h.secret, h.old_secret, h.old_until FROM workflow_event_hooks h JOIN jobs j ON j.id = h.job_id
 WHERE h.hook_id = $1 AND h.approved = 1 AND j.deleted_at IS NULL
 `
 
 type GetLiveEventHookRow struct {
-	JobID  string
-	Secret string
+	JobID     string
+	Secret    string
+	OldSecret string
+	OldUntil  dbtime.NullTime
 }
 
 // The address hook_id while it takes events: turned on, of a job not
@@ -73,15 +77,47 @@ type GetLiveEventHookRow struct {
 func (q *Queries) GetLiveEventHook(ctx context.Context, hookID string) (GetLiveEventHookRow, error) {
 	row := q.db.QueryRowContext(ctx, getLiveEventHook, hookID)
 	var i GetLiveEventHookRow
-	err := row.Scan(&i.JobID, &i.Secret)
+	err := row.Scan(
+		&i.JobID,
+		&i.Secret,
+		&i.OldSecret,
+		&i.OldUntil,
+	)
 	return i, err
 }
 
-const upsertEventHook = `-- name: UpsertEventHook :exec
+const rotateEventHook = `-- name: RotateEventHook :execrows
+UPDATE workflow_event_hooks SET old_secret = secret, old_until = $1, secret = $2 WHERE job_id = $3 AND hook_id = $4
+`
+
+type RotateEventHookParams struct {
+	OldUntil dbtime.NullTime
+	Secret   string
+	JobID    string
+	HookID   string
+}
+
+// A new secret for the address hook_id, whose secret so far works until
+// old_until.
+func (q *Queries) RotateEventHook(ctx context.Context, arg RotateEventHookParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, rotateEventHook,
+		arg.OldUntil,
+		arg.Secret,
+		arg.JobID,
+		arg.HookID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const upsertEventHook = `-- name: UpsertEventHook :execrows
 INSERT INTO workflow_event_hooks (job_id, hook_id, secret, approved, created_at)
 VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (job_id) DO UPDATE SET hook_id = excluded.hook_id, secret = excluded.secret,
     approved = excluded.approved, created_at = excluded.created_at
+WHERE workflow_event_hooks.approved = 0
 `
 
 type UpsertEventHookParams struct {
@@ -92,13 +128,18 @@ type UpsertEventHookParams struct {
 	CreatedAt dbtime.Time
 }
 
-func (q *Queries) UpsertEventHook(ctx context.Context, arg UpsertEventHookParams) error {
-	_, err := q.db.ExecContext(ctx, upsertEventHook,
+// A new address, in place of one that waits. One that works is left alone,
+// even when it was turned on a moment ago.
+func (q *Queries) UpsertEventHook(ctx context.Context, arg UpsertEventHookParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, upsertEventHook,
 		arg.JobID,
 		arg.HookID,
 		arg.Secret,
 		arg.Approved,
 		arg.CreatedAt,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

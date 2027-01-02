@@ -1895,9 +1895,9 @@ export const getJobEventAddress = <ThrowOnError extends boolean = false>(options
 });
 
 /**
- * Make your installed copy an event address and secret (shown once; replaces any earlier pair)
+ * Make your installed copy an event address and secret, or its address a new secret (shown once)
  *
- * Each event POSTed there, a JSON object signed with the secret, starts a run of the copy with the inputs its event trigger names filled from the event's fields. Made with an API token (an agent's included), the address waits until you turn it on in the browser.
+ * Each event POSTed there, a JSON object signed with the secret, starts a run of the copy with the inputs its event trigger names filled from the event's fields. Where the address works already it stays, and its old secret works for 24 more hours; only you, in the browser, can do that. Made with an API token (an agent's included), a new address waits until you turn it on in the browser.
  */
 export const setJobEventAddress = <ThrowOnError extends boolean = false>(options: Options<SetJobEventAddressData, ThrowOnError>): RequestResult<SetJobEventAddressResponses, SetJobEventAddressErrors, ThrowOnError> => (options.client ?? client).post<SetJobEventAddressResponses, SetJobEventAddressErrors, ThrowOnError>({
     security: [{
@@ -1927,7 +1927,7 @@ export const approveJobEventAddress = <ThrowOnError extends boolean = false>(opt
 });
 
 /**
- * Pause a job's schedule
+ * Pause a job: its schedule and, for a copy that events start, its events
  */
 export const pauseJob = <ThrowOnError extends boolean = false>(options: Options<PauseJobData, ThrowOnError>): RequestResult<PauseJobResponses, PauseJobErrors, ThrowOnError> => (options.client ?? client).post<PauseJobResponses, PauseJobErrors, ThrowOnError>({
     security: [{
@@ -1974,7 +1974,7 @@ export const previewJobPublish = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
- * Resume a job's schedule
+ * Resume a paused job
  */
 export const resumeJob = <ThrowOnError extends boolean = false>(options: Options<ResumeJobData, ThrowOnError>): RequestResult<ResumeJobResponses, ResumeJobErrors, ThrowOnError> => (options.client ?? client).post<ResumeJobResponses, ResumeJobErrors, ThrowOnError>({
     security: [{

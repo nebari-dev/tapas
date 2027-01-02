@@ -31,6 +31,8 @@ type EventAddress struct {
 	URL       string    `json:"url" doc:"Where events are delivered: POST a JSON object, signed (see the docs)"`
 	Approved  bool      `json:"approved" doc:"It takes events. False while it waits for the copy's owner to turn it on in the browser"`
 	CreatedAt time.Time `json:"createdAt"`
+	// OldSecretUntil is set while the secret before the current one works.
+	OldSecretUntil *time.Time `json:"oldSecretUntil,omitempty" doc:"Until when the secret before the current one works too; absent when none does"`
 }
 
 // NewEventAddress is a new address with its secret, shown once.
@@ -82,10 +84,11 @@ func (a *API) registerEvents(api huma.API) {
 	})
 	huma.Register(api, tagged(huma.Operation{
 		OperationID: "setJobEventAddress", Method: http.MethodPost, Path: "/api/jobs/{name}/event-address",
-		Summary: "Make your installed copy an event address and secret (shown once; replaces any earlier pair)",
+		Summary: "Make your installed copy an event address and secret, or its address a new secret (shown once)",
 		Description: "Each event POSTed there, a JSON object signed with the secret, starts a run of the copy with the inputs its " +
-			"event trigger names filled from the event's fields. Made with an API token (an agent's included), the address waits " +
-			"until you turn it on in the browser.",
+			"event trigger names filled from the event's fields. Where the address works already it stays, and its old secret works " +
+			"for 24 more hours; only you, in the browser, can do that. Made with an API token (an agent's included), a new address " +
+			"waits until you turn it on in the browser.",
 		Errors: errs,
 	}), func(ctx context.Context, in *eventAddressInput) (*newEventAddressOutput, error) {
 		job, err := a.eventCopy(ctx, in.Name)
@@ -93,15 +96,18 @@ func (a *API) registerEvents(api huma.API) {
 			return nil, err
 		}
 		inBrowser := !authn.ViaToken(ctx)
-		h, secret, err := a.DB.Events().SetHook(ctx, authn.Actor(ctx), job.ID, inBrowser)
+		h, secret, err := a.DB.Events().SetHook(ctx, authn.Actor(ctx), job.ID, inBrowser, store.KeepOldEventSecret)
 		if err != nil {
 			return nil, eventStoreError("make the event address", err)
 		}
 		out := &newEventAddressOutput{}
 		out.Body.EventAddress, out.Body.Secret = a.eventAddress(h), secret
 		out.Body.Notice = reasons.Msg(reasons.MsgWebhookSecretOnce)
-		if !inBrowser {
+		switch {
+		case !inBrowser:
 			out.Body.Notice = reasons.Msg(reasons.MsgEventAddressWaiting)
+		case !h.OldSecretUntil.IsZero():
+			out.Body.Notice = reasons.Msg(reasons.MsgEventSecretChanged, int(store.KeepOldEventSecret.Hours()))
 		}
 		return out, nil
 	})
@@ -185,12 +191,19 @@ func (a *API) eventAddress(h store.EventHook) EventAddress {
 	if a.URLs.UIHost != "" {
 		u.Scheme, u.Host = a.URLs.URLScheme(), a.URLs.UIHost
 	}
-	return EventAddress{ID: h.ID, URL: u.String(), Approved: h.Approved, CreatedAt: h.CreatedAt}
+	v := EventAddress{ID: h.ID, URL: u.String(), Approved: h.Approved, CreatedAt: h.CreatedAt}
+	if !h.OldSecretUntil.IsZero() {
+		v.OldSecretUntil = &h.OldSecretUntil
+	}
+	return v
 }
 
 func eventStoreError(what string, err error) error {
 	if errors.Is(err, store.ErrNotFound) {
 		return problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgEventAddressNone))
+	}
+	if errors.Is(err, store.ErrHookLive) {
+		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgEventAddressLive))
 	}
 	return problem.Internal(what, err)
 }

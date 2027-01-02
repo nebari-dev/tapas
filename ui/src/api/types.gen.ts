@@ -1630,6 +1630,10 @@ export type EventAddress = {
      */
     id: string;
     /**
+     * Until when the secret before the current one works too; absent when none does
+     */
+    oldSecretUntil?: string;
+    /**
      * Where events are delivered: POST a JSON object, signed (see the docs)
      */
     url: string;
@@ -2379,6 +2383,10 @@ export type JobDetail = {
     nextRuns: Array<string> | null;
     notify: JobNotifyBody;
     parameters: Array<JobParam> | null;
+    /**
+     * It starts no run by itself: none of its schedule's and, for a copy that events start, none for an event
+     */
+    paused?: boolean;
     phase: string;
     problem?: Problem;
     /**
@@ -2564,6 +2572,10 @@ export type JobView = {
     lastRun?: RunView;
     name: string;
     nextRuns: Array<string> | null;
+    /**
+     * It starts no run by itself: none of its schedule's and, for a copy that events start, none for an event
+     */
+    paused?: boolean;
     phase: string;
     problem?: Problem;
     /**
@@ -2834,6 +2846,10 @@ export type NewEventAddress = {
      */
     id: string;
     notice: string;
+    /**
+     * Until when the secret before the current one works too; absent when none does
+     */
+    oldSecretUntil?: string;
     /**
      * The signing secret, shown once: sign each event with it
      */
@@ -5097,6 +5113,10 @@ export type JobDetailWritable = {
     nextRuns: Array<string> | null;
     notify: JobNotifyBody;
     parameters: Array<JobParam> | null;
+    /**
+     * It starts no run by itself: none of its schedule's and, for a copy that events start, none for an event
+     */
+    paused?: boolean;
     phase: string;
     problem?: Problem;
     /**

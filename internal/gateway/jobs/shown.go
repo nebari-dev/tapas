@@ -38,7 +38,7 @@ var shownFields = map[reflect.Type][]string{
 		"Connectors",
 	},
 	reflect.TypeFor[model.JobSpec](): {
-		"DisplayName", "Template", "Engine", "Source", "Command", "Kernel", "Parameters", "Env", "Environment", "Run", "Schedule", "History", "Notify",
+		"DisplayName", "Template", "Engine", "Source", "Command", "Kernel", "Parameters", "Env", "Environment", "Run", "Schedule", "Paused", "History", "Notify",
 	},
 	reflect.TypeFor[model.JobSource]():     {"Path"},
 	reflect.TypeFor[model.JobParameter]():  {"Name", "Type", "Default"},
@@ -150,6 +150,7 @@ func settingWords(j *model.Job, runToken bool) (out []setting, unshown []string)
 	}
 	add("Schedule", when, "")
 	add("Schedule paused", yes(sc.Paused), "No")
+	add("Events paused", yes(s.Paused), "No")
 	overlap := map[string]string{
 		"": "The next one is skipped", "Forbid": "The next one is skipped", "Allow": "The next one starts beside it", "Replace": "It is stopped and the next one starts",
 	}[sc.Concurrency]

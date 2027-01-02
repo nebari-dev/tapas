@@ -757,6 +757,8 @@ type WorkflowEventHook struct {
 	JobID     string
 	HookID    string
 	Secret    string
+	OldSecret string
+	OldUntil  dbtime.NullTime
 	Approved  int64
 	CreatedAt dbtime.Time
 }

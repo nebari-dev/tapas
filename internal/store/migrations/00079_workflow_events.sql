@@ -24,12 +24,16 @@ CREATE INDEX workflow_event_deliveries_time ON workflow_event_deliveries (job_id
 -- workflow_event_hooks: the signed web address of an installed copy, one
 -- per job at most. hook_id is the random path segment; secret the signing
 -- secret, sealed with the gateway's key (as app_previews.hook_secret).
+-- old_secret is the one before it, sealed too, which works as well until
+-- old_until; '' and NULL before the first change of secret.
 -- approved is 0 while the address waits for the copy's owner to turn it on
 -- (an API token made it), 1 once it works. The row goes with its job.
 CREATE TABLE workflow_event_hooks (
     job_id     TEXT PRIMARY KEY REFERENCES jobs (id) ON DELETE CASCADE,
     hook_id    TEXT NOT NULL UNIQUE,
     secret     TEXT NOT NULL,
+    old_secret TEXT NOT NULL DEFAULT '',
+    old_until  BIGINT,
     approved   BIGINT NOT NULL,
     created_at BIGINT NOT NULL
 );

@@ -3961,6 +3961,11 @@
             "description": "The address's random id; name it to turn on an address that waits",
             "type": "string"
           },
+          "oldSecretUntil": {
+            "description": "Until when the secret before the current one works too; absent when none does",
+            "format": "date-time",
+            "type": "string"
+          },
           "url": {
             "description": "Where events are delivered: POST a JSON object, signed (see the docs)",
             "type": "string"
@@ -5659,6 +5664,10 @@
               "null"
             ]
           },
+          "paused": {
+            "description": "It starts no run by itself: none of its schedule's and, for a copy that events start, none for an event",
+            "type": "boolean"
+          },
           "phase": {
             "type": "string"
           },
@@ -6192,6 +6201,10 @@
               "array",
               "null"
             ]
+          },
+          "paused": {
+            "description": "It starts no run by itself: none of its schedule's and, for a copy that events start, none for an event",
+            "type": "boolean"
           },
           "phase": {
             "type": "string"
@@ -6850,6 +6863,11 @@
             "type": "string"
           },
           "notice": {
+            "type": "string"
+          },
+          "oldSecretUntil": {
+            "description": "Until when the secret before the current one works too; absent when none does",
+            "format": "date-time",
             "type": "string"
           },
           "secret": {
@@ -22128,7 +22146,7 @@
         ]
       },
       "post": {
-        "description": "Each event POSTed there, a JSON object signed with the secret, starts a run of the copy with the inputs its event trigger names filled from the event's fields. Made with an API token (an agent's included), the address waits until you turn it on in the browser.",
+        "description": "Each event POSTed there, a JSON object signed with the secret, starts a run of the copy with the inputs its event trigger names filled from the event's fields. Where the address works already it stays, and its old secret works for 24 more hours; only you, in the browser, can do that. Made with an API token (an agent's included), a new address waits until you turn it on in the browser.",
         "operationId": "setJobEventAddress",
         "parameters": [
           {
@@ -22213,7 +22231,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Make your installed copy an event address and secret (shown once; replaces any earlier pair)",
+        "summary": "Make your installed copy an event address and secret, or its address a new secret (shown once)",
         "tags": [
           "workflows"
         ]
@@ -22413,7 +22431,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Pause a job's schedule",
+        "summary": "Pause a job: its schedule and, for a copy that events start, its events",
         "tags": [
           "jobs"
         ]
@@ -22738,7 +22756,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Resume a job's schedule",
+        "summary": "Resume a paused job",
         "tags": [
           "jobs"
         ]

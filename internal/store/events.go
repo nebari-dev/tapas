@@ -2,9 +2,10 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/base64"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/model"
@@ -140,40 +141,89 @@ func (e *Events) Deliver(ctx context.Context, jobID string, ev model.WorkflowEve
 }
 
 // EventHook is an installed copy's signed web address as its owner sees it:
-// its random id, whether it works yet and when it was made. Never the
-// secret.
+// its random id, whether it works yet, when it was made and until when the
+// secret before the current one works (zero for none). Never a secret.
 type EventHook struct {
-	ID        string
-	Approved  bool
-	CreatedAt time.Time
+	ID             string
+	Approved       bool
+	CreatedAt      time.Time
+	OldSecretUntil time.Time
 }
 
-// SetHook makes job a new address and secret (store.NewHook), replacing any
-// earlier pair, whose id stops resolving at once. approved says whether it
-// works at once or waits for the copy's owner (ApproveHook). The secret is
-// stored sealed (SetHookKey), as a preview's. The job must be an installed
-// copy, not deleted, whose version takes events (else ErrNotFound). It is
-// audited as job.event_address.set with approved, never either value.
-func (e *Events) SetHook(ctx context.Context, actor model.Actor, jobID string, approved bool) (EventHook, string, error) {
-	hookID, secret, err := NewHook()
+// KeepOldEventSecret is how long an address takes the secret it had before a
+// new one was made, so a sender can change over without losing events.
+const KeepOldEventSecret = 24 * time.Hour
+
+// ErrHookLive refuses a new secret for an address that works already to
+// anyone but its owner in the browser.
+var ErrHookLive = errors.New("store: the event address works already")
+
+// EventSecretPrefix starts an address's secret, before its base64
+// (Standard Webhooks' form of a shared secret).
+const EventSecretPrefix = "whsec_"
+
+// SetHook makes job a secret, shown once. Where its address works already
+// the address stays, and its secret so far works for keepOld more, any
+// secret before that no longer. Otherwise it gets a new address, replacing
+// one that waits, whose id stops resolving at once. byOwner is whether the
+// copy's owner asks, in the browser: their address works at once, and one
+// anybody else made waits for them (ApproveHook); anybody else gets
+// ErrHookLive for an address that works. The secret is stored sealed
+// (SetHookKey), as a preview's. The job must be an installed copy, not
+// deleted, whose version takes events (else ErrNotFound). It is audited as
+// job.event_address.set with approved, or job.event_address.rotate, never
+// with an address or a secret.
+func (e *Events) SetHook(ctx context.Context, actor model.Actor, jobID string, byOwner bool, keepOld time.Duration) (EventHook, string, error) {
+	hookID, _, err := NewHook()
 	if err != nil {
 		return EventHook{}, "", err
 	}
-	sealed, err := e.s.sealHook(hookID, secret)
-	if err != nil {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
 		return EventHook{}, "", err
 	}
-	h := EventHook{ID: hookID, Approved: approved, CreatedAt: now()}
+	secret := EventSecretPrefix + base64.StdEncoding.EncodeToString(key)
+	var h EventHook
 	err = e.s.mutate(ctx, actor, func(tx *sqlcgen.Queries) (effect, error) {
 		job, err := eventJob(ctx, tx, jobID)
 		if err != nil {
 			return effect{}, err
 		}
-		err = tx.UpsertEventHook(ctx, sqlcgen.UpsertEventHookParams{
-			JobID: job.ID, HookID: hookID, Secret: sealed, Approved: boolInt(approved), CreatedAt: dbtime.From(h.CreatedAt),
+		had, err := tx.GetEventHook(ctx, job.ID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return effect{}, err
+		}
+		live := err == nil && had.Approved != 0
+		change := Change{"workflow_event_hooks", job.ID}
+		if live && !byOwner {
+			return effect{}, ErrHookLive
+		}
+		at := now()
+		if live {
+			sealed, err := e.s.sealHook(had.HookID, secret)
+			if err != nil {
+				return effect{}, err
+			}
+			h = EventHook{ID: had.HookID, Approved: true, CreatedAt: had.CreatedAt.Time(), OldSecretUntil: at.Add(keepOld)}
+			n, err := tx.RotateEventHook(ctx, sqlcgen.RotateEventHookParams{OldUntil: nullTime(h.OldSecretUntil), Secret: sealed, JobID: job.ID, HookID: had.HookID})
+			if err == nil && n == 0 { // removed meanwhile
+				err = ErrNotFound
+			}
+			return jobKind.effect("job.event_address.rotate", job, change), err
+		}
+		sealed, err := e.s.sealHook(hookID, secret)
+		if err != nil {
+			return effect{}, err
+		}
+		h = EventHook{ID: hookID, Approved: byOwner, CreatedAt: at}
+		n, err := tx.UpsertEventHook(ctx, sqlcgen.UpsertEventHookParams{
+			JobID: job.ID, HookID: hookID, Secret: sealed, Approved: boolInt(byOwner), CreatedAt: dbtime.From(at),
 		})
-		eff := jobKind.effect("job.event_address.set", job, Change{"workflow_event_hooks", job.ID})
-		eff.audit.detail = map[string]any{"approved": approved}
+		if err == nil && n == 0 { // turned on meanwhile
+			err = ErrHookLive
+		}
+		eff := jobKind.effect("job.event_address.set", job, change)
+		eff.audit.detail = map[string]any{"approved": byOwner}
 		return eff, err
 	})
 	if err != nil {
@@ -224,14 +274,19 @@ func (e *Events) Hook(ctx context.Context, jobID string) (EventHook, error) {
 	if err != nil {
 		return EventHook{}, err
 	}
-	return EventHook{ID: row.HookID, Approved: row.Approved != 0, CreatedAt: row.CreatedAt.Time()}, nil
+	h := EventHook{ID: row.HookID, Approved: row.Approved != 0, CreatedAt: row.CreatedAt.Time()}
+	if until := timeOf(row.OldUntil); until.After(now()) {
+		h.OldSecretUntil = until
+	}
+	return h, nil
 }
 
-// ByHook is the job and secret of the address hookID while it works: made
-// or approved by the owner, of a copy not deleted. Any other id is
+// ByHook is the job and the secrets of the address hookID while it works:
+// made or approved by the owner, of a copy not deleted. The secrets are the
+// current one and, for as long as it works, the one before. Any other id is
 // ErrNotFound, after the same query and a failed opening of a sealed
 // secret, so it costs about what a working one does.
-func (e *Events) ByHook(ctx context.Context, hookID string) (jobID string, secret []byte, err error) {
+func (e *Events) ByHook(ctx context.Context, hookID string) (jobID string, secrets []string, err error) {
 	row, err := e.s.q.GetLiveEventHook(ctx, hookID)
 	if errors.Is(err, sql.ErrNoRows) {
 		e.s.openMiss(hookID)
@@ -240,14 +295,21 @@ func (e *Events) ByHook(ctx context.Context, hookID string) (jobID string, secre
 	if err != nil {
 		return "", nil, err
 	}
-	if !strings.HasPrefix(row.Secret, sealedHookPrefix) {
-		return "", nil, errors.New("store: an event address secret is not sealed")
+	stored := []string{row.Secret}
+	if timeOf(row.OldUntil).After(now()) {
+		stored = append(stored, row.OldSecret)
 	}
-	secret, _, err = e.s.openHook(hookID, row.Secret)
-	if err != nil {
-		return "", nil, err
+	for _, s := range stored {
+		secret, clear, err := e.s.openHook(hookID, s)
+		if err != nil {
+			return "", nil, err
+		}
+		if clear {
+			return "", nil, errors.New("store: an event address secret is not sealed")
+		}
+		secrets = append(secrets, string(secret))
 	}
-	return row.JobID, secret, nil
+	return row.JobID, secrets, nil
 }
 
 // eventJob is job jobID for an address: an installed copy, not deleted,

@@ -733,7 +733,11 @@ const (
 	MsgEventAddressNone        MessageCode = "EventAddressNone"
 	MsgEventAddressSessionOnly MessageCode = "EventAddressSessionOnly"
 	MsgEventAddressWaiting     MessageCode = "EventAddressWaiting"
+	MsgEventAddressLive        MessageCode = "EventAddressLive"
+	MsgEventSecretChanged      MessageCode = "EventSecretChanged" // arg: hours the old one works
 	MsgEventsTooOften          MessageCode = "EventsTooOften"
+	MsgEventsWaiting           MessageCode = "EventsWaiting"
+	MsgEventsPaused            MessageCode = "EventsPaused"
 	MsgEventInvalid            MessageCode = "EventInvalid" // arg: what is wrong
 	MsgEventTooLarge           MessageCode = "EventTooLarge"
 	// MsgJobRunValuesOwnerSession: a run with other parameter values of a
@@ -1394,6 +1398,10 @@ var messages = map[MessageCode]string{
 	MsgEventAddressNone:                   "This copy has no event address waiting, or it was replaced. Reload the page.",
 	MsgEventAddressSessionOnly:            "Only the copy's owner, signed in in the browser, can turn on its event address.",
 	MsgEventAddressWaiting:                "Copy the secret now. It is shown once. The address works once the copy's owner turns it on on the workflow's page.",
+	MsgEventAddressLive:                   "This copy takes events at its address already. Only its owner, signed in in the browser, can make it a new secret.",
+	MsgEventSecretChanged:                 "Copy the secret now. It is shown once. The old secret works for %d more hours: give the new one to the sender before then.",
+	MsgEventsWaiting:                      "As many events as may wait for this copy are waiting to start. Send this one again later.",
+	MsgEventsPaused:                       "This copy is paused. Send the event again later.",
 	MsgEventsTooOften:                     "This copy has started as many runs from events as it may for now. Try again later.",
 	MsgEventInvalid:                       "The event was not taken: %s",
 	MsgEventTooLarge:                      "The event is larger than 64 KiB.",

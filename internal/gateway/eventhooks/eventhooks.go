@@ -6,11 +6,12 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/hex"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/netip"
 	"strconv"
@@ -31,13 +32,17 @@ const Route = "/hooks/events/{hook}"
 // Path is the address of hook id, relative to the platform's UI host.
 func Path(id string) string { return "/hooks/events/" + id }
 
-// The headers a delivery carries. The signature is "sha256=" and the hex
-// HMAC-SHA256, keyed with the address's secret, of the id, ".", the
-// timestamp, "." and the raw body.
+// The headers of a delivery, as Standard Webhooks 1.0.0 has them
+// (https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md):
+// the sender's id for the event, the same each time it is tried; when it
+// was sent, in Unix seconds; and a list of signatures, parted by spaces, of
+// which one must be ours: "v1," and the base64 HMAC-SHA256, keyed with the
+// bytes the address's secret encodes, of the id, ".", the time, "." and the
+// raw body.
 const (
-	HeaderID        = "X-Event-Id"
-	HeaderTimestamp = "X-Event-Timestamp"
-	HeaderSignature = "X-Event-Signature"
+	HeaderID        = "webhook-id"
+	HeaderTimestamp = "webhook-timestamp"
+	HeaderSignature = "webhook-signature"
 )
 
 // Window is how far a delivery's timestamp (Unix seconds) may be from the
@@ -49,14 +54,21 @@ const Window = 5 * time.Minute
 // MaxBody is the largest event read (64 KiB).
 const MaxBody = 64 << 10
 
-// limit bounds deliveries per client address (an IPv6 client by its /64),
-// before any database work: a sender delivers in bursts, a scan of
-// addresses spends its own bucket. limitAll bounds them across all
-// clients, so many clients cannot make unbounded lookups or limiter
-// entries.
+// signedLimit bounds the signed deliveries of one address, and nothing else
+// counts against it. unsignedLimit bounds the ones of one client (an IPv6
+// client by its /64) that no address takes; a client past it is turned away
+// before any database work.
 var (
-	limit    = ratelimit.Spec{Every: 500 * time.Millisecond, Burst: 60}
-	limitAll = ratelimit.Spec{Every: 10 * time.Millisecond, Burst: 200}
+	signedLimit   = ratelimit.Spec{Every: 500 * time.Millisecond, Burst: 60}
+	unsignedLimit = ratelimit.Spec{Every: 500 * time.Millisecond, Burst: 60}
+)
+
+// How long a sender is asked to wait: when the database does not answer,
+// for a run that waits to start, and for the owner of a paused copy.
+const (
+	retryFault   = 30 * time.Second
+	retryWaiting = time.Minute
+	retryPaused  = 10 * time.Minute
 )
 
 // Receiver takes events at copies' addresses. It sits outside /api, so no
@@ -72,40 +84,54 @@ type Receiver struct {
 	Now     func() time.Time
 }
 
-// ServeHTTP checks one delivery's rate, size, time and signature, and
-// delivers it.
+// errUnsigned is a delivery no address takes.
+var errUnsigned = errors.New("eventhooks: not signed for an address that takes events")
+
+// ServeHTTP checks one delivery's size, time and signature, and its
+// sender's rate, and delivers it.
 func (h *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	hookID := r.PathValue("hook")
 	if !store.IsHookID(hookID) {
 		notFound(w)
 		return
 	}
-	key := ratelimit.AddrKey(ratelimit.ClientIP(r, h.Trusted))
-	if ratelimit.SharedPeer(r, h.Trusted) {
-		key = "event:" + hookID
-	}
-	if wait, ok := h.Limiter.Take(ratelimit.Bucket{Key: key, Spec: limit}, ratelimit.Bucket{Key: "events", Spec: limitAll}); !ok {
-		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-		problem.Write(w, http.StatusTooManyRequests, reasons.Msg(reasons.MsgWebhookRateLimited))
-		return
-	}
-	if r.ContentLength > MaxBody {
-		problem.Write(w, http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgEventTooLarge))
-		return
+	// unsigned counts a delivery no address takes. Behind a proxy that is not
+	// trusted every client looks the same, signed senders included: one
+	// bucket for all would let anybody shut them out, so there is none.
+	unsigned := func() {}
+	if !ratelimit.SharedPeer(r, h.Trusted) {
+		client := ratelimit.Bucket{Key: "client:" + ratelimit.AddrKey(ratelimit.ClientIP(r, h.Trusted)), Spec: unsignedLimit}
+		if wait, ok := h.Limiter.Ready(client); !ok {
+			refuse(w, http.StatusTooManyRequests, wait, reasons.MsgWebhookRateLimited)
+			return
+		}
+		unsigned = func() { h.Limiter.Take(client) }
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBody))
 	var tooBig *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooBig):
+		unsigned()
 		problem.Write(w, http.StatusRequestEntityTooLarge, reasons.Msg(reasons.MsgEventTooLarge))
 		return
 	case err != nil:
+		unsigned()
 		notFound(w)
 		return
 	}
-	jobID, id, at, ok := h.signed(r, hookID, body)
-	if !ok {
+	jobID, id, at, err := h.signed(r, hookID, body)
+	switch {
+	case errors.Is(err, errUnsigned):
+		unsigned()
 		notFound(w)
+		return
+	case err != nil:
+		slog.Error("read an event address", "err", err)
+		refuse(w, http.StatusServiceUnavailable, retryFault, reasons.MsgServerError)
+		return
+	}
+	if wait, ok := h.Limiter.Take(ratelimit.Bucket{Key: "address:" + hookID, Spec: signedLimit}); !ok {
+		refuse(w, http.StatusTooManyRequests, wait, reasons.MsgWebhookRateLimited)
 		return
 	}
 	if strings.Contains(id, ".") { // the signed id.time.body would split more than one way
@@ -123,44 +149,76 @@ func (h *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusAccepted)
-	case errors.Is(err, store.ErrNotFound): // removed, replaced, or the copy deleted or moved meanwhile
+	case errors.Is(err, store.ErrNotFound): // removed, or the copy deleted or moved meanwhile
 		notFound(w)
+	case errors.Is(err, store.ErrPaused):
+		refuse(w, http.StatusServiceUnavailable, retryPaused, reasons.MsgEventsPaused)
 	case errors.Is(err, store.ErrLimit):
-		w.Header().Set("Retry-After", strconv.Itoa(int(h.Limit.Per.Seconds())))
-		problem.Write(w, http.StatusTooManyRequests, reasons.Msg(reasons.MsgEventsTooOften))
+		refuse(w, http.StatusTooManyRequests, h.Limit.Per, reasons.MsgEventsTooOften)
+	case errors.Is(err, store.ErrEventsWaiting):
+		refuse(w, http.StatusTooManyRequests, retryWaiting, reasons.MsgEventsWaiting)
 	case errors.As(err, &invalid):
 		problem.Write(w, http.StatusUnprocessableEntity, reasons.Msg(reasons.MsgEventInvalid, invalid.Error()))
 	default:
 		slog.Error("deliver an event", "err", err)
-		problem.Write(w, http.StatusInternalServerError, reasons.Msg(reasons.MsgServerError))
+		refuse(w, http.StatusServiceUnavailable, retryFault, reasons.MsgServerError)
 	}
 }
 
-// signed reports whether the delivery's headers name a time within Window
-// and carry the signature of hook's secret over its id, time and body, and
-// answers hook's job, the id and the time. An unknown hook is checked
-// against a random key, so it costs about what a known one does.
-func (h *Receiver) signed(r *http.Request, hookID string, body []byte) (jobID, id string, at time.Time, ok bool) {
-	id, ts := r.Header.Get(HeaderID), r.Header.Get(HeaderTimestamp)
-	sig, hasPrefix := strings.CutPrefix(r.Header.Get(HeaderSignature), "sha256=")
-	got, hexErr := hex.DecodeString(sig)
-	secs, tsErr := strconv.ParseInt(ts, 10, 64)
-	jobID, secret, err := h.DB.Events().ByHook(r.Context(), hookID)
-	if err != nil {
-		if !errors.Is(err, store.ErrNotFound) {
-			slog.Error("read an event address", "err", err)
-		}
-		secret = make([]byte, 32)
-		_, _ = rand.Read(secret)
-	}
-	mac := hmac.New(sha256.New, secret)
-	mac.Write([]byte(id + "." + ts + "."))
-	mac.Write(body)
-	match := hmac.Equal(mac.Sum(nil), got)
+// signed is the job whose address hookID the delivery is signed for, with
+// its id and time: the headers name a time within Window and hold a
+// signature with one of the address's secrets. Anything else is
+// errUnsigned. An unknown address is checked against a random secret, so it
+// costs about what a known one does.
+func (h *Receiver) signed(r *http.Request, hookID string, body []byte) (jobID, id string, at time.Time, err error) {
+	id, ts, signatures := r.Header.Get(HeaderID), r.Header.Get(HeaderTimestamp), r.Header.Get(HeaderSignature)
+	secs, err := strconv.ParseInt(ts, 10, 64)
 	at = time.Unix(secs, 0)
 	now := h.Now()
-	fresh := tsErr == nil && !at.Before(now.Add(-Window)) && !at.After(now.Add(Window))
-	return jobID, id, at, err == nil && hasPrefix && hexErr == nil && fresh && match
+	if err != nil || id == "" || signatures == "" || at.Before(now.Add(-Window)) || at.After(now.Add(Window)) {
+		return "", "", time.Time{}, errUnsigned
+	}
+	jobID, secrets, err := h.DB.Events().ByHook(r.Context(), hookID)
+	known := err == nil
+	if errors.Is(err, store.ErrNotFound) {
+		random := make([]byte, 32)
+		_, _ = rand.Read(random)
+		secrets = []string{store.EventSecretPrefix + base64.StdEncoding.EncodeToString(random)}
+	} else if err != nil {
+		return "", "", time.Time{}, err
+	}
+	match := false
+	for _, secret := range secrets {
+		match = signedWith(secret, signatures, id, ts, body) || match
+	}
+	if !known || !match {
+		return "", "", time.Time{}, errUnsigned
+	}
+	return jobID, id, at, nil
+}
+
+// signedWith reports whether signatures, the header's list, holds secret's
+// over the delivery id sent at ts with body.
+func signedWith(secret, signatures, id, ts string, body []byte) bool {
+	key, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(secret, store.EventSecretPrefix))
+	if err != nil {
+		return false
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(id + "." + ts + "."))
+	mac.Write(body)
+	want := []byte("v1," + base64.StdEncoding.EncodeToString(mac.Sum(nil)))
+	match := false
+	for _, got := range strings.Fields(signatures) {
+		match = hmac.Equal([]byte(got), want) || match
+	}
+	return match
+}
+
+// refuse answers status with msg, and when to try again.
+func refuse(w http.ResponseWriter, status int, again time.Duration, msg reasons.MessageCode) {
+	w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(again.Seconds()))))
+	problem.Write(w, status, reasons.Msg(msg))
 }
 
 // notFound is the one answer for an address that does not take this

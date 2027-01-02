@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -305,9 +306,9 @@ func TestPrunedRunsKeepEventsDeliveredAndCounted(t *testing.T) {
 	}
 }
 
-// A copy's address is made with a secret shown once and stored sealed;
-// one an API token made waits for its owner, who turns on the address they
-// saw; a new one replaces the old at once; removing it ends it.
+// A copy's address is made with a secret shown once and stored sealed; one
+// an API token made waits for its owner, who turns on the address they saw;
+// removing it ends it.
 func TestACopysEventAddress(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -317,41 +318,86 @@ func TestACopysEventAddress(t *testing.T) {
 	if _, err := db.Events().Hook(ctx, job.ID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("before any address: %v, want ErrNotFound", err)
 	}
-	waiting, secret, err := db.Events().SetHook(ctx, alice, job.ID, false)
-	if err != nil || waiting.ID == "" || len(secret) < 40 || waiting.Approved {
-		t.Fatalf("SetHook = %+v, %q, %v", waiting, secret, err)
+	first, _, err := db.Events().SetHook(ctx, alice, job.ID, false, time.Hour)
+	if err != nil || first.ID == "" || first.Approved {
+		t.Fatalf("SetHook = %+v, %v", first, err)
+	}
+	waiting, secret, err := db.Events().SetHook(ctx, alice, job.ID, false, time.Hour)
+	if err != nil || waiting.ID == first.ID || waiting.Approved {
+		t.Fatalf("made again while it waits = %+v, %v; want another address, so the owner turns on the one they saw", waiting, err)
 	}
 	if _, _, err := db.Events().ByHook(ctx, waiting.ID); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("an address waiting for its owner resolves: %v", err)
 	}
-	if err := db.Events().ApproveHook(ctx, alice, job.ID, "another-id"); !errors.Is(err, store.ErrNotFound) {
-		t.Errorf("approving an address not shown: %v, want ErrNotFound", err)
+	if err := db.Events().ApproveHook(ctx, alice, job.ID, first.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("approving an address replaced meanwhile: %v, want ErrNotFound", err)
 	}
 	if err := db.Events().ApproveHook(ctx, alice, job.ID, waiting.ID); err != nil {
 		t.Fatal(err)
 	}
 	jobID, got, err := db.Events().ByHook(ctx, waiting.ID)
-	if err != nil || jobID != job.ID || string(got) != secret {
+	if err != nil || jobID != job.ID || !slices.Equal(got, []string{secret}) {
 		t.Fatalf("ByHook = %q, %v; want the job and the secret", jobID, err)
 	}
-	if h, err := db.Events().Hook(ctx, job.ID); err != nil || !h.Approved || h.ID != waiting.ID || h.CreatedAt.IsZero() {
+	if h, err := db.Events().Hook(ctx, job.ID); err != nil || !h.Approved || h.ID != waiting.ID || h.CreatedAt.IsZero() || !h.OldSecretUntil.IsZero() {
 		t.Errorf("Hook = %+v, %v", h, err)
-	}
-	next, _, err := db.Events().SetHook(ctx, alice, job.ID, true)
-	if err != nil || !next.Approved || next.ID == waiting.ID {
-		t.Fatalf("a new address = %+v, %v", next, err)
-	}
-	if _, _, err := db.Events().ByHook(ctx, waiting.ID); !errors.Is(err, store.ErrNotFound) {
-		t.Errorf("the replaced address still resolves: %v", err)
 	}
 	if err := db.Events().RemoveHook(ctx, alice, job.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := db.Events().ByHook(ctx, next.ID); !errors.Is(err, store.ErrNotFound) {
+	if _, _, err := db.Events().ByHook(ctx, waiting.ID); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("a removed address resolves: %v", err)
 	}
 	if err := db.Events().RemoveHook(ctx, alice, job.ID); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("removing it twice: %v, want ErrNotFound", err)
+	}
+}
+
+// A new secret keeps the address, and the secret before it works for the
+// time given and no longer. Nobody but the owner makes one.
+func TestANewSecretKeepsTheAddressAndForAWhileTheOldSecret(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	job := eventJob(t, db, true)
+	alice := model.Actor{Person: "alice"}
+	h, one, err := db.Events().SetHook(ctx, alice, job.ID, true, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secrets := func() []string {
+		t.Helper()
+		_, got, err := db.Events().ByHook(ctx, h.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if _, _, err := db.Events().SetHook(ctx, alice, job.ID, false, time.Hour); !errors.Is(err, store.ErrHookLive) {
+		t.Errorf("a token replaces a working secret: %v, want ErrHookLive", err)
+	}
+	if got := secrets(); !slices.Equal(got, []string{one}) {
+		t.Errorf("%d secrets work after the refusal, want the one", len(got))
+	}
+	next, two, err := db.Events().SetHook(ctx, alice, job.ID, true, time.Hour)
+	if err != nil || next.ID != h.ID || !next.Approved || two == one || time.Until(next.OldSecretUntil) < 59*time.Minute {
+		t.Fatalf("a new secret = %+v, %v; want the same address", next, err)
+	}
+	if got := secrets(); !slices.Equal(got, []string{two, one}) {
+		t.Errorf("%d secrets work, want the new and the old", len(got))
+	}
+	if seen, err := db.Events().Hook(ctx, job.ID); err != nil || seen.OldSecretUntil.IsZero() {
+		t.Errorf("Hook = %+v, %v; want until when the old secret works", seen, err)
+	}
+	_, three, err := db.Events().SetHook(ctx, alice, job.ID, true, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := secrets(); !slices.Equal(got, []string{three}) {
+		t.Errorf("%d secrets work once the old one's time is over, want the new one", len(got))
+	}
+	if seen, err := db.Events().Hook(ctx, job.ID); err != nil || !seen.OldSecretUntil.IsZero() {
+		t.Errorf("Hook = %+v, %v; want no old secret", seen, err)
 	}
 }
 
@@ -362,12 +408,12 @@ func TestOnlyACopyThatTakesEventsGetsAnAddress(t *testing.T) {
 	ctx := context.Background()
 	db := storetest.New(t)
 	alice := model.Actor{Person: "alice"}
-	if _, _, err := db.Events().SetHook(ctx, alice, eventJob(t, db, false).ID, true); !errors.Is(err, store.ErrNotFound) {
+	if _, _, err := db.Events().SetHook(ctx, alice, eventJob(t, db, false).ID, true, time.Hour); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("a copy without the event trigger: %v, want ErrNotFound", err)
 	}
 	db2 := storetest.New(t)
 	job := eventJob(t, db2, true)
-	h, _, err := db2.Events().SetHook(ctx, alice, job.ID, true)
+	h, _, err := db2.Events().SetHook(ctx, alice, job.ID, true, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

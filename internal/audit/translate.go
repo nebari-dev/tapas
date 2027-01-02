@@ -160,6 +160,7 @@ var actions = map[string]mapping{
 	"job.event":                 {}, // an event started a run of an installed copy: its detail holds the sender's id, nothing exported
 	"job.event_address.approve": {},
 	"job.event_address.remove":  {},
+	"job.event_address.rotate":  {},
 	"job.event_address.set":     {},
 	"job.prune_runs":            {count: "removed"},
 	"job.purge":                 {},
