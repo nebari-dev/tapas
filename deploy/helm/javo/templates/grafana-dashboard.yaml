@@ -1,0 +1,20 @@
+{{- /*
+The Grafana dashboard Nebari Tapas Health. Nebari's lgtm pack runs a Grafana
+that loads every ConfigMap with this label, from any namespace, into the
+folder the annotation names.
+*/ -}}
+{{- if .Values.grafanaDashboard.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: javo-grafana-dashboard
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "javo.labels" . | nindent 4 }}
+    grafana_dashboard: "1"
+  annotations:
+    grafana_folder: Nebari
+data:
+  nebari-tapas-health.json: |
+    {{- .Files.Get "files/dashboards/nebari-tapas-health.json" | nindent 4 }}
+{{- end }}

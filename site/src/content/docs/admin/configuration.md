@@ -107,6 +107,23 @@ Audit events are not telemetry: they go only to `config.audit.export.url`, and n
 
 With a collector set, a coding agent's model call through the gateway is a client span of the agent's request, and the call to the AI provider carries that span's W3C trace context (`traceparent`, and `tracestate` when the agent sent one), continuing the agent's trace when it sent one, so a provider or gateway that traces (such as the Nebari LLM serving pack's AI Gateway) joins the same trace. With no collector set, a valid `traceparent` and its `tracestate` from the agent go to the provider as they came, and without one no trace context is sent. Nothing else the agent sent goes to the provider: never its token or cookies, and never `baggage`.
 
+### Dashboard in Grafana
+
+On a cluster with Nebari's [lgtm pack](https://packs.nebari.dev/lgtm-pack/), Tapas can add the dashboard **Nebari Tapas Health** to Grafana's **Nebari** folder:
+
+```yaml
+telemetry:
+  otlpEndpoint: http://opentelemetry-collector.monitoring.svc.cluster.local:4318
+grafanaDashboard:
+  enabled: true
+```
+
+It shows whether Tapas's own pods are ready, failed requests and response time, failed AI calls by reason, and connector calls Tapas refused. It does not show who made a request or a call: that is under [Admin > Audit](/admin/audit/).
+
+- Without `telemetry.otlpEndpoint`, only the panels about Tapas's pods have data.
+- AI calls are counted only with `config.ai.identity: person`.
+- With more than one gateway replica, the request and call counts are wrong: Tapas's metrics do not say which replica sent them, so the replicas overwrite each other.
+
 ## Request limits
 
 `config.api.limits` bounds what requests may hold in the gateway, so one person or a slow client cannot use up its connections or memory. The defaults suit most installs.
