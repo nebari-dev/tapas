@@ -36,6 +36,8 @@ type appModelSetup struct {
 	access string
 	// plainMember makes alice a plain member, not a platform admin.
 	plainMember bool
+	// mcp serves /mcp, which the local build leaves out.
+	mcp bool
 }
 
 type appModelFixture struct {
@@ -77,7 +79,7 @@ func newAppModelFixture(t *testing.T, s appModelSetup) appModelFixture {
 	app.Sharing = model.Sharing{Access: model.AccessRestricted, Users: []string{"bob"}}
 	bobs := gatewaytest.Workspace("bobs-form", "bob-0000", "Bob's form")
 	bobs.Template = "forms"
-	o := apitest.Options{AgentModel: p, Memory: spy, AppModels: !s.platformOff, Mcp: true}
+	o := apitest.Options{AgentModel: p, Memory: spy, AppModels: !s.platformOff, Mcp: s.mcp}
 	if s.plainMember {
 		o.Roles = &config.Roles{}
 	}
@@ -160,7 +162,8 @@ func TestAppModelAccessNeedsNoAPIAccess(t *testing.T) {
 }
 
 // A token for the model alone is refused on every other route of the API,
-// one added later included, on the MCP endpoint and on the code route.
+// one added later included, and on the code route
+// (TestAModelTokenIsRefusedOnMCP for the MCP endpoint).
 func TestAModelTokenIsRefusedOnEveryOtherRoute(t *testing.T) {
 	f := newAppModelFixture(t, appModelSetup{access: model.APIAccessNone})
 	wantCode(t, "the model", f.call("GET", agentproxy.Route+"/models", ""), http.StatusOK)
@@ -189,7 +192,7 @@ func TestAModelTokenIsRefusedOnEveryOtherRoute(t *testing.T) {
 		t.Errorf("%d refused and %d open to anyone", refused, open)
 	}
 	for _, at := range []string{"GET /api/open/approvals/", "POST /api/open/approvals/", "GET /api/ai/openai/v1x", "GET /api/no-such-route",
-		"POST /mcp", "GET /api/code/alice/approvals.git/info/refs?service=git-upload-pack"} {
+		"GET /api/code/alice/approvals.git/info/refs?service=git-upload-pack"} {
 		method, path, _ := strings.Cut(at, " ")
 		before := refused
 		if try(method, path); refused != before+1 {

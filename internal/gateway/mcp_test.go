@@ -63,6 +63,17 @@ func TestMCPNeedsABearerToken(t *testing.T) {
 	}
 }
 
+// A token for the model alone is nobody on /mcp; the same app's read and
+// write token is its owner there.
+func TestAModelTokenIsRefusedOnMCP(t *testing.T) {
+	for access, refused := range map[string]bool{model.APIAccessNone: true, model.APIAccessReadWrite: false} {
+		f := newAppModelFixture(t, appModelSetup{access: access, mcp: true})
+		if w := f.call("POST", "/mcp", "{}"); (w.Code == http.StatusUnauthorized) != refused {
+			t.Errorf("%s API access: %d %s, want refused %v", access, w.Code, w.Body, refused)
+		}
+	}
+}
+
 func TestMCPRefusesOtherOrigins(t *testing.T) {
 	t.Parallel()
 	f := newMCPFixture(t)
