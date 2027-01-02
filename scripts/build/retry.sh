@@ -1,7 +1,8 @@
 #!/bin/sh
-# Run a command that reads from a registry what was just pushed to it, and
-# run it again when it fails: ghcr.io and quay.io can answer "not found" for
-# a manifest or layer for some seconds after the push. 5 attempts in all,
+# Run a command that reads from another machine, and run it again when it
+# fails: a registry or release page can be down for some seconds (Docker Hub
+# answering 502), and ghcr.io and quay.io can answer "not found" for what was
+# just pushed. Not for a command that fails for what it finds. 5 attempts in all,
 # waiting RETRY_DELAY seconds (2) before the second, doubled each time
 # (30 s of waiting at most); the command's output is shown as it runs.
 #

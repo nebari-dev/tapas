@@ -19,7 +19,7 @@ esac
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 file=sqlc_${version}_${asset}.tar.gz
-curl -fsSL -o "$tmp/$file" "https://github.com/sqlc-dev/sqlc/releases/download/v${version}/${file}"
+"$(dirname "$0")/retry.sh" "fetch sqlc" curl -fsSL -o "$tmp/$file" "https://github.com/sqlc-dev/sqlc/releases/download/v${version}/${file}"
 got=$(shasum -a 256 "$tmp/$file" | cut -d' ' -f1)
 if [ "$got" != "$sum" ]; then
   echo "sqlc checksum mismatch for $file: got $got, want $sum" >&2
