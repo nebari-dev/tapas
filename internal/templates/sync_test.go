@@ -246,3 +246,38 @@ func TestSyncRunsSafelyInParallel(t *testing.T) {
 		}
 	}
 }
+
+// A shipped template lets its apps call the model (once the platform and the
+// app's owner turn that on) exactly when it is a web app or a dashboard that
+// runs a server program of its own: a site the platform builds and serves as
+// files has no server code to make the call, and notebooks, editors, coding
+// agents and jobs are left out. Allowing it never raises the API access a new
+// app gets.
+func TestTheChartsServerAppTemplatesAllowModelAccess(t *testing.T) {
+	s := storetest.New(t)
+	if err := templates.Sync(ctx, s, os.DirFS("../../deploy/helm/javo/files/templates")); err != nil {
+		t.Fatal(err)
+	}
+	l, err := s.Templates().List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowing := 0
+	for _, tpl := range l {
+		served := tpl.Spec.Category == "web" || tpl.Spec.Category == "dashboards"
+		want := served && tpl.Spec.Build == nil && !tpl.Spec.JobOnly
+		if tpl.Spec.ModelAccess != want {
+			t.Errorf("%s: modelAccess %v, want %v", tpl.Name, tpl.Spec.ModelAccess, want)
+		}
+		if !tpl.Spec.ModelAccess {
+			continue
+		}
+		allowing++
+		if got := model.DefaultAPIAccess(&tpl); got != model.APIAccessNone {
+			t.Errorf("%s: a new app gets %s API access by default, want None", tpl.Name, got)
+		}
+	}
+	if allowing == 0 {
+		t.Fatal("no shipped template allows model access")
+	}
+}

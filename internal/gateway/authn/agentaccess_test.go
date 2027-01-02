@@ -1100,9 +1100,9 @@ func TestAgentTokenBelowTheServicesMinimumScope(t *testing.T) {
 	}
 }
 
-// modelRequestPath is a test route under /api/ whose handler calls
+// modelRequestPath is a test route beside the model proxy's whose handler calls
 // authn.ModelRequest and says what it built, for GET and POST alike.
-const modelRequestPath = "/api/test/model-request"
+const modelRequestPath = token.ModelRoute + "/test-model-request"
 
 // modelRequestJSON is what the model request test route answers.
 type modelRequestJSON struct {
@@ -1118,7 +1118,8 @@ type modelRequestJSON struct {
 //     pi, agent pi), chatter (kind chat, agent pi), reader (coder, read API
 //     access), deployer (agentDeploy only), plain (no caps), shared (a
 //     coder app shared with everyone signed in) and approvals (a regular
-//     app shared with bob whose model access is on; ai.agent.apps is on);
+//     app shared with bob whose model access is on; ai.agent.apps is on),
+//     and asks and looks, which have it too with no and Read API access;
 //   - alice's jobs modelled (template sets agentModel and agent pi), quiet
 //     (template sets agentModel, read API access), unmodelled (no
 //     agentModel), long and odd (agentModel, and JobModels answers an agent
@@ -1167,10 +1168,14 @@ func newModelRequestFixture(t *testing.T, personMode bool) modelRequestFixture {
 		"plain":     app("plain", "agent"),
 		"shared":    app("shared", "coder"),
 		"approvals": app("approvals", "forms"),
+		"asks":      app("asks", "forms"),
+		"looks":     app("looks", "forms"),
 	}
 	apps["reader"].APIAccess = model.APIAccessRead
 	apps["shared"].Sharing = model.Sharing{Access: model.AccessSignedIn}
-	apps["approvals"].ModelAccess = true
+	apps["approvals"].ModelAccess, apps["approvals"].APIAccess = true, model.APIAccessReadWrite
+	apps["asks"].ModelAccess, apps["asks"].APIAccess = true, model.APIAccessNone
+	apps["looks"].ModelAccess, apps["looks"].APIAccess = true, model.APIAccessRead
 	apps["approvals"].Sharing = model.Sharing{Access: model.AccessRestricted, Users: []string{"bob-0000"}}
 	objs := []any{
 		apitest.CodingAgentTemplate(), apitest.AgentTemplate(),
@@ -1407,6 +1412,18 @@ func TestModelRequestPerCaller(t *testing.T) {
 			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
 				id := appID(f, "approvals")
 				return f.AppToken(f.apps["approvals"], token.ScopeReadWrite), nil, modelRequestJSON{Person: alice, Kind: agenttoken.AgentApp, ID: id,
+					Service: "models", TokenScope: string(token.ScopeReadWrite), Surface: "app", Instance: id}
+			}},
+		{name: "a regular app's token for the model alone", f: person, method: http.MethodPost,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				id := appID(f, "asks")
+				return f.AppToken(f.apps["asks"], token.ScopeModel), nil, modelRequestJSON{Person: alice, Kind: agenttoken.AgentApp, ID: id,
+					Service: "models", TokenScope: string(token.ScopeReadWrite), Surface: "app", Instance: id}
+			}},
+		{name: "a regular app's read token with model access", f: person, method: http.MethodPost,
+			caller: func(f modelRequestFixture) (string, *http.Cookie, modelRequestJSON) {
+				id := appID(f, "looks")
+				return f.AppToken(f.apps["looks"], token.ScopeRead), nil, modelRequestJSON{Person: alice, Kind: agenttoken.AgentApp, ID: id,
 					Service: "models", TokenScope: string(token.ScopeReadWrite), Surface: "app", Instance: id}
 			}},
 		{name: "a job token with agentModel in person mode", f: person, method: http.MethodPost,

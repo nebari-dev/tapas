@@ -298,11 +298,12 @@ func AgentCreate(ctx context.Context, app *model.App, job *model.Job, tpl *model
 }
 
 // AppGetsToken is whether app, on tpl, runs with a credential the platform
-// gives it: API access, its owner's Nebi token, or a model key (on an
+// gives it: an API token, be it for the model alone, its owner's Nebi
+// token, or a model key (on an
 // agentModel template the app's token for the gateway's model, or its
 // owner's own provider key, also once the owner adds one later).
 func AppGetsToken(app *model.App, tpl *model.Template) bool {
-	return model.APIAccessOf(app, tpl) != model.APIAccessNone || model.NebiTokenFor(app, tpl) || tpl.Spec.AgentModel
+	return model.TokenAccessOf(app, tpl) != model.APIAccessNone || model.NebiTokenFor(app, tpl) || tpl.Spec.AgentModel
 }
 
 // HoldsNone is whether app is bound to none of its owner's secrets and runs

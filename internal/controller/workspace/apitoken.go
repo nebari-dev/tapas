@@ -13,7 +13,7 @@ import (
 	"github.com/nebari-dev/javo/internal/workload"
 )
 
-// What an app with API access (model.APIAccessOf not None) gets: a Secret in
+// What an app with a token (model.TokenAccessOf not None) gets: a Secret in
 // its namespace, labelled with the app's id and deleted with it, holding its
 // token (APITokenKey, read into
 // JAVO_TOKEN) and two API guides (APIGuideKey and APIGuideFramesKey, one of
@@ -60,7 +60,8 @@ func APITokenSecretName(objectName string) string {
 
 // addAPIToken gives the main unit the owner's API token from the app's
 // bundle as JAVO_TOKEN, the UI's public URL as JAVO_URL and the API guide:
-// the one with the Frames part when in.Frames. With access
+// the one with the Frames part when in.Frames. An app that may only call the
+// model gets no guide: it describes what its token may not do. With access
 // None it does nothing. The token is never in the Spec and
 // never a file.
 func addAPIToken(s *workload.Spec, t *model.Template, in Inputs, at places) {
@@ -75,6 +76,9 @@ func addAPIToken(s *workload.Spec, t *model.Template, in Inputs, at places) {
 		workload.Env{Name: envURL, Value: in.APIURL},
 		workload.Env{Name: envToken, From: &workload.SecretRef{Bundle: APITokenSecretName(s.Ref.Name), Key: APITokenKey}},
 	)
+	if in.APIAccess == model.APIAccessModel {
+		return
+	}
 	if at.host != nil {
 		// The guide is a file shown inside other folders, which only a
 		// container can do.

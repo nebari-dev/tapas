@@ -2,7 +2,7 @@
 // looked at without a cluster (pnpm mock). Not part of the production build,
 // which starts from ui/index.html.
 import catalogJSON from '../../internal/connectors/catalog/catalog.json?raw'
-import type { ApprovalRequest, CatalogEntry } from '../src/api'
+import type { ApprovalRequest, CatalogEntry, Workspace } from '../src/api'
 import { FakeXHR } from '../src/test/xhr'
 import {
   allReady,
@@ -376,6 +376,11 @@ const adminStorage = quiet
     }
 
 
+// Model access of an app whose template allows it, on a platform that allows it.
+function modelAccessOf(on: boolean): Partial<Workspace> {
+  return { modelAccess: on, modelAccessAvailable: true, modelAccessNotice: undefined }
+}
+
 const apps = [
   // Coding-agent apps built from a prompt: a short one and one long enough to fold.
   ws('stock-explorer', 'Nvidia stock explorer', 'Running', allReady(), {
@@ -418,7 +423,21 @@ const apps = [
   ws('notebook', 'Idle notebook', 'Stopped', stoppedIdle('60 minutes'), { kind: 'jupyterlab', template: 'jupyterlab', file: '', idleStopMinutes: 60, stoppedIdleAfter: 60 }),
   ws('gpu-run', 'GPU run', 'Stopped', stoppedByAdmin(), { kind: 'jupyterlab', template: 'jupyterlab', file: '' }),
   ws('restored', 'Restored dashboard', 'Pending', heldSteps(), { kind: 'panel', template: 'panel', file: 'dash/app.py' }),
-  ws('orders-api', 'Orders API', 'Running', allReady(), { kind: 'custom', template: 'custom', file: '', command: './orders-api --port={{.Port}}', apiAccess: 'Read' }),
+  ws('orders-api', 'Orders API', 'Running', allReady(), {
+    kind: 'custom',
+    template: 'custom',
+    file: '',
+    command: './orders-api --port={{.Port}}',
+    apiAccess: 'Read',
+    ...modelAccessOf(false),
+  }),
+  // Made by the agent in a Slack channel, which turning model access on ends.
+  ws('lunch-votes', 'Lunch votes', 'Running', allReady(), {
+    template: 'streamlit',
+    ...modelAccessOf(false),
+    modelAccessNotice:
+      'The agent in a Slack channel made this app. Once you turn on model access, that agent can no longer change this app, or any other app it made there.',
+  }),
   ws('clock', 'Server clock', 'Running', allReady(), {
     template: 'custom',
     kind: 'custom',
@@ -2111,6 +2130,13 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const w = apps.find((a) => a.name === access[1])
     if (!w) return reply(404, { title: 'No app with that name.' })
     w.apiAccess = (await req.json()).apiAccess
+    return reply(200, w)
+  }
+  const modelAccessPath = url.pathname.match(/^\/api\/workspaces\/([^/]+)\/model-access$/)
+  if (req.method === 'PUT' && modelAccessPath) {
+    const w = apps.find((a) => a.name === modelAccessPath[1])
+    if (!w) return reply(404, { title: 'No app with that name.' })
+    Object.assign(w, modelAccessOf((await req.json()).modelAccess))
     return reply(200, w)
   }
   const opens = url.pathname.match(/^\/api\/workspaces\/([^/]+)\/folders$/)

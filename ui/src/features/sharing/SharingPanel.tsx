@@ -147,8 +147,8 @@ function SharingForm({ name, displayName, view }: { name: string; displayName: s
           Who can open this app
         </h2>
         {view.actsAsOwner && (
-          // An app that can write as its owner is a way to act as them for anyone it is shared with.
-          <Banner tone={view.apiAccess === 'ReadWrite' && view.access !== 'Private' ? 'warn' : 'info'} title={view.actsAsOwner} />
+          // An app that can write or spend as its owner is a way to do so for anyone it is shared with.
+          <Banner tone={view.apiAccess !== 'Read' && view.access !== 'Private' ? 'warn' : 'info'} title={view.actsAsOwner} />
         )}
         {view.exposes && (
           // What the people it is shared with get through this kind of app, from the API.
