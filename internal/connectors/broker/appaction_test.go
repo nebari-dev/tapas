@@ -10,8 +10,10 @@ import (
 	"testing"
 
 	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/auth/token"
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/connectors/broker"
+	"github.com/nebari-dev/javo/internal/connectors/vault"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/plans"
 	"github.com/nebari-dev/javo/internal/reasons"
@@ -261,5 +263,32 @@ func TestApprovingAnAppsCallsRefusesWhatChanged(t *testing.T) {
 				t.Fatal("a grant was written")
 			}
 		})
+	}
+}
+
+// Each visitor calls with their own account, the owner too: an owner who
+// chose a shared account and connected none of their own is told to connect
+// when the list is proposed, not after approving it.
+func TestPlanningAnAppsCallsTakesTheOwnersOwnAccount(t *testing.T) {
+	t.Parallel()
+	f := sharedFixture(t)
+	b := appBrokerWith(t, f, &orgRules{}, f.vault)
+	owner := chooses(t, f, person("alice", "sales", "team"), "Team")
+	w := &appWriter{planned: board()}
+	p := appProposalOf("[]", "fake__echo")
+	if pl, err := appAction(b, owner, w).Plan(ctx, p); err == nil {
+		t.Fatalf("planned %+v", pl)
+	}
+	if err := f.vault.Put(ctx, admin, f.conn, "alice", vault.Tokens{Access: bearer}); err != nil {
+		t.Fatal(err)
+	}
+	chooses(t, f, owner, "Team")
+	pl, err := appAction(b, owner, w).Plan(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner.Token, owner.Client = token.Token{}, ""
+	if err := appAction(b, owner, w).Apply(ctx, pl.Proposal); err != nil {
+		t.Fatal(err)
 	}
 }

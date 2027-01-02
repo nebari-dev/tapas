@@ -92,6 +92,14 @@ func (a *AppAction) PlanAudit(p actions.Proposal) plans.Audit {
 // appListWords are the words of an app's call list refusals.
 var appListWords = listWords{refused: reasons.MsgAppPlanCallRefused, frames: reasons.MsgAppPlanFramesTool}
 
+// owner is the person in ctx as their app will call: with their own account
+// alone (Broker.run).
+func (a *AppAction) owner(ctx context.Context) connectors.Caller {
+	c := a.callerOf(ctx)
+	c.OwnOnly = true
+	return c
+}
+
 // off refuses while connectors or app plans are off.
 func (a *AppAction) off() *Refusal {
 	switch {
@@ -115,7 +123,7 @@ func (a *AppAction) Plan(ctx context.Context, p actions.Proposal) (actions.Plann
 	if r := a.off(); r != nil {
 		return actions.Planned{}, r
 	}
-	caller := a.callerOf(ctx)
+	caller := a.owner(ctx)
 	if r := mayProposeApp(caller, p); r != nil {
 		return actions.Planned{}, r
 	}
@@ -159,7 +167,7 @@ func (a *AppAction) Apply(ctx context.Context, p actions.Proposal) error {
 	if r := a.off(); r != nil {
 		return r
 	}
-	caller := a.callerOf(ctx)
+	caller := a.owner(ctx)
 	switch {
 	case caller.Token.ID != "":
 		return &Refusal{Kind: RefusedForbidden, Message: reasons.Msg(reasons.MsgPlanSessionOnly)}
