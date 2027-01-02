@@ -48,6 +48,11 @@ type Caller struct {
 	// the call open until the plan is decided, instead of answering with
 	// the plan. nil for every other caller.
 	Notify func(ctx context.Context, message string) error
+	// OwnOnly refuses shared connections: the caller's calls use the
+	// person's own account or none, whatever the person chose for their
+	// agents. Set it for whatever shows or does things as the person
+	// themselves: Tapas's own pages, and an app calling as its visitor.
+	OwnOnly bool
 	// Job is the job and run a job's connectors token calls for. Set only
 	// for a token whose Job is set and whose scope is connectors; nil for
 	// every other caller.

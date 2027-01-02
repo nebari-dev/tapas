@@ -109,7 +109,7 @@ func (c *call) appOf() *policy.App {
 	if a := c.caller.App; a != nil {
 		return &policy.App{ID: a.ID, Name: a.Name, Owner: a.Owner, Plan: a.Grant.Plan}
 	}
-	return c.via
+	return c.viaApp
 }
 
 // AppAnswer is how an app's call ended, for the app calls route's answer.

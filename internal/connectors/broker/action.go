@@ -76,7 +76,7 @@ func (a *CallAction) PlanFor(ctx context.Context, caller connectors.Caller, p ac
 		return actions.Planned{}, &Refusal{Kind: RefusedUnavailable, Message: serverError}
 	}
 	c := a.newCall(ctx, phasePlan, p)
-	c.caller, c.via = caller, nil
+	c.caller, c.viaApp = caller, nil
 	return a.plan(ctx, c, p)
 }
 
@@ -183,8 +183,8 @@ func (a *CallAction) newCall(ctx context.Context, ph phase, p actions.Proposal) 
 	if ph == phaseApply && p.Params[viaParam] != "" {
 		// A write made through an app: the org rules are told of the app.
 		// A record that does not read is not applied (policyInput).
-		c.via = &policy.App{}
-		c.viaBad = json.Unmarshal([]byte(p.Params[viaParam]), c.via) != nil
+		c.viaApp = &policy.App{}
+		c.viaAppBad = json.Unmarshal([]byte(p.Params[viaParam]), c.viaApp) != nil
 	}
 	return c
 }

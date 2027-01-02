@@ -261,6 +261,62 @@ func TestAnAppsCallIsAuditedWithTheAppAndItsOwner(t *testing.T) {
 	}
 }
 
+// ownOrShared is a token source with a shared account beside people's own:
+// a caller without an own account gets the shared one's token, unless the
+// caller takes the person's own alone (Caller.OwnOnly). The connector takes
+// the shared one's token, so a call made with it counts as made.
+type ownOrShared struct {
+	own map[string]string
+}
+
+func (s ownOrShared) Token(context.Context, connectors.Connector, string) (string, error) {
+	return bearer, nil
+}
+
+func (s ownOrShared) TokenFor(_ context.Context, _ connectors.Connector, caller connectors.Caller) (string, error) {
+	switch tok := s.own[caller.Principal.ID]; {
+	case tok != "":
+		return tok, nil
+	case caller.OwnOnly:
+		return "", connectors.ErrNotConnected
+	}
+	return bearer, nil
+}
+
+// An app calls with the visitor's own account or none: a visitor without
+// one is told to connect, and is never served from an account shared with
+// them. That holds for the app's read, its write when it is asked for, and
+// that write when the visitor approves it in their browser.
+func TestAnAppNeverCallsWithASharedAccount(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, options{})
+	bob := connectors.Caller{Principal: authz.Principal{ID: "bob", Groups: []string{"sales"}}, Roles: []authz.Role{authz.RoleMember}}
+	with := func(own map[string]string) (*broker.Broker, *broker.CallAction) {
+		b := appBrokerWith(t, f, &orgRules{}, ownOrShared{own: own})
+		return b, b.Action(func(context.Context) connectors.Caller { return bob })
+	}
+	write := actions.Proposal{Action: actions.ConnectorCall, Target: "fake__post", Params: map[string]string{"arguments": `{"text":"bye"}`}}
+	_, connected := with(map[string]string{"bob": bearer})
+	planned, err := connected.PlanFor(ctx, bobUsing(boardOf(f.conn), nil), write)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	b, act := with(nil)
+	if _, answer := b.AppCall(ctx, bobUsing(boardOf(f.conn), nil), "fake__echo", json.RawMessage(`{}`)); answer != broker.AppNotConnected {
+		t.Errorf("a read without an own account: %v, want not connected", answer)
+	}
+	if _, err := act.PlanFor(ctx, bobUsing(boardOf(f.conn), nil), write); err == nil {
+		t.Error("a write without an own account was planned")
+	}
+	if err := act.Apply(ctx, planned.Proposal); err == nil {
+		t.Error("an approved write was made without an own account")
+	}
+	if got := f.fake.Calls(); len(got) != 0 {
+		t.Errorf("forwarded %+v", got)
+	}
+}
+
 // An app's write is planned for the person using the app, recording the
 // app, so the org rules are told of it again when the person approves it
 // in the browser. A plan proposed any other way records no app, whatever

@@ -163,7 +163,7 @@ func (c *call) policyInput() (policy.Input, bool) {
 		in.Job, in.Run = &job, &run
 		return in, true
 	}
-	if c.viaBad {
+	if c.viaAppBad {
 		return policy.Input{}, false
 	}
 	if app := c.appOf(); app != nil {
