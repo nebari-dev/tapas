@@ -15,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/nebari-dev/javo/internal/jobs/schedule"
+	"github.com/nebari-dev/javo/internal/reasons"
 )
 
 // Job phases.
@@ -259,7 +260,7 @@ func (c JobConnectors) MarshalJSON() ([]byte, error) {
 		}
 		c.Rules = append(slices.Clone(c.Rules), JobRuleUse{Template: templateApprovalEnds, Params: params})
 		c.Described = append(slices.Clone(c.Described), JobRule{
-			Template: templateApprovalEnds, Title: "The approval ends on " + until.Format("2 Jan 2006, 15:04 UTC"),
+			Template: templateApprovalEnds, Title: "The approval ends on " + reasons.FormatWhen(until),
 			Description: "From then on every call is refused until the job's owner approves a new plan.",
 		})
 	}

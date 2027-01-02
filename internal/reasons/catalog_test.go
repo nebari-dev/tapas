@@ -165,7 +165,7 @@ func TestJobCallRefusalMessagesNameTheirArguments(t *testing.T) {
 		{MsgJobCallGrantJobChanged, []any{"gmail__send_message"}},
 		{MsgJobCallGrantToolModeChanged, []any{"gmail__send_message"}},
 		{MsgJobCallGrantOwnerEmailChanged, []any{"gmail__send_message"}},
-		{MsgJobCallGrantEnded, []any{"gmail__send_message", "2027-01-31 18:00 UTC"}},
+		{MsgJobCallGrantEnded, []any{"gmail__send_message", "31 Jan 2027, 18:00 UTC"}},
 		{MsgJobCallDeniedByJobRule, []any{"gmail__send_message", "mail goes only to the owner"}},
 		{MsgJobCallDeniedByOrgRule, []any{"gmail__send_message", "no mail on weekends"}},
 		{MsgJobCallNeedsApproval, []any{"gmail__send_message", "mail outside the company needs approval"}},
