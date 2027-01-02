@@ -22,14 +22,15 @@ When an agent's call fails for one of these reasons, the agent is told the same 
 
 **Disconnect** asks the service to forget the sign-in and deletes it in Tapas.
 
-## A shared account
+## Shared accounts
 
-Your admin can give a connector a shared account for your group: one account at the service that everyone in the group uses as themselves. Its row says **Shared with your group: everyone in it sees what this account can see.**
+Your admin can share accounts with your group, such as a team mailbox. A connector that has one shows **Your agents use**, with your own account and each shared one, by name and by the account it is at the service. When the service did not say which account it is, the row says so.
 
-- Without an account of your own, your agents use the shared one, and the row says **Uses the shared account**. You can still **Connect** your own.
-- With your own account too, **Calls use** lets you choose **Mine** or **Shared**. Your choice stays until you change it. If the one you chose stops working, calls stop too; they never move to the other account on their own.
+- Your agents use your own account until you choose another. Without one of your own, calls do not work until you **Connect** or choose a shared account.
+- Your choice stays until you change it. When the account you chose stops working, or is no longer shared with you, calls stop too. They never move to another account on their own, also not after **Disconnect**.
+- A shared account is not yours: everyone it is shared with sees what it can see. Your agents are told so, and which account it is.
 
-Every call through the shared account is recorded under your name, saying it used the shared account. A change it proposes still waits for your approval. If you leave the group, your next call no longer uses it.
+Every call through a shared account is recorded under your name, with the account. A change it proposes waits for your approval, which names the account and holds for that account alone. Pages that show you your own data, such as the calendar on Home, always use your own account. If you leave the group, you can use the account until Tapas next reads your groups.
 
 ## Ask from Slack
 
