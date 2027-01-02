@@ -1197,9 +1197,9 @@ const pendingPlans = [
   }),
 ]
 // Jobs with approved connector calls: one whose approval holds, and one changed since, whose calls are refused. Removing the access drops it.
-// The weekly-mailer copy's event address: ?events=none starts with none, ?events=waiting with one an API token made.
+// The weekly-mailer copy's event address: ?events=none starts with none, ?events=waiting with one an API token made, ?events=old with two old secrets.
 const mailerHook = { id: 'h-1', url: 'https://hub.example.com/hooks/events/h-1', approved: true, createdAt: '2026-12-30T09:00:00Z' }
-let mailerAddress: (typeof mailerHook & { oldSecretsUntil?: string[] }) | null = tokenParams.get('events') === 'none' ? null : { ...mailerHook, approved: tokenParams.get('events') !== 'waiting' }
+let mailerAddress: (typeof mailerHook & { oldSecretsUntil?: string[] }) | null = tokenParams.get('events') === 'none' ? null : { ...mailerHook, approved: tokenParams.get('events') !== 'waiting', ...(tokenParams.get('events') === 'old' ? { oldSecretsUntil: ['2026-12-31T09:00:00Z', '2026-12-30T17:00:00Z'] } : {}) }
 const eventRun = {
   id: 'r-ev', trigger: 'event', outcome: 'Succeeded', outputs: [], startTime: '2026-12-30T09:01:00Z', finishTime: '2026-12-30T09:02:10Z',
   event: { source: 'address', id: 'disk-alert-7f3a9c', at: '2026-12-30T09:00:58Z' }, parameters: { title: 'Disk almost full' },

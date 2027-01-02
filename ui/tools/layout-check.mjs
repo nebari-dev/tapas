@@ -143,6 +143,7 @@ const PAGES = [
   { path: '/jobs/weekly-mailer', name: 'workflow copy with its event address' },
   { path: '/jobs/weekly-mailer?events=waiting', name: 'event address waiting for the owner' },
   { path: '/jobs/weekly-mailer', name: 'a new secret for the event address', act: [click('button', 'New secret')] },
+  { path: '/jobs/weekly-mailer?events=old', name: 'an event address with old secrets' },
   { path: '/jobs/weekly-mailer?events=none', name: 'event address just made, its secret shown', act: [click('button', 'Make address')] },
   { path: '/jobs/new', name: 'new job, custom size', act: [click('label.choice', 'Custom')] },
   { path: '/jobs/new', name: 'schedule every few minutes', act: [onSchedule, choose('Repeats', 'minutes')] },
