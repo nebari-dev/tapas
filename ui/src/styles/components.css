@@ -215,6 +215,7 @@
 
 /* Banner */
 .banner{display:flex;gap:14px;align-items:flex-start;padding:16px 18px;border-radius:var(--radius-xl);border:1px solid var(--border)}
+.two .pad>.banner+.banner{margin-top:12px}
 .banner.warn{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 30%,transparent)}
 .banner.err{background:var(--err-soft);border-color:color-mix(in srgb,var(--err) 30%,transparent)}
 .banner.info{background:var(--info-soft);border-color:color-mix(in srgb,var(--info) 30%,transparent)}
@@ -228,6 +229,7 @@
 .banner .b-body{flex:1;min-width:0;overflow-wrap:anywhere}
 .banner .b-title{font-weight:600}
 .b-actions{display:flex;gap:8px;flex:none}
+.b-text .b-actions{flex-wrap:wrap;margin-top:12px}
 
 /* Timeline */
 .tl{list-style:none;margin:0;padding:0}

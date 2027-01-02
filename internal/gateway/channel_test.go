@@ -29,7 +29,7 @@ type channelFixture struct {
 
 func newChannelFixture(t *testing.T) channelFixture {
 	t.Helper()
-	f := channelFixture{agentFixture: newAgentFixtureWith(t, true, apitest.Options{Mcp: true})}
+	f := channelFixture{agentFixture: newAgentFixtureWith(t, true, apitest.Options{Mcp: true, AllowOneHost: true})}
 	ctx := context.Background()
 	tpl := apitest.AgentTemplate()
 	tpl.Name, tpl.Spec.Kind, tpl.Spec.Hidden, tpl.Spec.Category = "channel", model.KindChannel, true, model.CategoryAgents
@@ -114,7 +114,7 @@ func isNamed(method, path string) bool {
 func TestAChannelsAgentWorksOnlyOnTheAppsItMade(t *testing.T) {
 	t.Parallel()
 	f := newChannelFixture(t)
-	w := f.ask("POST", "/api/workspaces", `{"displayName":"Lunch votes","template":"streamlit","file":"work/app.py","env":[{"name":"LOG_LEVEL","value":"info"}]}`)
+	w := f.ask("POST", "/api/workspaces", `{"displayName":"Lunch votes","template":"streamlit","file":"projects/work/app.py","env":[{"name":"LOG_LEVEL","value":"info"}]}`)
 	wantCode(t, "create", w, http.StatusCreated)
 	made, err := f.Db.Apps().GetByOwnerName(t.Context(), apitest.LocalAlice(), "lunch-votes")
 	if err != nil || made.Channel != f.channel.ID || made.MadeBy == "" || made.Namespace != f.channel.Namespace {
@@ -181,14 +181,14 @@ func TestAnAppMadeForAChannelTakesNothingOfThePersons(t *testing.T) {
 		`"env":[{"name":"A","secret":"API_KEY"}]`, `"source":{"url":"https://github.com/alice/app"}`, `"environment":{"id":"1"}`,
 		`"folders":[{"path":"notes","mode":"read"}]`, `"team":"research"`, `"apiAccess":"ReadWrite"`,
 	} {
-		w := f.ask("POST", "/api/workspaces", `{"displayName":"App","template":"streamlit","file":"work/app.py",`+extra+`}`)
+		w := f.ask("POST", "/api/workspaces", `{"displayName":"App","template":"streamlit","file":"projects/work/app.py",`+extra+`}`)
 		if w.Code != http.StatusForbidden {
 			t.Errorf("%s: %d %s", extra, w.Code, w.Body)
 		}
 	}
 	wantCode(t, "an agent of its own", f.ask("POST", "/api/workspaces", `{"displayName":"App","template":"channel"}`), http.StatusUnprocessableEntity)
 	// A name one of the person's apps has gives another, and says nothing of theirs.
-	w := f.ask("POST", "/api/workspaces", `{"displayName":"Plain","template":"streamlit","file":"work/app.py"}`)
+	w := f.ask("POST", "/api/workspaces", `{"displayName":"Plain","template":"streamlit","file":"projects/work/app.py"}`)
 	wantCode(t, "a name in use", w, http.StatusCreated)
 	if strings.Contains(w.Body.String(), `"name":"plain"`) {
 		t.Errorf("made %s", w.Body)
@@ -237,4 +237,292 @@ func TestAClosedChannelsTokenIsNobodys(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantCode(t, "templates", f.ask("GET", "/api/templates", ""), http.StatusUnauthorized)
+}
+
+const (
+	copyOne = "1111111111111111111111111111111111111111111111111111111111111111"
+	copyTwo = "2222222222222222222222222222222222222222222222222222222222222222"
+)
+
+// votes is the app votes that the channel's agent made, which runs from copy.
+func (f channelFixture) votes(copy string) {
+	f.T.Helper()
+	tpl, err := f.Db.Templates().Get(f.T.Context(), "streamlit")
+	if err != nil {
+		f.T.Fatal(err)
+	}
+	tpl.Spec.MaxSharing = model.AccessPublic
+	if _, err := f.Db.Templates().Put(f.T.Context(), model.Actor{System: model.SystemController}, tpl, tpl.Version); err != nil {
+		f.T.Fatal(err)
+	}
+	wantCode(f.T, "make", f.ask("POST", "/api/workspaces", `{"displayName":"Votes","template":"streamlit","file":"projects/votes/app.py"}`), http.StatusCreated)
+	f.runs(copy)
+}
+
+// runs has the controller say that votes runs, from copy.
+func (f channelFixture) runs(copy string) {
+	f.T.Helper()
+	a := f.app("votes")
+	if err := f.Db.Apps().SetStatus(f.T.Context(), a.ID, a.Version, model.AppStatus{Phase: "Running", Files: model.AppFiles{Copy: copy, Folder: "projects/votes"}}); err != nil {
+		f.T.Fatal(err)
+	}
+}
+
+// look has their owner start votes from a copy, which is then copy.
+func (f channelFixture) look(copy string) {
+	f.T.Helper()
+	wantCode(f.T, "look", f.Do("POST", "/api/workspaces/votes/sharing/look", "", f.alice), http.StatusOK)
+	f.runs(copy)
+}
+
+func (f channelFixture) app(name string) model.App {
+	f.T.Helper()
+	a, err := f.Db.Apps().GetByOwnerName(f.T.Context(), apitest.LocalAlice(), name)
+	if err != nil {
+		f.T.Fatal(err)
+	}
+	return a
+}
+
+type sharingView struct{ Exposes, Runs, Look string }
+
+func (f channelFixture) sharing() sharingView {
+	f.T.Helper()
+	w := f.Do("GET", "/api/workspaces/votes/sharing", "", f.alice)
+	wantCode(f.T, "read the sharing", w, http.StatusOK)
+	return apitest.Decode[sharingView](f.T, w)
+}
+
+func (f channelFixture) share(access, runs string) *httptest.ResponseRecorder {
+	return f.Do("PUT", "/api/workspaces/votes/sharing", `{"access":"`+access+`","users":[],"groups":[],"runs":"`+runs+`"}`, f.alice)
+}
+
+// Others get what the owner looked at: a copy of its folder that the app ran
+// from when they opened it. While it runs in the folder itself, which goes on
+// changing, there is nothing to share yet.
+func TestAnAppMadeInAChannelIsSharedAsItsOwnerSawIt(t *testing.T) {
+	t.Parallel()
+	f := newChannelFixture(t)
+	f.votes("")
+	if v := f.sharing(); v.Look != "Start" || v.Runs != "" {
+		t.Errorf("before they look: %+v", v)
+	}
+	if w := f.share(model.AccessPublic, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), reasons.Msg(reasons.MsgShareChannelLookFirst)) {
+		t.Errorf("not looked at: %d %s", w.Code, w.Body)
+	}
+	f.look(copyOne)
+	seen := f.sharing()
+	if a := f.app("votes"); a.FixedFiles != model.NewCopy || !a.Sharing.OwnerOnly() || seen.Look != "Copy" {
+		t.Errorf("while they look it starts from %q, shared %+v, the page says %+v", a.FixedFiles, a.Sharing, seen)
+	}
+	if seen.Runs == "" {
+		t.Fatal("the page is not told what the app runs")
+	}
+	for _, tc := range []struct {
+		name, runs string
+		change     func()
+	}{
+		{"a page that says nothing", "", func() {}},
+		{"other files", seen.Runs, func() { f.runs(copyTwo) }},
+		{"another command", seen.Runs, func() {
+			f.runs(copyOne)
+			wantCode(t, "idle stop", f.ask("PUT", "/api/workspaces/votes/idle-stop", `{"idleStopMinutes":60}`), http.StatusOK)
+			f.runs(copyOne)
+		}},
+	} {
+		tc.change()
+		w := f.share(model.AccessPublic, tc.runs)
+		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), reasons.Msg(reasons.MsgShareChannelChanged)) {
+			t.Errorf("%s: %d %s", tc.name, w.Code, w.Body)
+		}
+	}
+	// A change the controller has not made yet, and an app that does not run.
+	wantCode(t, "restart", f.ask("POST", "/api/workspaces/votes/restart", ""), http.StatusOK)
+	if w := f.share(model.AccessPublic, f.sharing().Runs); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), reasons.Msg(reasons.MsgShareChannelNotRunning)) {
+		t.Errorf("while it restarts: %d %s", w.Code, w.Body)
+	}
+	if a := f.app("votes"); !a.Sharing.OwnerOnly() {
+		t.Fatalf("shared as %+v", a.Sharing)
+	}
+
+	f.runs(copyTwo)
+	w := f.share(model.AccessSignedIn, f.sharing().Runs)
+	wantCode(t, "share", w, http.StatusOK)
+	if a := f.app("votes"); a.FixedFiles != copyTwo {
+		t.Errorf("others get %q", a.FixedFiles)
+	}
+	// Opened wider it stays the same copy, whatever runs meanwhile.
+	f.runs(copyOne)
+	wantCode(t, "wider", f.share(model.AccessPublic, ""), http.StatusOK)
+	if a := f.app("votes"); a.FixedFiles != copyTwo {
+		t.Errorf("others get %q", a.FixedFiles)
+	}
+	if f.sharing().Look != "" {
+		t.Error("the owner is asked to look at what others have already")
+	}
+	wantCode(t, "private again", f.share(model.AccessPrivate, ""), http.StatusOK)
+	if a := f.app("votes"); a.FixedFiles != "" {
+		t.Errorf("it stays at %q", a.FixedFiles)
+	}
+	// The same page can share it again once it runs for the owner alone.
+	f.runs("")
+	if v := f.sharing(); v.Look != "Start" || v.Runs != "" {
+		t.Errorf("once it runs in its folder again: %+v", v)
+	}
+	f.look(copyOne)
+	wantCode(t, "share again", f.share(model.AccessSignedIn, f.sharing().Runs), http.StatusOK)
+	if a := f.app("votes"); a.FixedFiles != copyOne {
+		t.Errorf("others get %q", a.FixedFiles)
+	}
+}
+
+// An owner who has seen enough has the app run in its folder again. A stopped
+// app is started to be looked at; one that others may open is not touched.
+func TestLookingAtAChannelAppStartsAndStops(t *testing.T) {
+	t.Parallel()
+	f := newChannelFixture(t)
+	f.votes("")
+	wantCode(t, "stop", f.Do("POST", "/api/workspaces/votes/stop", "", f.alice), http.StatusOK)
+	f.look(copyOne)
+	if a := f.app("votes"); a.Paused || a.FixedFiles != model.NewCopy {
+		t.Errorf("paused %v, from %q", a.Paused, a.FixedFiles)
+	}
+	seen := f.sharing().Runs
+	wantCode(t, "stop looking", f.Do("DELETE", "/api/workspaces/votes/sharing/look", "", f.alice), http.StatusOK)
+	if a := f.app("votes"); a.FixedFiles != "" {
+		t.Errorf("it stays at %q", a.FixedFiles)
+	}
+	if w := f.share(model.AccessPublic, seen); w.Code != http.StatusConflict {
+		t.Errorf("shared after that: %d %s", w.Code, w.Body)
+	}
+	f.look(copyOne)
+	wantCode(t, "share", f.share(model.AccessSignedIn, f.sharing().Runs), http.StatusOK)
+	for _, method := range []string{"POST", "DELETE"} {
+		wantCode(t, method, f.Do(method, "/api/workspaces/votes/sharing/look", "", f.alice), http.StatusConflict)
+	}
+	if a := f.app("votes"); a.FixedFiles != copyOne {
+		t.Errorf("others get %q", a.FixedFiles)
+	}
+}
+
+// Only the person in the browser lets others open such an app: an agent they
+// trust to act without asking says it looked at what it did not.
+func TestNoTokenSharesAChannelApp(t *testing.T) {
+	t.Parallel()
+	f := newChannelFixture(t)
+	f.votes("")
+	f.look(copyOne)
+	runs := f.sharing().Runs
+	wantCode(t, "trust", f.Do("PUT", "/api/workspaces/pi/trust", `{"trusted":true,"hours":1}`, f.alice), http.StatusOK)
+	personal := f.NewToken(f.alice, `{"name":"mine","scope":"read-write","expiresInDays":7}`).Token
+	for name, tok := range map[string]string{"a trusted agent": f.token, "a personal token": personal} {
+		w := f.Bearer("PUT", "/api/workspaces/votes/sharing", `{"access":"SignedIn","users":[],"groups":[],"runs":"`+runs+`"}`, tok, nil)
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), reasons.Msg(reasons.MsgShareChannelSessionOnly)) {
+			t.Errorf("%s shares: %d %s", name, w.Code, w.Body)
+		}
+		if w := f.Bearer("DELETE", "/api/workspaces/votes/sharing/look", "", tok, nil); w.Code != http.StatusForbidden {
+			t.Errorf("%s looks: %d %s", name, w.Code, w.Body)
+		}
+	}
+	if a := f.app("votes"); !a.Sharing.OwnerOnly() || a.FixedFiles != model.NewCopy {
+		t.Errorf("shared %+v from %q", a.Sharing, a.FixedFiles)
+	}
+}
+
+// One shared by an earlier version has no copy, so it does not run, and
+// "start it" would be no help: its owner first takes it back.
+func TestAChannelAppSharedBeforeTheUpgradeIsTakenBackFirst(t *testing.T) {
+	t.Parallel()
+	f := newChannelFixture(t)
+	f.votes(copyOne)
+	a := f.app("votes")
+	if _, err := f.Db.Apps().UpdateSpec(t.Context(), model.Actor{Person: apitest.LocalAlice()}, a.ID, a.Version, func(a *model.App) error {
+		a.Sharing = model.Sharing{Access: model.AccessSignedIn, Users: []string{apitest.LocalAlice()}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if v := f.sharing(); v.Look != "" {
+		t.Error("the owner is asked to look at what cannot run")
+	}
+	put := func(body string) *httptest.ResponseRecorder {
+		return f.Do("PUT", "/api/workspaces/votes/sharing", body, f.alice)
+	}
+	refused := func(name, body string) {
+		t.Helper()
+		if w := put(body); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "only you can open it") {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	refused("wider", `{"access":"Public","users":[],"groups":[]}`)
+	// People are taken away one by one, so letting fewer in is always taken.
+	wantCode(t, "one person", put(`{"access":"Restricted","users":["`+apitest.LocalAlice()+`"],"groups":[]}`), http.StatusOK)
+	refused("wider than one person", `{"access":"SignedIn","users":[],"groups":[]}`)
+	wantCode(t, "taken back", f.share(model.AccessPrivate, ""), http.StatusOK)
+}
+
+// Nothing the channel's agent may call changes an app others may open. It
+// still sees it, and an app only its owner opens stays the agent's to change.
+func TestAChannelsAgentChangesNoAppOthersMayOpen(t *testing.T) {
+	t.Parallel()
+	f := newChannelFixture(t)
+	f.votes("")
+	f.look(copyOne)
+	wantCode(t, "share", f.share(model.AccessSignedIn, f.sharing().Runs), http.StatusOK)
+	before := f.app("votes")
+	refused := 0
+	for _, route := range token.ChannelRoutes {
+		method, path, _ := strings.Cut(route, " ")
+		if method == "GET" || !strings.Contains(path, "{name}") || strings.HasSuffix(path, "/thumbnail") {
+			continue // pictures are off here; they take the same way
+		}
+		body := map[string]string{"env": `{"env":[]}`, "launch": `{"command":""}`, "size": `{"size":"small"}`, "idle-stop": `{"idleStopMinutes":60}`}[path[strings.LastIndex(path, "/")+1:]]
+		w := f.ask(method, strings.Replace(path, "{name}", "votes", 1), body)
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "share it again") {
+			t.Errorf("%s: %d %s", route, w.Code, w.Body)
+		}
+		refused++
+	}
+	if refused < 6 {
+		t.Errorf("only %d routes", refused)
+	}
+	if a := f.app("votes"); a.Version != before.Version {
+		t.Error("it changed")
+	}
+	wantCode(t, "read", f.ask("GET", "/api/workspaces/votes", ""), http.StatusOK)
+	wantCode(t, "its owner restarts it", f.Do("POST", "/api/workspaces/votes/restart", "", f.alice), http.StatusOK)
+	wantCode(t, "private again", f.share(model.AccessPrivate, ""), http.StatusOK)
+	wantCode(t, "restart", f.ask("POST", "/api/workspaces/votes/restart", ""), http.StatusOK)
+}
+
+// The person is told where the app comes from, who will see it, and which
+// folder it reads; their own apps say what they said.
+func TestSharingSaysAnAppWasMadeInASlackChannel(t *testing.T) {
+	t.Parallel()
+	f := newChannelFixture(t)
+	f.votes(copyOne)
+	got := f.sharing().Exposes
+	for _, want := range []string{"in a Slack channel", "not in that channel", "~/projects/votes", "from the internet", "gone when it restarts"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q does not say %q", got, want)
+		}
+	}
+	for _, not := range []string{"your home folder", "C1", "T1"} {
+		if strings.Contains(got, not) {
+			t.Errorf("%q says %q", got, not)
+		}
+	}
+}
+
+// An app with no folder of its own is refused when it is made, not left
+// unable to start.
+func TestAnAppMadeInAChannelNeedsAFolderOfItsOwn(t *testing.T) {
+	t.Parallel()
+	f := newChannelFixture(t)
+	for _, file := range []string{".pi/agent/app.py", "chat-uploads/a/app.py", "app.py", "votes/app.py"} {
+		w := f.ask("POST", "/api/workspaces", `{"displayName":"Votes","template":"streamlit","file":"`+file+`"}`)
+		if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "folder of its own") {
+			t.Errorf("%s: %d %s", file, w.Code, w.Body)
+		}
+	}
 }

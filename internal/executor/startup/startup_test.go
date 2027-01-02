@@ -61,6 +61,8 @@ func TestFailed(t *testing.T) {
 		{pixienv.InstallContainer, pixienv.ExitProgramMissing, "", reasons.EnvironmentLacksProgram, false},
 		{source.BuildContainer, 1, "npm ERR!", reasons.BuildFailed, true},
 		{model.NetworkPolicyContainer, 1, "the address answers", reasons.NetworkPolicyLate, false},
+		{model.AppFilesContainer, 1, `"votes" is not there`, reasons.AppFilesUnavailable, false},
+		{model.AppEnvContainer, 1, "lock file not up to date", reasons.EnvironmentInstallFailed, false},
 		{"sample-copy", 3, "cp: no such folder", reasons.SampleMissing, false},
 	} {
 		code, lines := startup.Failed(c.name, c.exit, c.said)

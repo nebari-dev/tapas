@@ -14,4 +14,6 @@ test('says who reads the answer, and hands over what is private', async () => {
   assert.match(said, /Everyone in the channel reads your answer/)
   assert.match(said, /cannot be had from here[^.]*answer_privately/)
   assert.match(said, /`javo-api POST \/api\/workspaces '\{"displayName":"<Title>","template":"custom"/)
+  assert.match(said, /A folder of its own is a must/)
+  assert.match(said, /Once others can open an app you can no longer change it/)
 })

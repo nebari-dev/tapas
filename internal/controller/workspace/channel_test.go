@@ -55,28 +55,29 @@ func TestAChannelsAppHasNothingOfThePersons(t *testing.T) {
 			s.Kind, s.APIToken, s.Category, s.PodFiles = kind, true, model.CategoryAgents, true
 		})
 	}
-	made := func(name, tpl string) model.App {
-		app, err := fx.db.Apps().Create(bg, model.Actor{Person: gina, Channel: c.ID}, &model.App{Namespace: fx.ns, Name: name, Owner: gina, Template: tpl})
+	made := func(name, tpl, file string) model.App {
+		app, err := fx.db.Apps().Create(bg, model.Actor{Person: gina, Channel: c.ID}, &model.App{Namespace: fx.ns, Name: name, Owner: gina, Template: tpl, File: file})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return app
 	}
-	answers, page := made("answers", "tpl-"+model.KindChannel), made("page", "tpl-streamlit")
+	answers, page := made("answers", "tpl-"+model.KindChannel, ""), made("page", "tpl-streamlit", "projects/page/app.py")
 	reconcileNow(t, fx.rec, page.ID)
 	if fx.exists(&corev1.Pod{}, page.ObjectName()) {
 		t.Fatal("a pod before the channel's volume is ready")
 	}
-	claim := naming.ChannelClaimName(c.ID)
-	if err := k8s.Create(bg, &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: fx.ns, Name: claim}, Spec: corev1.PersistentVolumeClaimSpec{
-		AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
-		Resources:   corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("5Gi")}},
-	}}); err != nil {
+	// One volume with all on it, as an earlier version left it, is not that.
+	if err := fx.db.Channels().SetStatus(bg, c.ID, model.HomeStatus{Mode: model.HomeModePerUser, ClaimName: naming.ChannelClaimName(c.ID), Prepared: true, Conditions: readyNow()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := fx.db.Channels().SetStatus(bg, c.ID, model.HomeStatus{Mode: model.HomeModePerUser, ClaimName: claim, Prepared: true, Conditions: readyNow()}); err != nil {
-		t.Fatal(err)
+	reconcileNow(t, fx.rec, page.ID)
+	if fx.exists(&corev1.Pod{}, page.ObjectName()) || fx.exists(&corev1.Pod{}, answers.ObjectName()) {
+		t.Fatal("a pod before the conversations are off the apps' volume")
 	}
+	fx.channelClaims(t, c.ID)
+	fx.openChannel(t, c.ID)
+	private, work := naming.ChannelPrivateClaimName(c.ID), naming.ChannelClaimName(c.ID)
 	for _, app := range []model.App{answers, page} {
 		pod := &corev1.Pod{}
 		eventually(t, "pod of "+app.Name, func() bool { return fx.exists(pod, app.ObjectName()) })
@@ -86,7 +87,13 @@ func TestAChannelsAppHasNothingOfThePersons(t *testing.T) {
 				claims = append(claims, v.PersistentVolumeClaim.ClaimName)
 			}
 		}
-		if !slices.Equal(claims, []string{claim}) || len(pod.Spec.SecurityContext.SupplementalGroups) != 0 {
+		wantClaims, claim := []string{work}, work
+		if app.Name == answers.Name {
+			wantClaims, claim = []string{private, work}, private
+		}
+		slices.Sort(claims)
+		slices.Sort(wantClaims)
+		if !slices.Equal(claims, wantClaims) || len(pod.Spec.SecurityContext.SupplementalGroups) != 0 {
 			t.Errorf("%s: claims %v, groups %v", app.Name, claims, pod.Spec.SecurityContext.SupplementalGroups)
 		}
 		// What is said of its files is of the channel's volume.
@@ -147,9 +154,25 @@ func (fx *env) channelApp(t *testing.T, person string) model.App {
 	return app
 }
 
+// channelClaims makes the claims of the channel id.
+func (fx *env) channelClaims(t *testing.T, id string) {
+	t.Helper()
+	for _, name := range []string{naming.ChannelClaimName(id), naming.ChannelPrivateClaimName(id)} {
+		if err := k8s.Create(bg, &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: fx.ns, Name: name}, Spec: corev1.PersistentVolumeClaimSpec{
+			AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+			Resources:   corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("5Gi")}},
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func (fx *env) openChannel(t *testing.T, id string) {
 	t.Helper()
-	if err := fx.db.Channels().SetStatus(bg, id, model.HomeStatus{Mode: model.HomeModePerUser, ClaimName: naming.ChannelClaimName(id), Prepared: true, Conditions: readyNow()}); err != nil {
+	if err := fx.db.Channels().SetStatus(bg, id, model.HomeStatus{
+		Mode: model.HomeModePerUser, ClaimName: naming.ChannelClaimName(id), Conditions: readyNow(),
+		Channel: &model.ChannelVolumes{PrivateClaimName: naming.ChannelPrivateClaimName(id), Folders: model.ChannelFolders, Ready: true},
+	}); err != nil {
 		t.Fatal(err)
 	}
 }

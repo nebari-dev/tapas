@@ -212,3 +212,49 @@ func TestAnEarlierVersionCannotBuildAChannelsApp(t *testing.T) {
 	}
 	inRow("changed again")
 }
+
+// The copy an app starts from while others may open it is kept with it, as
+// long as anybody else may, and fixing one does not close the channel.
+func TestTheFixedCopyIsKeptWhileOthersMayOpenTheApp(t *testing.T) {
+	t.Parallel()
+	s := storetest.New(t)
+	c := ensureChannel(t, s, "alice", "T1/C1")
+	app, err := s.Apps().Create(ctx, model.Actor{Person: "alice", Channel: c.ID}, &model.App{Namespace: "javo-apps", Name: "votes", Owner: "alice", Template: "streamlit", File: "votes/app.py"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	share := func(sh model.Sharing, fixed string) {
+		t.Helper()
+		if app, err = s.Apps().UpdateSpec(ctx, model.Actor{Person: "alice"}, app.ID, app.Version, func(a *model.App) error {
+			a.Sharing = sh
+			if fixed != "" {
+				a.FixedFiles = fixed
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	share(model.Sharing{Access: model.AccessRestricted, Users: []string{"bob"}}, "c1")
+	share(model.Sharing{Access: model.AccessPublic}, "")
+	if got, err := s.Apps().Get(ctx, app.ID); err != nil || got.FixedFiles != "c1" {
+		t.Errorf("shared wider: %q, %v", got.FixedFiles, err)
+	}
+	if c, err := s.Channels().Get(ctx, c.ID); err != nil || c.Closed() {
+		t.Errorf("sharing closed the channel: %v", err)
+	}
+	for _, sh := range []model.Sharing{{Access: model.AccessPrivate}, {Access: model.AccessRestricted}} {
+		share(model.Sharing{Access: model.AccessPublic}, "c1")
+		share(sh, "")
+		if app.FixedFiles != "" {
+			t.Errorf("nobody else may open it (%s), and it keeps %q", sh.Access, app.FixedFiles)
+		}
+	}
+	// Its owner looks at a copy while nobody else may open it.
+	if share(model.Sharing{Access: model.AccessPrivate}, model.NewCopy); app.FixedFiles != model.NewCopy {
+		t.Errorf("while they look it starts from %q", app.FixedFiles)
+	}
+	if c, err := s.Channels().Get(ctx, c.ID); err != nil || c.Closed() {
+		t.Errorf("looking closed the channel: %v", err)
+	}
+}

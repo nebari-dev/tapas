@@ -17,14 +17,15 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/nebari-dev/javo/internal/appfiles"
 	"github.com/nebari-dev/javo/internal/capacity"
 	"github.com/nebari-dev/javo/internal/controller/namespace"
 	"github.com/nebari-dev/javo/internal/executor"
 	"github.com/nebari-dev/javo/internal/model"
-	"github.com/nebari-dev/javo/internal/naming"
 	"github.com/nebari-dev/javo/internal/podspec"
 	"github.com/nebari-dev/javo/internal/sizes"
 	"github.com/nebari-dev/javo/internal/source"
+	"github.com/nebari-dev/javo/internal/storage/podstorage"
 	"github.com/nebari-dev/javo/internal/workload"
 )
 
@@ -202,11 +203,12 @@ func (e *Executor) Observe(ctx context.Context, ref workload.Ref) (*workload.Sta
 	st.Stale = readsLegacySecrets(pod)
 	st.Running = pod.Status.Phase == corev1.PodRunning
 	st.Commit = commitOf(pod)
+	st.Files = filesOf(pod)
 	return st, nil
 }
 
-// homeClaim returns the claim of the home of ref's owner, or of the channel
-// pod works for, or nil while it has none.
+// homeClaim returns the claim of the home of ref's owner, or for a pod
+// of a channel the one it has in its place, or nil while it has none.
 func (e *Executor) homeClaim(ctx context.Context, ref workload.Ref, pod *corev1.Pod) (*corev1.PersistentVolumeClaim, error) {
 	if e.HomeClaim == nil {
 		return nil, nil
@@ -215,8 +217,14 @@ func (e *Executor) homeClaim(ctx context.Context, ref workload.Ref, pod *corev1.
 	if err != nil {
 		return nil, err
 	}
-	if id := pod.Labels[model.LabelChannel]; id != "" {
-		name = naming.ChannelClaimName(id)
+	if pod.Labels[model.LabelChannel] != "" {
+		// Which of the channel's two it is, its own volume says.
+		name = ""
+		for _, v := range pod.Spec.Volumes {
+			if v.Name == podstorage.HomeVolume && v.PersistentVolumeClaim != nil {
+				name = v.PersistentVolumeClaim.ClaimName
+			}
+		}
 	}
 	if name == "" {
 		return nil, nil
@@ -248,10 +256,26 @@ func (e *Executor) podEvents(ctx context.Context, pod *corev1.Pod) ([]corev1.Eve
 // commitOf is the commit the pod's clone checked out, once source-check has
 // finished, or "".
 func commitOf(pod *corev1.Pod) string {
+	c, _ := source.CommitOf(saidBy(pod, source.CheckContainer))
+	return c
+}
+
+// filesOf is what an app made in a Slack channel started from, once its step
+// has finished, or nothing.
+func filesOf(pod *corev1.Pod) model.AppFiles {
+	f, ok := appfiles.Read(saidBy(pod, model.AppFilesContainer))
+	if !ok {
+		return model.AppFiles{}
+	}
+	return f
+}
+
+// saidBy is the termination message of pod's step called name, once it has
+// ended well, or "".
+func saidBy(pod *corev1.Pod, name string) string {
 	for _, cs := range pod.Status.InitContainerStatuses {
-		if t := cs.State.Terminated; cs.Name == source.CheckContainer && t != nil && t.ExitCode == 0 {
-			c, _ := source.CommitOf(t.Message)
-			return c
+		if t := cs.State.Terminated; cs.Name == name && t != nil && t.ExitCode == 0 {
+			return t.Message
 		}
 	}
 	return ""

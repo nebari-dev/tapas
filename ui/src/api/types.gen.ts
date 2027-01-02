@@ -4066,6 +4066,10 @@ export type SharingInputBody = {
      */
     groups: Array<string> | null;
     /**
+     * The runs that getSharing answered: an app made in a Slack channel is opened to others only while it still runs that
+     */
+    runs?: string;
+    /**
      * Identity names
      */
     users: Array<string> | null;
@@ -4079,7 +4083,9 @@ export type SharingView = {
     groups: Array<Group> | null;
     levels: Array<AccessLevel> | null;
     link: string;
+    look?: 'Start' | 'Copy' | 'App';
     maxAccess: 'Private' | 'Restricted' | 'SignedIn' | 'Public';
+    runs?: string;
     tooOpen?: string;
     users: Array<Person> | null;
 };
@@ -14846,6 +14852,110 @@ export type SetSharingResponses = {
 };
 
 export type SetSharingResponse = SetSharingResponses[keyof SetSharingResponses];
+
+export type StopLookingAtAppData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/sharing/look';
+};
+
+export type StopLookingAtAppErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type StopLookingAtAppError = StopLookingAtAppErrors[keyof StopLookingAtAppErrors];
+
+export type StopLookingAtAppResponses = {
+    /**
+     * OK
+     */
+    200: SharingView;
+};
+
+export type StopLookingAtAppResponse = StopLookingAtAppResponses[keyof StopLookingAtAppResponses];
+
+export type LookAtAppData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Identity name of the app's owner; default the caller
+         */
+        owner?: string;
+    };
+    url: '/api/workspaces/{name}/sharing/look';
+};
+
+export type LookAtAppErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type LookAtAppError = LookAtAppErrors[keyof LookAtAppErrors];
+
+export type LookAtAppResponses = {
+    /**
+     * OK
+     */
+    200: SharingView;
+};
+
+export type LookAtAppResponse = LookAtAppResponses[keyof LookAtAppResponses];
 
 export type SetWorkspaceSizeData = {
     body: SizeInputBody;

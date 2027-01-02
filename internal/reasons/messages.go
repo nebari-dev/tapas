@@ -129,6 +129,16 @@ const (
 	MsgShareTooOpen               MessageCode = "ShareTooOpen"       // arg: highest allowed level in plain words
 	MsgShareTargetUnknown         MessageCode = "ShareTargetUnknown" // arg: the name that matched nobody
 	MsgShareNeedsAppsHost         MessageCode = "ShareNeedsAppsHost"
+	MsgShareExposesChannelApp     MessageCode = "ShareExposesChannelApp"
+	MsgShareExposesChannelImage   MessageCode = "ShareExposesChannelImage"
+	MsgShareChannelLookFirst      MessageCode = "ShareChannelLookFirst"
+	MsgShareNoLook                MessageCode = "ShareNoLook"
+	MsgShareChannelSessionOnly    MessageCode = "ShareChannelSessionOnly"
+	MsgShareChannelTakeBack       MessageCode = "ShareChannelTakeBack"
+	MsgShareChannelNotRunning     MessageCode = "ShareChannelNotRunning"
+	MsgShareChannelChanged        MessageCode = "ShareChannelChanged"
+	MsgChannelAppShared           MessageCode = "ChannelAppShared"
+	MsgChannelAppRefused          MessageCode = "ChannelAppRefused" // arg: why (workspace.AppFilesError)
 	MsgEditorsOnly                MessageCode = "EditorsOnly"
 	MsgEditorsOwnerOnly           MessageCode = "EditorsOwnerOnly"
 	MsgPublishNeedsOwner          MessageCode = "PublishNeedsOwner"
@@ -872,6 +882,16 @@ var messages = map[MessageCode]string{
 	MsgShareExposesApp:            "People you share with use this app as it runs. It runs as you, with your home folder and shared folders, so they see whatever it shows and can make it do whatever its code allows, such as reading or changing your files.",
 	MsgShareExposesSite:           "People you share with can see every page and file of this site. The site cannot see your home folder.",
 	MsgShareTargetUnknown:         "Nobody is called %q. Check the spelling.",
+	MsgShareExposesChannelApp:     "An agent made this app in a Slack channel, and people who are not in that channel can see what it shows. It has only the files of %s, but the agent can have put there what people wrote in the channel, so look at it first. Others get a copy as you looked at it, data included: the agent cannot change it, but what it loads from the internet can change. What people type into it is gone when it restarts, and the channel's agent can read its log.",
+	MsgShareExposesChannelImage:   "An agent made this app in a Slack channel, and people who are not in that channel can see what it shows. It has no files of the channel, but the agent chose its image and settings, so look at it first. Others get it as you looked at it: the agent cannot change it, but what it loads from the internet can change. What people type into it is gone when it restarts, and the channel's agent can read its log.",
+	MsgChannelAppRefused:          "An app made in a Slack channel runs from its own files alone, and this one cannot: %s.",
+	MsgShareChannelLookFirst:      "An agent made this app in a Slack channel, so others get it only as you looked at it. On its page, under Sharing, first start it from a copy of its files, open it, and share it then.",
+	MsgShareNoLook:                "This app needs no copy made before it is shared.",
+	MsgShareChannelSessionOnly:    "An agent made this app in a Slack channel. Only the person who owns it, signed in in the browser, can look at it there and let others open it. No API token or agent can.",
+	MsgShareChannelTakeBack:       "This app was shared before an update, and others now get such an app only as you looked at it. First remove everyone and choose \"Only people added\", so that only you can open it. Then start a copy to look at, open it, and share it again.",
+	MsgShareChannelNotRunning:     "An agent made this app in a Slack channel, so others get it as you looked at it, and it does not run now. Start it, open it once it runs, and share it then.",
+	MsgShareChannelChanged:        "This app started again since you opened it, so others would get something you have not looked at. Open it again, look at it, and share it then.",
+	MsgChannelAppShared:           "Others can open this app, so you cannot change it: only the person who owns it can. Changes you make to its files are not shown. Ask them to stop sharing it on its page, then make the change here, and they can look at it and share it again.",
 	MsgShareNeedsAppsHost:         "Sharing needs apps served on a separate host from this page, so a shared app cannot act as you here. Ask an admin to set one up.",
 	MsgEditorsOnly:                "Only the app's owner and the people who can edit it can change it.",
 	MsgEditorsOwnerOnly:           "Only the owner can change who can edit an app.",

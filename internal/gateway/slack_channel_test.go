@@ -206,7 +206,7 @@ func (m *mentionFixture) ready(c model.Channel) model.App {
 			m.t.Fatal("an app before its volume")
 		}
 	}
-	if err := m.Db.Channels().SetStatus(ctx, c.ID, model.HomeStatus{ClaimName: "channel-x", Prepared: true}); err != nil {
+	if err := m.Db.Channels().SetStatus(ctx, c.ID, model.HomeStatus{ClaimName: "channel-x", Channel: &model.ChannelVolumes{Folders: model.ChannelFolders, Ready: true}}); err != nil {
 		m.t.Fatal(err)
 	}
 	var app model.App

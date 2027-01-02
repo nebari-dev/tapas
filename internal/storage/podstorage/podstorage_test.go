@@ -171,12 +171,13 @@ func TestTmpHasTheScratchLimitUnlessItHasItsOwn(t *testing.T) {
 }
 
 // A channel's pod never has the person's home, not even when nobody wrote
-// down yet what the channel's claim is called.
+// down yet what the channel's claims are called.
 func TestAChannelsLayoutNeverFallsBackToTheHome(t *testing.T) {
 	c := model.Channel{ID: "c-1", Owner: owner}
-	home := c.Home()
-	l := podstorage.Build(owner, podstorage.Input{Home: &home})
-	if got := l.Volumes[0].Source; got != naming.ChannelClaimName("c-1") {
-		t.Errorf("its home is %q", got)
+	for want, home := range map[string]model.Home{naming.ChannelPrivateClaimName("c-1"): c.Home(), naming.ChannelClaimName("c-1"): c.Work()} {
+		l := podstorage.Build(owner, podstorage.Input{Home: &home})
+		if got := l.Volumes[0].Source; got != want {
+			t.Errorf("its home is %q, want %q", got, want)
+		}
 	}
 }

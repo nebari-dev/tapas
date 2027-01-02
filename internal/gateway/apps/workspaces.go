@@ -692,6 +692,14 @@ func (s *Workspaces) planCreate(ctx context.Context, u authz.Principal, b appReq
 		if b.madeBy != "" && envvars.AppGetsToken(app, &tpl) {
 			return nil, store.AppExtras{}, problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgAppPlanAgentToken, tpl.Name))
 		}
+		if ch := authn.AgentCapsOf(ctx).Channel; ch != "" {
+			// The store gives it the channel's id.
+			made := *app
+			made.Channel = ch
+			if err := s.channelAppProblem(ctx, &made, &tpl); err != nil {
+				return nil, store.AppExtras{}, err
+			}
+		}
 		extras := len(bindings) > 0 || b.secrets != (store.RepoSecrets{}) || (app.Source != nil && app.Source.Previews != nil)
 		if err := envvars.AgentCreate(ctx, app, nil, &tpl, extras); err != nil {
 			return nil, store.AppExtras{}, err
