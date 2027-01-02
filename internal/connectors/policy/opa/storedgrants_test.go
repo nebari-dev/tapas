@@ -10,8 +10,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nebari-dev/javo/internal/connectors/policy"
+	"github.com/nebari-dev/javo/internal/model"
 )
 
 var updateStoredGrants = flag.Bool("update-stored-grants", false, "rewrite testdata/stored_grants.golden.jsonl from the code as it is")
@@ -307,4 +309,27 @@ func decide(t *testing.T, uses []policy.JobRuleUse, tool, email string, calls in
 		in.Run = nil
 	}
 	return policy.EvaluateJob(ctx, jobRules(t), uses, in)
+}
+
+// A stored end date is a rule use no template has: a version that reads it
+// as a rule, as the one before end dates does, refuses every call, those of
+// a job with no other rule included.
+func TestAStoredEndDateIsRefusedAsAnUnknownRule(t *testing.T) {
+	end := time.Date(2027, 1, 31, 18, 0, 0, 0, time.UTC)
+	stored, err := json.Marshal(model.JobConnectors{Until: &end})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var previous struct {
+		Rules []policy.JobRuleUse `json:"rules"`
+	}
+	if err := json.Unmarshal(stored, &previous); err != nil {
+		t.Fatal(err)
+	}
+	if d := decide(t, previous.Rules, "slack__read", owner, 0, false, `{}`); d.Effect != policy.Deny {
+		t.Errorf("decided %+v under %s, want a refusal", d, stored)
+	}
+	if _, err := jobRules(t).CheckJob(ctx, previous.Rules, policy.Input{}); err == nil || !strings.Contains(err.Error(), "no job rule template") {
+		t.Errorf("the rule check says %v, want an unknown template", err)
+	}
 }

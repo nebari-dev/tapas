@@ -1,6 +1,7 @@
 package model
 
 import (
+	"bytes"
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
@@ -230,8 +231,66 @@ type JobConnectors struct {
 	OwnerEmail     string `json:"ownerEmail,omitempty"` // the owner's verified email at approval
 	RunsDigest     string `json:"runsDigest"`           // Job.RunsDigest() when approved
 	// Until is when the approval ends, nil for none: from then on every
-	// call of the job is refused until its owner approves a new plan.
-	Until *time.Time `json:"until,omitempty"`
+	// call of the job is refused until its owner approves a new plan. It is
+	// stored as a rule use (MarshalJSON).
+	Until *time.Time `json:"-"`
+}
+
+// templateApprovalEnds names the rule use a stored grant's end date is. No
+// job rule template has this name.
+const templateApprovalEnds = "approval-ends"
+
+// approvalEnds is the parameters of that use.
+type approvalEnds struct {
+	Until *time.Time `json:"until"`
+}
+
+// MarshalJSON writes c with its end date, if any, as one more rule use,
+// last, with its description. A version that does not know end dates then
+// refuses every call, as it does for any rule it does not know, and keeps
+// the date when it saves the job; a field of its own it would ignore and
+// drop.
+func (c JobConnectors) MarshalJSON() ([]byte, error) {
+	if c.Until != nil {
+		until := c.Until.UTC()
+		params, err := json.Marshal(approvalEnds{&until})
+		if err != nil {
+			return nil, err
+		}
+		c.Rules = append(slices.Clone(c.Rules), JobRuleUse{Template: templateApprovalEnds, Params: params})
+		c.Described = append(slices.Clone(c.Described), JobRule{
+			Template: templateApprovalEnds, Title: "The approval ends on " + until.Format("2 Jan 2006, 15:04 UTC"),
+			Description: "From then on every call is refused until the job's owner approves a new plan.",
+		})
+	}
+	type plain JobConnectors
+	return json.Marshal(plain(c))
+}
+
+// UnmarshalJSON reads what MarshalJSON wrote. An end date it cannot read
+// stays among the rules, where it refuses every call.
+func (c *JobConnectors) UnmarshalJSON(raw []byte) error {
+	type plain JobConnectors
+	var p plain
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return err
+	}
+	*c = JobConnectors(p)
+	last := len(c.Rules) - 1
+	if last < 0 || c.Rules[last].Template != templateApprovalEnds || len(c.Described) != len(c.Rules) {
+		return nil
+	}
+	var ends approvalEnds
+	dec := json.NewDecoder(bytes.NewReader(c.Rules[last].Params))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&ends) != nil || ends.Until == nil {
+		return nil
+	}
+	c.Until, c.Rules, c.Described = ends.Until, c.Rules[:last], c.Described[:last]
+	if last == 0 {
+		c.Rules, c.Described = nil, nil // as a grant with no rules reads
+	}
+	return nil
 }
 
 type JobConnectorCall struct {
