@@ -662,3 +662,54 @@ func calID(t *testing.T, f *fixture) string {
 	t.Fatal("no cal connector")
 	return ""
 }
+
+// A caller that takes the person's own account alone plans a write and makes
+// an approved one with it or not at all, also where they chose a shared
+// account, and where the write was approved with one.
+func TestAWriteByWhoTakesOnlyThePersonsOwnIsNeverMadeWithASharedAccount(t *testing.T) {
+	t.Parallel()
+	f := sharedFixture(t)
+	bob := chooses(t, f, person("bob", "sales", "team"), "Team")
+	viaTeam, err := as(f, bob).Plan(ctx, proposal(`{"text":"team"}`))
+	if err != nil || viaTeam.Account == "" {
+		t.Fatalf("plan by the chosen account = %+v, %v", viaTeam, err)
+	}
+	app := bob
+	app.OwnOnly = true
+	approves := app
+	approves.Token, approves.Client = token.Token{}, ""
+	refused := func(when string) {
+		t.Helper()
+		if err := as(f, approves).Apply(ctx, viaTeam.Proposal); err == nil || len(f.fake.Calls()) != 0 {
+			t.Fatalf("%s: apply = %v, calls %+v", when, err, f.fake.Calls())
+		}
+	}
+	if pl, err := as(f, app).Plan(ctx, proposal(`{"text":"hi"}`)); err == nil {
+		t.Fatalf("planned without his own account: %+v", pl)
+	}
+	refused("without his own account")
+	if err := f.vault.Put(ctx, admin, f.conn, "bob", vault.Tokens{Access: bearer}); err != nil {
+		t.Fatal(err)
+	}
+	refused("with his own account")
+	own, err := as(f, app).Plan(ctx, proposal(`{"text":"hi"}`))
+	if err != nil || own.Account != "" {
+		t.Fatalf("plan by his own account = %+v, %v", own, err)
+	}
+	// Disconnected between the plan and the approval: made by no other.
+	if err := f.vault.Delete(ctx, admin, f.conn, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if err := as(f, approves).Apply(ctx, own.Proposal); err == nil || len(f.fake.Calls()) != 0 {
+		t.Fatalf("apply after he disconnected = %v, calls %+v", err, f.fake.Calls())
+	}
+	if err := f.vault.Put(ctx, admin, f.conn, "bob", vault.Tokens{Access: bearer}); err != nil {
+		t.Fatal(err)
+	}
+	if err := as(f, approves).Apply(ctx, own.Proposal); err != nil {
+		t.Fatal(err)
+	}
+	if calls := f.fake.Calls(); len(calls) != 1 || calls[0].Bearer != bearer || calls[0].Key != "" {
+		t.Fatalf("calls %+v, want his own account", calls)
+	}
+}
