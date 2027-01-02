@@ -616,8 +616,9 @@ until they approve the plan.
      `{"template": "<id>", "params": {...}}`.
    - `until` (optional): when the approval ends, as an RFC 3339 time such as
      `"2027-01-31T18:00:00Z"`. It must be in the future. After it, every call
-     is refused until the person approves a new plan. Leave it out for an
-     approval that holds until the person removes it.
+     is refused until the person approves a new plan. Nobody is told
+     beforehand, so tell the person the date. Leave it out for an approval
+     that holds until the person removes it.
 
    Nightly at 3am, refresh a checklist from the person's GitHub reviews:
 
