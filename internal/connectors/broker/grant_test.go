@@ -295,6 +295,10 @@ func TestAJobsCallOutsideItsGrantIsRefused(t *testing.T) {
 			want: reasons.Msg(reasons.MsgJobCallGrantToolModeChanged, "fake__echo"), asked: true},
 		{name: "a grant void as the owner's email changed", edit: func(j *jobs, _ connectors.Connector) { j.grant.Void = connectors.VoidOwnerEmail },
 			want: reasons.Msg(reasons.MsgJobCallGrantOwnerEmailChanged, "fake__echo"), asked: true},
+		{name: "a grant whose end date passed", edit: func(j *jobs, _ connectors.Connector) {
+			end := time.Date(2027, 1, 31, 18, 0, 0, 0, time.UTC)
+			j.grant.Void, j.grant.Connectors.Until = connectors.VoidEnded, &end
+		}, want: reasons.Msg(reasons.MsgJobCallGrantEnded, "fake__echo", "31 Jan 2027, 18:00 UTC"), asked: true},
 		{name: "a grant void for a reason the broker does not know", edit: func(j *jobs, _ connectors.Connector) { j.grant.Void = "moon-phase" },
 			want: serverError, asked: true},
 		{name: "a tool not on the list", tool: "fake__post", edit: func(j *jobs, _ connectors.Connector) {

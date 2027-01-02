@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"time"
 )
 
 // Change is one field a plan changes, as the review screen shows it.
@@ -52,6 +53,8 @@ type JobPlan struct {
 	Calls    []JobPlanCall    `json:"calls"`
 	Rules    []JobPlanRule    `json:"rules"`
 	Examples []JobPlanExample `json:"examples"`
+	// Until is when the approval ends, in UTC; nil for none.
+	Until *time.Time `json:"until,omitempty"`
 	// DisplayName is what people call the job, before the change of one.
 	DisplayName string `json:"displayName,omitempty"`
 	// Settings is all the job is set to, a line each in Tapas's words; From
@@ -69,6 +72,8 @@ type JobPlan struct {
 type JobPlanHad struct {
 	Calls []JobPlanCall `json:"calls"`
 	Rules []JobPlanRule `json:"rules"`
+	// Until is when that approval ends, in UTC; nil for none.
+	Until *time.Time `json:"until,omitempty"`
 }
 
 // JobPlanCall is one tool on the job's call list: its connector's short

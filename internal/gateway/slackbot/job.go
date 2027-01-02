@@ -4,9 +4,11 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/nebari-dev/javo/internal/actions"
+	"github.com/nebari-dev/javo/internal/reasons"
 )
 
 // jobEffects is what approving a job does that its settings do not say, as
@@ -25,16 +27,17 @@ func jobEffects(j *actions.JobPlan) string {
 // from being approved in Slack.
 var shownOfJob = map[reflect.Type][]string{
 	reflect.TypeFor[actions.JobPlan](): {
-		"Creates", "RunsAs", "Calls", "Rules", "DisplayName", "Settings", "Unshown", "Had",
+		"Creates", "RunsAs", "Calls", "Rules", "DisplayName", "Settings", "Unshown", "Had", "Until",
 		// Settings says these in words.
 		"Template", "Schedule", "Command", "Secrets",
 		"Examples",
 	},
-	reflect.TypeFor[actions.JobPlanHad]():     {"Calls", "Rules"},
+	reflect.TypeFor[actions.JobPlanHad]():     {"Calls", "Rules", "Until"},
 	reflect.TypeFor[actions.JobPlanCall]():    {"Connector", "ConnectorName", "Address", "Account", "Tool", "Mode", "Unchecked"},
 	reflect.TypeFor[actions.JobPlanRule]():    {"Template", "Tool", "Title", "Description"},
 	reflect.TypeFor[actions.Change]():         {"Field", "From", "To"},
 	reflect.TypeFor[actions.JobPlanExample](): nil,
+	reflect.TypeFor[time.Time]():              nil,
 }
 
 // jobTitle asks for the job pl creates or changes in a line; "" when pl is
@@ -146,9 +149,9 @@ func callsText(names callNames, calls []actions.JobPlanCall, rules []actions.Job
 
 // jobText is what a card shows of the job pl creates or changes, under its
 // title and its agent's words: each setting, what it was before a change,
-// and the calls its runs then make unasked. why is a sentence on why the
-// card does not show all of the job, which then is not approved in Slack; ""
-// when it does.
+// the calls its runs then make unasked and when that approval ends. why is a
+// sentence on why the card does not show all of the job, which then is not
+// approved in Slack; "" when it does.
 func jobText(pl actions.Planned) (text runs, why string) {
 	j := pl.Job
 	if j == nil {
@@ -171,15 +174,32 @@ func jobText(pl actions.Planned) (text runs, why string) {
 	calls := callsText(names, j.Calls, j.Rules)
 	line("\nIts runs make the calls below without asking you again. Any other call is refused.\n" + calls)
 	given = append(given, calls)
+	var hadUntil *time.Time
+	if j.Had != nil {
+		hadUntil = j.Had.Until
+	}
+	switch {
+	case j.Until != nil:
+		line("\nThe approval ends on " + reasons.FormatWhen(*j.Until) + ". From then on every call is refused until you approve a new plan.")
+	case hadUntil != nil:
+		line("\nThe approval has no end date.")
+	}
 	if !j.Creates {
+		hadEnds := ""
+		switch {
+		case hadUntil != nil:
+			hadEnds = ", until " + reasons.FormatWhen(*hadUntil)
+		case j.Until != nil:
+			hadEnds = ", with no end date"
+		}
 		switch {
 		case j.Had == nil:
 			line("\nBefore this change it may make no calls.")
 		case slices.Equal(j.Had.Calls, j.Calls) && slices.Equal(j.Had.Rules, j.Rules):
-			line("\nIt may make the same calls already.")
+			line("\nIt may make the same calls already" + hadEnds + ".")
 		default:
 			had := callsText(names, j.Had.Calls, j.Had.Rules)
-			line("\nBefore this change it may make these calls:\n" + had)
+			line("\nBefore this change it may make these calls" + hadEnds + ":\n" + had)
 			given = append(given, had)
 		}
 	}

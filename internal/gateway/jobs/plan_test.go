@@ -275,7 +275,7 @@ func TestApprovingAJobPlanWritesTheJobAndItsGrantTogether(t *testing.T) {
 			if err != nil || maker == nil || maker.Name != "pi" {
 				t.Errorf("the agent that made the job: %+v, %v", maker, err)
 			}
-			if why, err := jobsapi.GrantVoid(context.Background(), f.Db, &job); why != "" || err != nil {
+			if why, err := jobsapi.GrantVoid(context.Background(), f.Db, &job, time.Now()); why != "" || err != nil {
 				t.Errorf("the grant is void right after approval: %q %v", why, err)
 			}
 		})

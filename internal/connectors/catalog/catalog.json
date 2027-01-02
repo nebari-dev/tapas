@@ -94,7 +94,22 @@
       },
       "oauthEndpoints": "discovered",
       "setup": "GitHub's MCP server does not register clients itself. Create a GitHub OAuth app (or GitHub App) with the redirect address shown here as its callback URL, then paste its client id and client secret. GitHub has no read-only OAuth scope for repositories: repo allows writes, which the platform still turns into plans for approval.",
-      "docs": "https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md"
+      "docs": "https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md",
+      "destinations": [
+        {
+          "tools": [
+            "add_comment_to_pending_review", "add_issue_comment", "add_reply_to_pull_request_comment", "assign_copilot_to_issue",
+            "create_branch", "create_or_update_file", "create_pull_request", "create_pull_request_with_copilot", "delete_file",
+            "delete_repository", "fork_repository", "get_commit", "get_copilot_job_status", "get_file_contents", "get_label",
+            "get_latest_release", "get_release_by_tag", "get_tag", "issue_read", "issue_write", "list_branches", "list_commits",
+            "list_issues", "list_pull_requests", "list_releases", "list_repository_collaborators", "list_tags",
+            "merge_pull_request", "pull_request_read", "pull_request_review_write", "push_files", "request_copilot_review",
+            "run_secret_scanning", "sub_issue_write", "update_issue_comment", "update_pull_request", "update_pull_request_branch",
+            "list_issue_fields", "list_issue_types", "ui_get"
+          ],
+          "arguments": {"owner": "account", "repo": "repository"}
+        }
+      ]
     },
     {
       "id": "notion",
@@ -150,7 +165,15 @@
         "revokeUrl": "https://oauth2.googleapis.com/revoke"
       },
       "setup": "In a Google Cloud project, enable the Gmail MCP service and create an OAuth client of type web application with the redirect address shown here, then paste its client id and client secret. Google marks its MCP servers as a preview in parts of its documentation.",
-      "docs": "https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server"
+      "docs": "https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server",
+      "destinations": [
+        {
+          "tools": [
+            "send_message", "reply", "forward", "create_draft", "update_draft"
+          ],
+          "arguments": {"to": "recipient", "cc": "recipient", "bcc": "recipient"}
+        }
+      ]
     },
     {
       "id": "google-calendar",

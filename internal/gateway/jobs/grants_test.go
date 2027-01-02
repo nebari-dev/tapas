@@ -56,7 +56,7 @@ func TestGrantIsTheJobsGrantForARunOfIt(t *testing.T) {
 			g := newGranted(t)
 			run := requestRun(t, g.db, g.owner.Name, g.job.ID)
 			tc.change(t, &g)
-			got, err := jobsapi.JobGrants(g.db).Grant(context.Background(), g.job.ID, run.ID)
+			got, err := jobsapi.JobGrants(g.db, nil).Grant(context.Background(), g.job.ID, run.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -108,7 +108,7 @@ func TestGrantRefusesARunThatIsNotTheJobs(t *testing.T) {
 			t.Parallel()
 			g := newGranted(t)
 			jobID, runID := tc.ids(t, g)
-			if _, err := jobsapi.JobGrants(g.db).Grant(context.Background(), jobID, runID); !errors.Is(err, store.ErrNotFound) {
+			if _, err := jobsapi.JobGrants(g.db, nil).Grant(context.Background(), jobID, runID); !errors.Is(err, store.ErrNotFound) {
 				t.Errorf("err = %v, want store.ErrNotFound", err)
 			}
 		})
@@ -122,7 +122,7 @@ func TestGrantsCountARunsCalls(t *testing.T) {
 	ctx := context.Background()
 	g := newGranted(t)
 	run := requestRun(t, g.db, g.owner.Name, g.job.ID)
-	grants := jobsapi.JobGrants(g.db)
+	grants := jobsapi.JobGrants(g.db, nil)
 	const tool = "github__search_issues"
 	for _, step := range []struct {
 		name      string
@@ -162,7 +162,7 @@ func TestGrantsRefuseARunsCall(t *testing.T) {
 			const tool = "github__search_issues"
 			r := model.RunRefusal{JobID: g.job.ID, RunID: run.ID, Attempt: "pod-1", At: time.Now().UTC(),
 				Reason: string(tc.reason), Tool: tool, Message: "refused"}
-			if err := jobsapi.JobGrants(g.db).Refuse(ctx, r); err != nil {
+			if err := jobsapi.JobGrants(g.db, nil).Refuse(ctx, r); err != nil {
 				t.Fatal(err)
 			}
 			got, err := g.db.Jobs().RunRefusals(ctx, run.ID, "pod-1")

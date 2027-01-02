@@ -1,7 +1,7 @@
 import { Ban, CircleCheck, TriangleAlert } from 'lucide-react'
 import type { JobPlan } from '../../api'
 import { visibleLines, visibleText } from '../../lib/visibleText'
-import { cronText } from '../jobs/format'
+import { cronText, dateUtc } from '../jobs/format'
 
 /** One call a job may make: the full tool name, its mode, the connector's name when the server gave it, and the shared account it is made with, when it is not the person's own. */
 export interface GrantCall {
@@ -168,8 +168,9 @@ function Value({ field, children }: { field: string; children: string }) {
 
 /**
  * A job-connectors plan on its approval card: the schedule, the command, the
- * secrets, each call and rule with examples, and that the script file's
- * contents are not part of the approval. All words are Tapas's own but `words`, its agent's.
+ * secrets, when the approval ends, each call and rule with examples, and
+ * that the script file's contents are not part of the approval. All words
+ * are Tapas's own but `words`, its agent's.
  */
 export function JobConnectorsPlan({ job, words }: { job: JobPlan; words?: string }) {
   // All the job is set to, as the server words it; missing on a plan stored before it did.
@@ -180,13 +181,18 @@ export function JobConnectorsPlan({ job, words }: { job: JobPlan; words?: string
         { field: 'Command', from: '', to: job.command },
         { field: 'Secrets', from: '', to: job.secrets?.join(', ') || 'None' },
       ]
+  const ends = {
+    field: 'Approval ends',
+    from: job.had && job.had.until !== job.until ? (job.had.until ? dateUtc(job.had.until) : 'Never') : '',
+    to: job.until ? dateUtc(job.until) : 'Never. You can remove access at any time.',
+  }
   // A schedule with no words is there as it is stored.
   const unshown = (job.unshown ?? []).filter((u) => u !== 'its schedule')
   return (
     <div className="jc">
       {words && <p className="jc-note">{visibleText(words)}</p>}
       <dl className="values" role="group" aria-label="The job">
-        {settings.map((s) => (
+        {[...settings, ends].map((s) => (
           <div key={s.field}>
             <dt>{visibleText(s.field)}</dt>
             <dd>
