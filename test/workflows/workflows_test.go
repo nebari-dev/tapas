@@ -20,6 +20,9 @@
 //   - nor does it fetch the repository's files or run one of its scripts: any
 //     branch may run it, and what a branch holds must not run beside the
 //     Quay login;
+//   - a job that may push packages (packages: write) or logs in to a registry
+//     runs no Node code on the runner, where it could read the login: the
+//     Dockerfile's stages build the UI without it;
 //   - actions/checkout does not leave the token in .git/config.
 package workflows
 
@@ -210,6 +213,21 @@ var (
 	runsRepositoryFile = regexp.MustCompile(`(?m)(^|[\s;&|("'])(\./)?scripts/|\bmake\b`)
 )
 
+var (
+	// runsNode matches a script line, not a comment, that runs Node or one of
+	// its package managers.
+	runsNode = regexp.MustCompile(`(?m)^([^#\n]*[\s;&|("'/])?(node|corepack|pnpm|pnpx|npm|npx|yarn)(\s|$)`)
+	// logsIn matches a script that logs in to a registry.
+	logsIn = regexp.MustCompile(`\b(docker|helm registry|crane auth|oras|skopeo|podman|buildah|cosign) login\b`)
+)
+
+// mayPush says whether a job holds a login to a registry.
+func (j job) mayPush() bool {
+	return grants(j.Permissions, "packages") || slices.ContainsFunc(j.Steps, func(s step) bool {
+		return strings.HasPrefix(s.Uses, "docker/login-action@") || logsIn.MatchString(s.Run)
+	})
+}
+
 // problems lists every rule a workflow file breaks.
 func problems(file string, src []byte) []string {
 	var out []string
@@ -259,6 +277,9 @@ func problems(file string, src []byte) []string {
 				if strings.HasPrefix(s.Uses, "./") || runsRepositoryFile.MatchString(s.Run) {
 					add("%s: runs the branch's files in the branch-images environment, beside its secrets", where)
 				}
+			}
+			if j.mayPush() && runsNode.MatchString(s.Run) {
+				add("%s: runs Node code on the runner in a job that may push to a registry; build it in the Dockerfile", where)
 			}
 			if s.Uses == "" {
 				continue
@@ -398,6 +419,18 @@ func TestTheRulesCatchWhatTheyAreFor(t *testing.T) {
 		"release secret in the preview environment": {
 			"permissions: {contents: read}\njobs:\n  a:\n    environment: ui-preview\n    steps:\n      - run: echo\n        env:\n          T: ${{ secrets.QUAY_TOKEN }}\n",
 			"reads QUAY_TOKEN outside an environment that allows it",
+		},
+		"pnpm in a job that may push packages": {
+			"permissions: {contents: read}\njobs:\n  a:\n    permissions: {packages: write}\n    steps:\n      - run: |\n          scripts/build/background.sh start ui sh -euc '\n            pnpm build'\n",
+			"runs Node code on the runner in a job that may push",
+		},
+		"node beside a registry login": {
+			"permissions: {contents: read}\njobs:\n  a:\n    steps:\n      - uses: docker/login-action@" + sha + "\n      - run: cd ui && node build.mjs\n",
+			"runs Node code on the runner in a job that may push",
+		},
+		"npm beside helm's login": {
+			"permissions: {contents: read}\njobs:\n  a:\n    steps:\n      - run: npm run build\n      - run: echo x | helm registry login ghcr.io --password-stdin\n",
+			"runs Node code on the runner in a job that may push",
 		},
 		"another secret in the branch-images environment": {
 			"permissions: {contents: read}\njobs:\n  a:\n    environment: branch-images\n    steps:\n      - run: echo\n        env:\n          T: ${{ secrets.HOMEBREW_TAP_TOKEN }}\n",
