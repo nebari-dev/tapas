@@ -54,6 +54,8 @@ function open(detail: unknown, routes: Record<string, Reply | Reply[]> = {}) {
     [`GET ${PATH}`]: { body: detail },
     [`POST ${PATH}/run`]: { status: 201, body: run },
     [`GET ${PATH}/runs/run-9/activity`]: { status: 404, body: { title: 'Not Found', status: 404 } },
+    // Starting a run reads the job's queries again, and the run opens once they answer.
+    [`GET ${PATH}/state`]: { body: { items: [] } },
     ...routes,
   })
   renderApp('/jobs/release-signoff')

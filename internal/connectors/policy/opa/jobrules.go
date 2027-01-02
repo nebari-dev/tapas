@@ -202,6 +202,8 @@ type useParams struct {
 	slug, name string
 	orgs       []string
 	n          int
+	arguments  []string   // argument-limits: every argument the tool took
+	limits     []argLimit // argument-limits
 }
 
 var loginPattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`)
@@ -258,6 +260,12 @@ func (r *JobRules) parse(i int, u policy.JobRuleUse) (*jobTemplate, useParams, e
 		}
 		p.n = n
 	}
+	if t.def.ID == policy.TemplateArgumentLimits {
+		var err error
+		if p.arguments, p.limits, err = parseLimits(u.Params, raw); err != nil {
+			return nil, useParams{}, fmt.Errorf("%s: %w", at, err)
+		}
+	}
 	return t, p, nil
 }
 
@@ -284,11 +292,18 @@ func (r *JobRules) Describe(_ context.Context, uses []policy.JobRuleUse, tools [
 		if k < 0 {
 			return nil, fmt.Errorf("%s: %s is not on the job's call list", at, p.tool)
 		}
-		if err := knowsTool(t.def, tools[k]); err != nil {
+		knows := knowsTool(t.def, tools[k])
+		if t.def.ID == policy.TemplateArgumentLimits {
+			knows = knowsLimits(p, tools[k])
+		}
+		if err := knows; err != nil {
 			return nil, fmt.Errorf("%s: %w", at, err)
 		}
 		named[p.tool] = append(named[p.tool], t.def.ID)
 		title, desc := jobWords(t.def.ID, p)
+		if t.def.ID == policy.TemplateArgumentLimits {
+			title, desc = limitWords(p, tools[k].Destinations)
+		}
 		out = append(out, policy.Rule{
 			ID: fmt.Sprintf("job-rule-%d", i+1), Package: t.pkg, Effect: policy.Deny,
 			Title: title, Description: desc, File: strings.TrimPrefix(t.pkg, "tapas.job.") + ".rego",
@@ -382,21 +397,29 @@ func jobWords(id string, p useParams) (string, string) {
 			desc += " A parent issue's owner must be one of them."
 		}
 		return fmt.Sprintf("%s only in %s", p.tool, orgs), desc + knownOnly
+	case policy.TemplateArgumentLimits:
+		return limitWords(p, nil)
 	}
 	calls, times := "calls", fmt.Sprintf("%d times", p.n)
 	if p.n == 1 {
 		calls, times = "call", "once"
 	}
-	return fmt.Sprintf("At most %d %s of %s per run", p.n, calls, p.tool),
-		fmt.Sprintf("Each run of the job may call %s at most %s, over all its attempts; later calls are refused. The call's arguments are not checked.", p.tool, times)
+	return fmt.Sprintf("At most %d %s of %s per run", p.n, calls, nameText(p.tool)),
+		fmt.Sprintf("Each run of the job may call %s at most %s, over all its attempts; later calls are refused. The call's arguments are not checked.", nameText(p.tool), times)
 }
 
 // orList is "a", "a or b", "a, b or c".
-func orList(xs []string) string {
-	if len(xs) == 1 {
-		return xs[0]
+func orList(xs []string) string { return listed(xs, "or") }
+
+// andList is "a, b and c".
+func andList(xs []string) string { return listed(xs, "and") }
+
+// listed joins xs with commas and conj before the last; "" for none.
+func listed(xs []string, conj string) string {
+	if len(xs) <= 1 {
+		return strings.Join(xs, "")
 	}
-	return strings.Join(xs[:len(xs)-1], ", ") + " or " + xs[len(xs)-1]
+	return strings.Join(xs[:len(xs)-1], ", ") + " " + conj + " " + xs[len(xs)-1]
 }
 
 var plainAddress = regexp.MustCompile(`^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
@@ -406,24 +429,40 @@ var plainAddress = regexp.MustCompile(`^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za
 // job whose owner's verified email is ownerEmail. A cap's examples carry
 // the arguments of an argument-checking use of the same tool, when there
 // is one, so all of a job's uses together decide each example as labelled.
-func (r *JobRules) Derive(_ context.Context, uses []policy.JobRuleUse, ownerEmail string) ([]policy.Example, error) {
+// On a tool with argument-limits, every example starts from one call all
+// the tool's argument-checking uses allow (merged); limits that together
+// allow no call are refused, naming the tool. A grant without
+// argument-limits gets exactly the examples it got before they came.
+func (r *JobRules) Derive(ctx context.Context, uses []policy.JobRuleUse, ownerEmail string) ([]policy.Example, error) {
 	parsed := make([]useParams, len(uses))
 	ids := make([]string, len(uses))
+	limited := map[string]bool{} // the tools an argument-limits use guards
 	for i, u := range uses {
 		t, p, err := r.parse(i, u)
 		if err != nil {
 			return nil, err
 		}
-		if t.def.ID == policy.TemplateRecipientIsOwner && !plainAddress.MatchString(ownerEmail) {
+		owned := t.def.ID == policy.TemplateArgumentLimits && slices.ContainsFunc(p.limits, func(l argLimit) bool { return l.kind == limitIsOwner })
+		if (t.def.ID == policy.TemplateRecipientIsOwner || owned) && !plainAddress.MatchString(ownerEmail) {
 			return nil, fmt.Errorf("rule %d (%s): the job's owner has no verified email address the rule can check", i+1, u.Template)
 		}
 		parsed[i], ids[i] = p, t.def.ID
+		if t.def.ID == policy.TemplateArgumentLimits {
+			limited[p.tool] = true
+		}
 	}
+	merged := mergedArguments(parsed, ids, limited, ownerEmail)
 	var out []policy.Example
 	for i, p := range parsed {
 		switch ids[i] {
 		case policy.TemplateRecipientIsOwner, policy.TemplateRepoInOrgs:
-			out = append(out, argumentExamples(ids[i], p, ownerEmail)...)
+			allowed := allowedArguments(ids[i], p, ownerEmail)
+			if limited[p.tool] {
+				allowed = merged[p.tool]
+			}
+			out = append(out, argumentExamples(ids[i], p, allowed, ownerEmail)...)
+		case policy.TemplateArgumentLimits:
+			out = append(out, limitExamples(p, merged[p.tool], ownerEmail)...)
 		default:
 			args := map[string]any{}
 			for j, q := range parsed {
@@ -432,23 +471,83 @@ func (r *JobRules) Derive(_ context.Context, uses []policy.JobRuleUse, ownerEmai
 					break
 				}
 			}
+			if limited[p.tool] {
+				args = merged[p.tool]
+			}
 			out = append(out,
-				example(fmt.Sprintf("Call %d of %s in one run", p.n, p.tool), p.tool, args, false, p.n-1),
-				example(fmt.Sprintf("Call %d of %s in one run", p.n+1, p.tool), p.tool, args, true, p.n))
+				example(fmt.Sprintf("Call %d of %s in one run", p.n, nameText(p.tool)), p.tool, args, false, p.n-1),
+				example(fmt.Sprintf("Call %d of %s in one run", p.n+1, nameText(p.tool)), p.tool, args, true, p.n))
+		}
+	}
+	if len(limited) > 0 {
+		if err := r.allowSome(ctx, uses, out, ownerEmail); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil
 }
 
+// mergedArguments is, for each tool in limited, a call every
+// argument-checking use on it allows when they can agree: the first other
+// such use's allowed call, with each limited argument set to a value its
+// limit allows.
+func mergedArguments(parsed []useParams, ids []string, limited map[string]bool, owner string) map[string]map[string]any {
+	out := map[string]map[string]any{}
+	for i, p := range parsed {
+		if !limited[p.tool] || out[p.tool] != nil {
+			continue
+		}
+		if ids[i] == policy.TemplateRecipientIsOwner || ids[i] == policy.TemplateRepoInOrgs {
+			out[p.tool] = allowedArguments(ids[i], p, owner)
+		}
+	}
+	for i, p := range parsed {
+		if ids[i] != policy.TemplateArgumentLimits {
+			continue
+		}
+		if out[p.tool] == nil {
+			out[p.tool] = map[string]any{}
+		}
+		for _, l := range p.limits {
+			out[p.tool][l.argument] = l.allowedValue(owner)
+		}
+	}
+	return out
+}
+
+// allowSome refuses uses under which an allowed example is denied: their
+// limits allow no call of its tool together.
+func (r *JobRules) allowSome(ctx context.Context, uses []policy.JobRuleUse, examples []policy.Example, owner string) error {
+	for _, ex := range examples {
+		if ex.Denied {
+			continue
+		}
+		slug, name, _ := strings.Cut(ex.Tool, "__")
+		d, err := r.CheckJob(ctx, uses, policy.Input{
+			Checkpoint: policy.CheckpointToolCall, Phase: policy.PhaseApply,
+			Who:   policy.Who{Email: owner},
+			Where: policy.Where{Connector: slug, Tool: name, Mode: "write"},
+			What:  policy.What{Arguments: ex.Arguments},
+			Run:   &policy.Run{Trigger: "manual", Calls: ex.Calls},
+		})
+		if err != nil {
+			return err
+		}
+		if d.Effect != policy.Allow {
+			return fmt.Errorf("the rules on %s allow no call together: %s", ex.Tool, strings.TrimRight(d.Reason, "."))
+		}
+	}
+	return nil
+}
+
 func example(title, tool string, args map[string]any, denied bool, calls int) policy.Example {
-	raw, _ := json.Marshal(args) // strings and lists of strings only
+	raw, _ := json.Marshal(args) // strings, whole numbers, booleans and lists of them only
 	return policy.Example{Title: title, Tool: tool, Arguments: raw, Denied: denied, Calls: calls}
 }
 
 // argumentExamples is an argument-checking use's examples: the allowed
-// call, then the denied ones.
-func argumentExamples(id string, p useParams, owner string) []policy.Example {
-	allowed := allowedArguments(id, p, owner)
+// call, then the denied ones, each allowed with one field changed.
+func argumentExamples(id string, p useParams, allowed map[string]any, owner string) []policy.Example {
 	if id == policy.TemplateRecipientIsOwner {
 		other := "someone.else@example.com"
 		if strings.EqualFold(owner, other) {

@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -91,6 +92,14 @@ func TestJobConnectorsValidate(t *testing.T) {
 		{name: "a plan with no approval time is refused", edit: func(c *model.JobConnectors) { c.ApprovedAt = time.Time{} }, field: "connectors.plan", subs: []string{"set together"}},
 		{name: "a plan with no digest is refused", edit: func(c *model.JobConnectors) { c.RunsDigest = "" }, field: "connectors.plan", subs: []string{"set together"}},
 		{name: "an approver with no plan is refused", edit: func(c *model.JobConnectors) { c.Plan = "" }, field: "connectors.plan", subs: []string{"set together"}},
+		{name: "an end date after the approval is allowed", edit: func(c *model.JobConnectors) {
+			end := c.ApprovedAt.Add(time.Hour)
+			c.Until = &end
+		}},
+		{name: "an end date at the approval is refused", edit: func(c *model.JobConnectors) {
+			end := c.ApprovedAt
+			c.Until = &end
+		}, field: "connectors.until", subs: []string{"after"}},
 		{name: "a call with no mode is refused", edit: func(c *model.JobConnectors) { c.Calls[0].Mode = "" }, field: "connectors.calls[0].mode", subs: []string{`""`, `"read"`, `"write"`}},
 		{name: "a call with mode Write is refused", edit: func(c *model.JobConnectors) { c.Calls[1].Mode = "Write" }, field: "connectors.calls[1].mode", subs: []string{`"Write"`, `"read"`, `"write"`}},
 		{name: "a rule use naming no listed call is refused", edit: func(c *model.JobConnectors) {
@@ -349,5 +358,84 @@ func TestAJobStoredWithAScheduleThatNeverRuns(t *testing.T) {
 	}
 	if moved.ValidateUpdate(never()) == nil || never().ValidateUpdate(usual) == nil {
 		t.Error("a change to a schedule that never runs is taken")
+	}
+}
+
+// previousConnectors is a grant as the version before end dates reads and
+// writes it: a field it does not know is dropped when it saves the job.
+type previousConnectors struct {
+	Calls      []model.JobConnectorCall `json:"calls"`
+	Rules      []model.JobRuleUse       `json:"rules,omitempty"`
+	Described  []model.JobRule          `json:"described,omitempty"`
+	Plan       string                   `json:"plan"`
+	ApprovedBy string                   `json:"approvedBy"`
+	ApprovedAt time.Time                `json:"approvedAt"`
+	RunsDigest string                   `json:"runsDigest"`
+}
+
+func reread(t *testing.T, in, out any) {
+	t.Helper()
+	raw, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, out); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A grant's end date is stored as one more rule use, which the version
+// before end dates refuses every call for, keeps when it saves the job, and
+// shows in words. Reading it back gives the grant as it was.
+func TestAGrantsEndDateIsStoredAsARule(t *testing.T) {
+	end := time.Date(2027, 1, 31, 18, 0, 0, 0, time.UTC)
+	for name, edit := range map[string]func(*model.JobConnectors){
+		"with rules":    func(c *model.JobConnectors) { c.Until = &end },
+		"with no rules": func(c *model.JobConnectors) { c.Until, c.Calls, c.Rules, c.Described = &end, c.Calls[:1], nil, nil },
+		"no end date":   func(*model.JobConnectors) {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			want := newConnectors(edit)
+			var old previousConnectors
+			reread(t, want, &old)
+			rules := len(want.Rules)
+			if want.Until != nil {
+				if len(old.Rules) != rules+1 || len(old.Described) != rules+1 {
+					t.Fatalf("stored rules %+v, described %+v, want one more than %d", old.Rules, old.Described, rules)
+				}
+				if got := old.Rules[rules]; got.Template != "approval-ends" || string(got.Params) != `{"until":"2027-01-31T18:00:00Z"}` {
+					t.Errorf("stored end date %s %s", got.Template, got.Params)
+				}
+				if got := old.Described[rules].Title; got != "The approval ends on 31 Jan 2027, 18:00 UTC" {
+					t.Errorf("end date in words %q", got)
+				}
+			} else if len(old.Rules) != rules {
+				t.Errorf("stored rules %+v, want %d", old.Rules, rules)
+			}
+			var got model.JobConnectors
+			reread(t, old, &got)
+			if !reflect.DeepEqual(&got, want) {
+				t.Errorf("read back %+v\nwant %+v", got, want)
+			}
+			if len(want.Rules) != rules {
+				t.Errorf("storing the grant changed its rules to %+v", want.Rules)
+			}
+		})
+	}
+}
+
+// An end date that cannot be read stays a rule no template has, so every
+// call is refused: it never reads as no end date.
+func TestAnUnreadableEndDateStaysARule(t *testing.T) {
+	for _, params := range []string{`{}`, `{"until":null}`, `{"until":"soon"}`, `{"until":"2027-01-31T18:00:00Z","x":1}`, `[]`} {
+		old := previousConnectors{
+			Rules:     []model.JobRuleUse{{Template: "approval-ends", Params: json.RawMessage(params)}},
+			Described: []model.JobRule{{Template: "approval-ends", Title: "t"}},
+		}
+		var got model.JobConnectors
+		reread(t, old, &got)
+		if got.Until != nil || len(got.Rules) != 1 || len(got.Described) != 1 {
+			t.Errorf("%s read as until %v, rules %+v", params, got.Until, got.Rules)
+		}
 	}
 }

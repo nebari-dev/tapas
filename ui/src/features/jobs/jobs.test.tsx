@@ -1,14 +1,15 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { makeQueryClient } from '../../lib/queries'
+import { makeQueryClient, POLL_MS } from '../../lib/queries'
 import { location, mockApi, renderApp, type Reply } from '../../test/api'
 import { RunLog } from './RunLog'
 import { customJobTemplate, engines, failureProblem, jobConnectorsPlan, jobTemplate, me, printTimeDetail, templates, weeklyDetail, weeklyView } from '../../test/fixtures'
 import { choose, optionsOf } from '../../test/select'
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -195,10 +196,13 @@ describe('Workflows page', () => {
 
   it('asks again every 2 s while a run is going', async () => {
     const running = { ...weeklyView, recent: ['Running'], lastRun: { ...weeklyView.lastRun, outcome: 'Running' }, problem: undefined }
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     const api = base({ 'GET /api/jobs': { body: { items: [running] } } })
     renderApp('/jobs')
     await screen.findByRole('link', { name: 'Weekly report' })
-    await waitFor(() => expect(api.count('GET', '/api/jobs')).toBeGreaterThan(1), { timeout: 4000 })
+    const before = api.count('GET', '/api/jobs')
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS))
+    await waitFor(() => expect(api.count('GET', '/api/jobs')).toBeGreaterThan(before))
   })
 })
 
@@ -405,6 +409,7 @@ describe('Run log on the job page', () => {
     const ended = { ...going, outcome: 'Succeeded', finishTime: '2026-11-02T05:01:00Z' }
     const step = (id: string, stage: string, text: string, at: string, until?: string) => ({ id, kind: 'stage', stage, text, at, ...(until ? { until } : {}) })
     const steps = [step('asked', 'queued', 'Its schedule came due', '2026-11-02T05:00:00Z', '2026-11-02T05:00:02Z'), step('started', 'starting', 'The run started', '2026-11-02T05:00:02Z')]
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     const api = base({
       'GET /api/jobs/weekly-report': [{ body: { ...weeklyDetail, runs: [going, ...weeklyDetail.runs] } }, { body: { ...weeklyDetail, runs: [ended, ...weeklyDetail.runs] } }],
       'GET /api/jobs/weekly-report/runs/run-4/log': { body: 'all done\n' },
@@ -417,9 +422,10 @@ describe('Run log on the job page', () => {
     renderApp('/jobs/weekly-report')
     expect(await screen.findByText('Waiting for the machine to get the run going.')).toBeTruthy()
     expect(await screen.findByText(/all done/)).toBeTruthy()
-    await waitFor(() => expect(api.count('GET', '/api/jobs/weekly-report')).toBe(2), { timeout: 4000 })
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS))
+    await waitFor(() => expect(api.count('GET', '/api/jobs/weekly-report')).toBe(2))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull())
-    expect(await screen.findByText(/Finished in 1m 0s\./, {}, { timeout: 4000 })).toBeTruthy()
+    expect(await screen.findByText(/Finished in 1m 0s\./)).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Open this run on its own page' }).getAttribute('href')).toBe('/jobs/weekly-report/runs/run-4')
   })
 })

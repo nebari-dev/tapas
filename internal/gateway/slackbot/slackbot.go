@@ -1,7 +1,8 @@
 // Package slackbot receives the Slack app's events (POST /slack/events): a
 // person's direct message to the app, or their mention of it in a channel,
-// becomes a request of theirs, answered in a thread of their direct
-// messages, never in the channel: the answer is made with their access.
+// becomes a request of theirs. A mention is answered in its thread, by an
+// agent with nothing of theirs (public.go); only what takes their own access
+// is answered in a thread of their direct messages, never in the channel.
 //
 // Who sent a message is only ever decided from data Tapas verified itself:
 // every request must carry Slack's v0 signature over its raw body, made
@@ -406,6 +407,9 @@ const (
 	askedBefore   = "I stopped while answering this message, so it may have been answered only in part. Look in the chat, or send it again."
 )
 
+// tooMany is said of a message whose sender has maxWaiting waiting.
+var tooMany = fmt.Sprintf("You have %d messages waiting already. Send this one again when some are answered.", maxWaiting)
+
 // start puts m, from the Slack user user, in the line, calls taken, and
 // works on it as its turn comes, holding its event until it is done. A hold that is lost
 // (another gateway took the event up) ends the work, and so does this
@@ -568,16 +572,13 @@ func (h *Handler) Resume(ctx context.Context) {
 	}
 }
 
-// giveUp tells the Slack user user why m is not answered.
+// giveUp tells the Slack user user why m is not answered, where it was to be.
 func (h *Handler) giveUp(ctx context.Context, m Message, user, why string) {
-	h.closeOpen(ctx, m)
-	if h.letBe(m) {
+	if m.from.channel != "" && m.at.Thread == "" {
+		h.endThere(ctx, m, user, halfDone, nil)
 		return
 	}
-	m, ok := h.direct(ctx, m, user)
-	if !ok {
-		return
-	}
+	m, _ = h.direct(ctx, m, user)
 	h.reply(ctx, m, why)
 	h.unpost(ctx, m, m.at.Note)
 }
@@ -701,8 +702,10 @@ func (h *Handler) message(env envelope) (Message, bool) {
 	// read: they are told so (turn).
 	if inChannel {
 		text := strings.TrimSpace(unescape(leadingMention.ReplaceAllString(e.Text, "")))
-		if text == "" && e.ThreadTS != "" && len(e.Files) == 0 {
-			text = emptyMention
+		if text == "" && len(e.Files) == 0 {
+			if text = bareMention; e.ThreadTS != "" {
+				text = emptyMention
+			}
 		}
 		return Message{Text: text, from: mention{e.Channel, e.TS, e.ThreadTS}, files: e.Files, unnamed: unnamed}, true
 	}
@@ -767,15 +770,24 @@ func (h *Handler) handle(ctx context.Context, m Message, user string, place *pla
 			return false
 		}
 		// Its answer may have been written before its gateway stopped.
-		written := m.asked && m.at.Question != ""
-		if h.letBe(m) && !written || h.toldBefore(ctx, m, user) {
+		m.asked = m.asked && m.at.Question != ""
+		if h.letBe(m) && !m.asked {
 			h.closeOpen(ctx, m)
 			return true
 		}
-		if turn {
-			if done, ok := h.openly(ctx, m, user); done || !ok {
-				return ok
+		if !turn {
+			if ctx.Err() != nil {
+				return false
 			}
+			h.endThere(ctx, m, user, notNow, nil)
+			if !m.unnamed {
+				// How many wait, private ones too, is theirs to know.
+				h.whisper(ctx, m, user, tooMany)
+			}
+			return true
+		}
+		if done, ok := h.openly(ctx, m, user); done || !ok {
+			return ok
 		}
 		if h.letBe(m) {
 			h.closeOpen(ctx, m)
@@ -802,7 +814,7 @@ func (h *Handler) handle(ctx context.Context, m Message, user string, place *pla
 		if ctx.Err() != nil {
 			return false
 		}
-		h.reply(ctx, m, escape(fmt.Sprintf("You have %d messages waiting already. Send this one again when some are answered.", maxWaiting)))
+		h.reply(ctx, m, tooMany)
 		return ctx.Err() == nil
 	}
 	if !begun {

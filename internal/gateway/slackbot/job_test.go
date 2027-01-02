@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
@@ -36,12 +37,13 @@ func weeklyJob() actions.Planned {
 }
 
 // movedJob is weeklyJob, made already, run on Tuesday instead and allowed one
-// more call.
+// more call, for a month longer.
 func movedJob() actions.Planned {
 	pl := weeklyJob()
 	j := pl.Job
 	j.Creates, pl.Params["words"] = false, "Runs the list on Tuesday and posts it."
-	j.Had = &actions.JobPlanHad{Calls: slices.Clone(j.Calls), Rules: slices.Clone(j.Rules)}
+	had, until := time.Date(2026, 12, 31, 18, 0, 0, 0, time.UTC), time.Date(2027, 1, 31, 18, 0, 0, 0, time.UTC)
+	j.Had, j.Until = &actions.JobPlanHad{Calls: slices.Clone(j.Calls), Rules: slices.Clone(j.Rules), Until: &had}, &until
 	j.Settings[0].From, j.Settings[0].To = j.Settings[0].To, "Every Tuesday at 08:30 (Europe/London)"
 	j.Calls = append(j.Calls, actions.JobPlanCall{Connector: "chat", ConnectorName: "Chat", Tool: "chat__post", Mode: "write", Unchecked: true})
 	j.Rules = append(j.Rules, actions.JobPlanRule{Template: "max-calls-per-run", Tool: "chat__post", Title: "At most 1 call of chat__post per run", Description: "d"})
@@ -98,7 +100,9 @@ func TestAJobIsShownWholeOnItsCard(t *testing.T) {
 			"    At most 1 call of post per run",
 			"    What it sends is not checked. The job may send anything to this tool, up to the call limit.",
 			"",
-			"Before this change it may make these calls:",
+			"The approval ends on 31 Jan 2027, 18:00 UTC. From then on every call is refused until you approve a new plan.",
+			"",
+			"Before this change it may make these calls, until 31 Dec 2026, 18:00 UTC:",
 			"• Hiring: list candidates (reads)",
 			"    At most 5 calls of list candidates per run",
 			effects, "Asked by you, signed in", full,
@@ -125,6 +129,7 @@ func TestAChangedJobsCardSaysWhatItCouldCall(t *testing.T) {
 	t.Parallel()
 	same, nothing := movedJob(), movedJob()
 	same.Job.Had = &actions.JobPlanHad{Calls: same.Job.Calls, Rules: same.Job.Rules}
+	same.Job.Until, nothing.Job.Until = nil, nil
 	nothing.Job.Had = nil
 	// A script's own blank lines hide nothing.
 	same.Job.Settings[1].To = "The bash script echo a\n\necho b\n"
@@ -132,6 +137,35 @@ func TestAChangedJobsCardSaysWhatItCouldCall(t *testing.T) {
 		if text, why := slackbot.JobText(pl); why != "" || !strings.HasSuffix(text, "\n\n"+want) {
 			t.Errorf("%q, %q does not end with %q", text, why, want)
 		}
+	}
+}
+
+// A card says when the approval ends and when the one before did, also when
+// only that changes.
+func TestAJobsCardSaysWhenItsApprovalEnds(t *testing.T) {
+	t.Parallel()
+	jan, feb := time.Date(2027, 1, 31, 18, 0, 0, 0, time.UTC), time.Date(2027, 2, 28, 18, 0, 0, 0, time.FixedZone("x", 3600))
+	const ends, never = "\n\nThe approval ends on 28 Feb 2027, 17:00 UTC. From then on every call is refused until you approve a new plan.", "\n\nThe approval has no end date."
+	for name, tc := range map[string]struct {
+		until, had *time.Time
+		want       string
+	}{
+		"moved":   {&feb, &jan, ends + "\n\nIt may make the same calls already, until 31 Jan 2027, 18:00 UTC."},
+		"added":   {&feb, nil, ends + "\n\nIt may make the same calls already, with no end date."},
+		"removed": {nil, &jan, never + "\n\nIt may make the same calls already, until 31 Jan 2027, 18:00 UTC."},
+		"none":    {nil, nil, "per run\n\nIt may make the same calls already."},
+	} {
+		pl := weeklyJob()
+		pl.Job.Creates, pl.Job.Until = false, tc.until
+		pl.Job.Had = &actions.JobPlanHad{Calls: pl.Job.Calls, Rules: pl.Job.Rules, Until: tc.had}
+		if text, why := slackbot.JobText(pl); why != "" || !strings.HasSuffix(text, tc.want) {
+			t.Errorf("%s: %q, %q does not end with %q", name, text, why, tc.want)
+		}
+	}
+	created := weeklyJob()
+	created.Job.Until = &feb
+	if text, why := slackbot.JobText(created); why != "" || !strings.HasSuffix(text, ends) {
+		t.Errorf("a new job: %q, %q does not end with %q", text, why, ends)
 	}
 }
 
@@ -242,6 +276,14 @@ func TestNoFieldOfAJobsPlanGoesUnseen(t *testing.T) {
 			walk(v.Elem(), path, pl)
 			return
 		case reflect.Struct:
+			if at, ok := v.Interface().(time.Time); ok {
+				defer v.Set(reflect.ValueOf(at))
+				v.Set(reflect.ValueOf(at.Add(time.Hour)))
+				if got, why := slackbot.JobText(pl); got == text && why == "" {
+					t.Errorf("a change of %s is not on the card, which can still approve the job", path)
+				}
+				return
+			}
 			for i := range v.NumField() {
 				at := strings.TrimPrefix(path+"."+v.Type().Field(i).Name, ".")
 				if aside[at] == "" {

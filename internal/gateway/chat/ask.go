@@ -182,6 +182,24 @@ var ErrReplyBroken = errors.New("chat: the reply broke off")
 // What the agent says it is doing goes to w and not into the answer.
 // ctx bounds the whole reply.
 func (a *API) Ask(ctx context.Context, id string, q Question, w Watch) (Answer, error) {
+	answer, err := a.ask(ctx, id, q, w)
+	failed := err != nil || answer.Text == "" && answer.Question == nil && !answer.Private && !answer.Here && !answer.NotForMe
+	if !q.Public || !failed || ctx.Err() != nil || errors.Is(err, ErrReplyBroken) || errors.Is(err, ErrAway) || a.OwnSignInOnly == nil {
+		return answer, err
+	}
+	// The chat app does not say that it had no model for it. It is asked only
+	// now: one started before the model went still has it.
+	only, oerr := a.OwnSignInOnly(ctx)
+	if oerr != nil {
+		a.Log.Warn("the person's model is not known", "error", oerr)
+	}
+	if only {
+		return Answer{}, chatProblem(http.StatusConflict, reasons.MsgChatOwnSignInOnly)
+	}
+	return answer, err
+}
+
+func (a *API) ask(ctx context.Context, id string, q Question, w Watch) (Answer, error) {
 	text := withFiles(q.Text, q.Files)
 	if !chatbridge.ValidID(id) || strings.TrimSpace(q.Text) == "" || utf8.RuneCountInString(text) > chatbridge.MaxMessage {
 		return Answer{}, problem.FieldError("text", reasons.MsgChatMessageInvalid, chatbridge.MaxMessage)

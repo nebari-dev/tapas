@@ -27,9 +27,9 @@ func covered(tpl policy.JobTemplate, catalog, tool string) (policy.TemplateTool,
 	return policy.TemplateTool{}, false
 }
 
-// Tapas ships exactly the three templates, each with its parameters
-// documented, in a fixed order.
-func TestJobTemplatesAreTheThreeBuiltIns(t *testing.T) {
+// Tapas ships exactly the four templates, each with its parameters
+// documented, in a fixed order: the three it shipped first keep their ids.
+func TestJobTemplatesAreTheBuiltIns(t *testing.T) {
 	for _, tc := range []struct {
 		id     string
 		params []string
@@ -38,6 +38,7 @@ func TestJobTemplatesAreTheThreeBuiltIns(t *testing.T) {
 		{policy.TemplateRecipientIsOwner, []string{"tool"}, 5},
 		{policy.TemplateRepoInOrgs, []string{"tool", "orgs"}, 40},
 		{policy.TemplateMaxCallsPerRun, []string{"tool", "n"}, 0},
+		{policy.TemplateArgumentLimits, []string{"tool", "arguments", "limits"}, 0},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			tpl := template(t, tc.id)
@@ -60,7 +61,7 @@ func TestJobTemplatesAreTheThreeBuiltIns(t *testing.T) {
 	for _, tpl := range policy.JobTemplates() {
 		ids = append(ids, tpl.ID)
 	}
-	if want := []string{"recipient-is-owner", "repo-in-orgs", "max-calls-per-run"}; !slices.Equal(ids, want) {
+	if want := []string{"recipient-is-owner", "repo-in-orgs", "max-calls-per-run", "argument-limits"}; !slices.Equal(ids, want) {
 		t.Fatalf("ids %v, want %v", ids, want)
 	}
 }
