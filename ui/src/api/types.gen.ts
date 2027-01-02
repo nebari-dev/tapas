@@ -2455,6 +2455,7 @@ export type JobPlanExample = {
 export type JobPlanHad = {
     calls: Array<JobPlanCall> | null;
     rules: Array<JobPlanRule> | null;
+    until?: string;
 };
 
 export type JobPlanRule = {

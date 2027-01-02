@@ -179,13 +179,18 @@ export function JobConnectorsPlan({ job, words }: { job: JobPlan; words?: string
         { field: 'Command', from: '', to: job.command },
         { field: 'Secrets', from: '', to: job.secrets?.join(', ') || 'None' },
       ]
+  const ends = {
+    field: 'Approval ends',
+    from: job.had && job.had.until !== job.until ? (job.had.until ? dateUtc(job.had.until) : 'Never') : '',
+    to: job.until ? dateUtc(job.until) : 'Never. You can remove access at any time.',
+  }
   // A schedule with no words is there as it is stored.
   const unshown = (job.unshown ?? []).filter((u) => u !== 'its schedule')
   return (
     <div className="jc">
       {words && <p className="jc-note">{visibleText(words)}</p>}
       <dl className="values" role="group" aria-label="The job">
-        {settings.map((s) => (
+        {[...settings, ends].map((s) => (
           <div key={s.field}>
             <dt>{visibleText(s.field)}</dt>
             <dd>
@@ -206,10 +211,6 @@ export function JobConnectorsPlan({ job, words }: { job: JobPlan; words?: string
             </dd>
           </div>
         ))}
-        <div>
-          <dt>Approval ends</dt>
-          <dd>{job.until ? dateUtc(job.until) : 'Never. You can remove access at any time.'}</dd>
-        </div>
       </dl>
       {!job.settings?.length && (
         <p className="jc-note">This page does not show everything the job is set to: the plan was made before that was kept. Ask the agent to propose it again to see it all.</p>

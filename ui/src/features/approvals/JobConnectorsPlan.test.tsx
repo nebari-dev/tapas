@@ -50,6 +50,21 @@ describe('A job-connectors plan on its approval page', () => {
     expect(within(job).getByText('Never. You can remove access at any time.')).toBeTruthy()
   })
 
+  it('says when the approval before the change ends, when that changes', async () => {
+    const ends = async (until: string | undefined, had: { until?: string }) => {
+      open({ until, had: { calls: [], rules: [], ...had } })
+      const job = within(await screen.findByRole('article', { name: QUESTION })).getByRole('group', { name: 'The job' })
+      const text = within(job).getByText('Approval ends').nextElementSibling?.textContent
+      cleanup()
+      return text
+    }
+    const [jan, feb] = ['2027-01-31T18:00:00Z', '2027-02-28T18:00:00Z']
+    expect(await ends(feb, { until: jan })).toBe('BeforeSun, 31 Jan 2027, 18:00 UTCAfterSun, 28 Feb 2027, 18:00 UTC')
+    expect(await ends(feb, {})).toBe('BeforeNeverAfterSun, 28 Feb 2027, 18:00 UTC')
+    expect(await ends(undefined, { until: jan })).toBe('BeforeSun, 31 Jan 2027, 18:00 UTCAfterNever. You can remove access at any time.')
+    expect(await ends(jan, { until: jan })).toBe('Sun, 31 Jan 2027, 18:00 UTC')
+  })
+
   it('shows each general limit as the rule words it', async () => {
     const rule = {
       template: 'argument-limits',

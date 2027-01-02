@@ -740,13 +740,13 @@ func unchecked(c actions.JobPlanCall, rules []actions.JobPlanRule) bool {
 	})
 }
 
-// hadOf is the calls and rules of had, the job's grant before the plan, as
+// hadOf is the calls, rules and end date of had, the job's grant before the plan, as
 // the plan shows its own; a connector has the name it has among calls.
 func hadOf(had *model.JobConnectors, listed []listedTool) *actions.JobPlanHad {
 	if had == nil {
 		return nil
 	}
-	out := &actions.JobPlanHad{Calls: []actions.JobPlanCall{}, Rules: []actions.JobPlanRule{}}
+	out := &actions.JobPlanHad{Calls: []actions.JobPlanCall{}, Rules: []actions.JobPlanRule{}, Until: utc(had.Until)}
 	for i, r := range had.Described {
 		rule := actions.JobPlanRule{Template: r.Template, Title: r.Title, Description: r.Description}
 		if i < len(had.Rules) {

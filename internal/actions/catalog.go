@@ -69,6 +69,8 @@ type JobPlan struct {
 type JobPlanHad struct {
 	Calls []JobPlanCall `json:"calls"`
 	Rules []JobPlanRule `json:"rules"`
+	// Until is when that approval ends, in UTC; nil for none.
+	Until *time.Time `json:"until,omitempty"`
 }
 
 // JobPlanCall is one tool on the job's call list: its connector's short
