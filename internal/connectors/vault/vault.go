@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -46,9 +47,18 @@ type Tokens struct {
 // not say.
 type Identity struct{ ID, Name string }
 
-// Account is a vendor account: Slack's workspace (team) and user ids. Both
-// are set or neither is.
+// Account is a vendor account: Slack's workspace (team) and user ids, or the
+// issuer and the subject of an ID token. Both are set or neither is.
 type Account struct{ Team, User string }
+
+// ID is a as one id, which an Identity of the same account has too; "" for
+// none.
+func (a Account) ID() string {
+	if a.Team == "" || a.User == "" {
+		return ""
+	}
+	return a.Team + " " + a.User
+}
 
 const redacted = "[redacted]"
 
@@ -63,10 +73,6 @@ func (Tokens) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, redacted) }
 type Grant struct {
 	Connector connectors.Connector
 	Tokens    Tokens
-	// Revoke revokes a token with the OAuth client the tokens were issued
-	// to, which still works when an admin replaced the client meanwhile;
-	// nil when the server has no revocation endpoint.
-	Revoke RevokeToken
 	// Shared is set for a sign-in an admin started for a shared connection
 	// (oauth.Service.StartShared), which is not their own account's.
 	Shared *store.SharedSignIn
@@ -83,7 +89,19 @@ type OAuth interface {
 	// endpoint and OAuth client), so they can be revoked with the client
 	// they were issued to after c changed or is gone. ErrNoRevocation when
 	// the server has no endpoint.
-	RevokerFor(ctx context.Context, c connectors.Connector) (RevokeToken, error)
+	RevokerFor(ctx context.Context, c connectors.Connector) (Revoker, error)
+}
+
+// Revoker is how a connector's tokens are revoked at its service.
+type Revoker struct {
+	Revoke RevokeToken
+	// Reaches is set when revoking one token ends every token the service
+	// gave for the same account: it is the ids of the connectors, this one
+	// too, whose connections that can be. nil when a token ends alone.
+	Reaches func(ctx context.Context) ([]string, error)
+	// AccessURL is the service's page where a person ends the access
+	// themselves, when it is known.
+	AccessURL string
 }
 
 // RevokeToken revokes token (RFC 7009); hint is refresh_token or
@@ -361,7 +379,14 @@ func (v *Vault) refresh(ctx context.Context, c connectors.Connector, row held, r
 			return "", err
 		}
 		if won {
-			return v.renew(ctx, c, cur)
+			tok, err := v.renew(ctx, c, cur)
+			if !errors.Is(err, store.ErrConflict) || !time.Now().Before(deadline) {
+				return tok, err
+			}
+			// Connected again meanwhile: what this refresh learned is of the
+			// old sign-in, so the new one is read.
+			row = cur
+			continue
 		}
 		if !time.Now().Before(deadline) {
 			return "", errors.New("vault: another replica is still refreshing the token")
@@ -376,7 +401,9 @@ func (v *Vault) refresh(ctx context.Context, c connectors.Connector, row held, r
 }
 
 // renew refreshes row's tokens, holding its claim. A refusal for good, or
-// no refresh token, marks it needs_reauth.
+// no refresh token, marks it needs_reauth. It is store.ErrConflict, whatever
+// the vendor answered, when row was connected again or removed meanwhile:
+// what is stored now stays as it is.
 func (v *Vault) renew(ctx context.Context, c connectors.Connector, row held) (string, error) {
 	refresh, err := v.open(row, "refresh_sealed", row.RefreshSealed)
 	if err != nil {
@@ -410,17 +437,19 @@ func (v *Vault) renew(ctx context.Context, c connectors.Connector, row held) (st
 		return "", v.release(ctx, row, err)
 	}
 	if _, err := v.rows(row).SetTokens(ctx, row.ID, row.Rev, access, sealedRefresh, t.Expiry); err != nil {
-		// errors.Is(err, store.ErrConflict): the person connected again
-		// meanwhile; that newer connection stays.
 		return "", err
 	}
 	return t.Access, nil
 }
 
 // release gives up row's refresh claim after a failure that may pass, and
-// returns err.
+// returns err (store.ErrConflict as in renew).
 func (v *Vault) release(ctx context.Context, row held, err error) error {
-	if rerr := v.rows(row).SetStatus(ctx, row.ID, row.Status); rerr != nil && !errors.Is(rerr, store.ErrNotFound) {
+	rerr := v.rows(row).SetStatus(ctx, row.ID, row.Rev, row.Status)
+	if errors.Is(rerr, store.ErrConflict) {
+		return rerr
+	}
+	if rerr != nil {
 		slog.Error("release a connector token's refresh claim", "err", rerr)
 	}
 	return err
@@ -434,8 +463,11 @@ func (v *Vault) unavailable(ctx context.Context, row held, err error) error {
 	if row.Status != store.ConnectionActive {
 		return v.release(ctx, row, fmt.Errorf("%w: %w", connectors.ErrUnavailable, err))
 	}
-	serr := v.rows(row).SetProblem(ctx, row.ID, row.Status, store.ProblemUnavailable, v.c.Now())
-	if serr != nil && !errors.Is(serr, store.ErrNotFound) {
+	serr := v.rows(row).SetProblem(ctx, row.ID, row.Rev, row.Status, store.ProblemUnavailable, v.c.Now())
+	if errors.Is(serr, store.ErrConflict) {
+		return serr
+	}
+	if serr != nil {
 		slog.Error("record a connector refresh that failed", "err", serr)
 	}
 	return fmt.Errorf("%w: %w", connectors.ErrUnavailable, err)
@@ -444,8 +476,7 @@ func (v *Vault) unavailable(ctx context.Context, row held, err error) error {
 // needsReauth marks row as needing connecting again, audits why (a code,
 // never a token) and answers not connected.
 func (v *Vault) needsReauth(ctx context.Context, c connectors.Connector, row held, reason string) error {
-	err := v.rows(row).SetProblem(ctx, row.ID, store.ConnectionNeedsReauth, reason, v.c.Now())
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
+	if err := v.rows(row).SetProblem(ctx, row.ID, row.Rev, store.ConnectionNeedsReauth, reason, v.c.Now()); err != nil {
 		return err
 	}
 	actor, via := store.ActorStrings(model.Actor{System: model.SystemGateway})
@@ -469,7 +500,7 @@ func (v *Vault) needsReauth(ctx context.Context, c connectors.Connector, row hel
 // only while c's rev is the one read; store.Connectors.ClientRejected). It
 // answers what whyNotUsable does.
 func (v *Vault) clientRejected(ctx context.Context, c connectors.Connector, row held) error {
-	all, err := v.signIns(ctx, c)
+	all, err := v.signIns(ctx, c.ID)
 	if err != nil {
 		return err
 	}
@@ -485,25 +516,39 @@ func (v *Vault) clientRejected(ctx context.Context, c connectors.Connector, row 
 	return whyNotUsable(row)
 }
 
-// Delete disconnects subject from c: it revokes the refresh token, then the
-// access token, at the authorization server (best effort, RevokeTimeout),
-// then deletes the connection whatever revocation said. How revocation went
-// is on the audit row. Without a connection it is ErrNotConnected.
-func (v *Vault) Delete(ctx context.Context, actor model.Actor, c connectors.Connector, subject string) error {
+// Ended is how the access behind a removed connection ended at the service:
+// Revoke is ok, kept (another connection can be of the same account, and
+// revoking would end that one too), failed, none (the service has no way to)
+// or skipped (it was not asked: a key, or a sign-in made elsewhere).
+// AccessURL is the service's page where a person ends it themselves, when it
+// is known.
+type Ended struct{ Revoke, AccessURL string }
+
+// Delete disconnects subject from c: it revokes the tokens at the
+// authorization server (best effort, RevokeTimeout) unless that would end
+// another connection, then deletes the connection whatever revocation said.
+// How revocation went is on the audit row. Without a connection it is
+// ErrNotConnected.
+func (v *Vault) Delete(ctx context.Context, actor model.Actor, c connectors.Connector, subject string) (Ended, error) {
 	row, err := v.c.DB.ConnectorConnections().Get(ctx, c.ID, subject)
 	if errors.Is(err, store.ErrNotFound) {
-		return connectors.ErrNotConnected
+		return Ended{}, connectors.ErrNotConnected
 	}
 	if err != nil {
-		return err
+		return Ended{}, err
 	}
-	rt, rtErr := v.revokerFor(ctx, c)
-	outcome := v.revoke(ctx, c, held{ConnectorConnection: row}, rt, rtErr)
-	err = v.c.DB.ConnectorConnections().Delete(ctx, actor, c.ID, subject, map[string]string{"revoke": outcome})
+	out := v.end(ctx, c, held{ConnectorConnection: row})
+	err = v.c.DB.ConnectorConnections().Delete(ctx, actor, c.ID, subject, map[string]string{"revoke": out.Revoke})
 	if errors.Is(err, store.ErrNotFound) {
-		return connectors.ErrNotConnected
+		return Ended{}, connectors.ErrNotConnected
 	}
-	return err
+	return out, err
+}
+
+// end revokes the tokens of row, a connection to c about to be deleted.
+func (v *Vault) end(ctx context.Context, c connectors.Connector, row held) Ended {
+	r, rErr := v.revokerFor(ctx, c)
+	return Ended{Revoke: v.revoke(ctx, c, row, r, rErr, []held{row}), AccessURL: r.AccessURL}
 }
 
 // Revoker reads every connection to c, the shared ones too, as c is before
@@ -516,19 +561,19 @@ func (v *Vault) Delete(ctx context.Context, actor model.Actor, c connectors.Conn
 // bounded on its own and runs on after the request has ended. The rows are the change's to
 // delete, in its own transaction.
 func (v *Vault) Revoker(ctx context.Context, c connectors.Connector) (func(context.Context, model.Actor), error) {
-	rows, err := v.every(ctx, c)
+	rows, err := v.every(ctx, c.ID)
 	if err != nil {
 		return nil, err
 	}
-	var rt RevokeToken
-	var rtErr error
+	var r Revoker
+	var rErr error
 	if len(rows) > 0 {
-		rt, rtErr = v.revokerFor(ctx, c)
+		r, rErr = v.revokerFor(ctx, c)
 	}
 	return func(ctx context.Context, actor model.Actor) {
 		who, via := store.ActorStrings(actor)
 		for _, row := range rows {
-			detail, _ := json.Marshal(row.audited(map[string]string{"revoke": v.revoke(ctx, c, row, rt, rtErr)}))
+			detail, _ := json.Marshal(row.audited(map[string]string{"revoke": v.revoke(ctx, c, row, r, rErr, rows)}))
 			action := "connector.disconnect"
 			if row.shared != nil {
 				action = "connector.unshare"
@@ -547,21 +592,22 @@ func (v *Vault) Revoker(ctx context.Context, c connectors.Connector) (func(conte
 }
 
 // revokerFor is what revokes c's tokens with c's OAuth client as it is now;
-// nil without OAuth.
-func (v *Vault) revokerFor(ctx context.Context, c connectors.Connector) (RevokeToken, error) {
+// none without OAuth.
+func (v *Vault) revokerFor(ctx context.Context, c connectors.Connector) (Revoker, error) {
 	if v.c.OAuth == nil {
-		return nil, nil
+		return Revoker{}, nil
 	}
 	return v.c.OAuth.RevokerFor(ctx, c)
 }
 
-// revoke revokes row's tokens with rt (from revokerFor, which failed with
-// rtErr) and says how it went: ok, failed, none (the server has no
+// revoke revokes row's tokens with r (from revokerFor, which failed with
+// rErr) and says how it went: ok, failed, kept (it would have ended another
+// connection too, one that is not in gone), none (the server has no
 // revocation endpoint) or skipped (no OAuth, a key the service gave, which
 // is never sent to an authorization server, a token for another address, or
 // one that does not open).
-func (v *Vault) revoke(ctx context.Context, c connectors.Connector, row held, rt RevokeToken, rtErr error) string {
-	if rt == nil && rtErr == nil || row.Resource != c.URL || row.isKey() || row.movedFrom(c) {
+func (v *Vault) revoke(ctx context.Context, c connectors.Connector, row held, r Revoker, rErr error, gone []held) string {
+	if r.Revoke == nil && rErr == nil || row.Resource != c.URL || row.isKey() || row.movedFrom(c) {
 		return "skipped"
 	}
 	access, err := v.open(row, "access_sealed", row.AccessSealed)
@@ -572,7 +618,46 @@ func (v *Vault) revoke(ctx context.Context, c connectors.Connector, row held, rt
 	if err != nil {
 		return "skipped"
 	}
-	return revokeTokens(ctx, c.Slug, rt, rtErr, refresh, access)
+	if r.Reaches != nil {
+		spare, err := v.reachesAnother(ctx, row, r, gone)
+		if err != nil {
+			slog.Warn("find the other connections of an account", "connector", c.Slug, "err", err)
+			return "failed"
+		}
+		if spare {
+			return "kept"
+		}
+		if refresh != "" {
+			access = "" // it ends with the refresh token
+		}
+	}
+	return revokeTokens(ctx, c.Slug, r.Revoke, rErr, refresh, access)
+}
+
+// reachesAnother reports whether revoking row with r can end a connection
+// that stays: one that is not in gone, and is of the same account or of one
+// not known, as all are when row's is not.
+func (v *Vault) reachesAnother(ctx context.Context, row held, r Revoker, gone []held) (bool, error) {
+	ctx, cancel := afterRequest(ctx, auditTimeout)
+	defer cancel()
+	ids, err := r.Reaches(ctx)
+	if err != nil {
+		return false, err
+	}
+	mine := row.accountID()
+	for _, id := range ids {
+		others, err := v.signIns(ctx, id)
+		if err != nil {
+			return false, err
+		}
+		for _, o := range others {
+			going := slices.ContainsFunc(gone, func(g held) bool { return g.ID == o.ID })
+			if theirs := o.accountID(); !going && (mine == "" || theirs == "" || mine == theirs) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // revokeTokens revokes refresh, then access, with rt (which failed with
@@ -652,19 +737,6 @@ func RunStateJanitor(ctx context.Context, db *store.Store, every time.Duration) 
 			}
 		}
 	}
-}
-
-// Discard revokes the tokens of a sign-in that is not kept as a connection
-// (the person may no longer connect, or the connector changed during the
-// exchange), with g.Revoke, so the refresh token does not stay live at the
-// vendor. Best effort, as Delete; it runs on even when the request has
-// ended, and logs how it went.
-func (v *Vault) Discard(ctx context.Context, g Grant) {
-	outcome := "none"
-	if g.Revoke != nil {
-		outcome = revokeTokens(ctx, g.Connector.Slug, g.Revoke, nil, g.Tokens.Refresh, g.Tokens.Access)
-	}
-	slog.Info("connector.sign_in_discarded", "connector", g.Connector.Slug, "revoke", outcome)
 }
 
 // afterRequest is ctx without its cancellation, bounded by d. Revocation

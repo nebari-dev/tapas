@@ -53,6 +53,8 @@ type Entry struct {
 	// IdentityScopes are asked for beside Scopes when an admin signs in to a
 	// shared account, for a service that names the account only then. They
 	// give no access to what the account holds.
+	// A person's own sign-in asks for openid alone of them, which gives the
+	// account's id and no name.
 	IdentityScopes []string `json:"identityScopes,omitempty"`
 	// Setup tells the admin what to do at the vendor; Docs links the
 	// vendor's page for its MCP server.
@@ -76,6 +78,13 @@ type Endpoints struct {
 	AuthorizeURL string `json:"authorizeUrl,omitempty"`
 	TokenURL     string `json:"tokenUrl,omitempty"`
 	RevokeURL    string `json:"revokeUrl,omitempty"`
+	// RevokeEndsAccount: revoking one token at RevokeURL ends every token
+	// the service gave for the same account, whichever client or connector
+	// it was for, not that token alone.
+	RevokeEndsAccount bool `json:"revokeEndsAccount,omitempty"`
+	// AccessURL is the service's page where a person ends the access
+	// themselves; needed with RevokeEndsAccount.
+	AccessURL string `json:"accessUrl,omitempty"`
 }
 
 // Connector is the connector enabling e makes, still turned off and with
@@ -222,6 +231,12 @@ func check(e Entry) error {
 	default:
 		return fmt.Errorf("oauthEndpoints %q is not discovered or static", e.OAuthEndpoints)
 	}
+	if e.OAuth.RevokeEndsAccount && (e.OAuth.RevokeURL == "" || e.OAuth.AccessURL == "") {
+		return errors.New("revokeEndsAccount needs revokeUrl and accessUrl")
+	}
+	if e.OAuth.AccessURL != "" && connectors.CheckURL(e.OAuth.AccessURL, nil) != nil {
+		return errors.New("accessUrl is not an https address")
+	}
 	c := e.Connector()
 	if c.URL == "" {
 		// The admin fills the address in; everything else is checked as it
@@ -258,6 +273,19 @@ func IdentityScopes(c connectors.Connector) []string {
 		return nil
 	}
 	return e.IdentityScopes
+}
+
+// RevokeEndsAccount reports whether revoking a token at revokeURL ends every
+// token the service gave for the same account, and the service's page where a
+// person ends the access themselves. It goes by the address, so it holds for
+// any connector that revokes there, made from an entry or not.
+func RevokeEndsAccount(revokeURL string) (accessURL string, ends bool) {
+	for _, e := range shipped() {
+		if e.OAuth.RevokeEndsAccount && e.OAuth.RevokeURL == revokeURL {
+			return e.OAuth.AccessURL, true
+		}
+	}
+	return "", false
 }
 
 // Get returns a copy of the shipped entry with id.

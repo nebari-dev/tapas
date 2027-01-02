@@ -181,13 +181,13 @@ func TestTranslateEveryOutcome(t *testing.T) {
 			"posted": "posted", "without_files": "without_files", "refused": "refused", "changed": "changed", "unconfirmed": "unconfirmed",
 		}},
 		"connector.disconnect": {"revoke", map[string]string{
-			"ok": "revoked", "failed": "revoke_failed", "none": "revoke_unsupported", "skipped": "revoke_skipped",
+			"ok": "revoked", "kept": "revoke_kept", "failed": "revoke_failed", "none": "revoke_unsupported", "skipped": "revoke_skipped",
 		}},
 		"connector.refresh_failed": {"reason", map[string]string{
 			"invalid_grant": "invalid_grant", "no_refresh_token": "no_refresh_token", "client_rejected": "client_rejected",
 		}},
 		"connector.unshare": {"revoke", map[string]string{
-			"ok": "revoked", "failed": "revoke_failed", "none": "revoke_unsupported", "skipped": "revoke_skipped",
+			"ok": "revoked", "kept": "revoke_kept", "failed": "revoke_failed", "none": "revoke_unsupported", "skipped": "revoke_skipped",
 		}},
 	}
 	for _, action := range Actions() {

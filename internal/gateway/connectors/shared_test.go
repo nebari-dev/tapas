@@ -88,6 +88,9 @@ func TestAnAdminConnectsAndConfirmsASharedAccount(t *testing.T) {
 	if v := f.adminShared(t, id); len(v.Shared) != 0 {
 		t.Fatalf("a refused shared sign-in was kept: %+v", v.Shared)
 	}
+	if r := f.as.Revocations(); len(r) != 0 {
+		t.Fatalf("a refused sign-in was revoked, and with it what works for that account: %+v", r)
+	}
 	w := f.Do("POST", "/api/connectors/oauth/complete", f.startWith(t, connect, sales, f.admin), f.admin)
 	if w.Code != http.StatusOK || !apitest.Decode[struct{ Shared bool }](t, w).Shared {
 		t.Fatalf("complete: %d %s", w.Code, w.Body)
@@ -129,7 +132,7 @@ func TestAnAdminConnectsAndConfirmsASharedAccount(t *testing.T) {
 	}
 	// Removing it revokes its tokens at the vendor.
 	one := "/api/admin/connectors/" + id + "/shared/" + sh.ID
-	if w := f.Do("DELETE", one, "", f.admin); w.Code != http.StatusNoContent {
+	if w := f.Do("DELETE", one, "", f.admin); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"revoke":"ok"`) {
 		t.Fatalf("remove: %d %s", w.Code, w.Body)
 	}
 	if r := f.as.Revocations(); len(r) == 0 {
@@ -160,6 +163,9 @@ func TestASharedAccountTheServiceDoesNotName(t *testing.T) {
 	w := f.Do("POST", "/api/connectors/oauth/complete", f.startWith(t, connect, `{"connection":"`+sh.ID+`"}`, f.admin), f.admin)
 	if w.Code != http.StatusConflict || apitest.Decode[problemJSON](t, w).Title != reasons.Msg(reasons.MsgConnectorSharedOtherAccount) {
 		t.Fatalf("connect again: %d %s", w.Code, w.Body)
+	}
+	if r := f.as.Revocations(); len(r) != 0 {
+		t.Fatalf("a refused sign-in was revoked, and with it what works for that account: %+v", r)
 	}
 }
 
@@ -213,7 +219,7 @@ func TestAnAdminAddsASharedAccountByItsKey(t *testing.T) {
 		t.Fatalf("a key not said to be the same account's: %d %s", w.Code, w.Body)
 	}
 	w = f.Do("PUT", one+"/key", `{"key":"new-key","sameAccount":true}`, f.admin)
-	if got := apitest.Decode[adminShared](t, w); w.Code != http.StatusOK || got.Shared[0].ID != v.Shared[0].ID || strings.Contains(w.Body.String(), "new-key") {
+	if got := apitest.Decode[adminShared](t, w); w.Code != http.StatusOK || got.Shared[0].ID != v.Shared[0].ID || got.Shared[0].Confirmed || strings.Contains(w.Body.String(), "new-key") {
 		t.Fatalf("a new key: %d %s", w.Code, w.Body)
 	}
 	if w := f.Do("PUT", path+"/no-such", `{"groups":["team"]}`, f.admin); w.Code != http.StatusNotFound {
@@ -278,7 +284,7 @@ func TestAPersonChoosesASharedAccount(t *testing.T) {
 	if w := f.Do("POST", "/api/connectors/oauth/complete", f.start(t, "/api/connectors/"+id+"/connect", alice), alice); w.Code != http.StatusOK {
 		t.Fatalf("connect: %d %s", w.Code, w.Body)
 	}
-	if w := f.Do("DELETE", "/api/connectors/"+id+"/connection", "", alice); w.Code != http.StatusNoContent {
+	if w := f.Do("DELETE", "/api/connectors/"+id+"/connection", "", alice); w.Code != http.StatusOK {
 		t.Fatalf("disconnect: %d %s", w.Code, w.Body)
 	}
 	if got := f.mineShared(t, alice)[0]; got.Connected || got.Using != "" {

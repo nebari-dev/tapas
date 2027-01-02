@@ -103,8 +103,8 @@ func (v *Vault) RenewShared(ctx context.Context, actor model.Actor, c connectors
 }
 
 // RenewSharedKey replaces the key of c's shared connection id with key. A
-// key does not say whose it is: that it is the same account's is the
-// admin's word, which the caller asks for.
+// key does not say whose it is: nobody may use the connection before an
+// admin confirms its account again (ConfirmShared), as for a new one.
 func (v *Vault) RenewSharedKey(ctx context.Context, actor model.Actor, c connectors.Connector, id, key string) error {
 	if err := connectors.CheckKey(key); err != nil {
 		return err
@@ -146,13 +146,13 @@ func (v *Vault) SetSharedGroups(ctx context.Context, actor model.Actor, c connec
 // DeleteShared removes c's shared connection id: a sign-in's tokens are
 // revoked first, as Delete does (best effort); a key has nothing to revoke.
 // How revocation went is on the audit row. store.ErrNotFound without one.
-func (v *Vault) DeleteShared(ctx context.Context, actor model.Actor, c connectors.Connector, id string) error {
+func (v *Vault) DeleteShared(ctx context.Context, actor model.Actor, c connectors.Connector, id string) (Ended, error) {
 	row, err := v.c.DB.SharedConnections().Get(ctx, c.ID, id)
 	if err != nil {
-		return err
+		return Ended{}, err
 	}
-	rt, rtErr := v.revokerFor(ctx, c)
-	return v.c.DB.SharedConnections().Delete(ctx, actor, c.ID, id, v.revoke(ctx, c, heldShared(row), rt, rtErr))
+	out := v.end(ctx, c, heldShared(row))
+	return out, v.c.DB.SharedConnections().Delete(ctx, actor, c.ID, id, out.Revoke)
 }
 
 // Shared lists c's shared connections by name, those waiting to be
@@ -343,6 +343,15 @@ func (h held) table() string {
 // isKey is a shared connection with a key the service gave.
 func (h held) isKey() bool { return h.shared != nil && h.shared.Credential == store.CredentialKey }
 
+// accountID is the id of the account h signed in to, "" when the service did
+// not say.
+func (h held) accountID() string {
+	if h.shared != nil {
+		return h.shared.AccountID
+	}
+	return Account{Team: h.AccountTeam, User: h.AccountUser}.ID()
+}
+
 // movedFrom is a shared sign-in made at an authorization server or with a
 // client c no longer has: its tokens go nowhere else.
 func (h held) movedFrom(c connectors.Connector) bool {
@@ -361,8 +370,8 @@ func (h held) audited(detail map[string]string) map[string]string {
 type tokenRows interface {
 	ClaimRefresh(ctx context.Context, id, rev string, now, until time.Time) (bool, error)
 	SetTokens(ctx context.Context, id, rev string, access, refresh []byte, expires time.Time) (store.ConnectorConnection, error)
-	SetStatus(ctx context.Context, id, status string) error
-	SetProblem(ctx context.Context, id, status, problem string, at time.Time) error
+	SetStatus(ctx context.Context, id, rev, status string) error
+	SetProblem(ctx context.Context, id, rev, status, problem string, at time.Time) error
 }
 
 func (v *Vault) rows(h held) tokenRows {
@@ -397,13 +406,14 @@ func (h held) status(c connectors.Connector) string {
 	return h.Status
 }
 
-// every is every connection to c: each person's own, then the shared ones.
-func (v *Vault) every(ctx context.Context, c connectors.Connector) ([]held, error) {
-	mine, err := v.c.DB.ConnectorConnections().ForConnector(ctx, c.ID)
+// every is every connection to the connector with id: each person's own, then
+// the shared ones.
+func (v *Vault) every(ctx context.Context, id string) ([]held, error) {
+	mine, err := v.c.DB.ConnectorConnections().ForConnector(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	shared, err := v.c.DB.SharedConnections().ForConnector(ctx, c.ID)
+	shared, err := v.c.DB.SharedConnections().ForConnector(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -417,9 +427,10 @@ func (v *Vault) every(ctx context.Context, c connectors.Connector) ([]held, erro
 	return out, nil
 }
 
-// signIns is every, without the keys: what was made with c's OAuth client.
-func (v *Vault) signIns(ctx context.Context, c connectors.Connector) ([]held, error) {
-	all, err := v.every(ctx, c)
+// signIns is every, without the keys: what was made with the connector's
+// OAuth client.
+func (v *Vault) signIns(ctx context.Context, id string) ([]held, error) {
+	all, err := v.every(ctx, id)
 	out := all[:0]
 	for _, h := range all {
 		if !h.isKey() {

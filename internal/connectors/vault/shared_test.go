@@ -195,18 +195,22 @@ func TestTheAccountIsThePersonsChoice(t *testing.T) {
 
 	// Disconnecting his own does not move a person to a shared one.
 	f.choose(t, c, bob, "")
-	if err := f.v.Delete(ctx, alice, c, "bob"); err != nil {
+	if _, err := f.v.Delete(ctx, alice, c, "bob"); err != nil {
 		t.Fatal(err)
 	}
 	f.wants(t, "bob after Disconnect", c, bob, chosen, "", "", connectors.ErrNotConnected)
 
 	// The chosen account stops working, then goes: no other is used.
 	f.put(t, "carol", vault.Tokens{Access: "own-2", Expiry: time.Now().Add(time.Hour)})
-	if err := f.db.SharedConnections().SetStatus(ctx, support.ID, store.ConnectionNeedsReauth); err != nil {
+	row, err := f.db.SharedConnections().Get(ctx, c.ID, support.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.SharedConnections().SetStatus(ctx, row.ID, row.Rev, store.ConnectionNeedsReauth); err != nil {
 		t.Fatal(err)
 	}
 	f.wants(t, "carol, Support lapsed", c, carol, chosen, "", "", connectors.ErrSharedLapsed)
-	if err := f.v.DeleteShared(ctx, alice, c, support.ID); err != nil {
+	if _, err := f.v.DeleteShared(ctx, alice, c, support.ID); err != nil {
 		t.Fatal(err)
 	}
 	f.wants(t, "carol, Support gone", c, carol, chosen, "", "", connectors.ErrSharedGone)
@@ -250,7 +254,8 @@ func TestASharedSignInRefreshesItself(t *testing.T) {
 }
 
 // A key the connector refuses is marked as needing a new one; it is never
-// refreshed. A new key of the same account keeps the connection.
+// refreshed. A new key keeps the connection, but does not say whose it is:
+// nobody can use it before an admin confirms the account again.
 func TestARefusedSharedKeyNeedsReplacing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -270,6 +275,8 @@ func TestARefusedSharedKeyNeedsReplacing(t *testing.T) {
 	if err := f.v.RenewSharedKey(ctx, alice, c, sh.ID, "team-key-2"); err != nil {
 		t.Fatal(err)
 	}
+	f.wants(t, "a new key nobody confirmed", c, bob, connectors.Pick{}, "", "", connectors.ErrSharedGone)
+	f.confirm(t, c, sh.ID)
 	tok, used, err := f.v.TokenVia(ctx, c, bob, connectors.Pick{})
 	if err != nil || tok != "team-key-2" || used.ID != sh.ID || used.Header != "X-Api-Key" {
 		t.Fatalf("after replacing the key TokenVia = %q, %+v, %v", tok, used, err)
@@ -345,11 +352,11 @@ func TestDeleteSharedRevokes(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	c := f.shareable()
-	if err := f.v.DeleteShared(ctx, alice, c, "no-such"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := f.v.DeleteShared(ctx, alice, c, "no-such"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("DeleteShared of none = %v", err)
 	}
 	sh := f.account(t, c, "Sales", "sales", vault.Tokens{Access: "a1", Refresh: "r1", Expiry: time.Now().Add(time.Hour)})
-	if err := f.v.DeleteShared(ctx, alice, c, sh.ID); err != nil {
+	if _, err := f.v.DeleteShared(ctx, alice, c, sh.ID); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(f.oauth.revoked, ","); got != "refresh_token:r1,access_token:a1" {
@@ -361,7 +368,7 @@ func TestDeleteSharedRevokes(t *testing.T) {
 		t.Fatalf("audit = %+v, %v", events, err)
 	}
 	// A key has nothing to revoke at the vendor.
-	if err := f.v.DeleteShared(ctx, alice, c, f.key(t, c, "Key", "team-key", "").ID); err != nil {
+	if _, err := f.v.DeleteShared(ctx, alice, c, f.key(t, c, "Key", "team-key", "").ID); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(f.oauth.revoked, ","); strings.Contains(got, "team-key") {
@@ -389,5 +396,53 @@ func TestRevokerRevokesTheSharedSignIns(t *testing.T) {
 	events, err := f.db.Audit().List(ctx, 1)
 	if err != nil || events[0].Action != "connector.unshare" {
 		t.Fatalf("audit = %+v, %v", events, err)
+	}
+}
+
+// An old refresh that fails after an admin signed in again says nothing of
+// the new sign-in: it stays usable, without a problem, and the call that
+// waited gets its token.
+func TestAnOldRefreshLeavesANewSignInAlone(t *testing.T) {
+	t.Parallel()
+	for name, fail := range map[string]func(*fakeOAuth){
+		"refused for good":  func(o *fakeOAuth) { o.refuse = true },
+		"may pass":          func(o *fakeOAuth) { o.failRefresh = &connectors.OAuthError{Code: connectors.CodeUnreachable} },
+		"refreshed in vain": func(*fakeOAuth) {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			c := f.shareable()
+			sh := f.account(t, c, "Team", "team", vault.Tokens{Access: "old", Refresh: "old-r", Expiry: time.Now().Add(time.Second)})
+			fail(f.oauth)
+			f.oauth.gate, f.oauth.entered = make(chan struct{}), make(chan struct{}, 1)
+			type answer struct {
+				tok string
+				err error
+			}
+			got := make(chan answer, 1)
+			go func() {
+				tok, _, err := f.v.TokenVia(ctx, c, member("bob", "/org/ds"), connectors.PickPinned(sh.ID))
+				got <- answer{tok, err}
+			}()
+			<-f.oauth.entered
+			if err := f.v.RenewShared(ctx, alice, c, sh.ID, vault.Tokens{
+				Access: "new", Refresh: "new-r", Expiry: time.Now().Add(time.Hour), Identity: vault.Identity{ID: "team"},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			close(f.oauth.gate)
+			if a := <-got; a.err != nil || a.tok != "new" {
+				t.Errorf("the call that waited got %q, %v; want the new sign-in's token", a.tok, a.err)
+			}
+			all, err := f.v.Shared(ctx, c)
+			if err != nil || all[0].Status != store.ConnectionActive || all[0].Problem != "" {
+				t.Errorf("after the old refresh: %+v, %v; want the new sign-in active", all, err)
+			}
+			events, err := f.db.Audit().List(ctx, 1)
+			if err != nil || events[0].Action == "connector.refresh_failed" {
+				t.Errorf("audit = %+v, %v; want no failed refresh of the new sign-in", events[0], err)
+			}
+		})
 	}
 }

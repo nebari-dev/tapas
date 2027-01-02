@@ -181,17 +181,17 @@ func (a *API) registerMember(api huma.API) {
 		}
 		// Who may connect is checked again, on the connector as it is now:
 		// it may have changed since the sign-in started, or during the
-		// exchange. Tokens that are not kept are revoked, so the refresh
-		// token does not stay live at the vendor.
+		// exchange. Tokens that are not kept are forgotten, not revoked: that
+		// could end connections of the same account that work.
 		if now, err := a.Registry.Get(ctx, g.Connector.ID); err != nil || !a.mayUse(u, now) {
-			a.Vault.Discard(ctx, g)
+			discarded(g)
 			return nil, notFound(err)
 		}
 		if err := a.Vault.Put(ctx, authn.Actor(ctx), g.Connector, u.ID, g.Tokens); errors.Is(err, store.ErrConflict) {
 			// An admin changed the connector's address, endpoints or client
 			// during the exchange: the tokens belong to its old
 			// configuration and are not kept.
-			a.Vault.Discard(ctx, g)
+			discarded(g)
 			return nil, signInFailed(connectors.ErrSignInExpired)
 		} else if err != nil {
 			return nil, problem.Internal("store a connection", err)
@@ -228,10 +228,10 @@ func (a *API) registerMember(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "disconnectConnector", Method: http.MethodDelete, Path: "/api/connectors/{id}/connection",
 		Summary:     "Disconnect your account from a connector (browser session only)",
-		Description: "Revokes the tokens at the vendor when it allows it, and deletes them whatever it answered.",
-		Tags:        tag, Security: authn.SessionOnly, DefaultStatus: http.StatusNoContent,
+		Description: "Revokes the tokens at the vendor when it allows it and no other connection would end with them, and deletes them whatever it answered. Says how the access at the vendor ended.",
+		Tags:        tag, Security: authn.SessionOnly,
 		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict},
-	}, func(ctx context.Context, in *idInput) (*struct{}, error) {
+	}, func(ctx context.Context, in *idInput) (*endedOutput, error) {
 		if !a.on() {
 			return nil, off()
 		}
@@ -246,11 +246,11 @@ func (a *API) registerMember(api huma.API) {
 		if err != nil {
 			return nil, notFound(err)
 		}
-		err = a.disconnect(ctx, c, u.ID)
+		out, err := a.disconnect(ctx, c, u.ID)
 		if err != nil && !a.mayUse(u, c) {
 			return nil, notFound(nil)
 		}
-		return nil, err
+		return out, err
 	})
 }
 
@@ -305,15 +305,33 @@ func (a *API) start(ctx context.Context, c connectors.Connector, person string) 
 	return &authorizeOutput{Body: AuthorizeURL{AuthorizeURL: u}}, nil
 }
 
-func (a *API) disconnect(ctx context.Context, c connectors.Connector, subject string) error {
-	err := a.Vault.Delete(ctx, authn.Actor(ctx), c, subject)
+func (a *API) disconnect(ctx context.Context, c connectors.Connector, subject string) (*endedOutput, error) {
+	ended, err := a.Vault.Delete(ctx, authn.Actor(ctx), c, subject)
 	if errors.Is(err, connectors.ErrNotConnected) {
-		return problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgConnectorNotConnected, c.Name, a.connectURL()))
+		return nil, problem.New(http.StatusNotFound, reasons.Msg(reasons.MsgConnectorNotConnected, c.Name, a.connectURL()))
 	}
 	if err != nil {
-		return problem.Internal("disconnect", err)
+		return nil, problem.Internal("disconnect", err)
 	}
-	return nil
+	return endedOf(ended), nil
+}
+
+// AccessEnded is how the access at the service ended when a connection was
+// removed here.
+type AccessEnded struct {
+	Revoke    string `json:"revoke" enum:"ok,kept,failed,none,skipped" doc:"ok: the service ended it; kept: left, since another connected account can be the same one and would have ended too; failed: the service did not end it; none: the service has no way to end it from here; skipped: it was not asked, as for a key"`
+	AccessURL string `json:"accessUrl,omitempty" doc:"The service's page where the account's owner ends the access themselves, when it is known"`
+}
+
+type endedOutput struct{ Body AccessEnded }
+
+func endedOf(e vault.Ended) *endedOutput {
+	return &endedOutput{Body: AccessEnded{Revoke: e.Revoke, AccessURL: e.AccessURL}}
+}
+
+// discarded logs that g, a finished sign-in, is not kept as a connection.
+func discarded(g vault.Grant) {
+	slog.Info("connector.sign_in_discarded", "connector", g.Connector.Slug)
 }
 
 // mayUse reports whether p may use c (authz.ActUseConnector).

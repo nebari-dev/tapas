@@ -207,26 +207,26 @@ func (x *ConnectorConnections) SetTokens(ctx context.Context, id, rev string, ac
 	return out, err
 }
 
-// SetStatus sets the status of the connection with id and releases its
-// refresh claim; ErrNotFound when there is no such row.
-func (x *ConnectorConnections) SetStatus(ctx context.Context, id, status string) error {
-	n, err := x.s.q.SetConnectorConnectionStatus(ctx, sqlcgen.SetConnectorConnectionStatusParams{Status: status, UpdatedAt: dbtime.From(now()), ID: id})
+// SetStatus sets the status of the connection with id when its rev is still
+// rev (ErrConflict otherwise) and releases its refresh claim.
+func (x *ConnectorConnections) SetStatus(ctx context.Context, id, rev, status string) error {
+	n, err := x.s.q.SetConnectorConnectionStatus(ctx, sqlcgen.SetConnectorConnectionStatusParams{Status: status, UpdatedAt: dbtime.From(now()), ID: id, Rev: rev})
 	if err == nil && n == 0 {
-		err = ErrNotFound
+		err = ErrConflict
 	}
 	return err
 }
 
-// SetProblem records on the connection with id that the vendor refused or
-// failed (problem, one of the Problem constants, at at), leaves it in
-// status, and releases its refresh claim; ErrNotFound when there is no such
-// row.
-func (x *ConnectorConnections) SetProblem(ctx context.Context, id, status, problem string, at time.Time) error {
+// SetProblem records on the connection with id, when its rev is still rev
+// (ErrConflict otherwise), that the vendor refused or failed (problem, one of
+// the Problem constants, at at), leaves it in status, and releases its
+// refresh claim.
+func (x *ConnectorConnections) SetProblem(ctx context.Context, id, rev, status, problem string, at time.Time) error {
 	n, err := x.s.q.SetConnectorConnectionProblem(ctx, sqlcgen.SetConnectorConnectionProblemParams{
-		Status: status, Problem: problem, ProblemAt: nullTime(at), UpdatedAt: dbtime.From(now()), ID: id,
+		Status: status, Problem: problem, ProblemAt: nullTime(at), UpdatedAt: dbtime.From(now()), ID: id, Rev: rev,
 	})
 	if err == nil && n == 0 {
-		err = ErrNotFound
+		err = ErrConflict
 	}
 	return err
 }

@@ -87,7 +87,7 @@ type sharedGroupsInput struct {
 // SharedKeyRenewal is a new key of a shared account.
 type SharedKeyRenewal struct {
 	Key         string `json:"key" maxLength:"4096" doc:"Write-only: the new key"`
-	SameAccount bool   `json:"sameAccount" doc:"You say that the key is of the same account: a key does not say whose it is, and what people chose and approved stays on it. For another account, add a new one (422 when false)"`
+	SameAccount bool   `json:"sameAccount" doc:"You say that the key is of the same account: a key does not say whose it is, and what people chose and approved stays on it, once an admin confirms it again. For another account, add a new one (422 when false)"`
 }
 
 type sharedKeyRenewal struct {
@@ -174,7 +174,7 @@ func (a *API) registerShared(api huma.API, base string) {
 	authn.RegisterAdmin(api, a.Roles, huma.Operation{
 		OperationID: "adminRenewSharedKey", Method: http.MethodPut, Path: base + "/{id}/shared/{shared}/key",
 		Summary:     "Give a new key of the same shared account (platform admins, browser session only)",
-		Description: "What people chose and approved goes on with the new key, so it must be the same account's.",
+		Description: "What people chose and approved stays on the account, so the key must be the same one's. Nobody can use it before an admin confirms the account again.",
 		Errors:      []int{http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity},
 		Security:    authn.SessionOnly,
 	}, func(ctx context.Context, in *sharedKeyRenewal) (*connectorOutput, error) {
@@ -188,19 +188,20 @@ func (a *API) registerShared(api huma.API, base string) {
 
 	authn.RegisterAdmin(api, a.Roles, huma.Operation{
 		OperationID: "adminDeleteSharedConnection", Method: http.MethodDelete, Path: base + "/{id}/shared/{shared}",
-		Summary:       "Remove a shared account of a connector (platform admins, browser session only)",
-		Description:   "Revokes a signed-in account's tokens at the vendor when it allows it, and deletes the credential whatever it answered. Calls that used it stop at once, and use no other account until their person chooses one.",
-		DefaultStatus: http.StatusNoContent, Errors: []int{http.StatusNotFound, http.StatusConflict},
-		Security: authn.SessionOnly,
-	}, func(ctx context.Context, in *oneShared) (*struct{}, error) {
+		Summary:     "Remove a shared account of a connector (platform admins, browser session only)",
+		Description: "Revokes a signed-in account's tokens at the vendor when it allows it and no other connection would end with them, and deletes the credential whatever it answered. Says how the access at the vendor ended. Calls that used it stop at once, and use no other account until their person chooses one.",
+		Errors:      []int{http.StatusNotFound, http.StatusConflict},
+		Security:    authn.SessionOnly,
+	}, func(ctx context.Context, in *oneShared) (*endedOutput, error) {
 		c, err := a.sharedOn(ctx, in.ID)
 		if err != nil {
 			return nil, err
 		}
-		if err := a.Vault.DeleteShared(ctx, authn.Actor(ctx), c, in.Shared); err != nil {
+		ended, err := a.Vault.DeleteShared(ctx, authn.Actor(ctx), c, in.Shared)
+		if err != nil {
 			return nil, sharedFailed("remove a shared account", err)
 		}
-		return nil, nil
+		return endedOf(ended), nil
 	})
 }
 
@@ -295,10 +296,11 @@ func (a *API) caller(p authz.Principal) connectors.Caller {
 }
 
 // completeShared keeps g, an admin's sign-in for a shared account, if the
-// person who finished it, u, is still a platform admin.
+// person who finished it, u, is still a platform admin. One that is not kept
+// is never revoked: that could end connections of the same account that work.
 func (a *API) completeShared(ctx context.Context, u authz.Principal, g vault.Grant) (*completeOutput, error) {
 	if d := authz.Decide(u, authz.RolesOf(u, a.Roles), authz.ActAdminConsole, authz.Object{}); !d.Allowed {
-		a.Vault.Discard(ctx, g)
+		discarded(g)
 		return nil, problem.New(http.StatusForbidden, reasons.Msg(d.Code, d.Args...))
 	}
 	var err error
@@ -308,7 +310,7 @@ func (a *API) completeShared(ctx context.Context, u authz.Principal, g vault.Gra
 		_, err = a.Vault.AddShared(ctx, authn.Actor(ctx), g.Connector, g.Shared.Name, vault.GroupsOf(g.Shared.Places), g.Tokens)
 	}
 	if err != nil {
-		a.Vault.Discard(ctx, g)
+		discarded(g)
 		if errors.Is(err, store.ErrConflict) {
 			return nil, signInFailed(connectors.ErrSignInExpired)
 		}

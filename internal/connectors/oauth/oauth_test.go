@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -623,11 +624,11 @@ func TestASharedSignInNamesItsAccount(t *testing.T) {
 		answer map[string]any
 		want   vault.Identity
 	}{
-		{"an email", claims(nil), vault.Identity{ID: "https://id.example.com 42", Name: "sales@example.com"}},
-		{"several audiences", claims(map[string]any{"aud": []string{"other", connectorstest.ClientID}}), vault.Identity{ID: "https://id.example.com 42", Name: "sales@example.com"}},
-		{"an email nobody checked", claims(map[string]any{"email_verified": false, "preferred_username": "sales"}), vault.Identity{ID: "https://id.example.com 42", Name: "sales"}},
-		{"no name", claims(map[string]any{"email": ""}), vault.Identity{ID: "https://id.example.com 42"}},
-		{"unseen characters", claims(map[string]any{"email": "sales\u202e\n@example.com"}), vault.Identity{ID: "https://id.example.com 42", Name: "sales@example.com"}},
+		{"an email", claims(nil), vault.Identity{ID: "id.example.com 42", Name: "sales@example.com"}},
+		{"several audiences", claims(map[string]any{"aud": []string{"other", connectorstest.ClientID}}), vault.Identity{ID: "id.example.com 42", Name: "sales@example.com"}},
+		{"an email nobody checked", claims(map[string]any{"email_verified": false, "preferred_username": "sales"}), vault.Identity{ID: "id.example.com 42", Name: "sales"}},
+		{"no name", claims(map[string]any{"email": ""}), vault.Identity{ID: "id.example.com 42"}},
+		{"unseen characters", claims(map[string]any{"email": "sales\u202e\n@example.com"}), vault.Identity{ID: "id.example.com 42", Name: "sales@example.com"}},
 		{"another client's", claims(map[string]any{"aud": "other"}), vault.Identity{}},
 		{"expired", claims(map[string]any{"exp": soon - 7200}), vault.Identity{}},
 		{"no subject", claims(map[string]any{"sub": ""}), vault.Identity{}},
@@ -655,8 +656,9 @@ func TestASharedSignInNamesItsAccount(t *testing.T) {
 	}
 }
 
-// Google names the account only when asked. Tapas asks at a shared sign-in
-// alone, and only Google: another server may refuse the scopes.
+// Google names the account only when asked. Tapas asks for its name at a
+// shared sign-in alone, for its id at a person's own too, and asks only
+// Google: another server may refuse the scopes.
 func TestASharedSignInAsksGoogleWhichAccountItIs(t *testing.T) {
 	t.Parallel()
 	f := setup(t, connectorstest.AuthServerOptions{}, func(in *registry.Input) { in.CatalogID = "google-gmail" })
@@ -681,7 +683,7 @@ func TestASharedSignInAsksGoogleWhichAccountItIs(t *testing.T) {
 		start func(connectors.Connector) (string, error)
 		conn  connectors.Connector
 		want  string
-	}{{"shared", shared, google, "mail openid email"}, {"her own", own, google, "mail"}, {"another server", shared, other, "mail"}} {
+	}{{"shared", shared, google, "mail openid email"}, {"her own", own, google, "mail openid"}, {"another server", shared, other, "mail"}} {
 		raw, err := tc.start(tc.conn)
 		if err != nil {
 			t.Fatal(err)
@@ -690,6 +692,60 @@ func TestASharedSignInAsksGoogleWhichAccountItIs(t *testing.T) {
 		if err != nil || u.Query().Get("scope") != tc.want {
 			t.Errorf("%s: scope %q, %v, want %q", tc.name, u.Query().Get("scope"), err, tc.want)
 		}
+	}
+}
+
+// A person's own sign-in keeps the id of the account where the service gives
+// it, the same one a shared sign-in to it has, and not what it is called.
+func TestAnOwnSignInKeepsTheAccountsID(t *testing.T) {
+	t.Parallel()
+	f := setup(t, connectorstest.AuthServerOptions{CodeAnswer: map[string]any{"id_token": idToken(map[string]any{
+		"iss": "https://id.example.com", "sub": "42", "aud": connectorstest.ClientID, "exp": time.Now().Add(time.Hour).Unix(), "email": "alice@example.com",
+	})}}, nil)
+	f.withStaticEndpoints(t)
+	_, back := f.signIn(t, "alice")
+	g, err := f.complete("alice", completionOf(back))
+	if err != nil || g.Tokens.Account.ID() != "id.example.com 42" || g.Tokens.Identity != (vault.Identity{}) {
+		t.Fatalf("Account = %+v, Identity = %+v, %v", g.Tokens.Account, g.Tokens.Identity, err)
+	}
+}
+
+// Revoking a token at Google ends all Google gave for the account, so the
+// connectors that revoke there are named, made from the catalogue or not;
+// where a token ends alone none is.
+func TestTheRevokerKnowsWhatElseItEnds(t *testing.T) {
+	t.Parallel()
+	f := setup(t, connectorstest.AuthServerOptions{}, nil)
+	f.signIn(t, "alice") // pins its server, which revokes one token at a time
+	alone, err := f.svc.RevokerFor(ctx, f.get(t))
+	if err != nil || alone.Revoke == nil || alone.Reaches != nil || alone.AccessURL != "" {
+		t.Fatalf("RevokerFor = %+v, %v", alone, err)
+	}
+	e, _ := catalog.Get("google-gmail")
+	var ids []string
+	for _, slug := range []string{"mail", "files"} {
+		c, err := connOf(f.reg.Create(ctx, alice, registry.Input{
+			Slug: slug, Name: slug, URL: f.mcp.URL, AllowedGroups: []string{"*"}, ClientID: "client-" + slug, ClientSecret: "secret",
+			AuthorizeURL: e.OAuth.AuthorizeURL, TokenURL: e.OAuth.TokenURL, RevokeURL: e.OAuth.RevokeURL,
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, c.ID)
+	}
+	c, err := f.reg.Get(ctx, ids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := f.svc.RevokerFor(ctx, c)
+	if err != nil || r.Reaches == nil || r.AccessURL != e.OAuth.AccessURL {
+		t.Fatalf("RevokerFor = %+v, %v", r, err)
+	}
+	got, err := r.Reaches(ctx)
+	slices.Sort(got)
+	slices.Sort(ids)
+	if err != nil || !slices.Equal(got, ids) {
+		t.Fatalf("Reaches = %v, %v, want %v", got, err, ids)
 	}
 }
 

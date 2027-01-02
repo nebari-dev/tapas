@@ -169,7 +169,7 @@ func TestAPersonConnectsAndDisconnects(t *testing.T) {
 		t.Fatalf("admin view %+v", v)
 	}
 
-	if w := f.Do("DELETE", "/api/connectors/"+id+"/connection", "", alice); w.Code != http.StatusNoContent {
+	if w := f.Do("DELETE", "/api/connectors/"+id+"/connection", "", alice); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"revoke":"ok"`) {
 		t.Fatalf("disconnect: %d %s", w.Code, w.Body)
 	}
 	if r := f.as.Revocations(); len(r) != 2 || r[0].Hint != "refresh_token" || r[1].Hint != "access_token" {
@@ -321,10 +321,11 @@ func TestDeletingAConnectorRevokesItsConnections(t *testing.T) {
 	}
 }
 
-// Tokens a sign-in got but does not keep are revoked at the vendor, so no
-// refresh token stays live there: when the person lost the right to
-// connect during the exchange, and when the connector changed meanwhile.
-func TestASignInThatIsNotKeptRevokesItsTokens(t *testing.T) {
+// Tokens a sign-in got but does not keep are stored nowhere, and not
+// revoked at the vendor: that could end connections of the same account that
+// work. So it is when the person lost the right to connect during the
+// exchange, and when the connector changed meanwhile.
+func TestASignInThatIsNotKeptRevokesNothing(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, groups, oauth string
@@ -358,16 +359,8 @@ func TestASignInThatIsNotKeptRevokesItsTokens(t *testing.T) {
 			if w := f.Do("POST", "/api/connectors/oauth/complete", body, alice); w.Code != tc.status {
 				t.Fatalf("complete: %d %s, want %d", w.Code, w.Body, tc.status)
 			}
-			got := map[string]bool{}
-			for _, r := range f.as.Revocations() {
-				got[r.Hint] = true
-				// Revoked for real: the vendor no longer honours it.
-				if r.Hint == "refresh_token" && f.as.HasRefresh(r.Token) {
-					t.Fatalf("refresh token %s is still live at the vendor", r.Token)
-				}
-			}
-			if !got["refresh_token"] || !got["access_token"] {
-				t.Fatalf("revocations %+v, want the refresh and the access token", f.as.Revocations())
+			if r := f.as.Revocations(); len(r) != 0 {
+				t.Fatalf("revocations %+v, want none", r)
 			}
 			if left, err := f.Vault.ForConnector(context.Background(), id); err != nil || len(left) != 0 {
 				t.Fatalf("connections: %+v, %v", left, err)

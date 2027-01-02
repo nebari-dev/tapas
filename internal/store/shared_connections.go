@@ -14,7 +14,7 @@ import (
 )
 
 // SharedConnection is one account at a connector's service that an admin
-// connected for other people (00079_shared_connections.sql). Its Subject is
+// connected for other people (00081_shared_connections.sql). Its Subject is
 // "". ID names the account: a new credential of the same account keeps it,
 // another account is another connection. Name is the admin's for it;
 // AccountID and AccountName are what the service said of the account at the
@@ -105,7 +105,8 @@ func (x *SharedConnections) Add(ctx context.Context, actor model.Actor, c Shared
 
 // Renew replaces the credential of the shared connection c.ID of
 // c.ConnectorID with c's, for the same account: the connection keeps its
-// id, its name, its places and that it was confirmed. It is ErrConflict for
+// id, its name and its places, and that it was confirmed unless it is a key,
+// which does not say whose it is. It is ErrConflict for
 // another kind of credential, for another account (c.AccountID), and as in
 // Add; ErrNotFound when there is no such connection.
 func (x *SharedConnections) Renew(ctx context.Context, actor model.Actor, c SharedConnection, seal sealTokensFunc) (SharedConnection, error) {
@@ -280,21 +281,21 @@ func (x *SharedConnections) SetTokens(ctx context.Context, id, rev string, acces
 }
 
 // SetStatus is ConnectorConnections.SetStatus for a shared connection.
-func (x *SharedConnections) SetStatus(ctx context.Context, id, status string) error {
-	n, err := x.s.q.SetSharedConnectionStatus(ctx, sqlcgen.SetSharedConnectionStatusParams{Status: status, UpdatedAt: dbtime.From(now()), ID: id})
+func (x *SharedConnections) SetStatus(ctx context.Context, id, rev, status string) error {
+	n, err := x.s.q.SetSharedConnectionStatus(ctx, sqlcgen.SetSharedConnectionStatusParams{Status: status, UpdatedAt: dbtime.From(now()), ID: id, Rev: rev})
 	if err == nil && n == 0 {
-		err = ErrNotFound
+		err = ErrConflict
 	}
 	return err
 }
 
 // SetProblem is ConnectorConnections.SetProblem for a shared connection.
-func (x *SharedConnections) SetProblem(ctx context.Context, id, status, problem string, at time.Time) error {
+func (x *SharedConnections) SetProblem(ctx context.Context, id, rev, status, problem string, at time.Time) error {
 	n, err := x.s.q.SetSharedConnectionProblem(ctx, sqlcgen.SetSharedConnectionProblemParams{
-		Status: status, Problem: problem, ProblemAt: nullTime(at), UpdatedAt: dbtime.From(now()), ID: id,
+		Status: status, Problem: problem, ProblemAt: nullTime(at), UpdatedAt: dbtime.From(now()), ID: id, Rev: rev,
 	})
 	if err == nil && n == 0 {
-		err = ErrNotFound
+		err = ErrConflict
 	}
 	return err
 }

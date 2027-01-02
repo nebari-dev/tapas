@@ -329,7 +329,8 @@ func (q *Queries) ListSharedConnections(ctx context.Context, connectorID string)
 const renewSharedConnection = `-- name: RenewSharedConnection :execrows
 UPDATE shared_connections SET connected_by = $1, binding = $2, key_header = $3, resource = $4, access_sealed = $5,
     refresh_sealed = $6, scopes = $7, status = $8, expires_at = $9, rev = $10, updated_at = $11, refreshing_until = 0,
-    problem = '', problem_at = NULL
+    problem = '', problem_at = NULL, confirmed_by = CASE WHEN credential = 'key' THEN '' ELSE confirmed_by END,
+    confirmed_at = CASE WHEN credential = 'key' THEN NULL ELSE confirmed_at END
 WHERE id = $12 AND connector_id = $13 AND credential = $14 AND account_id = $15
 `
 
@@ -351,7 +352,8 @@ type RenewSharedConnectionParams struct {
 	AccountID     string
 }
 
-// A new credential of the same account, under the same id.
+// A new credential of the same account, under the same id. A key does not say
+// whose it is, so an admin confirms the account again.
 func (q *Queries) RenewSharedConnection(ctx context.Context, arg RenewSharedConnectionParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, renewSharedConnection,
 		arg.ConnectedBy,
@@ -400,7 +402,7 @@ func (q *Queries) SetConnectionChoice(ctx context.Context, arg SetConnectionChoi
 
 const setSharedConnectionProblem = `-- name: SetSharedConnectionProblem :execrows
 UPDATE shared_connections SET status = $1, problem = $2, problem_at = $3, refreshing_until = 0, updated_at = $4
-WHERE id = $5
+WHERE id = $5 AND rev = $6
 `
 
 type SetSharedConnectionProblemParams struct {
@@ -409,6 +411,7 @@ type SetSharedConnectionProblemParams struct {
 	ProblemAt dbtime.NullTime
 	UpdatedAt dbtime.Time
 	ID        string
+	Rev       string
 }
 
 func (q *Queries) SetSharedConnectionProblem(ctx context.Context, arg SetSharedConnectionProblemParams) (int64, error) {
@@ -418,6 +421,7 @@ func (q *Queries) SetSharedConnectionProblem(ctx context.Context, arg SetSharedC
 		arg.ProblemAt,
 		arg.UpdatedAt,
 		arg.ID,
+		arg.Rev,
 	)
 	if err != nil {
 		return 0, err
@@ -426,17 +430,23 @@ func (q *Queries) SetSharedConnectionProblem(ctx context.Context, arg SetSharedC
 }
 
 const setSharedConnectionStatus = `-- name: SetSharedConnectionStatus :execrows
-UPDATE shared_connections SET status = $1, refreshing_until = 0, updated_at = $2 WHERE id = $3
+UPDATE shared_connections SET status = $1, refreshing_until = 0, updated_at = $2 WHERE id = $3 AND rev = $4
 `
 
 type SetSharedConnectionStatusParams struct {
 	Status    string
 	UpdatedAt dbtime.Time
 	ID        string
+	Rev       string
 }
 
 func (q *Queries) SetSharedConnectionStatus(ctx context.Context, arg SetSharedConnectionStatusParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setSharedConnectionStatus, arg.Status, arg.UpdatedAt, arg.ID)
+	result, err := q.db.ExecContext(ctx, setSharedConnectionStatus,
+		arg.Status,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.Rev,
+	)
 	if err != nil {
 		return 0, err
 	}

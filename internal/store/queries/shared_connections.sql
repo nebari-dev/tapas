@@ -22,11 +22,13 @@ DELETE FROM shared_connection_places WHERE connection_id = $1;
 UPDATE shared_connections SET confirmed_by = $1, confirmed_at = $2, updated_at = $3
 WHERE id = $4 AND connector_id = $5 AND confirmed_at IS NULL;
 
--- A new credential of the same account, under the same id.
+-- A new credential of the same account, under the same id. A key does not say
+-- whose it is, so an admin confirms the account again.
 -- name: RenewSharedConnection :execrows
 UPDATE shared_connections SET connected_by = $1, binding = $2, key_header = $3, resource = $4, access_sealed = $5,
     refresh_sealed = $6, scopes = $7, status = $8, expires_at = $9, rev = $10, updated_at = $11, refreshing_until = 0,
-    problem = '', problem_at = NULL
+    problem = '', problem_at = NULL, confirmed_by = CASE WHEN credential = 'key' THEN '' ELSE confirmed_by END,
+    confirmed_at = CASE WHEN credential = 'key' THEN NULL ELSE confirmed_at END
 WHERE id = $12 AND connector_id = $13 AND credential = $14 AND account_id = $15;
 
 -- name: DeleteSharedConnection :execrows
@@ -45,11 +47,11 @@ UPDATE shared_connections SET access_sealed = $1, refresh_sealed = $2, expires_a
 WHERE id = $7 AND rev = $8;
 
 -- name: SetSharedConnectionStatus :execrows
-UPDATE shared_connections SET status = $1, refreshing_until = 0, updated_at = $2 WHERE id = $3;
+UPDATE shared_connections SET status = $1, refreshing_until = 0, updated_at = $2 WHERE id = $3 AND rev = $4;
 
 -- name: SetSharedConnectionProblem :execrows
 UPDATE shared_connections SET status = $1, problem = $2, problem_at = $3, refreshing_until = 0, updated_at = $4
-WHERE id = $5;
+WHERE id = $5 AND rev = $6;
 
 -- name: GetConnectionChoice :one
 SELECT connection_id FROM connection_choices WHERE connector_id = $1 AND subject = $2;

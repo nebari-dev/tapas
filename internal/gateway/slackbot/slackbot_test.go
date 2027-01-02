@@ -895,7 +895,7 @@ func TestADisconnectedPersonIsUnmapped(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := f.db.ConnectorConnections().SetStatus(ctx, row.ID, store.ConnectionNeedsReauth); err != nil {
+			if err := f.db.ConnectorConnections().SetStatus(ctx, row.ID, row.Rev, store.ConnectionNeedsReauth); err != nil {
 				t.Fatal(err)
 			}
 		},

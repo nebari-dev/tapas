@@ -283,7 +283,7 @@ func TestAWriteThroughASharedAccountIsPinnedToIt(t *testing.T) {
 		t.Fatalf("calls %+v, want her own account", calls)
 	}
 	// The approved account was replaced by another of the same name.
-	if err := f.vault.DeleteShared(ctx, admin, f.conn, sharedID(t, f, "Team")); err != nil {
+	if _, err := f.vault.DeleteShared(ctx, admin, f.conn, sharedID(t, f, "Team")); err != nil {
 		t.Fatal(err)
 	}
 	shareKey(t, f, f.conn, "Team", teamKey)
@@ -309,15 +309,23 @@ func TestThePreviousVersionRefusesWhatWasApprovedForASharedAccount(t *testing.T)
 	}
 }
 
-// Replacing the shared key keeps what uses it working: the next call goes
-// out with the new key.
+// Replacing the shared key keeps what uses it working: once an admin
+// confirmed the account again, the next call goes out with the new key. Until
+// then none does, since a key does not say whose it is.
 func TestReplacingTheSharedKeyKeepsCallsWorking(t *testing.T) {
 	t.Parallel()
 	f := sharedFixture(t)
 	bob := chooses(t, f, person("bob", "sales", "team"), "Team")
 	call(t, f, bob, "fake__echo", `{}`)
 	f.fake.AcceptKey("X-Api-Key", "team-key-2")
-	if err := f.vault.RenewSharedKey(ctx, admin, f.conn, sharedID(t, f, "Team"), "team-key-2"); err != nil {
+	id := sharedID(t, f, "Team")
+	if err := f.vault.RenewSharedKey(ctx, admin, f.conn, id, "team-key-2"); err != nil {
+		t.Fatal(err)
+	}
+	if res := call(t, f, bob, "fake__echo", `{}`); !res.IsError || len(f.fake.Calls()) != 1 {
+		t.Fatalf("with a key nobody confirmed: %+v, %d calls", res, len(f.fake.Calls()))
+	}
+	if err := f.vault.ConfirmShared(ctx, admin, f.conn, id); err != nil {
 		t.Fatal(err)
 	}
 	if res := call(t, f, bob, "fake__echo", `{}`); res.IsError {
@@ -614,7 +622,11 @@ func TestALapsedSharedAccountIsNamed(t *testing.T) {
 	t.Parallel()
 	f := sharedFixture(t)
 	bob := chooses(t, f, person("bob", "sales", "team"), "Team")
-	if err := f.db.SharedConnections().SetStatus(ctx, sharedID(t, f, "Team"), store.ConnectionNeedsReauth); err != nil {
+	row, err := f.db.SharedConnections().Get(ctx, f.conn.ID, sharedID(t, f, "Team"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.SharedConnections().SetStatus(ctx, row.ID, row.Rev, store.ConnectionNeedsReauth); err != nil {
 		t.Fatal(err)
 	}
 	if res := call(t, f, bob, "fake__echo", `{}`); text(t, res) != reasons.Msg(reasons.MsgConnectorSharedLapsed, "Team", f.conn.Name) {
@@ -697,7 +709,7 @@ func TestAWriteByWhoTakesOnlyThePersonsOwnIsNeverMadeWithASharedAccount(t *testi
 		t.Fatalf("plan by his own account = %+v, %v", own, err)
 	}
 	// Disconnected between the plan and the approval: made by no other.
-	if err := f.vault.Delete(ctx, admin, f.conn, "bob"); err != nil {
+	if _, err := f.vault.Delete(ctx, admin, f.conn, "bob"); err != nil {
 		t.Fatal(err)
 	}
 	if err := as(f, approves).Apply(ctx, own.Proposal); err == nil || len(f.fake.Calls()) != 0 {

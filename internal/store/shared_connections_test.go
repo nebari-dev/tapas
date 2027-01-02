@@ -63,6 +63,15 @@ func TestSharedConnectionsAreKeptByIDAndApartFromPeoplesOwn(t *testing.T) {
 	if err != nil || renewed.ID != support.ID || renewed.Rev == support.Rev || renewed.ConfirmedAt.IsZero() || !strings.HasSuffix(string(renewed.AccessSealed), ":a2") {
 		t.Fatalf("Renew = %+v, %v", renewed, err)
 	}
+	// A key does not say whose it is: it is confirmed again.
+	if _, err := conns.Confirm(ctx, alice, c.ID, sales.ID); err != nil {
+		t.Fatal(err)
+	}
+	again := sharedKey(c, "Sales")
+	again.ID = sales.ID
+	if got, err := conns.Renew(ctx, alice, again, sealedTokens("k2", "")); err != nil || !got.ConfirmedAt.IsZero() || got.ConfirmedBy != "" {
+		t.Fatalf("Renew of a key = %+v, %v; want it waiting to be confirmed", got, err)
+	}
 	in.AccountID = "iss#2"
 	if _, err := conns.Renew(ctx, alice, in, sealedTokens("other", "")); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("another account under the same id = %v, want ErrConflict", err)
