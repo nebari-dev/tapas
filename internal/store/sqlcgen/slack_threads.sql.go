@@ -12,7 +12,7 @@ import (
 )
 
 const answerSlackThread = `-- name: AnswerSlackThread :exec
-UPDATE slack_threads SET told = '' WHERE team = $1 AND channel = $2 AND thread = $3 AND sender = $4 AND told <> ''
+UPDATE slack_threads SET told = '' WHERE team = $1 AND channel = $2 AND thread = $3 AND sender = $4 AND told <> '' AND told NOT LIKE $5
 `
 
 type AnswerSlackThreadParams struct {
@@ -20,6 +20,7 @@ type AnswerSlackThreadParams struct {
 	Channel string
 	Thread  string
 	Sender  string
+	Keep    string
 }
 
 func (q *Queries) AnswerSlackThread(ctx context.Context, arg AnswerSlackThreadParams) error {
@@ -28,6 +29,7 @@ func (q *Queries) AnswerSlackThread(ctx context.Context, arg AnswerSlackThreadPa
 		arg.Channel,
 		arg.Thread,
 		arg.Sender,
+		arg.Keep,
 	)
 	return err
 }
@@ -70,7 +72,7 @@ func (q *Queries) SweepSlackThreads(ctx context.Context, usedAt dbtime.Time) (in
 }
 
 const tellSlackThread = `-- name: TellSlackThread :execrows
-UPDATE slack_threads SET told = $1 WHERE team = $2 AND channel = $3 AND thread = $4 AND sender = $5 AND (told = '' OR told = $1)
+UPDATE slack_threads SET told = $1 WHERE team = $2 AND channel = $3 AND thread = $4 AND sender = $5 AND (told = '' OR told = $1 OR told NOT LIKE $6)
 `
 
 type TellSlackThreadParams struct {
@@ -79,6 +81,7 @@ type TellSlackThreadParams struct {
 	Channel string
 	Thread  string
 	Sender  string
+	Same    string
 }
 
 func (q *Queries) TellSlackThread(ctx context.Context, arg TellSlackThreadParams) (int64, error) {
@@ -88,6 +91,7 @@ func (q *Queries) TellSlackThread(ctx context.Context, arg TellSlackThreadParams
 		arg.Channel,
 		arg.Thread,
 		arg.Sender,
+		arg.Same,
 	)
 	if err != nil {
 		return 0, err

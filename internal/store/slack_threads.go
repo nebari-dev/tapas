@@ -39,16 +39,19 @@ func (x *SlackThreads) Known(ctx context.Context, t SlackThread, now time.Time) 
 	return n > 0, err
 }
 
-// Tell reports whether t's sender is to be told, on the event id, that the
-// app does not know them: the first in t, on any replica, and again when it
-// asks again.
-func (x *SlackThreads) Tell(ctx context.Context, t SlackThread, id string) (bool, error) {
-	n, err := x.s.q.TellSlackThread(ctx, sqlcgen.TellSlackThreadParams{Told: id, Team: t.Team, Channel: t.Channel, Thread: t.Thread, Sender: t.Sender})
+// Tell reports whether t's sender is to be told, on the event id, of cause,
+// which keeps the app from answering them in any channel: the first time in t,
+// on any replica, and when id asks again.
+func (x *SlackThreads) Tell(ctx context.Context, t SlackThread, cause, id string) (bool, error) {
+	n, err := x.s.q.TellSlackThread(ctx, sqlcgen.TellSlackThreadParams{
+		Told: cause + " " + id, Same: cause + " %", Team: t.Team, Channel: t.Channel, Thread: t.Thread, Sender: t.Sender,
+	})
 	return n == 1, err
 }
 
-// Answered records that t's sender was answered as a person the app knows,
-// so that Tell is true again should that end.
-func (x *SlackThreads) Answered(ctx context.Context, t SlackThread) error {
-	return x.s.q.AnswerSlackThread(ctx, sqlcgen.AnswerSlackThreadParams{Team: t.Team, Channel: t.Channel, Thread: t.Thread, Sender: t.Sender})
+// Answered records that nothing keeps the app from answering t's sender any
+// more, so that Tell is true again should that end; but for the cause keep,
+// "" for none.
+func (x *SlackThreads) Answered(ctx context.Context, t SlackThread, keep string) error {
+	return x.s.q.AnswerSlackThread(ctx, sqlcgen.AnswerSlackThreadParams{Team: t.Team, Channel: t.Channel, Thread: t.Thread, Sender: t.Sender, Keep: keep + " %"})
 }

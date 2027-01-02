@@ -19,6 +19,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/gateway/problem"
+	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
 )
 
@@ -149,6 +150,12 @@ func (m Message) own(answer chat.Answer) string {
 	return ""
 }
 
+// takesTheirs reports whether answer itself says that m takes what is its
+// person's.
+func (m Message) takesTheirs(answer chat.Answer) bool {
+	return answer.Private || len(answer.Plans) > 0
+}
+
 // What the channel's thread says when a mention there has no answer. To
 // mention the app there again is enough: it reads the thread (emptyMention).
 const (
@@ -160,16 +167,44 @@ const (
 	notPosted    = "I could not post my answer in this channel. The Slack app may need to be invited to it, or allowed to post."
 )
 
-// notYet is what the thread says to whoever may not ask, the same whatever
-// keeps them from it: everyone there reads it.
-func (h *Handler) notYet() string {
-	return escape("I cannot answer you here yet. Sign in to "+h.c.Product+" and check your Slack account under ") +
-		link(connectionsURL(h.c.PublicURL), "Connected accounts") + ". Then mention me here again."
-}
-
 // errNoThread is why nothing was asked in the open: the thread could not be
-// read.
-var errNoThread = errors.New("slackbot: the thread could not be read")
+// read. errNotYet is why nothing was: who wrote m may not ask.
+var (
+	errNoThread = errors.New("slackbot: the thread could not be read")
+	errNotYet   = errors.New("slackbot: the sender may not ask")
+)
+
+// The causes that keep a person from an answer in any channel until they do
+// something: the thread names them, once (store.SlackThreads.Tell).
+const (
+	notKnown  = "not-known"
+	ownKey    = "own-key"
+	ownSignIn = "own-sign-in"
+	oldApp    = "old-app"
+)
+
+// lasting is the cause in err of those above, "" for none, and what the thread
+// says of it. Everyone there reads it: errNotYet has the same words whatever
+// keeps the person from asking.
+func (h *Handler) lasting(err error) (cause, text string) {
+	if errors.Is(err, errNotYet) {
+		return notKnown, escape("I cannot answer you here yet. Sign in to "+h.c.Product+" and check your Slack account under ") +
+			link(connectionsURL(h.c.PublicURL), "Connected accounts") + ". Then mention me here again."
+	}
+	var d *problem.Details
+	if !errors.As(err, &d) {
+		return "", ""
+	}
+	switch d.Title {
+	case reasons.Msg(reasons.MsgChannelOwnKey):
+		return ownKey, "I cannot do this here: it takes a computer for this channel, and your agent uses your own model key, which such a computer never gets. Send me a direct message instead."
+	case reasons.Msg(reasons.MsgChatOwnSignInOnly):
+		return ownSignIn, "I cannot answer you here: your agent has only a model that you signed in to yourself, and that is never used in a channel. Send me a direct message instead."
+	case reasons.Msg(reasons.MsgChatAppOutdated):
+		return oldApp, escape("I cannot answer you here yet: your chat app started before the last update of " + h.c.Product + ". Stop and start it there under Apps, then mention me here again.")
+	}
+	return "", ""
+}
 
 // unanswered is what the thread of m says when the work on it ended with err,
 // nil for an answer with nothing in it.
@@ -214,20 +249,46 @@ func (h *Handler) whisper(ctx context.Context, m Message, user, text string) {
 	}
 }
 
-// endThere ends m, a mention, with text in its thread in place of the note;
-// without a word when it is a late reply that did not mention the app. Why, in
-// err, when that is in words of ours, is for its person alone.
+// endThere ends m, a message in a channel, in its thread: with what keeps its
+// sender from any answer, in err, the first time there (lasting), else with
+// text. A reply that did not mention the app ends without a word: nobody asked
+// it. Why, in err, when that is in words of ours, is for its person alone.
 func (h *Handler) endThere(ctx context.Context, m Message, user, text string, err error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyTimeout)
 	defer cancel()
-	if !h.letBe(m) {
-		h.tellThere(ctx, m, user, text)
-		var d *problem.Details
-		if errors.As(err, &d) {
-			h.whisper(ctx, m, user, escape("Why: "+d.Error()))
-		}
+	defer h.closeOpen(ctx, m)
+	if m.unnamed {
+		return
 	}
-	h.closeOpen(ctx, m)
+	if cause, says := h.lasting(err); cause != "" {
+		first, err := h.c.DB.SlackThreads().Tell(ctx, h.at(m, user), cause, m.event)
+		if err != nil {
+			slog.Error("slack.thread_record", "err", err)
+		}
+		if first || err != nil {
+			h.tellThere(ctx, m, user, says)
+		}
+		return
+	}
+	h.mayAgain(ctx, m, user)
+	h.tellThere(ctx, m, user, text)
+	var d *problem.Details
+	if errors.As(err, &d) {
+		h.whisper(ctx, m, user, escape("Why: "+d.Error()))
+	}
+}
+
+// mayAgain records that no lasting cause kept m's sender, the Slack user user,
+// from asking: should one again, they are told again. Their own key may still,
+// unless the channel's own agent was there.
+func (h *Handler) mayAgain(ctx context.Context, m Message, user string) {
+	keep := ownKey
+	if m.at.Here {
+		keep = ""
+	}
+	if err := h.c.DB.SlackThreads().Answered(ctx, h.at(m, user), keep); err != nil {
+		slog.Error("slack.thread_record", "err", err)
+	}
 }
 
 // open is m, a mention, in the channel's thread it was sent in, or that it
@@ -263,6 +324,7 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 			return false, false
 		}
 		m.at.Why = why
+		h.mayAgain(ctx, m, user)
 		h.closeOpen(ctx, m)
 		return false, true
 	}
@@ -274,7 +336,7 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 	switch {
 	case errors.Is(err, errUnmapped), errors.Is(err, errAmbiguous), errors.Is(err, authn.ErrSignInAgain), errors.Is(err, store.ErrNotFound),
 		err == nil && !h.mayUse(pctx, c):
-		return say(h.notYet(), nil)
+		return say("", errNotYet)
 	case err != nil:
 		slog.Error("slack.sender", "err", err)
 		return say(cannotAnswer, nil)
@@ -357,7 +419,8 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 		}, watch)
 		timely := wctx.Err() == nil
 		cancel()
-		if m.at.Again || !timely || errors.Is(err, errNoThread) || len(m.files) > 0 || m.own(answer) != "" || err == nil && (answer.Here || m.unnamed && answer.NotForMe || !m.nothing(answer)) {
+		cause, _ := h.lasting(err)
+		if cause != "" || m.at.Again || !timely || errors.Is(err, errNoThread) || m.takesTheirs(answer) || err == nil && (answer.Here || m.unnamed && answer.NotForMe || !m.nothing(answer)) {
 			break
 		}
 		slog.Warn("slack.public_answer_again", "person", person, "err", err)
@@ -388,7 +451,9 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 		h.unpost(ctx, there, m.at.Note)
 		return true, true
 	}
-	if why := m.own(answer); why != "" {
+	// Of a reply that does not mention the app its agent alone says that it is
+	// for it: without its word, files do not move one.
+	if why := m.own(answer); why != "" && (m.takesTheirs(answer) || err == nil && (answer.Here || !m.nothing(answer))) {
 		return move(why)
 	}
 	if err != nil || m.nothing(answer) {
@@ -398,6 +463,7 @@ func (h *Handler) openly(ctx context.Context, m Message, user string) (done, ok 
 	if (answer.Text != "" || answer.Question != nil) && h.post(context.WithoutCancel(ctx), there, openMessage(answer)) == "" {
 		return say(notPosted, nil)
 	}
+	h.mayAgain(context.WithoutCancel(ctx), m, user)
 	h.unpost(ctx, there, m.at.Note)
 	if m.at.Here {
 		// Of the channel's volume. The agent in the open has no files, and

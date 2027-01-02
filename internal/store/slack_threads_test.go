@@ -29,9 +29,9 @@ func TestSlackThreads(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	tell := func(th store.SlackThread, id string) bool {
+	tell := func(th store.SlackThread, id string, of ...string) bool {
 		t.Helper()
-		ok, err := x.Tell(ctx, th, id)
+		ok, err := x.Tell(ctx, th, append(of, "not-known")[0], id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -60,7 +60,11 @@ func TestSlackThreads(t *testing.T) {
 	if !tell(two, "Ev1") {
 		t.Error("not told in another thread")
 	}
-	if err := x.Answered(ctx, two); err != nil {
+	// Another cause is told, one that an answer there ends not.
+	if !tell(two, "Ev1", "own-key") || tell(two, "Ev2", "own-key") || x.Answered(ctx, two, "own-key") != nil || tell(two, "Ev2", "own-key") || !tell(two, "Ev2") {
+		t.Error("causes are not told apart")
+	}
+	if err := x.Answered(ctx, two, "own-key"); err != nil {
 		t.Fatal(err)
 	}
 	if tell(one, "Ev2") || !tell(two, "Ev2") || tell(two, "Ev3") {

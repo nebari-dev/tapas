@@ -468,6 +468,7 @@ const (
 	MsgChannelSlow            MessageCode = "ChannelSlow"
 	MsgChatUnavailable        MessageCode = "ChatUnavailable"
 	MsgChatAppOutdated        MessageCode = "ChatAppOutdated"
+	MsgChatOwnSignInOnly      MessageCode = "ChatOwnSignInOnly"
 	MsgChatNotFound           MessageCode = "ChatNotFound"
 	MsgChatBusy               MessageCode = "ChatBusy"
 	MsgChatTooMany            MessageCode = "ChatTooMany"
@@ -1217,6 +1218,7 @@ var messages = map[MessageCode]string{
 	MsgChannelSlow:            "The channel's computer did not start in time.",
 	MsgChatNotRunning:         "Your chat app is not running. Start it, then try again.",
 	MsgChatUnavailable:        "Your chat app did not answer. Try again in a moment.",
+	MsgChatOwnSignInOnly:      "Your agent has only a model that you signed in to yourself, and that is never used in a channel.",
 	MsgChatAppOutdated:        "Your chat app started before the platform was updated and cannot do this yet. Stop and start it in Apps, then try again.",
 	MsgChatNotFound:           "There is no such conversation.",
 	MsgChatBusy:               "A reply is still streaming. Wait for it to finish, or stop it.",

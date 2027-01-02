@@ -771,7 +771,7 @@ func (h *Handler) handle(ctx context.Context, m Message, user string, place *pla
 		}
 		// Its answer may have been written before its gateway stopped.
 		m.asked = m.asked && m.at.Question != ""
-		if h.letBe(m) && !m.asked || h.toldBefore(ctx, m, user) {
+		if h.letBe(m) && !m.asked {
 			h.closeOpen(ctx, m)
 			return true
 		}

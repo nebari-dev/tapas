@@ -517,11 +517,43 @@ func TestAPersonsOwnModelKeyStartsNothingInAChannel(t *testing.T) {
 	m.WithSecretKeys()
 	wantCode(t, "her own key", m.Do("PUT", "/api/ai/agent/settings", `{"baseURL":"https://models.example.com/v1","model":"m-1","apiKey":"made-up-key-1"}`, m.LoginAlice()), http.StatusOK)
 	m.mention("Ev0001", "make an app")
-	if at := m.said("I could not start a computer for this channel."); at != "C0001" {
+	if at := m.said("your agent uses your own model key"); at != "C0001" {
 		t.Errorf("answered in %s", at)
 	}
 	if all, err := m.Db.Channels().List(t.Context()); err != nil || len(all) != 0 {
 		t.Errorf("made %+v, %v", all, err)
+	}
+}
+
+// An agent with no model but one its person signed in to cannot answer in a
+// channel: the thread names that, and a chat app too old to be asked.
+func TestWhyAnAgentCannotAnswerInAChannelIsNamed(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		ownModel bool
+		status   int
+		code     string
+		says     string
+	}{
+		"only their own sign-in":   {false, http.StatusBadGateway, "pi-failed", "your agent has only a model that you signed in to yourself"},
+		"a model set up, an error": {true, http.StatusBadGateway, "pi-failed", "I could not answer this."},
+		"an old chat app":          {true, http.StatusNotFound, "", "your chat app started before the last update"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newMentionFixture(t)
+			if tc.ownModel {
+				m.WithSecretKeys()
+				wantCode(t, "her own model", m.Do("PUT", "/api/ai/agent/settings", `{"baseURL":"https://models.example.com/v1","model":"m-1","apiKey":"made-up-key-1"}`, m.LoginAlice()), http.StatusOK)
+			}
+			m.chat.mu.Lock()
+			m.chat.status, m.chat.code = tc.status, tc.code
+			m.chat.mu.Unlock()
+			m.mention("Ev0001", "what did we agree?")
+			if at := m.said(tc.says); at != "C0001" {
+				t.Errorf("answered in %s", at)
+			}
+		})
 	}
 }
 
