@@ -154,6 +154,10 @@ const (
 	// finalizeRetry is how soon a deleted job whose runs were still going
 	// is looked at again.
 	finalizeRetry = time.Second
+	// eventRetry is how soon a job with an event's run waiting for room is
+	// looked at again: another job's run that ends makes room too, and
+	// announces nothing about this one.
+	eventRetry = 30 * time.Second
 )
 
 // system is who the controller's audited writes are made as.
@@ -187,6 +191,8 @@ type verdict struct {
 	// is at its cap (store.Limits), which holds the schedule (runCaps).
 	active, running int64
 	held            reasons.Code
+	// waiting is whether an event's run waits for room under those caps.
+	waiting bool
 	// through is the time up to which the schedule's slots are decided
 	// (JobStatus.FiredThrough) and last the newest slot a run was started
 	// for (JobStatus.LastScheduleTime), as they are after this look.
@@ -259,10 +265,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, id string) (time.Duration, e
 			return 0, err
 		}
 	}
+	var again time.Duration
 	if len(v.next) > 0 {
-		return v.next[0].Sub(now), nil
+		again = v.next[0].Sub(now)
 	}
-	return 0, nil
+	if v.waiting && (again == 0 || again > eventRetry) {
+		again = eventRetry
+	}
+	return again, nil
 }
 
 // assess decides the phase from the template, the owner's access and the job
@@ -355,11 +365,12 @@ func (r *Reconciler) assess(ctx context.Context, job *model.Job, now time.Time) 
 		if err != nil {
 			return verdict{phase: model.JobPhaseInvalid, code: reasons.ScheduleInvalid}, nil
 		}
-		if s.Paused {
-			v.phase = model.JobPhasePaused
-		} else {
+		if !job.Spec.IsPaused() {
 			v.next = p.Next
 		}
+	}
+	if job.Spec.IsPaused() {
+		v.phase = model.JobPhasePaused
 	}
 	return v, nil
 }
@@ -538,7 +549,8 @@ func final(outcome string) bool { return outcome != "" && outcome != model.RunOu
 // and recording it finds the same run again. A cancel asked for before the
 // start ends the run without starting it. A job that cannot run now
 // (blocked, invalid, at a run cap) fails a person's request with the
-// reason; a slot waits.
+// reason; a slot waits, and so does a run an event requested, which nobody
+// is there to ask for again (store.Events.Deliver bounds how many do).
 func (r *Reconciler) startRequested(ctx context.Context, job *model.Job, v *verdict, now time.Time) error {
 	runs, err := r.Store.Jobs().Runs(ctx, job.ID)
 	if err != nil {
@@ -552,7 +564,7 @@ func (r *Reconciler) startRequested(ctx context.Context, job *model.Job, v *verd
 			scheduled = append(scheduled, runRef(job, run.Handle))
 		}
 	}
-	for _, run := range runs {
+	for _, run := range startOrder(runs) {
 		if run.Outcome != "" || run.Handle != "" {
 			continue
 		}
@@ -594,6 +606,10 @@ func (r *Reconciler) startRequested(ctx context.Context, job *model.Job, v *verd
 					}
 				}
 			}
+		}
+		if run.Trigger == store.TriggerEvent && (v.code != "" || job.Spec.IsPaused() || atCap) {
+			v.waiting = v.waiting || atCap
+			continue
 		}
 		if v.code != "" {
 			if err := r.endRequest(ctx, run, model.RunOutcomeFailed, v.code, now); err != nil {
@@ -656,6 +672,23 @@ func (r *Reconciler) startRequested(ctx context.Context, job *model.Job, v *verd
 		}
 	}
 	return nil
+}
+
+// startOrder is runs, newest first as the store lists them, in the order
+// they are started: the ones events requested last, oldest first, so they
+// start in the order they came and after what a person or a schedule asked
+// for.
+func startOrder(runs []model.Run) []model.Run {
+	var out, events []model.Run
+	for _, run := range runs {
+		if run.Trigger == store.TriggerEvent {
+			events = append(events, run)
+		} else {
+			out = append(out, run)
+		}
+	}
+	slices.Reverse(events)
+	return append(out, events...)
 }
 
 // The overlap rules of a schedule (JobSchedule.Concurrency), under the

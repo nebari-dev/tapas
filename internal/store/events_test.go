@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -164,6 +165,106 @@ func TestEventsAreRateLimitedPerCopy(t *testing.T) {
 	}
 	if got, err := db.Events().Deliver(ctx, job.ID, event("ev-1", `{}`), limit); err != nil || got.Run != first.Run {
 		t.Errorf("a duplicate at the limit = %+v, %v; want its run", got, err)
+	}
+}
+
+// Events wait for room as a schedule's slots do, MaxWaitingEvents of them at
+// most: one more is refused and not remembered, so the same event sent again
+// starts its run once there is room. Waiting events take none of the room a
+// person's own runs have.
+func TestEventsWaitForRoomUpToABound(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	db.SetLimits(store.Limits{RunsPerJob: 1, RunsPerPerson: 1})
+	job := eventJob(t, db, true)
+	limit := store.EventLimit{Runs: 10 * store.MaxWaitingEvents, Per: time.Hour}
+	for i := range store.MaxWaitingEvents {
+		if _, err := db.Events().Deliver(ctx, job.ID, event(fmt.Sprint("ev-", i), `{}`), limit); err != nil {
+			t.Fatalf("event %d: %v", i, err)
+		}
+	}
+	late := event("ev-late", `{}`)
+	if got, err := db.Events().Deliver(ctx, job.ID, late, limit); !errors.Is(err, store.ErrEventsWaiting) {
+		t.Fatalf("one more event than may wait = %+v, %v; want ErrEventsWaiting", got, err)
+	}
+	if got, err := db.Events().Deliver(ctx, job.ID, event("ev-0", `{}`), limit); err != nil || !got.Duplicate {
+		t.Errorf("an event already taken, sent again while full = %+v, %v; want its run", got, err)
+	}
+	if _, err := db.Jobs().RequestRun(ctx, model.Actor{Person: "alice"}, job.ID, nil); err != nil {
+		t.Errorf("a run by hand while events wait: %v", err)
+	}
+	runs, err := db.Jobs().Runs(ctx, job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := runs[len(runs)-1]
+	started.Handle, started.Outcome = "run-0", model.RunOutcomeRunning
+	if _, err := db.Jobs().RecordRun(ctx, started); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := db.Events().Deliver(ctx, job.ID, late, limit); err != nil || got.Duplicate {
+		t.Errorf("the refused event again with room = %+v, %v; want a new run", got, err)
+	}
+}
+
+// A paused copy takes no event, with a schedule or without one, and does not
+// remember it: sent again once the copy is resumed, it starts its run.
+func TestAPausedCopyTakesNoEvent(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for name, pause := range map[string]func(*model.JobSpec, bool){
+		"on a schedule": func(s *model.JobSpec, paused bool) {
+			s.Schedule = &model.JobSchedule{Cron: "0 8 * * *", TimeZone: "UTC", Paused: paused}
+		},
+		"with no schedule": func(s *model.JobSpec, paused bool) { s.Paused = paused },
+	} {
+		db := storetest.New(t)
+		job := eventJob(t, db, true)
+		set := func(paused bool) {
+			t.Helper()
+			var err error
+			if job, err = db.Jobs().UpdateSpec(ctx, model.Actor{Person: "alice"}, job.ID, job.Version, func(j *model.Job) error {
+				pause(&j.Spec, paused)
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.Events().Deliver(ctx, job.ID, event("ev-0", `{}`), roomy); err != nil {
+			t.Fatal(err)
+		}
+		set(true)
+		if got, err := db.Events().Deliver(ctx, job.ID, event("ev-1", `{}`), roomy); !errors.Is(err, store.ErrPaused) {
+			t.Errorf("%s: an event to a paused copy = %+v, %v; want ErrPaused", name, got, err)
+		}
+		if got, err := db.Events().Deliver(ctx, job.ID, event("ev-0", `{}`), roomy); err != nil || !got.Duplicate {
+			t.Errorf("%s: an event already taken = %+v, %v; want its run", name, got, err)
+		}
+		set(false)
+		if got, err := db.Events().Deliver(ctx, job.ID, event("ev-1", `{}`), roomy); err != nil || got.Duplicate {
+			t.Errorf("%s: the event again once resumed = %+v, %v; want a new run", name, got, err)
+		}
+	}
+}
+
+// A sender tries an event again for days: one taken more than three days ago
+// is still known.
+func TestAnEventIsRememberedForDays(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	job := eventJob(t, db, true)
+	first, err := db.Events().Deliver(ctx, job.ID, event("ev-1", `{}`), roomy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lastTry := 76 * time.Hour // of the retry schedule Standard Webhooks suggests
+	if _, err := db.DB().ExecContext(ctx, "UPDATE workflow_event_deliveries SET created_at = created_at - $1", lastTry.Milliseconds()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := db.Events().Deliver(ctx, job.ID, event("ev-1", `{}`), roomy); err != nil || !got.Duplicate || got.Run != first.Run {
+		t.Errorf("the last try = %+v, %v; want the duplicate of %s", got, err, first.Run)
 	}
 }
 

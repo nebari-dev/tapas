@@ -144,8 +144,28 @@ type JobSpec struct {
 	// Schedule is nil for a job that only runs on demand.
 	Schedule *JobSchedule `json:"schedule,omitempty"`
 
+	// Paused is Schedule.Paused for an installed copy with no schedule,
+	// which events start; a job with a schedule is paused by that
+	// (IsPaused, SetPaused).
+	Paused bool `json:"paused,omitempty"`
+
 	History JobHistory `json:"history,omitempty"`
 	Notify  JobNotify  `json:"notify,omitempty"`
+}
+
+// IsPaused reports whether the job starts no run by itself: none of its
+// schedule's and none for an event.
+func (s *JobSpec) IsPaused() bool {
+	return s.Paused || s.Schedule != nil && s.Schedule.Paused
+}
+
+// SetPaused pauses or resumes the job, in the one place that holds it: its
+// schedule when it has one.
+func (s *JobSpec) SetPaused(paused bool) {
+	s.Paused = paused && s.Schedule == nil
+	if s.Schedule != nil {
+		s.Schedule.Paused = paused
+	}
 }
 
 // JobStatus is the observed state of a job. The controller writes it; the

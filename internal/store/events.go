@@ -24,10 +24,23 @@ type EventLimit struct {
 	Per  time.Duration
 }
 
+// MaxWaitingEvents is how many runs events requested of one copy may wait to
+// start, for room under the run caps or for the copy to be able to run.
+const MaxWaitingEvents = 100
+
+// ErrPaused is an event for a copy its owner paused, and ErrEventsWaiting
+// one for a copy with MaxWaitingEvents waiting. Nothing is stored of it, so
+// the same event is taken when it is sent again later.
+var (
+	ErrPaused        = errors.New("store: the job is paused")
+	ErrEventsWaiting = errors.New("store: as many events wait as may")
+)
+
 // RememberEvents is how long a copy remembers an event it took (longer when
 // its limit's time is longer): the same source and id again within it
-// starts nothing, even once the run is pruned.
-const RememberEvents = 24 * time.Hour
+// starts nothing, even once the run is pruned. Senders that follow Standard
+// Webhooks try again for a little over three days.
+const RememberEvents = 4 * 24 * time.Hour
 
 // Delivered is what became of an event: the run it requested, or for an
 // event the copy already had (Duplicate), the run that one requested.
@@ -49,10 +62,11 @@ func (s *Store) Events() *Events { return &Events{s} }
 // and time recorded on the run. The job must be an installed copy, not
 // deleted, whose version has the event trigger (else ErrNotFound). An
 // event of the same source and id the copy took within RememberEvents
-// starts nothing and answers that run (Duplicate). Beyond limit, counted
-// over the events the copy took (pruning its runs does not reset it), the
-// answer is ErrLimit, and a
-// bad id or value a *model.ValidationError, and nothing is stored. The
+// starts nothing and answers that run (Duplicate), whatever else holds. Any
+// other event to a paused copy is ErrPaused, one beyond limit, counted over
+// the events the copy took (pruning its runs does not reset it), ErrLimit,
+// one more than may wait to start ErrEventsWaiting, and a bad id or value a
+// *model.ValidationError, and nothing is stored. The
 // owner's write lock is held while it counts, so two deliveries at once
 // cannot both pass the limit. It is audited as job.event by the gateway,
 // with the event's source and id and the run.
@@ -82,12 +96,22 @@ func (e *Events) Deliver(ctx context.Context, jobID string, ev model.WorkflowEve
 		case !errors.Is(err, sql.ErrNoRows):
 			return effect{}, err
 		}
+		if job.Spec.IsPaused() {
+			return effect{}, ErrPaused
+		}
 		n, err := tx.CountEventDeliveriesSince(ctx, sqlcgen.CountEventDeliveriesSinceParams{JobID: job.ID, CreatedAt: dbtime.From(at.Add(-limit.Per))})
 		if err != nil {
 			return effect{}, err
 		}
 		if n >= int64(limit.Runs) {
 			return effect{}, ErrLimit
+		}
+		waiting, err := tx.CountWaitingEventRuns(ctx, job.ID)
+		if err != nil {
+			return effect{}, err
+		}
+		if waiting >= MaxWaitingEvents {
+			return effect{}, ErrEventsWaiting
 		}
 		params, err := ev.Params(job.Spec.Parameters, job.Installed.EventInputs)
 		if err != nil {

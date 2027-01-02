@@ -12,10 +12,13 @@ import (
 )
 
 const countActiveRunsByJob = `-- name: CountActiveRunsByJob :one
-SELECT COUNT(*) FROM job_runs WHERE job_id = $1 AND finished_at IS NULL
+SELECT COUNT(*) FROM job_runs WHERE job_id = $1 AND finished_at IS NULL AND NOT (trigger = 'event' AND handle = '')
 `
 
 // Runs not finished: requested ones waiting for their Job and running ones.
+// A run an event requested that has not started is left out: it waits for
+// room (Store.Events.Deliver bounds how many do) and takes none from the
+// person's own.
 func (q *Queries) CountActiveRunsByJob(ctx context.Context, jobID string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countActiveRunsByJob, jobID)
 	var count int64
@@ -25,7 +28,7 @@ func (q *Queries) CountActiveRunsByJob(ctx context.Context, jobID string) (int64
 
 const countActiveRunsByOwner = `-- name: CountActiveRunsByOwner :one
 SELECT COUNT(*) FROM job_runs r JOIN jobs j ON j.id = r.job_id
-WHERE j.owner = $1 AND j.deleted_at IS NULL AND r.finished_at IS NULL
+WHERE j.owner = $1 AND j.deleted_at IS NULL AND r.finished_at IS NULL AND NOT (r.trigger = 'event' AND r.handle = '')
 `
 
 func (q *Queries) CountActiveRunsByOwner(ctx context.Context, owner string) (int64, error) {
@@ -127,6 +130,18 @@ type CountRunningRunsByOwnerParams struct {
 // Runs whose Job exists and has not finished, of every job of the person.
 func (q *Queries) CountRunningRunsByOwner(ctx context.Context, arg CountRunningRunsByOwnerParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countRunningRunsByOwner, arg.Owner, arg.Outcome)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countWaitingEventRuns = `-- name: CountWaitingEventRuns :one
+SELECT COUNT(*) FROM job_runs WHERE job_id = $1 AND finished_at IS NULL AND trigger = 'event' AND handle = ''
+`
+
+// Runs events requested of a job that have not started (Store.Events.Deliver).
+func (q *Queries) CountWaitingEventRuns(ctx context.Context, jobID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countWaitingEventRuns, jobID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
