@@ -73,6 +73,8 @@ const (
 	MsgPathTooDeep           MessageCode = "PathTooDeep" // arg: the most folders a path may have
 	MsgFolderNotFound        MessageCode = "FolderNotFound"
 	MsgFolderListFailed      MessageCode = "FolderListFailed"
+	MsgFolderTopLevel        MessageCode = "FolderTopLevel"
+	MsgFolderPlatform        MessageCode = "FolderPlatform"
 	MsgFileNotFound          MessageCode = "FileNotFound"
 	MsgHomeLayoutInvalid     MessageCode = "HomeLayoutInvalid"
 	// Saving a file from the editor (PUT /api/files/raw).
@@ -127,6 +129,16 @@ const (
 	MsgShareTooOpen               MessageCode = "ShareTooOpen"       // arg: highest allowed level in plain words
 	MsgShareTargetUnknown         MessageCode = "ShareTargetUnknown" // arg: the name that matched nobody
 	MsgShareNeedsAppsHost         MessageCode = "ShareNeedsAppsHost"
+	MsgShareExposesChannelApp     MessageCode = "ShareExposesChannelApp"
+	MsgShareExposesChannelImage   MessageCode = "ShareExposesChannelImage"
+	MsgShareChannelLookFirst      MessageCode = "ShareChannelLookFirst"
+	MsgShareNoLook                MessageCode = "ShareNoLook"
+	MsgShareChannelSessionOnly    MessageCode = "ShareChannelSessionOnly"
+	MsgShareChannelTakeBack       MessageCode = "ShareChannelTakeBack"
+	MsgShareChannelNotRunning     MessageCode = "ShareChannelNotRunning"
+	MsgShareChannelChanged        MessageCode = "ShareChannelChanged"
+	MsgChannelAppShared           MessageCode = "ChannelAppShared"
+	MsgChannelAppRefused          MessageCode = "ChannelAppRefused" // arg: why (workspace.AppFilesError)
 	MsgEditorsOnly                MessageCode = "EditorsOnly"
 	MsgEditorsOwnerOnly           MessageCode = "EditorsOwnerOnly"
 	MsgPublishNeedsOwner          MessageCode = "PublishNeedsOwner"
@@ -204,6 +216,7 @@ const (
 	MsgTokenReadOnly           MessageCode = "TokenReadOnly"
 	MsgTokenSignInAgain        MessageCode = "TokenSignInAgain"
 	MsgTokenConnectorsOnly     MessageCode = "TokenConnectorsOnly"
+	MsgTokenChannelOnly        MessageCode = "TokenChannelOnly"
 	MsgTokenCannotManageTokens MessageCode = "TokenCannotManageTokens"
 	MsgTokenNotFound           MessageCode = "TokenNotFound"
 	MsgTokenNameInvalid        MessageCode = "TokenNameInvalid"
@@ -273,6 +286,9 @@ const (
 	MsgCreateAppFilesChanged     MessageCode = "CreateAppFilesChanged"
 	MsgCreateAppFilesKept        MessageCode = "CreateAppFilesKept" // args: the folder, why the app was not created
 	MsgCreateAppFilesLockedAgent MessageCode = "CreateAppFilesLockedAgent"
+	// MsgAgentAppCannotLock: a locked coding agent asked for an app that
+	// could not start in its lock (workspace.AppCannotLock).
+	MsgAgentAppCannotLock MessageCode = "AgentAppCannotLock" // arg: why, in words that follow "it cannot:"
 
 	// Business approval requests from apps (internal/approvals).
 	MsgApprovalNotFound      MessageCode = "ApprovalNotFound"
@@ -435,10 +451,21 @@ const (
 	MsgSecretsHeldOwnerOnly   MessageCode = "SecretsHeldOwnerOnly"
 	MsgWorkloadTokenReadOnly  MessageCode = "WorkloadTokenReadOnly"
 	MsgFilesNotForAppTokens   MessageCode = "FilesNotForAppTokens"
+	MsgAgentAppChatOnly       MessageCode = "AgentAppChatOnly"
+	MsgAgentAppRefused        MessageCode = "AgentAppRefused"
+	MsgAgentAppStopped        MessageCode = "AgentAppStopped"
+	MsgAgentAppNoAnswer       MessageCode = "AgentAppNoAnswer"
+	MsgAgentAppNoUpgrade      MessageCode = "AgentAppNoUpgrade"
+	MsgAgentAppTooMany        MessageCode = "AgentAppTooMany"
 	MsgChatNotForAppTokens    MessageCode = "ChatNotForAppTokens"
 	MsgChatOff                MessageCode = "ChatOff"
 	MsgChatNoApp              MessageCode = "ChatNoApp"
 	MsgChatNotRunning         MessageCode = "ChatNotRunning"
+	MsgChannelUnavailable     MessageCode = "ChannelUnavailable"
+	MsgChannelNoNetworkPolicy MessageCode = "ChannelNoNetworkPolicy"
+	MsgChannelOwnKey          MessageCode = "ChannelOwnKey"
+	MsgChannelClosed          MessageCode = "ChannelClosed"
+	MsgChannelSlow            MessageCode = "ChannelSlow"
 	MsgChatUnavailable        MessageCode = "ChatUnavailable"
 	MsgChatAppOutdated        MessageCode = "ChatAppOutdated"
 	MsgChatNotFound           MessageCode = "ChatNotFound"
@@ -468,6 +495,7 @@ const (
 	MsgChatTitleInvalid       MessageCode = "ChatTitleInvalid" // arg: the most characters a title may have
 	MsgChatFramesOff          MessageCode = "ChatFramesOff"
 	MsgAgentNeedsPerson       MessageCode = "AgentNeedsPerson"
+	MsgAgentMustAsk           MessageCode = "AgentMustAsk"
 	MsgAgentBrowserOnly       MessageCode = "AgentBrowserOnly"
 	MsgAgentBaseURLInvalid    MessageCode = "AgentBaseURLInvalid"
 	MsgAgentModelInvalid      MessageCode = "AgentModelInvalid"
@@ -611,11 +639,21 @@ const (
 	MsgJobCallToolUnavailable         MessageCode = "JobCallToolUnavailable"
 	// Why the job-connectors plan action refused a proposal (broker,
 	// jobaction.go), and what its plan does.
-	MsgJobPlanUnsupported         MessageCode = "JobPlanUnsupported"
-	MsgJobPlansOff                MessageCode = "JobPlansOff"
-	MsgJobPlanTokenRefused        MessageCode = "JobPlanTokenRefused"
-	MsgJobPlanOwnerOnly           MessageCode = "JobPlanOwnerOnly"
+	MsgJobPlanUnsupported  MessageCode = "JobPlanUnsupported"
+	MsgJobPlansOff         MessageCode = "JobPlansOff"
+	MsgJobPlanTokenRefused MessageCode = "JobPlanTokenRefused"
+	MsgJobPlanOwnerOnly    MessageCode = "JobPlanOwnerOnly"
+	// MsgJobPlanBodyInvalid says what param job is, with an example. It
+	// follows each MsgJobPlanBody* and MsgJobPlanRuleField, which say what
+	// is wrong with the one sent.
 	MsgJobPlanBodyInvalid         MessageCode = "JobPlanBodyInvalid"
+	MsgJobPlanBodyMissing         MessageCode = "JobPlanBodyMissing"
+	MsgJobPlanBodyNotJSON         MessageCode = "JobPlanBodyNotJSON"
+	MsgJobPlanBodyTwice           MessageCode = "JobPlanBodyTwice"
+	MsgJobPlanBodyField           MessageCode = "JobPlanBodyField" // arg: the field
+	MsgJobPlanRuleField           MessageCode = "JobPlanRuleField" // arg: the field
+	MsgJobPlanBodyJobNotObject    MessageCode = "JobPlanBodyJobNotObject"
+	MsgJobPlanWords               MessageCode = "JobPlanWords" // arg: the most characters
 	MsgJobPlanNoCalls             MessageCode = "JobPlanNoCalls"
 	MsgJobPlanTooManyCalls        MessageCode = "JobPlanTooManyCalls"        // arg: the most calls a job may list
 	MsgJobPlanTooManyRules        MessageCode = "JobPlanTooManyRules"        // arg: the most rules a job may have
@@ -788,6 +826,8 @@ var messages = map[MessageCode]string{
 	MsgPathTooDeep:               "That path has too many folders. Paths may have at most %d.",
 	MsgFolderNotFound:            "That folder does not exist",
 	MsgFolderListFailed:          "Your home folder could not be listed",
+	MsgFolderTopLevel:            "Folders at the top of your home folder cannot be deleted here, because apps and workflows keep their files in them. Delete what is inside instead.",
+	MsgFolderPlatform:            "This folder belongs to the platform, so it cannot be deleted here.",
 	MsgFileNotFound:              "That file does not exist",
 	MsgHomeLayoutInvalid:         "This layout cannot be saved: two pages or two blocks share a name, a block reaches past the last column, or a block's settings are too long.",
 	MsgFileChanged:               "This file changed since you opened it. Reload it to see the new version, then make your edit again.",
@@ -842,6 +882,16 @@ var messages = map[MessageCode]string{
 	MsgShareExposesApp:            "People you share with use this app as it runs. It runs as you, with your home folder and shared folders, so they see whatever it shows and can make it do whatever its code allows, such as reading or changing your files.",
 	MsgShareExposesSite:           "People you share with can see every page and file of this site. The site cannot see your home folder.",
 	MsgShareTargetUnknown:         "Nobody is called %q. Check the spelling.",
+	MsgShareExposesChannelApp:     "An agent made this app in a Slack channel, and people who are not in that channel can see what it shows. It has only the files of %s, but the agent can have put there what people wrote in the channel, so look at it first. Others get a copy as you looked at it, data included: the agent cannot change it, but what it loads from the internet can change. What people type into it is gone when it restarts, and the channel's agent can read its log.",
+	MsgShareExposesChannelImage:   "An agent made this app in a Slack channel, and people who are not in that channel can see what it shows. It has no files of the channel, but the agent chose its image and settings, so look at it first. Others get it as you looked at it: the agent cannot change it, but what it loads from the internet can change. What people type into it is gone when it restarts, and the channel's agent can read its log.",
+	MsgChannelAppRefused:          "An app made in a Slack channel runs from its own files alone, and this one cannot: %s.",
+	MsgShareChannelLookFirst:      "An agent made this app in a Slack channel, so others get it only as you looked at it. On its page, under Sharing, first start it from a copy of its files, open it, and share it then.",
+	MsgShareNoLook:                "This app needs no copy made before it is shared.",
+	MsgShareChannelSessionOnly:    "An agent made this app in a Slack channel. Only the person who owns it, signed in in the browser, can look at it there and let others open it. No API token or agent can.",
+	MsgShareChannelTakeBack:       "This app was shared before an update, and others now get such an app only as you looked at it. First remove everyone and choose \"Only people added\", so that only you can open it. Then start a copy to look at, open it, and share it again.",
+	MsgShareChannelNotRunning:     "An agent made this app in a Slack channel, so others get it as you looked at it, and it does not run now. Start it, open it once it runs, and share it then.",
+	MsgShareChannelChanged:        "This app started again since you opened it, so others would get something you have not looked at. Open it again, look at it, and share it then.",
+	MsgChannelAppShared:           "Others can open this app, so you cannot change it: only the person who owns it can. Changes you make to its files are not shown. Ask them to stop sharing it on its page, then make the change here, and they can look at it and share it again.",
 	MsgShareNeedsAppsHost:         "Sharing needs apps served on a separate host from this page, so a shared app cannot act as you here. Ask an admin to set one up.",
 	MsgEditorsOnly:                "Only the app's owner and the people who can edit it can change it.",
 	MsgEditorsOwnerOnly:           "Only the owner can change who can edit an app.",
@@ -915,6 +965,7 @@ var messages = map[MessageCode]string{
 	MsgTokenInvalid:            "This API token is not valid. It may have been revoked or have expired.",
 	MsgTokenReadOnly:           "This API token can only read. Use a token that can read and write to make changes.",
 	MsgTokenSignInAgain:        "Your API tokens are paused because you have not signed in for a long time. Sign in again to use them.",
+	MsgTokenChannelOnly:        "You work for a Slack channel, so you have nothing of the person's here: only the apps you made in this channel. For anything else, call answer_privately.",
 	MsgTokenConnectorsOnly:     "This token is a job's run token. It can only make the connector calls approved for its job, through the MCP endpoint, and use its run's own routes under /api/run.",
 	MsgTokenCannotManageTokens: "API tokens cannot create, list or revoke tokens. Use Settings in the browser.",
 	MsgTokenNotFound:           "No token with that id.",
@@ -977,6 +1028,7 @@ var messages = map[MessageCode]string{
 	MsgCreateAppFilesChanged:     "The app's files are not the ones shown when it was proposed. Ask for the app to be proposed again.",
 	MsgCreateAppFilesKept:        "The app's files were written to %s in your home, but the app was not created: %s",
 	MsgCreateAppFilesLockedAgent: "You are locked in to your folders, so the app's files cannot be written elsewhere, and its app could not read them. Write the files in your folder and name the one the app opens in file.",
+	MsgAgentAppCannotLock:        "An app you make starts locked in as you are, and this one cannot: %s. Make it on a template that runs in the platform's environment, with no image, repository or environment of its own. For one HTML page, serve it from a small server on custom.",
 
 	MsgApprovalNotFound:      "No approval request with that id.",
 	MsgApprovalDone:          "This request was already %s.",
@@ -1146,11 +1198,23 @@ var messages = map[MessageCode]string{
 	MsgAgentAccessSessionOnly: "Agent access can only be seen or changed in the browser, signed in. No API token can, not even an admin's.",
 	MsgAISettingsOff:          "AI is off in the platform config (ai.enabled), so there is nothing to set here.",
 	MsgAgentPromptNotTaken:    "This kind of app takes no first prompt.",
+	MsgAgentMustAsk:           "A coding agent asks the person before it deletes an app, or stops one other people can open. Propose it as a plan (POST /api/plans) for them to approve.",
 	MsgAgentNeedsPerson:       "A coding agent cannot do this itself: the app or job holds a secret, an API token or a Nebi token, belongs to someone else, or the change would give it one. Ask the person to do it in the browser, or propose it as a plan (POST /api/plans) for them to approve.",
 	MsgFilesNotForAppTokens:   "An app's or job's own API token cannot read or change files through the API. The app or job reads and writes its owner's home folder directly, as far as it is let into it.",
+	MsgAgentAppChatOnly:       "Only the chat's own agent, with full API access, can use apps through this address. In the browser, open the app itself.",
+	MsgAgentAppRefused:        "The chat cannot use this app: terminals, notebooks, code editors, coding agents and previews of pull requests are for the person alone. Ask them to open it.",
+	MsgAgentAppStopped:        "This app is stopped. Start it with POST /api/workspaces/NAME/start, wait until its phase is Running, then try again.",
+	MsgAgentAppNoAnswer:       "The app did not answer. Check its phase and its logs.",
+	MsgAgentAppNoUpgrade:      "Only plain HTTP requests reach an app through this address, not websockets.",
+	MsgAgentAppTooMany:        "Too many requests to apps, in a short time or at once. Wait as many seconds as the Retry-After header says, then try again.",
 	MsgChatNotForAppTokens:    "An app's or job's own API token cannot use chat. Chat is for the person, in the browser or with a personal API token.",
 	MsgChatOff:                "Chat is turned off on this platform.",
 	MsgChatNoApp:              "You have no chat app. Open Home to create one, then try again.",
+	MsgChannelUnavailable:     "This install cannot run a computer for a Slack channel.",
+	MsgChannelNoNetworkPolicy: "This cluster does not enforce NetworkPolicy, so nothing would keep a computer for a Slack channel from your other apps.",
+	MsgChannelOwnKey:          "Your agent uses your own model key, which a computer for a Slack channel never gets.",
+	MsgChannelClosed:          "Something private may have got into this channel's computer, so its answers are not shown there any more. The next request there starts a new one.",
+	MsgChannelSlow:            "The channel's computer did not start in time.",
 	MsgChatNotRunning:         "Your chat app is not running. Start it, then try again.",
 	MsgChatUnavailable:        "Your chat app did not answer. Try again in a moment.",
 	MsgChatAppOutdated:        "Your chat app started before the platform was updated and cannot do this yet. Stop and start it in Apps, then try again.",
@@ -1270,7 +1334,14 @@ var messages = map[MessageCode]string{
 	MsgJobPlansOff:                        "Plans for jobs that call connectors are not turned on on this install (connectors.jobs.enabled in the platform config). Jobs whose calls were already approved keep running.",
 	MsgJobPlanTokenRefused:                "Only a person's own token, or their coding agent's, can propose a job that calls connectors. An app's or a job's own token cannot.",
 	MsgJobPlanOwnerOnly:                   "Only the job's owner can propose connector calls for it.",
-	MsgJobPlanBodyInvalid:                 "Give param job as one JSON object with exactly the fields job (the jobs form), calls (a list of connector__tool names) and rules (a list of objects with template and params), each named once. The platform makes the examples itself, so send none.",
+	MsgJobPlanBodyInvalid:                 "Give param job as a string: the text of one JSON object with exactly the fields job (the jobs form), calls (a list of connector__tool names) and rules (a list of objects with template and params), each named once, in lower case. Send no examples field: the platform makes the examples itself. Like this, with your own job and the tool names the connectors list: {\"job\":{\"displayName\":\"Nightly sync\",\"template\":\"jobs-python\",\"engine\":\"command\",\"command\":\"python sync.py\"},\"calls\":[\"github__list_issues\"],\"rules\":[]}",
+	MsgJobPlanBodyMissing:                 "Param job is missing.",
+	MsgJobPlanBodyNotJSON:                 "Param job is not the text of one JSON object.",
+	MsgJobPlanBodyTwice:                   "Param job names a field twice, or one with a character that does not show.",
+	MsgJobPlanBodyField:                   "Param job has the field %q, which is not one of job, calls and rules. The job's own fields go inside job.",
+	MsgJobPlanRuleField:                   "A rule in param job has the field %q, which is not one of template and params.",
+	MsgJobPlanBodyJobNotObject:            "In param job, the field job is not an object: it is the jobs form, not text.",
+	MsgJobPlanWords:                       "Say what the job does in param words, beside param job: the person who approves it decides from this text, in Slack for example. Write one to three sentences for someone who does not code, at most %d characters: what it does, with what, and who gets the result.",
 	MsgJobPlanNoCalls:                     "List at least one connector call. A job that calls no connector is made on the jobs page or through the jobs API.",
 	MsgJobPlanTooManyCalls:                "A job may list at most %d connector calls.",
 	MsgJobPlanTooManyRules:                "A job may have at most %d job rules.",

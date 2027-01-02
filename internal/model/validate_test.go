@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1014,6 +1015,18 @@ func TestTemplateBuildOutputDefaultsToDist(t *testing.T) {
 
 // A template that serves kernels installs a picked environment beside its
 // own, so it needs an environment of its own.
+func TestASpareEnvironmentIsAJobTemplatesOwn(t *testing.T) {
+	job := func(s *model.TemplateSpec) {
+		s.JobOnly, s.Jobs = true, &model.TemplateJobs{Engines: []string{"command"}}
+	}
+	wantInvalid(t, newTemplate(func(s *model.TemplateSpec) { job(s); s.SpareEnvironment = true }).Validate(), "spec.spareEnvironment", "environment")
+	wantInvalid(t, newTemplate(func(s *model.TemplateSpec) { s.SpareEnvironment, s.Image, s.Environment = true, "", "jobs-render" }).Validate(), "spec.spareEnvironment", "jobOnly")
+	valid(t, newTemplate(func(s *model.TemplateSpec) {
+		job(s)
+		s.SpareEnvironment, s.Image, s.Environment = true, "", "jobs-render"
+	}).Validate())
+}
+
 func TestServesKernelsNeedsAnEnvironment(t *testing.T) {
 	wantInvalid(t, newTemplate(func(s *model.TemplateSpec) { s.ServesKernels = true }).Validate(), "spec.servesKernels", "environment")
 	valid(t, newTemplate(func(s *model.TemplateSpec) { s.ServesKernels, s.Image, s.Environment = true, "", "jupyterlab" }).Validate())
@@ -1184,7 +1197,7 @@ func TestTemplateAgentName(t *testing.T) {
 // The shipped coding agent templates name their agent.
 func TestShippedTemplatesNameTheirAgent(t *testing.T) {
 	for file, want := range map[string]string{
-		"pi.yaml": "pi", "chat.yaml": "pi", "claude-code.yaml": "claude-code", "jupyterlab.yaml": "",
+		"pi.yaml": "pi", "chat.yaml": "pi", "channel.yaml": "pi", "claude-code.yaml": "claude-code", "jupyterlab.yaml": "",
 	} {
 		t.Run(file, func(t *testing.T) {
 			data, err := os.ReadFile("../../deploy/helm/javo/files/templates/" + file)
@@ -1262,5 +1275,37 @@ func TestKeptCodeNeverActsAsTheOwner(t *testing.T) {
 	}
 	if model.NebiTokenFor(app, tpl) {
 		t.Fatal("a Nebi token")
+	}
+}
+
+// The shipped templates whose apps run what their visitor tells them, which
+// the chat's agent may not use (proxy.ServeAgent). A new template that is
+// neither here nor an ordinary app is a decision.
+func TestShippedTemplatesThatRunForTheirVisitor(t *testing.T) {
+	const dir = "../../deploy/helm/javo/files/templates/"
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries {
+		data, err := os.ReadFile(dir + e.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		tpl, err := templates.Parse(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !tpl.Spec.JobOnly && !model.RunsForVisitor(&tpl) {
+			got = append(got, tpl.Name)
+		}
+	}
+	want := []string{"backend-go", "backend-node", "bokeh", "container", "custom", "dash", "fastapi", "gradio", "panel", "static-site", "streamlit", "voila"}
+	if !slices.Equal(got, want) {
+		t.Errorf("ordinary apps %q, want %q", got, want)
+	}
+	if !model.RunsForVisitor(nil) {
+		t.Error("a missing template counts as an ordinary app")
 	}
 }

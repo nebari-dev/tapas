@@ -2,8 +2,10 @@ package servercmd
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -163,6 +165,7 @@ func (o *controllerOptions) appReconciler(common *commonFlags, platform config.P
 		Frames:    wiring.FramesOn(platform),
 		MCP:       platform.MCP.Enabled,
 		AppTools:  platform.AI.Agent.AppTools,
+		Skills:    platform.AI.Agent.Skills,
 		Agent:     aisettings.AgentModelsOf(db, platform.AI),
 		Access:    wiring.JobAccess(db.People(store.IDRange{}), platform.Roles),
 		// Checked again at each pod build, so a tightened list stops
@@ -211,6 +214,21 @@ func copiedSecrets(pull []string, m config.EnvironmentMirror) []string {
 		names = append(names, m.AuthSecret)
 	}
 	return names
+}
+
+// mirrorNamespace is the namespace of the package mirror at address, a
+// Service of the cluster ("oci://<service>.<namespace>.svc/..."), when it is
+// one of allowed, the namespaces pods may reach; "" otherwise.
+func mirrorNamespace(address string, allowed []string) string {
+	u, err := url.Parse(address)
+	if err != nil {
+		return ""
+	}
+	host := strings.Split(u.Hostname(), ".")
+	if len(host) < 3 || host[2] != "svc" || !slices.Contains(allowed, host[1]) {
+		return ""
+	}
+	return host[1]
 }
 
 // fingerprintEvery is how often the controller looks for secret values with

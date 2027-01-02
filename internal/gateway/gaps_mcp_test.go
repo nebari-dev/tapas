@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -46,7 +47,9 @@ func TestReportGapToolProposesAReportForThePersonToApprove(t *testing.T) {
 }
 
 // A report missing a field its kind needs is refused with a message that
-// names the field, so the agent fixes it in one more call.
+// names the argument and says what it is, so the agent adds it in one more
+// call, and that tells it to ask the person when it does not know: the
+// form's "Fill this in" told an agent nothing, and it sent the same again.
 func TestReportGapToolRefusalNamesTheMissingField(t *testing.T) {
 	t.Parallel()
 	f := apitest.New(t, apitest.Options{Mcp: true, GapReports: true})
@@ -58,8 +61,17 @@ func TestReportGapToolRefusalNamesTheMissingField(t *testing.T) {
 	res, text := callTool(t, cs, "report_gap", map[string]any{
 		"kind": "bug", "title": "Save button does nothing", "happened": "Clicking Save leaves the page as it was",
 	})
-	if !res.IsError || !strings.Contains(text, "expected: ") || strings.Contains(text, "happened") {
+	if !res.IsError || !strings.Contains(text, "- expected: what the person expected") || strings.Contains(text, "happened") {
 		t.Fatalf("refusal: %s", text)
+	}
+	if !strings.Contains(text, "ask the person") || strings.Contains(text, "Fill this in") || strings.Contains(text, "try again") {
+		t.Fatalf("the refusal does not say what to do: %s", text)
+	}
+	// Only kind and title, as a model sends that reads the schema's
+	// required list and no further.
+	res, text = callTool(t, cs, "report_gap", map[string]any{"kind": "feature", "title": "Export reports as PDF"})
+	if !res.IsError || !strings.Contains(text, "- problem: the problem it solves") || strings.Contains(text, "solution") {
+		t.Fatalf("refusal of a feature with no problem: %s", text)
 	}
 	res, text = callTool(t, cs, "report_gap", map[string]any{
 		"kind": "bug", "title": "Save button does nothing", "happened": "Clicking Save leaves the page as it was",
@@ -67,6 +79,37 @@ func TestReportGapToolRefusalNamesTheMissingField(t *testing.T) {
 	})
 	if !res.IsError || !strings.Contains(text, "context: ") {
 		t.Fatalf("refusal of a feature's field on a bug: %s", text)
+	}
+}
+
+// The tool asks for the arguments the reports' route asks for, no more and
+// no fewer: for each kind, what it names as missing is what the route
+// refuses a report without.
+func TestReportGapToolNeedsWhatTheRouteNeeds(t *testing.T) {
+	t.Parallel()
+	f := apitest.New(t, apitest.Options{Mcp: true, GapReports: true})
+	s := httptest.NewServer(f.Srv)
+	t.Cleanup(s.Close)
+	mf := &mcpFixture{Fixture: f, url: s.URL, alice: f.LoginAlice()}
+	cs := mf.connect(t, f.NewToken(mf.alice, `{"name":"agent","scope":"propose"}`).Token)
+	for _, kind := range []string{"bug", "feature"} {
+		_, text := callTool(t, cs, "report_gap", map[string]any{"kind": kind, "title": "A title"})
+		var tool []string
+		for _, line := range strings.Split(text, "\n") {
+			if name, _, ok := strings.Cut(strings.TrimPrefix(line, "- "), ": "); ok && strings.HasPrefix(line, "- ") {
+				tool = append(tool, name)
+			}
+		}
+		w := f.Do("POST", "/api/gaps", `{"kind":"`+kind+`","title":"A title"}`, mf.alice)
+		var route []string
+		for _, e := range apitest.Decode[apitest.Problem](t, w).Errors {
+			route = append(route, strings.TrimPrefix(e.Location, "body."))
+		}
+		slices.Sort(tool)
+		slices.Sort(route)
+		if len(route) == 0 || !slices.Equal(tool, route) {
+			t.Errorf("%s: the tool asks for %v, the route for %v", kind, tool, route)
+		}
 	}
 }
 

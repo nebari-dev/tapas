@@ -198,3 +198,47 @@ func TestBetweenListsTheRunsInARangeUpToALimit(t *testing.T) {
 		t.Errorf("bad cron: err = %v, want ErrCronInvalid", err)
 	}
 }
+
+// within fails the test when f takes longer than ten seconds: a schedule
+// that never runs once kept Next looking for its next run for ever.
+func within(t *testing.T, f func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { defer close(done); f() }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("still looking for a run after 10 s")
+	}
+}
+
+// A schedule that never runs is refused for a job, and one already stored has
+// no runs, in a zone whose clocks change too.
+func TestAScheduleThatNeverRuns(t *testing.T) {
+	from := at(t, "2027-01-01T00:00:00Z")
+	for _, spec := range []string{"0 9 31 2 *", "0 9 30,31 2 *", "0 9 31 4,6,9,11 *"} {
+		for _, zone := range []string{"Europe/London", "UTC"} {
+			if err := Validate(spec, zone); !errors.Is(err, ErrCronInvalid) || !errors.Is(err, ErrCronRefused) {
+				t.Errorf("Validate(%q) = %v, want a refusal", spec, err)
+			}
+			within(t, func() {
+				if p, err := Next(spec, zone, from, 3); err != nil || len(p.Next) != 0 || len(p.Warnings) != 0 {
+					t.Errorf("Next(%q, %s) = %+v, %v, want nothing", spec, zone, p, err)
+				}
+				if last, err := Previous(spec, zone, from); err != nil || !last.IsZero() {
+					t.Errorf("Previous(%q, %s) = %v, %v, want nothing", spec, zone, last, err)
+				}
+				if times, more, err := Between(spec, zone, from, from.AddDate(1, 0, 0), 3); err != nil || more || len(times) != 0 {
+					t.Errorf("Between(%q, %s) = %v, %v, want nothing", spec, zone, times, err)
+				}
+			})
+		}
+	}
+	// Rare is not never. Cron runs on either day when both are given.
+	for _, spec := range []string{"0 9 29 2 *", "0 9 31 2 1", "0 9 31 2 */2", "0 9 31 * *", "0 9 29 2 */6", "@every 90m"} {
+		if err := Validate(spec, "Europe/London"); err != nil {
+			t.Errorf("Validate(%q) = %v", spec, err)
+		}
+		within(t, func() { _, _ = Next(spec, "Europe/London", at(t, "2096-03-01T00:00:00Z"), 3) })
+	}
+}

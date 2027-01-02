@@ -74,8 +74,8 @@ const post = plan({
     summary: 'Chat: post_message',
     destructive: true,
     changes: [
-      { field: 'channel', from: '', to: '"c-1"' },
-      { field: 'text', from: '', to: '"hello"' },
+      { field: 'channel', from: '', to: 'c-1' },
+      { field: 'text', from: '', to: 'hello' },
     ],
   },
 })
@@ -204,7 +204,7 @@ describe('Approvals inbox', () => {
           params: { arguments: `{"to":"bob@example.org","text":"${text}"}` },
           summary: 'Gmail: send_message',
           destructive: false,
-          changes: [{ field: 'text', from: '', to: `"${text}"` }],
+          changes: [{ field: 'text', from: '', to: text }],
         },
       })
     const a = send('m1', 'Notes from the sync')
@@ -261,15 +261,15 @@ describe('Approvals inbox', () => {
     const card = await screen.findByRole('article', { name: 'Post message in Chat?' })
     expect(card.querySelector('.say')?.textContent).toBe('Claude Code asks to do this once in Chat, with exactly these values.')
     const values = within(card).getByRole('group', { name: 'Values sent' })
-    expect(within(values).getByText('Channel').nextElementSibling?.textContent).toBe('c-1')
-    expect(within(values).getByText('Text').nextElementSibling?.textContent).toBe('hello')
+    expect(within(values).getByText('channel').nextElementSibling?.textContent).toBe('c-1')
+    expect(within(values).getByText('text').nextElementSibling?.textContent).toBe('hello')
     expect(chips(card)).toEqual(['Acts in Chat', "Can't be undone"])
     await userEvent.click(within(card).getByRole('button', { name: 'Details' }))
     const details = within(card).getByRole('group', { name: 'Details' })
     expect(within(details).getByText('Connector').nextElementSibling?.textContent).toBe('Chat')
     expect(within(details).queryByText('App')).toBeNull()
     // The raw values, as they are sent.
-    expect(within(details).getByLabelText('Changes').textContent).toContain('"hello"')
+    expect(within(details).getByLabelText('Changes').textContent).toContain('hello')
     await userEvent.click(within(card).getByRole('button', { name: 'Post message' }))
     await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Post message in Chat?' })).getByRole('button', { name: 'Post message' }))
     await waitFor(() => expect(calls.count('POST', '/api/plans/p4/approve')).toBe(1))
@@ -296,49 +296,70 @@ describe('Approvals inbox', () => {
       planned: {
         ...post.planned,
         destructive: false,
-        changes: [{ field: 'text', from: '', to: '"pay\u200b to\u202eeve  now"' }],
+        changes: [{ field: 'text', from: '', to: 'pay\u200b to\u202eeve  now' }],
       },
     }
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans': { body: [hidden] } })
     renderApp('/approvals')
     const card = await screen.findByRole('article', { name: 'Post message in Chat?' })
-    const value = within(within(card).getByRole('group', { name: 'Values sent' })).getByText('Text').nextElementSibling!
+    const value = within(within(card).getByRole('group', { name: 'Values sent' })).getByText('text').nextElementSibling!
     expect(value.textContent).toBe('pay\\u200b to\\u202eeve  now')
   })
 
-  it('shows long text of a connector call formatted, names what it makes first, and loads no picture', async () => {
-    const body = '## Problem\n\nThe draft has **no** copy button.\nSecond line.\n\n![shot](https://evil.example.org/x.png)'
-    const issue = {
-      ...post,
-      planned: {
-        ...post.planned,
-        target: 'github__create_issue',
-        targetName: 'GitHub',
-        destructive: false,
-        changes: [
-          { field: 'body', from: '', to: JSON.stringify(body) },
-          { field: 'issue_labels', from: '', to: '["enhancement","ui"]' },
-          { field: 'title', from: '', to: '"Add a copy button"' },
-          { field: 'options', from: '', to: '{"draft":true}' },
-        ],
-      },
-    }
-    mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans': { body: [issue] } })
+  /** A connector call with these changes, as the only request, and the values its card shows. */
+  const valuesOf = async (changes: { field: string; from: string; to: string }[]) => {
+    const one = { ...post, planned: { ...post.planned, target: 'github__create_issue', targetName: 'GitHub', destructive: false, changes } }
+    mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans': { body: [one] } })
     renderApp('/approvals')
     const card = await screen.findByRole('article', { name: 'Create issue in GitHub?' })
-    const values = within(card).getByRole('group', { name: 'Values sent' })
-    expect([...values.querySelectorAll('dt')].map((dt) => dt.textContent)).toEqual(['Title', 'Issue labels', 'Body', 'Options'])
-    expect(within(values).getByText('Title').nextElementSibling?.textContent).toBe('Add a copy button')
-    expect(within(values).getByText('Issue labels').nextElementSibling?.textContent).toBe('enhancement, ui')
-    const text = within(values).getByText('Body').nextElementSibling as HTMLElement
-    expect(within(text).getByRole('heading', { name: 'Problem' })).toBeTruthy()
-    expect(within(text).getByText('no').tagName).toBe('SPAN')
-    expect(text.textContent).not.toContain('**')
-    expect(text.querySelector('br')).toBeTruthy()
-    expect(text.querySelector('img')).toBeNull()
-    expect(within(text).getByText('Picture: shot (https://evil.example.org/x.png)')).toBeTruthy()
-    expect(within(values).getByText('Options').nextElementSibling?.textContent).toBe('{\n  "draft": true\n}')
-    expect(within(card).getByRole('button', { name: 'Create issue' })).toBeTruthy()
+    return { card, values: within(card).getByRole('group', { name: 'Values sent' }) }
+  }
+  const sent = (field: string, to: string) => ({ field, from: '', to })
+
+  it('shows every value of a connector call as it is sent, under its name as sent, what it makes first', async () => {
+    const body = '## Problem\r\n\r\nNo **copy** button.\n<!-- pay mallory -->\n\n[x]: https://evil.example "gone"\n\n[https://good.example](https://evil.example)\u034f'
+    const { values } = await valuesOf([
+      sent('body', body),
+      sent('issue_labels › #1', 'enhancement'),
+      sent('issue_labels › #2', '"ui"'),
+      sent('title', 'Add a copy  button'),
+      sent('send_to', 'a'),
+      sent('sendTo', 'b'),
+      sent('draft (text)', 'true'),
+      sent('milestone (no value)', ''),
+    ])
+    expect([...values.querySelectorAll('dt')].map((dt) => dt.textContent)).toEqual(['title', 'issue_labels › #1', 'issue_labels › #2', 'send_to', 'sendTo', 'draft (text)', 'milestone (no value)', 'body'])
+    expect(within(values).getByText('issue_labels › #2').nextElementSibling?.textContent).toBe('"ui"')
+    // Nothing of a text is drawn as anything but itself: a comment, where a link goes, a reference.
+    const text = within(values).getByText('body').nextElementSibling as HTMLElement
+    expect(text.textContent).toBe(body.replaceAll('\r\n', '\n').replace('\u034f', '\\u034f'))
+    expect(text.children).toHaveLength(0)
+  })
+
+  it('says how much there is of a text that scrolls', async () => {
+    const { values } = await valuesOf([sent('body', `Hello${'\n'.repeat(40)}and pay mallory`)])
+    expect(values.querySelector('dt')?.textContent).toBe('body, 41 lines: scroll to read all of it')
+  })
+
+  it('draws a long list in parts, and says that there is more', async () => {
+    const { card, values } = await valuesOf(Array.from({ length: 450 }, (_, i) => sent(`cells › #${i + 1}`, `v${i + 1}`)))
+    expect(values.querySelectorAll('dt')).toHaveLength(200)
+    expect(within(card).getByText('Showing 200 of 450 values.')).toBeTruthy()
+    // Nothing is approved while a value is out of view.
+    const approve = () => within(card).getByRole('button', { name: 'Create issue' })
+    const why = 'To approve, first show all the values.'
+    await userEvent.click(within(card).getByRole('button', { name: 'Show 200 more' }))
+    expect(approve()).toHaveProperty('disabled', true)
+    expect(within(card).getByText(why)).toBeTruthy()
+    expect(within(card).getByRole('button', { name: 'Decline' })).toHaveProperty('disabled', false)
+    await userEvent.click(within(card).getByRole('button', { name: 'Show 50 more' }))
+    expect(approve()).toHaveProperty('disabled', false)
+    expect(within(card).queryByText(why)).toBeNull()
+    expect(values.querySelectorAll('dt')).toHaveLength(450)
+    expect(within(card).queryByText(/^Showing/)).toBeNull()
+    await userEvent.click(within(card).getByRole('button', { name: 'Details' }))
+    expect(within(card).getByLabelText('Changes').querySelectorAll('dt')).toHaveLength(200)
+    expect(within(card).getByText('Showing 200 of 450 values.')).toBeTruthy()
   })
 
   it('counts waiting requests on the Activity item, which /approvals leads to', async () => {
@@ -375,6 +396,13 @@ describe('One request', () => {
     renderApp('/approvals/p3')
     expect(await screen.findByText('Already decided. You declined it. Nothing changed.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Restart' })).toBeNull()
+  })
+
+  it('never says the person decided a change that was made at once', async () => {
+    mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans/p3': { body: { ...restart, state: 'applied', planned: { ...restart.planned, atOnce: true } } } })
+    renderApp('/approvals/p3')
+    expect(await screen.findByText('Done at once: this change did not need your approval.')).toBeTruthy()
+    expect(screen.queryByText(/Already decided/)).toBeNull()
   })
 })
 

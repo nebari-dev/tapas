@@ -252,7 +252,7 @@ describe('App status page', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Stop' }))
     await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Stop' }))
     await waitFor(() => expect(location()).toBe('/login?next=%2Fapps%2Fsales-app'))
-    expect(screen.getByText('Your session ended. Sign in again.')).toBeTruthy()
+    expect(await screen.findByText('Your session ended. Sign in again.')).toBeTruthy()
   })
 
   it('shows the template display name in the details', async () => {

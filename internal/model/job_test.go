@@ -321,3 +321,33 @@ func TestAWorkflowJobRunsOneTaskOfAFolder(t *testing.T) {
 		}
 	}
 }
+
+// A schedule that never runs is refused for a new job and for a change of the
+// schedule; a job stored with one can still be changed otherwise, paused say.
+func TestAJobStoredWithAScheduleThatNeverRuns(t *testing.T) {
+	t.Parallel()
+	never := func() *model.Job {
+		j := &model.Job{Name: "nightly", Owner: "alice", Spec: model.JobSpec{
+			DisplayName: "Nightly", Template: "lab", Engine: "command", Command: []string{"true"},
+			Schedule: &model.JobSchedule{Cron: "0 9 31 2 *", TimeZone: "Europe/London"},
+		}}
+		j.ApplyDefaults()
+		return j
+	}
+	if err := never().Validate(); err == nil {
+		t.Error("a new job that never runs is taken")
+	}
+	paused, moved, usual := never(), never(), never()
+	paused.Spec.Schedule.Paused = true
+	moved.Spec.Schedule.Cron = "0 9 30 2 *"
+	usual.Spec.Schedule.Cron = "0 9 * * 1"
+	if err := paused.ValidateUpdate(never()); err != nil {
+		t.Errorf("pausing it: %v", err)
+	}
+	if err := usual.ValidateUpdate(never()); err != nil {
+		t.Errorf("giving it a schedule: %v", err)
+	}
+	if moved.ValidateUpdate(never()) == nil || never().ValidateUpdate(usual) == nil {
+		t.Error("a change to a schedule that never runs is taken")
+	}
+}

@@ -45,6 +45,51 @@ func sessionFile(dir, id string) (string, bool) {
 	return m[0], true
 }
 
+// PublicSessions is the folder, in the folder dir of the bridge's
+// conversations, of those whose answer others read (Command.Public): they hold
+// others' words and are not the person's to list or go on with.
+func PublicSessions(dir string) string { return filepath.Join(dir, "public") }
+
+// PublicKept is how long after its last use a public conversation is deleted
+// that the gateway did not delete, because the app was away then: longer than
+// a gateway may still take up the message it answers.
+const PublicKept = 48 * time.Hour
+
+// sessionName is the name pi gives a conversation's file, with its id.
+var sessionName = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{3}Z_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$`)
+
+// sweepPublic deletes the public conversations in dir last written before
+// before, but for those held. The folder is in a person's home: a link in its
+// place is refused, and any other file there left alone.
+func sweepPublic(dir string, before time.Time, held func(id string) bool) error {
+	is, err := os.Lstat(PublicSessions(dir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(PublicSessions(dir))
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	// What was opened is the folder itself, also when it was swapped just now.
+	if at, err := root.Stat("."); err != nil || !os.SameFile(is, at) {
+		return errors.Join(errors.New("the folder of public conversations is a link"), err)
+	}
+	entries, err := fs.ReadDir(root.FS(), ".")
+	for _, e := range entries {
+		id := sessionName.FindStringSubmatch(e.Name())
+		info, ierr := e.Info()
+		if id == nil || ierr != nil || !e.Type().IsRegular() || !info.ModTime().Before(before) || held(id[1]) {
+			continue
+		}
+		err = errors.Join(err, root.Remove(e.Name()))
+	}
+	return err
+}
+
 // titleLen is the most runes of a first message a title keeps.
 const titleLen = 80
 

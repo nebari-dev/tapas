@@ -1,6 +1,9 @@
-// Controls, format and separator characters, and the letters that draw nothing
-// (Hangul fillers, the blank Braille pattern), which pass for a space or nothing.
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115f\u1160\u2800\u3164\uffa0]/gu
+// Controls, format and separator characters, and those that draw nothing (all
+// that Unicode lets a font ignore, the blank Braille pattern, the object
+// character, blank signs), which pass for a space or nothing. An emoji's or a
+// keycap's own variation selector stays.
+const HIDDEN =
+  /(?<![\p{Extended_Pictographic}0-9#*])[\ufe0e\ufe0f]|(?![\ufe0e\ufe0f])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800\ufffc\u{13441}\u{13442}\u{16fe4}\u{1d159}]/gu
 
 /**
  * Writes each control, invisible or text-direction character in s as a \u

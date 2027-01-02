@@ -12,6 +12,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/plans"
 	"github.com/nebari-dev/javo/internal/reasons"
 )
 
@@ -20,24 +21,18 @@ func createAppPlan(target, params string) string {
 	return `{"source":"mcp:pi","proposal":{"action":"create-app","target":"` + target + `","params":` + params + `}}`
 }
 
-// An app a coding agent proposes is the agent's once its owner approves
-// it: it starts within that agent's limits (agentMade), as one the agent
+// An app a coding agent proposes is made at once, and is the agent's: it
+// starts within that agent's limits (agentMade), as one the agent
 // created itself would, and the agent cannot take the mark off by naming
 // another agent or none.
-func TestAnAppACodingAgentProposesIsMarkedAsItsOnceApproved(t *testing.T) {
+func TestAnAppACodingAgentProposesIsMarkedAsIts(t *testing.T) {
 	f := newAgentFixture(t, true)
-	apps := f.WorkspaceCount()
 	w := f.agent("POST", "/api/plans", createAppPlan("Random number", `{"template":"streamlit","file":"agents/random/app.py","agent":""}`))
 	wantCode(t, "propose", w, http.StatusCreated)
 	p := apitest.Decode[apitest.PlanJSON](t, w)
-	if p.RequestedBy.App != "pi" || p.Planned.Target != "random-number" {
+	if p.State != "applied" || p.RequestedBy.App != "pi" || p.Planned.Target != "random-number" {
 		t.Fatalf("plan %+v", p)
 	}
-	if f.WorkspaceCount() != apps {
-		t.Fatal("proposing created the app")
-	}
-	wantCode(t, "the agent approves", f.agent("POST", "/api/plans/"+p.ID+"/approve", ""), http.StatusForbidden)
-	wantCode(t, "alice approves", f.Do("POST", "/api/plans/"+p.ID+"/approve", "", f.alice), http.StatusOK)
 	if !f.madeByAgent("/api/workspaces/random-number") {
 		t.Fatal("the app the agent proposed is not marked as its")
 	}
@@ -48,13 +43,22 @@ func TestAnAppACodingAgentProposesIsMarkedAsItsOnceApproved(t *testing.T) {
 
 // The plan pins the proposing agent by its app, not only its name: once
 // that app is gone, or another app took its name, approving is refused and
-// nothing is created.
+// nothing is created. Such a plan still waits from before an agent's own were
+// made at once.
 func TestACreateAppPlanOfAnAgentThatIsGoneIsRefused(t *testing.T) {
 	for _, replace := range []bool{false, true} {
 		f := newAgentFixture(t, true)
 		w := f.agent("POST", "/api/plans", createAppPlan("Random number", `{"template":"streamlit","file":"a.py"}`))
 		wantCode(t, "propose", w, http.StatusCreated)
-		p := apitest.Decode[apitest.PlanJSON](t, w)
+		svc := &plans.Service{DB: f.Db}
+		made, err := svc.Get(context.Background(), apitest.LocalAlice(), apitest.Decode[apitest.PlanJSON](t, w).ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := svc.Create(context.Background(), made.Owner, made.Source, made.RequestedBy, made.Planned)
+		if err != nil {
+			t.Fatal(err)
+		}
 		pi := f.GetWorkspace(apitest.LocalAlice(), "pi")
 		if err := f.Db.Apps().MarkDeleted(context.Background(), model.Actor{Person: apitest.LocalAlice()}, pi.ID); err != nil {
 			t.Fatal(err)
@@ -100,7 +104,7 @@ func TestTheGuidesCreateAppExampleWorks(t *testing.T) {
 }
 
 // The guide's create-app example with the app's files works as written:
-// nothing is written until the owner approves, then the page is in the new
+// the page is in the new
 // folder and the app, the agent's, opens it.
 func TestTheGuidesCreateAppWithFilesExampleWorks(t *testing.T) {
 	guide, err := os.ReadFile(filepath.Join("..", "controller", "workspace", "agents_guide.md"))
@@ -116,10 +120,6 @@ func TestTheGuidesCreateAppWithFilesExampleWorks(t *testing.T) {
 	w := f.agent("POST", "/api/plans", m[1])
 	wantCode(t, "the guide's example", w, http.StatusCreated)
 	p := apitest.Decode[apitest.PlanJSON](t, w)
-	if got := homes.Under(apitest.LocalAlice(), "deploys"); len(got) != 0 {
-		t.Fatalf("proposing wrote %v", got)
-	}
-	wantCode(t, "alice approves", f.Do("POST", "/api/plans/"+p.ID+"/approve", "", f.alice), http.StatusOK)
 	folder := "deploys/" + p.Planned.Target
 	if got := homes.Under(apitest.LocalAlice(), folder); !strings.Contains(got["index.html"], "<h1>") {
 		t.Fatalf("written %v", got)
@@ -156,16 +156,13 @@ func TestALockedAgentCannotProposeAnAppWithFiles(t *testing.T) {
 	wantCode(t, "alice proposes it", f.Do("POST", "/api/plans", createAppPlan("Hello page", `{"template":"static-site","files":"{\"index.html\":\"<h1>Hi</h1>\"}"}`), f.alice), http.StatusCreated)
 }
 
-// An app's token cannot list its owner's home, so proposing does not tell
-// it whether the folder exists: approving refuses a folder that does.
-func TestAnAgentsProposalDoesNotSayWhatIsInTheHome(t *testing.T) {
+// An app whose folder is taken is not made, and nothing there changes.
+func TestAnAgentsAppNeverWritesOverAFolder(t *testing.T) {
 	homes := apitest.NewMemHomes(map[string]string{apitest.LocalAlice() + "/deploys/hello-page/notes.txt": "mine"})
 	f := newSiteAgentFixture(t, apitest.Options{Homes: homes})
 	w := f.agent("POST", "/api/plans", createAppPlan("Hello page", `{"template":"static-site","files":"{\"index.html\":\"<h1>Hi</h1>\"}"}`))
-	wantCode(t, "propose", w, http.StatusCreated)
-	w = f.Do("POST", "/api/plans/"+apitest.Decode[apitest.PlanJSON](t, w).ID+"/approve", "", f.alice)
 	if w.Code != http.StatusConflict || apitest.Decode[apitest.Problem](t, w).Title != reasons.Msg(reasons.MsgCreateAppFolderTaken, "deploys/hello-page") {
-		t.Fatalf("approve: %d %s", w.Code, w.Body)
+		t.Fatalf("propose: %d %s", w.Code, w.Body)
 	}
 	if got := homes.Under(apitest.LocalAlice(), "deploys/hello-page"); len(got) != 1 || got["notes.txt"] != "mine" {
 		t.Fatalf("folder %v", got)

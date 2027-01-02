@@ -5,7 +5,7 @@
 // The composer stays mounted through that move, and so does the open
 // conversation (ChatSession), which owns the stream. /chat?prompt= fills the
 // composer without sending, for links that open a chat with a prompt.
-import { ArrowUp } from 'lucide-react'
+import { ArrowUp, Flag, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
@@ -30,7 +30,7 @@ import { ChatSkeleton } from './ChatSkeleton'
 import { conversationsKey, newConversationId, noteStarted, useChatStatus, useWarmChatApp } from './queries'
 import { AttachButton, Attachments, ConnectorsChip, ModelChip, VoiceButton } from './ComposerTools'
 import { pickChatModel, useModelSeesImages } from './model'
-import { outcomeOf, useCommandContext, type Outcome } from './commands'
+import { outcomeOf, useCommandContext, type CommandContext, type Outcome, type ReportedReply } from './commands'
 import { useSlashMenu } from './SlashMenu'
 import { type ComposerFiles, type SentFile, useComposerFiles, withImages } from './uploads'
 import { titleOf, useChatTitle, withTransition } from './shell'
@@ -52,6 +52,8 @@ interface ComposerProps {
   controls?: ChatControls
   /** The open conversation's id; none for a new chat. */
   conversation?: string
+  /** The id the model is picked for: the open conversation's, or the one a new chat will have. */
+  modelFor: string
   /** Put the cursor in the composer: a new chat opened, or it holds a prompt to read over and send. */
   focus?: boolean
   /** The files going with the next message. */
@@ -62,6 +64,16 @@ interface ComposerProps {
   /** What the last command run here did, until the text changes. */
   commandNote?: string
   onClearNote: () => void
+  /** The reply a report is being written about: the next message is that report. */
+  report?: ReportedReply
+  onCancelReport: () => void
+}
+
+/** Puts the cursor in the composer, after what it holds. */
+function focusComposer() {
+  const box = document.querySelector<HTMLTextAreaElement>('.chat-composer textarea')
+  box?.focus()
+  box?.setSelectionRange(box.value.length, box.value.length)
 }
 
 /** Thrown from the composer's submit to keep its text: PromptInput clears it only on success. */
@@ -75,29 +87,30 @@ function filesWait(uploads: ComposerFiles): string | undefined {
   return undefined
 }
 
-function Composer({ controls, conversation, focus, uploads, onSend, onCommand, commandNote, onClearNote }: ComposerProps) {
+function Composer({ controls, conversation, modelFor, focus, uploads, onSend, onCommand, commandNote, onClearNote, report, onCancelReport }: ComposerProps) {
   const { textInput } = usePromptInputController()
   // Writing a message starts the chat app, or creates it, so the message waits less.
   const warm = useWarmChatApp()
   // On each new chat, not only the first: the composer stays mounted when the person starts another.
   useEffect(() => {
-    if (!focus) return
-    const box = document.querySelector<HTMLTextAreaElement>('.chat-composer textarea')
-    box?.focus()
-    box?.setSelectionRange(box.value.length, box.value.length)
+    if (focus) focusComposer()
   }, [focus])
+  useEffect(() => {
+    if (report) focusComposer()
+  }, [report])
   const busy = controls?.busy ?? false
   const empty = textInput.value.trim() === ''
   const waits = filesWait(uploads)
   const held = busy || waits !== undefined
   // Which files the model sees as images, and which go by path only.
-  const sees = useModelSeesImages()
+  const sees = useModelSeesImages(modelFor)
   const outgoing = withImages(uploads.sent, sees.vision, sees.model)
-  const ctx = useCommandContext(controls !== undefined, conversation)
+  const base = useCommandContext(controls !== undefined, conversation)
+  const ctx: CommandContext = { ...base, reply: report }
   /** Sends text, or runs it when it is one of the chat's own commands; false keeps it in the composer. */
-  const go = (text: string): boolean => {
+  const go = (text: string, as = ctx): boolean => {
     if (!text.trim()) return true
-    const o = outcomeOf(text, ctx)
+    const o = outcomeOf(text, as)
     if ('note' in o) {
       onCommand(o)
       return !o.keep
@@ -110,9 +123,9 @@ function Composer({ controls, conversation, focus, uploads, onSend, onCommand, c
   const submit = (text: string) => {
     if (!go(text)) throw KEEP
   }
-  // A command picked in the menu that takes nothing more runs at once.
-  const slash = useSlashMenu(ctx, (text) => {
-    if (go(text)) textInput.clear()
+  // A command picked in the menu that takes nothing more runs at once, as that command also while a report is written.
+  const slash = useSlashMenu(base, (text) => {
+    if (go(text, base)) textInput.clear()
     else textInput.setInput(text)
   })
   // A command's note stays until the person types again.
@@ -139,6 +152,23 @@ function Composer({ controls, conversation, focus, uploads, onSend, onCommand, c
         }}
       >
         {slash.menu}
+        {report && (
+          <div className="composer-report">
+            <Flag size={14} aria-hidden="true" />
+            <span role="status">Report a gap about a reply</span>
+            <button
+              type="button"
+              className="composer-file-remove"
+              aria-label="Cancel the report"
+              onClick={() => {
+                onCancelReport()
+                focusComposer()
+              }}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+        )}
         <Attachments files={uploads.files} onRemove={uploads.remove} onRetry={uploads.retry} />
         {note && (
           <p className="composer-files-note" role="status">
@@ -147,8 +177,8 @@ function Composer({ controls, conversation, focus, uploads, onSend, onCommand, c
         )}
         <PromptInputTextarea
           {...slash.inputProps}
-          aria-label="Message the chat"
-          placeholder="Ask or build anything, or type / for commands"
+          aria-label={report ? 'Tell us what went wrong' : 'Message the chat'}
+          placeholder={report ? "Tell us what went wrong. You can review it before it's sent." : 'Ask or build anything, or type / for commands'}
           // Load the conversation's code now, so the move to it does not wait on a download.
           onFocus={() => {
             void loadSession()
@@ -161,7 +191,7 @@ function Composer({ controls, conversation, focus, uploads, onSend, onCommand, c
         <AttachButton onAdd={uploads.addHome} />
         <ConnectorsChip />
         <span className="composer-spacer" />
-        <ModelChip />
+        <ModelChip conversation={modelFor} />
         <VoiceButton />
         {controls?.streaming ? (
           <PromptInputSubmit status="streaming" type="button" className="composer-send" aria-label="Stop the reply" onClick={controls.stop} />
@@ -253,7 +283,7 @@ export function ChatHome() {
   }, [params, setParams])
   // The first message of the conversation Home just started, sent once its chat app runs.
   const [first, setFirst] = useState<{ id: string } & Outgoing>()
-  // A new chat's id, picked before its first message so the files added to it upload there.
+  // A new chat's id, picked before its first message so the files added to it upload there and the model picked in it is its own.
   const draft = useRef(newConversationId())
   const uploads = useComposerFiles(id ?? draft.current)
   const [controls, setControls] = useState<ChatControls>()
@@ -261,6 +291,10 @@ export function ChatHome() {
   const [commandNote, setCommandNote] = useState<string>()
   const clearNote = useCallback(() => setCommandNote(undefined), [])
   const onControls = useCallback((c: ChatControls) => setControls(c), [])
+  // The reply a report is being written about, until it is sent, canceled or another conversation opens.
+  const [report, setReport] = useState<ReportedReply>()
+  const cancelReport = useCallback(() => setReport(undefined), [])
+  useEffect(() => setReport(undefined), [id])
   // When a reply ends, pi has saved the conversation: the sidebar reads the
   // list again, for its title and to move it to the top.
   const qc = useQueryClient()
@@ -296,12 +330,13 @@ export function ChatHome() {
 
   const command = (o: Extract<Outcome, { note: string }>) => {
     setCommandNote(o.note)
-    if (o.model) pickChatModel(o.model)
+    if (o.model) pickChatModel(id ?? draft.current, o.model)
     if (o.newChat && id) withTransition(() => navigate('/chat'))
   }
 
   const send = (text: string, files: SentFile[]) => {
     setCommandNote(undefined)
+    setReport(undefined)
     if (id) {
       controls?.send(text, files)
       return
@@ -329,7 +364,7 @@ export function ChatHome() {
               </>
             }
           >
-            <ChatSession key={id} id={id} first={first?.id === id ? { text: first.text, files: first.files } : undefined} onControls={onControls} />
+            <ChatSession key={id} id={id} first={first?.id === id ? { text: first.text, files: first.files } : undefined} onControls={onControls} onReport={setReport} />
           </Suspense>
         ) : (
           <div className="chat-intro">
@@ -349,12 +384,15 @@ export function ChatHome() {
               <Composer
                 controls={id ? (controls ?? LOADING) : undefined}
                 conversation={id || undefined}
+                modelFor={id ?? draft.current}
                 focus={!id && (prefill !== '' || finePointer())}
                 uploads={uploads}
                 onSend={send}
                 onCommand={command}
                 commandNote={commandNote}
                 onClearNote={clearNote}
+                report={report}
+                onCancelReport={cancelReport}
               />
               {!id && <Suggestions />}
             </>

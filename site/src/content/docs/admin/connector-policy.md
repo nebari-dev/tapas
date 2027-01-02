@@ -17,6 +17,7 @@ OPA is enforcement; Frames are context and never carry a rule that must hold.
 |---|---|---|
 | An agent calls a **read** tool | `read` | Checked before the call is forwarded to the vendor. |
 | An agent calls a **write** tool | `propose` | Checked when the write is made into a plan the person approves in the browser. |
+| A person's own coding agent calls a write tool that [needs no asking](/using/chat/#what-pi-does-without-asking) | `propose`, then `apply` | Both are checked before the call is forwarded, with no `input.approval`: nobody approved it. It is made only when both allow it; otherwise it becomes a plan, as any write. |
 | The person approves the plan | `apply` | Checked again, with `input.approval` set, before the write is forwarded. |
 | A [job](/using/jobs/) calls a tool its owner approved for it | `read` for a read tool, `apply` for a write tool | Checked before the call is forwarded, with `input.grant`, `input.job` and `input.run` set and no `input.approval`. Nobody approves the single call: the owner approved the job's list of calls once. |
 
@@ -26,7 +27,7 @@ Each check has one of three outcomes:
 
 - **allow**: the call goes ahead.
 - **deny**: the call stops, and the agent is told why, with the description of every rule that denied it: "Not allowed by the platform's policy: ...". A deny wins over everything else.
-- **require_approval**: the call is held for its owner's approval in the browser. A read is turned into a plan, like a write. A write becomes a plan anyway. At `apply` the plan has already been approved, so a rule that still asks for approval denies the call: write such rules so they stop asking once the plan is approved (see below). A job's call has nobody there to approve it, so a rule that asks for approval refuses a job's call at any phase (see [A job's calls](#a-jobs-calls)).
+- **require_approval**: the call is held for its owner's approval in the browser. A read is turned into a plan, like a write. A write becomes a plan anyway, and one that would need no asking then asks. At `apply` the plan has already been approved, so a rule that still asks for approval denies the call: write such rules so they stop asking once the plan is approved (see below). A job's call has nobody there to approve it, so a rule that asks for approval refuses a job's call at any phase (see [A job's calls](#a-jobs-calls)).
 
 ## What the rules see
 
@@ -73,7 +74,7 @@ Each check gives the rules one input document, the same shape at every phase. Wh
 | `where.mode` | `read` or `write`, as the admin marked the tool. |
 | `what.arguments` | The tool's arguments, a JSON object. |
 | `findings` | What detectors spotted in the arguments. No detector exists yet, so it is always empty; rules may already match on it. |
-| `approval` | Only at `apply`: the approved plan and who approved it. Absent in the other phases. |
+| `approval` | Only at `apply`: the approved plan and who approved it. Absent in the other phases, and at `apply` for a call made without asking. |
 
 At `apply` the person approves in the browser, but `agent` is still the agent that proposed the plan, as recorded when it was proposed.
 

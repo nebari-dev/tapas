@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/nebari-dev/javo/internal/cli/homeclaims"
 	"github.com/nebari-dev/javo/internal/cli/wiring"
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/naming"
 	"github.com/nebari-dev/javo/internal/store"
 )
 
@@ -41,7 +43,8 @@ func newUserRemoveCmd(newClaims homeclaims.Factory, openStore dbflag.Opener) *co
 			"The person's home folder is forgotten: it is no longer listed or backed up (its claims are labelled " +
 			"javo.nebari.dev/forgotten=true so the controller does not find them again). Its files stay on " +
 			"their claim, and the same person coming back gets them back (for a local account, `javo user add --reuse-person`), " +
-			"unless --delete-home deletes them too. " +
+			"unless --delete-home deletes them too. The same goes for the volumes of the Slack channels the person asked in, " +
+			"but nobody gets those back: without --delete-home the command names their claims. " +
 			"Neither removes the home's backups in the bucket: delete the repository homes/<namespace>/<identity name> " +
 			"under the bucket's prefix to remove them.",
 		Args: cobra.ExactArgs(1),
@@ -69,7 +72,7 @@ func newUserRemoveCmd(newClaims homeclaims.Factory, openStore dbflag.Opener) *co
 	cmd.Flags().StringVar(&namespace, "namespace", "", "")
 	_ = cmd.Flags().MarkDeprecated("namespace", "API tokens live in the database; the flag is ignored")
 	cmd.Flags().BoolVar(&deleteWork, "delete-apps-and-jobs", false, "also delete the person's apps (with their previews) and jobs; without it the command refuses while they have any")
-	cmd.Flags().BoolVar(&deleteHome, "delete-home", false, "also delete the home folder's files (its claims); they cannot be brought back except from a backup")
+	cmd.Flags().BoolVar(&deleteHome, "delete-home", false, "also delete the files of the home folder and of their Slack channels (their claims); they cannot be brought back except from a backup")
 	return cmd
 }
 
@@ -237,6 +240,15 @@ func (r remover) remove(ctx context.Context, who string) (string, error) {
 	if err != nil {
 		return "", failed("reading their home", err)
 	}
+	channels, err := r.channels(ctx, m.name)
+	if err != nil {
+		return "", failed("reading where they were answered in Slack channels", err)
+	}
+	// The claims are found by their owner, a channel's with the home's, and
+	// also where the person has no home.
+	for _, c := range channels {
+		homes = append(homes, c.Home())
+	}
 	if r.noCluster != "" {
 		// No claims to mark: the volume or folder stays as it is, and the
 		// same person coming back finds it by its name.
@@ -253,6 +265,13 @@ func (r remover) remove(ctx context.Context, who string) (string, error) {
 	}
 	if _, err := r.db.Homes().DeleteFor(ctx, cliActor, m.name); err != nil {
 		return "", failed("forgetting their home", err)
+	}
+	if err := r.db.Channels().DeleteFor(ctx, m.name); err != nil {
+		return "", failed("forgetting where they were answered in Slack channels", err)
+	}
+
+	if err := r.db.SlackFiles().DeleteFor(ctx, m.name); err != nil {
+		return "", failed("forgetting the files they sent in Slack", err)
 	}
 
 	done := []string{"signed out", "API tokens revoked"}
@@ -285,11 +304,27 @@ func (r remover) remove(ctx context.Context, who string) (string, error) {
 	} else {
 		done = append(done, "home forgotten (its files are kept)")
 	}
+	var kept []string
+	for _, c := range channels {
+		if r.deleteHome || r.noCluster != "" {
+			break
+		}
+		kept = append(kept, c.Namespace+"/"+naming.ChannelClaimName(c.ID), c.Namespace+"/"+naming.ChannelPrivateClaimName(c.ID))
+	}
 	out := fmt.Sprintf("removed %s %s: %s", m.name, m.label, strings.Join(done, ", "))
+	if len(kept) > 0 {
+		out += "\nthe volumes of their Slack channels, with what was said there, are kept (--delete-home would have deleted them); delete these claims (persistentvolumeclaim) when nobody needs them, some may not exist: " + strings.Join(kept, ", ")
+	}
 	if m.issuer != "" {
 		out += fmt.Sprintf("\nthey sign in through %s and can sign in again until it stops them", m.issuer)
 	}
 	return out, nil
+}
+
+// channels are those the person was answered in.
+func (r remover) channels(ctx context.Context, owner string) ([]model.Channel, error) {
+	all, err := r.db.Channels().List(ctx)
+	return slices.DeleteFunc(all, func(c model.Channel) bool { return c.Owner != owner }), err
 }
 
 // work returns the person's live apps (previews included) and jobs.

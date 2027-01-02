@@ -16,7 +16,7 @@ export const groupPlace = (dir: string) => `group:${dir}`
  * still opening. Opening is an answer, not a failure, so a poll that gets it
  * again changes nothing on screen.
  */
-type HomeFolderRead = { kind: 'listed'; folder: HomeFolder } | { kind: 'opening'; reason: Problem }
+export type HomeFolderRead = { kind: 'listed'; folder: HomeFolder } | { kind: 'opening'; reason: Problem }
 
 /**
  * Lists one folder of a place: the signed-in user's home (the default) or a

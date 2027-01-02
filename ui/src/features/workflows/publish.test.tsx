@@ -279,6 +279,8 @@ describe('Publishing a workflow', () => {
       expect(within(d).queryByText(/Reading the folder \(/)).toBeNull()
       await act(() => vi.advanceTimersByTimeAsync(1000))
       expect(await within(d).findByText('Reading the folder (1 s)')).toBeTruthy()
+      await act(() => vi.advanceTimersByTimeAsync(1000))
+      expect(await within(d).findByText('Reading the folder (2 s)')).toBeTruthy()
       release()
       expect(await within(d).findByText(/took longer than 20 seconds/)).toBeTruthy()
       expect(within(d).getByRole('button', { name: 'Choose a folder' })).toBeTruthy()

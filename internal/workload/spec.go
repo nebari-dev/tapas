@@ -24,6 +24,9 @@ type Spec struct {
 	// must be built again.
 	Fingerprint Fingerprint
 	User        User
+	// Channel is the model.Channel the workload is part of, whose network is
+	// narrower; empty for any other.
+	Channel string
 
 	// Main is what the workload exists to run.
 	Main Unit
@@ -98,6 +101,9 @@ type Unit struct {
 	// Stays is for a step that keeps running beside Main, which starts
 	// once the step's Ready check passes.
 	Stays bool
+	// Sized gives a step what Main may use of the machine, for one that runs
+	// what Main would.
+	Sized bool
 	// Ready says when the unit can be used; nil when running is enough.
 	Ready *Check
 }
