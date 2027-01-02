@@ -264,6 +264,13 @@ type ClusterFact struct {
 	ObservedAt dbtime.Time
 }
 
+type ConnectionChoice struct {
+	ConnectorID  string
+	Subject      string
+	ConnectionID string
+	UpdatedAt    dbtime.Time
+}
+
 type Connector struct {
 	ID                      string
 	Slug                    string
@@ -311,11 +318,6 @@ type ConnectorConnection struct {
 	CheckedAt       dbtime.Time
 	AccountTeam     string
 	AccountUser     string
-	Shared          bool
-	SharedGroups    string
-	Credential      string
-	KeyHeader       string
-	UseShared       bool
 }
 
 type ConnectorOauthState struct {
@@ -328,8 +330,6 @@ type ConnectorOauthState struct {
 	Issuer           string
 	CreatedAt        dbtime.Time
 	ExpiresAt        dbtime.Time
-	Shared           bool
-	SharedGroups     string
 }
 
 type DeviceLogin struct {
@@ -635,6 +635,53 @@ type Session struct {
 	ExpiresAt    dbtime.Time
 	RevalidateAt dbtime.Time
 	Version      int64
+}
+
+type SharedConnection struct {
+	ID              string
+	ConnectorID     string
+	Name            string
+	AccountID       string
+	AccountName     string
+	Credential      string
+	KeyHeader       string
+	Binding         string
+	ConnectedBy     string
+	ConfirmedBy     string
+	ConfirmedAt     dbtime.NullTime
+	Resource        string
+	AccessSealed    []byte
+	RefreshSealed   []byte
+	Scopes          string
+	Status          string
+	Problem         string
+	ProblemAt       dbtime.NullTime
+	ExpiresAt       dbtime.NullTime
+	RefreshingUntil dbtime.Time
+	Rev             string
+	CreatedAt       dbtime.Time
+	UpdatedAt       dbtime.Time
+}
+
+type SharedConnectionPlace struct {
+	ConnectionID string
+	Kind         string
+	Place        string
+}
+
+type SharedConnectionSignIn struct {
+	StateHash        []byte
+	ConnectorID      string
+	ConnectorBinding string
+	Person           string
+	VerifierSealed   []byte
+	RedirectUri      string
+	Issuer           string
+	CreatedAt        dbtime.Time
+	ExpiresAt        dbtime.Time
+	Name             string
+	Places           string
+	ConnectionID     string
 }
 
 type SharedFolder struct {

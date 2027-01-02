@@ -35,7 +35,16 @@ type Tokens struct {
 	// token endpoint named it in its answer to the code exchange; zero
 	// when it named none. A refresh does not change it.
 	Account Account
+	// Identity names the account for people to recognise, as the token
+	// endpoint did; kept for a shared connection alone.
+	Identity Identity
 }
+
+// Identity is a vendor account as its service names it: ID is the service's
+// own id for it, which tells it from any other, and Name what a person knows
+// it by (an email, a workspace and user). Either is "" when the service did
+// not say.
+type Identity struct{ ID, Name string }
 
 // Account is a vendor account: Slack's workspace (team) and user ids. Both
 // are set or neither is.
@@ -58,10 +67,9 @@ type Grant struct {
 	// to, which still works when an admin replaced the client meanwhile;
 	// nil when the server has no revocation endpoint.
 	Revoke RevokeToken
-	// Shared is a sign-in an admin started for the connector's shared
-	// connection, for Groups (oauth.Service.StartShared).
-	Shared bool
-	Groups []string
+	// Shared is set for a sign-in an admin started for a shared connection
+	// (oauth.Service.StartShared), which is not their own account's.
+	Shared *store.SharedSignIn
 }
 
 // OAuth reaches a connector's authorization server.
@@ -147,26 +155,28 @@ var _ connectors.TokenSource = (*Vault)(nil)
 
 const table = "connector_connections"
 
-func ad(id, column string) []byte { return connectors.SealContext(table, id, column) }
-
 func (v *Vault) seal(id string, t Tokens) (access, refresh []byte, err error) {
-	if access, err = v.c.Seal.Encrypt([]byte(t.Access), ad(id, "access_sealed")); err != nil {
+	return v.sealIn(table, id, t)
+}
+
+// sealIn seals t for the row with id of table.
+func (v *Vault) sealIn(table, id string, t Tokens) (access, refresh []byte, err error) {
+	if access, err = v.c.Seal.Encrypt([]byte(t.Access), connectors.SealContext(table, id, "access_sealed")); err != nil {
 		return nil, nil, err
 	}
 	if t.Refresh == "" {
 		return access, nil, nil
 	}
-	refresh, err = v.c.Seal.Encrypt([]byte(t.Refresh), ad(id, "refresh_sealed"))
+	refresh, err = v.c.Seal.Encrypt([]byte(t.Refresh), connectors.SealContext(table, id, "refresh_sealed"))
 	return access, refresh, err
 }
 
-// open is the clear token in sealed, sealed for column of the row with id;
-// "" for none.
-func (v *Vault) open(id, column string, sealed []byte) (string, error) {
+// open is the clear token in sealed, sealed for column of row; "" for none.
+func (v *Vault) open(row held, column string, sealed []byte) (string, error) {
 	if sealed == nil {
 		return "", nil
 	}
-	b, err := v.c.Seal.Decrypt(sealed, ad(id, column))
+	b, err := v.c.Seal.Decrypt(sealed, connectors.SealContext(row.table(), row.ID, column))
 	if err != nil {
 		return "", errors.New("vault: a stored token does not open with this gateway's sessions key")
 	}
@@ -197,15 +207,14 @@ func (v *Vault) Token(ctx context.Context, c connectors.Connector, subject strin
 	return v.token(ctx, c, own(subject))
 }
 
-// token is the access token of w's connection to c, refreshed first when
-// it expires within RefreshBefore.
+// token is the access token of w's connection to c, as Token.
 func (v *Vault) token(ctx context.Context, c connectors.Connector, w which) (string, error) {
 	row, err := v.usable(ctx, c, w)
 	if err != nil {
 		return "", err
 	}
 	if v.fresh(row) {
-		return v.open(row.ID, "access_sealed", row.AccessSealed)
+		return v.open(row, "access_sealed", row.AccessSealed)
 	}
 	return v.refresh(ctx, c, row, "")
 }
@@ -217,8 +226,7 @@ func (v *Vault) Invalidate(ctx context.Context, c connectors.Connector, subject,
 	return v.invalidate(ctx, c, own(subject), bearer)
 }
 
-// invalidate refreshes w's connection to c because the connector refused
-// bearer, as Invalidate.
+// invalidate refreshes w's connection to c, as Invalidate.
 func (v *Vault) invalidate(ctx context.Context, c connectors.Connector, w which, bearer string) error {
 	row, err := v.usable(ctx, c, w)
 	if err != nil {
@@ -254,7 +262,8 @@ func (v *Vault) Check(ctx context.Context, c connectors.Connector, subject strin
 	if !won {
 		return ErrCheckTooSoon
 	}
-	if row.RefreshSealed == nil && v.fresh(row) {
+	mine := held{ConnectorConnection: row}
+	if row.RefreshSealed == nil && v.fresh(mine) {
 		return nil
 	}
 	won, err = conns.ClaimRefresh(ctx, row.ID, row.Rev, now, now.Add(ClaimFor))
@@ -262,40 +271,21 @@ func (v *Vault) Check(ctx context.Context, c connectors.Connector, subject strin
 		// Another replica is refreshing it now, and records how it went.
 		return err
 	}
-	_, err = v.renew(ctx, c, row)
+	_, err = v.renew(ctx, c, mine)
 	if errors.Is(err, connectors.ErrNotConnected) || errors.Is(err, connectors.ErrUnavailable) || errors.Is(err, store.ErrConflict) {
 		return nil
 	}
 	return err
 }
 
-// which names a connection to a connector: the person subject's own, or
-// (shared) the connector's shared connection.
-type which struct {
-	subject string
-	shared  bool
-}
-
-// own is the person subject's own connection.
-func own(subject string) which { return which{subject: subject} }
-
-// whichOf names row's connection.
-func whichOf(row store.ConnectorConnection) which {
-	return which{subject: row.Subject, shared: row.Shared}
-}
-
-// read is w's connection to c, or store.ErrNotFound.
-func (v *Vault) read(ctx context.Context, c connectors.Connector, w which) (store.ConnectorConnection, error) {
-	if w.shared {
-		return v.c.DB.ConnectorConnections().Shared(ctx, c.ID)
-	}
-	return v.c.DB.ConnectorConnections().Get(ctx, c.ID, w.subject)
-}
-
 // usable is w's connection to c when it may be used: issued for c's
 // address and not waiting to be connected again.
-func (v *Vault) usable(ctx context.Context, c connectors.Connector, w which) (store.ConnectorConnection, error) {
-	row, err := v.read(ctx, c, w)
+func (v *Vault) usable(ctx context.Context, c connectors.Connector, w which) (held, error) {
+	if w.shared != "" {
+		return v.usableShared(ctx, c, w.shared)
+	}
+	got, err := v.c.DB.ConnectorConnections().Get(ctx, c.ID, w.subject)
+	row := held{ConnectorConnection: got}
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return row, connectors.ErrNotConnected
@@ -315,15 +305,18 @@ func (v *Vault) usable(ctx context.Context, c connectors.Connector, w which) (st
 // whyNotUsable is why row, which needs connecting again, cannot be used:
 // ErrClientChanged when it was refused for its client, ErrNotConnected
 // otherwise. A connector whose client is marked rejected changes neither:
-// the mark is a warning for admins.
-func whyNotUsable(row store.ConnectorConnection) error {
+// the mark is a warning for admins. A shared one is an admin's to fix.
+func whyNotUsable(row held) error {
+	if row.shared != nil {
+		return connectors.ErrSharedLapsed
+	}
 	if row.Problem == store.ProblemClientRejected {
 		return connectors.ErrClientChanged
 	}
 	return connectors.ErrNotConnected
 }
 
-func (v *Vault) fresh(row store.ConnectorConnection) bool {
+func (v *Vault) fresh(row held) bool {
 	return row.ExpiresAt.IsZero() || row.ExpiresAt.After(v.c.Now().Add(RefreshBefore))
 }
 
@@ -344,18 +337,18 @@ func (v *Vault) lock(id string) *sync.Mutex {
 // is already fresh and not refused (refused is the bearer a connector
 // refused, "" for none). One replica refreshes at a time (the database
 // claim); the others wait for its result for up to WaitFor.
-func (v *Vault) refresh(ctx context.Context, c connectors.Connector, row store.ConnectorConnection, refused string) (string, error) {
+func (v *Vault) refresh(ctx context.Context, c connectors.Connector, row held, refused string) (string, error) {
 	l := v.lock(row.ID)
 	l.Lock()
 	defer l.Unlock()
 	// The wait is bounded by the real clock, whatever Now says.
 	deadline := time.Now().Add(WaitFor)
 	for {
-		cur, err := v.usable(ctx, c, whichOf(row))
+		cur, err := v.usable(ctx, c, row.which())
 		if err != nil {
 			return "", err
 		}
-		access, err := v.open(cur.ID, "access_sealed", cur.AccessSealed)
+		access, err := v.open(cur, "access_sealed", cur.AccessSealed)
 		if err != nil {
 			return "", err
 		}
@@ -363,7 +356,7 @@ func (v *Vault) refresh(ctx context.Context, c connectors.Connector, row store.C
 			return access, nil
 		}
 		now := v.c.Now()
-		won, err := v.c.DB.ConnectorConnections().ClaimRefresh(ctx, cur.ID, cur.Rev, now, now.Add(ClaimFor))
+		won, err := v.rows(cur).ClaimRefresh(ctx, cur.ID, cur.Rev, now, now.Add(ClaimFor))
 		if err != nil {
 			return "", err
 		}
@@ -384,9 +377,8 @@ func (v *Vault) refresh(ctx context.Context, c connectors.Connector, row store.C
 
 // renew refreshes row's tokens, holding its claim. A refusal for good, or
 // no refresh token, marks it needs_reauth.
-func (v *Vault) renew(ctx context.Context, c connectors.Connector, row store.ConnectorConnection) (string, error) {
-	conns := v.c.DB.ConnectorConnections()
-	refresh, err := v.open(row.ID, "refresh_sealed", row.RefreshSealed)
+func (v *Vault) renew(ctx context.Context, c connectors.Connector, row held) (string, error) {
+	refresh, err := v.open(row, "refresh_sealed", row.RefreshSealed)
 	if err != nil {
 		return "", v.release(ctx, row, err)
 	}
@@ -413,11 +405,11 @@ func (v *Vault) renew(ctx context.Context, c connectors.Connector, row store.Con
 	if t.Refresh == "" {
 		t.Refresh = refresh
 	}
-	access, sealedRefresh, err := v.seal(row.ID, t)
+	access, sealedRefresh, err := v.sealIn(row.table(), row.ID, t)
 	if err != nil {
 		return "", v.release(ctx, row, err)
 	}
-	if _, err := conns.SetTokens(ctx, row.ID, row.Rev, access, sealedRefresh, t.Expiry); err != nil {
+	if _, err := v.rows(row).SetTokens(ctx, row.ID, row.Rev, access, sealedRefresh, t.Expiry); err != nil {
 		// errors.Is(err, store.ErrConflict): the person connected again
 		// meanwhile; that newer connection stays.
 		return "", err
@@ -427,8 +419,8 @@ func (v *Vault) renew(ctx context.Context, c connectors.Connector, row store.Con
 
 // release gives up row's refresh claim after a failure that may pass, and
 // returns err.
-func (v *Vault) release(ctx context.Context, row store.ConnectorConnection, err error) error {
-	if rerr := v.c.DB.ConnectorConnections().SetStatus(ctx, row.ID, row.Status); rerr != nil && !errors.Is(rerr, store.ErrNotFound) {
+func (v *Vault) release(ctx context.Context, row held, err error) error {
+	if rerr := v.rows(row).SetStatus(ctx, row.ID, row.Status); rerr != nil && !errors.Is(rerr, store.ErrNotFound) {
 		slog.Error("release a connector token's refresh claim", "err", rerr)
 	}
 	return err
@@ -438,11 +430,11 @@ func (v *Vault) release(ctx context.Context, row store.ConnectorConnection, err 
 // that may pass (err), releases the claim, and answers ErrUnavailable. A
 // row that needs connecting again (a Check tries those too) keeps its
 // status and problem: the vendor said nothing new about the grant.
-func (v *Vault) unavailable(ctx context.Context, row store.ConnectorConnection, err error) error {
+func (v *Vault) unavailable(ctx context.Context, row held, err error) error {
 	if row.Status != store.ConnectionActive {
 		return v.release(ctx, row, fmt.Errorf("%w: %w", connectors.ErrUnavailable, err))
 	}
-	serr := v.c.DB.ConnectorConnections().SetProblem(ctx, row.ID, row.Status, store.ProblemUnavailable, v.c.Now())
+	serr := v.rows(row).SetProblem(ctx, row.ID, row.Status, store.ProblemUnavailable, v.c.Now())
 	if serr != nil && !errors.Is(serr, store.ErrNotFound) {
 		slog.Error("record a connector refresh that failed", "err", serr)
 	}
@@ -451,13 +443,13 @@ func (v *Vault) unavailable(ctx context.Context, row store.ConnectorConnection, 
 
 // needsReauth marks row as needing connecting again, audits why (a code,
 // never a token) and answers not connected.
-func (v *Vault) needsReauth(ctx context.Context, c connectors.Connector, row store.ConnectorConnection, reason string) error {
-	err := v.c.DB.ConnectorConnections().SetProblem(ctx, row.ID, store.ConnectionNeedsReauth, reason, v.c.Now())
+func (v *Vault) needsReauth(ctx context.Context, c connectors.Connector, row held, reason string) error {
+	err := v.rows(row).SetProblem(ctx, row.ID, store.ConnectionNeedsReauth, reason, v.c.Now())
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
 	actor, via := store.ActorStrings(model.Actor{System: model.SystemGateway})
-	detail, _ := json.Marshal(map[string]string{"reason": reason})
+	detail, _ := json.Marshal(row.audited(map[string]string{"reason": reason}))
 	if err := v.c.DB.Audit().Append(ctx, store.AuditEvent{
 		Actor: actor, Via: via, Action: "connector.refresh_failed", ObjectKind: "connector", ObjectName: c.Slug,
 		ObjectID: c.ID, ObjectOwner: row.Subject, Allowed: true, Detail: detail,
@@ -468,16 +460,16 @@ func (v *Vault) needsReauth(ctx context.Context, c connectors.Connector, row sto
 		row.Problem = reason
 		return v.clientRejected(ctx, c, row)
 	}
-	return fmt.Errorf("%w: %s", connectors.ErrNotConnected, reason)
+	return fmt.Errorf("%w: %s", whyNotUsable(row), reason)
 }
 
 // clientRejected follows row being refused for its client: when every
-// connection to c (two or more) now is, the vendor refuses c's client
+// sign-in to c, shared ones too (two or more), now is, the vendor refuses c's client
 // itself, which marks c's client rejected for admins (only a pasted client,
 // only while c's rev is the one read; store.Connectors.ClientRejected). It
 // answers what whyNotUsable does.
-func (v *Vault) clientRejected(ctx context.Context, c connectors.Connector, row store.ConnectorConnection) error {
-	all, err := v.c.DB.ConnectorConnections().ForConnector(ctx, c.ID)
+func (v *Vault) clientRejected(ctx context.Context, c connectors.Connector, row held) error {
+	all, err := v.signIns(ctx, c)
 	if err != nil {
 		return err
 	}
@@ -506,7 +498,7 @@ func (v *Vault) Delete(ctx context.Context, actor model.Actor, c connectors.Conn
 		return err
 	}
 	rt, rtErr := v.revokerFor(ctx, c)
-	outcome := v.revoke(ctx, c, row, rt, rtErr)
+	outcome := v.revoke(ctx, c, held{ConnectorConnection: row}, rt, rtErr)
 	err = v.c.DB.ConnectorConnections().Delete(ctx, actor, c.ID, subject, map[string]string{"revoke": outcome})
 	if errors.Is(err, store.ErrNotFound) {
 		return connectors.ErrNotConnected
@@ -514,23 +506,18 @@ func (v *Vault) Delete(ctx context.Context, actor model.Actor, c connectors.Conn
 	return err
 }
 
-// Revoker reads every connection to c, its shared one included, as c is
-// before a change that deletes them all (c removed, or its address,
-// endpoints or client changed). The func it returns is run once that change
-// is saved: it revokes each token read, as Delete does (best effort), and
-// puts each person's disconnect, and the shared connection's removal, on
+// Revoker reads every connection to c, the shared ones too, as c is before
+// a change that deletes
+// them all (c removed, or its address, endpoints or client changed). The
+// func it returns is run once that change is saved: it revokes each token
+// read, as Delete does (best effort), and puts each person's disconnect and
+// each shared connection's removal on
 // the audit log with how revocation went. Each revoke and each audit row is
 // bounded on its own and runs on after the request has ended. The rows are the change's to
 // delete, in its own transaction.
 func (v *Vault) Revoker(ctx context.Context, c connectors.Connector) (func(context.Context, model.Actor), error) {
-	rows, err := v.c.DB.ConnectorConnections().ForConnector(ctx, c.ID)
+	rows, err := v.every(ctx, c)
 	if err != nil {
-		return nil, err
-	}
-	switch shared, err := v.c.DB.ConnectorConnections().Shared(ctx, c.ID); {
-	case err == nil:
-		rows = append(rows, shared)
-	case !errors.Is(err, store.ErrNotFound):
 		return nil, err
 	}
 	var rt RevokeToken
@@ -541,9 +528,9 @@ func (v *Vault) Revoker(ctx context.Context, c connectors.Connector) (func(conte
 	return func(ctx context.Context, actor model.Actor) {
 		who, via := store.ActorStrings(actor)
 		for _, row := range rows {
-			detail, _ := json.Marshal(map[string]string{"revoke": v.revoke(ctx, c, row, rt, rtErr)})
+			detail, _ := json.Marshal(row.audited(map[string]string{"revoke": v.revoke(ctx, c, row, rt, rtErr)}))
 			action := "connector.disconnect"
-			if row.Shared {
+			if row.shared != nil {
 				action = "connector.unshare"
 			}
 			actx, cancel := afterRequest(ctx, auditTimeout)
@@ -571,17 +558,17 @@ func (v *Vault) revokerFor(ctx context.Context, c connectors.Connector) (RevokeT
 // revoke revokes row's tokens with rt (from revokerFor, which failed with
 // rtErr) and says how it went: ok, failed, none (the server has no
 // revocation endpoint) or skipped (no OAuth, a key the service gave, which
-// is never sent to an authorization server, a token for another address,
-// or one that does not open).
-func (v *Vault) revoke(ctx context.Context, c connectors.Connector, row store.ConnectorConnection, rt RevokeToken, rtErr error) string {
-	if rt == nil && rtErr == nil || row.Resource != c.URL || row.Credential == store.CredentialKey {
+// is never sent to an authorization server, a token for another address, or
+// one that does not open).
+func (v *Vault) revoke(ctx context.Context, c connectors.Connector, row held, rt RevokeToken, rtErr error) string {
+	if rt == nil && rtErr == nil || row.Resource != c.URL || row.isKey() || row.movedFrom(c) {
 		return "skipped"
 	}
-	access, err := v.open(row.ID, "access_sealed", row.AccessSealed)
+	access, err := v.open(row, "access_sealed", row.AccessSealed)
 	if err != nil {
 		return "skipped"
 	}
-	refresh, err := v.open(row.ID, "refresh_sealed", row.RefreshSealed)
+	refresh, err := v.open(row, "refresh_sealed", row.RefreshSealed)
 	if err != nil {
 		return "skipped"
 	}
@@ -624,9 +611,6 @@ func revokeTokens(ctx context.Context, slug string, rt RevokeToken, rtErr error,
 type Connection struct {
 	ConnectorID, Subject, ConnectedBy, Status, Problem string
 	ConnectedAt, ProblemAt                             time.Time
-	// UseShared is the person's choice that their calls use the
-	// connector's shared connection instead of this one.
-	UseShared bool
 }
 
 func view(rows []store.ConnectorConnection, err error) ([]Connection, error) {
@@ -637,7 +621,7 @@ func view(rows []store.ConnectorConnection, err error) ([]Connection, error) {
 	for _, r := range rows {
 		out = append(out, Connection{
 			ConnectorID: r.ConnectorID, Subject: r.Subject, ConnectedBy: r.ConnectedBy, Status: r.Status, ConnectedAt: r.CreatedAt,
-			Problem: r.Problem, ProblemAt: r.ProblemAt, UseShared: r.UseShared,
+			Problem: r.Problem, ProblemAt: r.ProblemAt,
 		})
 	}
 	return out, nil

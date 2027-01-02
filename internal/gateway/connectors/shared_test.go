@@ -5,30 +5,31 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nebari-dev/javo/internal/connectors/connectorstest"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/reasons"
 )
 
-// sharedView is a connector's shared connection as an admin sees it.
+// sharedView is a shared account as an admin sees it.
 type sharedView struct {
-	Credential, Header, ConnectedBy, ConnectedAt, State string
-	Groups                                              []string
+	ID, Name, Account, Credential, Header, ConnectedBy, ConnectedAt, State string
+	Confirmed                                                              bool
+	Groups                                                                 []string
 }
 
 type adminShared struct {
 	adminConnector
 	Connections int
 	Tools       []struct{ Name string }
-	Shared      *sharedView
+	Shared      []sharedView
 }
 
-// mineShared is a person's view of a connector with its shared connection.
+// mineShared is a person's view of a connector with the shared accounts
+// open to them.
 type mineShared struct {
 	myConnector
-	Shared *struct {
-		InUse bool
-		State string
-	}
+	Using  string
+	Shared []struct{ ID, Name, Account, State string }
 }
 
 func (f *oauthFixture) adminShared(t *testing.T, id string) adminShared {
@@ -51,94 +52,151 @@ func (f *oauthFixture) mineShared(t *testing.T, c *http.Cookie) []mineShared {
 
 const teamKey = "team-key-sentinel-1"
 
-// An admin connects an account once for some groups, with the same
-// sign-in people use. People in those groups see it on their list, others
-// do not, and it is no person's own connection.
-func TestAnAdminConnectsTheSharedAccount(t *testing.T) {
+// confirm confirms the connector's shared account sh.
+func (f *oauthFixture) confirm(t *testing.T, id, sh string) {
+	t.Helper()
+	if w := f.Do("POST", "/api/admin/connectors/"+id+"/shared/"+sh+"/confirm", "", f.admin); w.Code != http.StatusOK {
+		t.Fatalf("confirm: %d %s", w.Code, w.Body)
+	}
+}
+
+// An admin connects an account once for some groups, with the same sign-in
+// people use, and sees which account it is before confirming it. Only then
+// do people in those groups see it, others never do, and it is no person's
+// own connection.
+func TestAnAdminConnectsAndConfirmsASharedAccount(t *testing.T) {
 	t.Parallel()
-	f := newOAuthFixture(t)
+	f := newOAuthFixtureWith(t, connectorstest.AuthServerOptions{CodeAnswer: map[string]any{
+		"team": map[string]any{"id": "T1", "name": "Example"}, "authed_user": map[string]any{"id": "U1"},
+	}})
 	id := f.create(t)
-	if v := f.adminShared(t, id); v.Shared != nil {
-		t.Fatalf("before connecting: %+v", v.Shared)
-	}
 	connect := "/api/admin/connectors/" + id + "/shared/connect"
-	if w := f.Do("POST", connect, `{"groups":["bad group!"]}`, f.admin); w.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("bad groups: %d %s", w.Code, w.Body)
+	for _, bad := range []string{`{"name":"Sales","groups":["bad group!"]}`, `{"groups":["team"]}`} {
+		if w := f.Do("POST", connect, bad, f.admin); w.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("%s: %d %s", bad, w.Code, w.Body)
+		}
 	}
-	body := f.startWith(t, connect, `{"groups":["team"]}`, f.admin)
+	const sales = `{"name":"Sales","groups":["team"]}`
 	alice := f.Session(apitest.AliceID, "sales", "team")
-	if w := f.Do("POST", "/api/connectors/oauth/complete", body, alice); w.Code != http.StatusBadRequest {
+	if w := f.Do("POST", "/api/connectors/oauth/complete", f.startWith(t, connect, sales, f.admin), alice); w.Code != http.StatusBadRequest {
 		t.Fatalf("alice finishes the admin's shared sign-in: %d %s", w.Code, w.Body)
 	}
 	// An admin who lost the admin role meanwhile cannot finish one.
-	body = f.startWith(t, connect, `{"groups":["team"]}`, f.admin)
-	if w := f.Do("POST", "/api/connectors/oauth/complete", body, f.Session(apitest.AdminID, "sales")); w.Code != http.StatusForbidden {
+	if w := f.Do("POST", "/api/connectors/oauth/complete", f.startWith(t, connect, sales, f.admin), f.Session(apitest.AdminID, "sales")); w.Code != http.StatusForbidden {
 		t.Fatalf("a former admin finishes a shared sign-in: %d %s", w.Code, w.Body)
 	}
-	if v := f.adminShared(t, id); v.Shared != nil {
+	if v := f.adminShared(t, id); len(v.Shared) != 0 {
 		t.Fatalf("a refused shared sign-in was kept: %+v", v.Shared)
 	}
-	body = f.startWith(t, connect, `{"groups":["team"]}`, f.admin)
-	w := f.Do("POST", "/api/connectors/oauth/complete", body, f.admin)
+	w := f.Do("POST", "/api/connectors/oauth/complete", f.startWith(t, connect, sales, f.admin), f.admin)
 	if w.Code != http.StatusOK || !apitest.Decode[struct{ Shared bool }](t, w).Shared {
 		t.Fatalf("complete: %d %s", w.Code, w.Body)
 	}
 	v := f.adminShared(t, id)
-	if v.Shared == nil || v.Shared.Credential != "oauth" || v.Shared.ConnectedBy != apitest.AdminID ||
-		len(v.Shared.Groups) != 1 || v.Shared.Groups[0] != "team" || v.Shared.State != "connected" || v.Connections != 0 {
-		t.Fatalf("admin view %+v %+v", v.Shared, v)
+	if len(v.Shared) != 1 || v.Connections != 0 {
+		t.Fatalf("admin view %+v", v)
 	}
-	if got := f.mineShared(t, alice); len(got) != 1 || got[0].Connected || got[0].Shared == nil || !got[0].Shared.InUse {
+	sh := v.Shared[0]
+	if sh.Name != "Sales" || sh.Account != "Example, user U1" || sh.Confirmed || sh.Credential != "oauth" || sh.ConnectedBy != apitest.AdminID ||
+		len(sh.Groups) != 1 || sh.Groups[0] != "team" || sh.State != "connected" {
+		t.Fatalf("admin view %+v", sh)
+	}
+	use := "/api/connectors/" + id + "/use"
+	if got := f.mineShared(t, alice); len(got[0].Shared) != 0 {
+		t.Fatalf("alice sees an account no admin confirmed: %+v", got)
+	}
+	if w := f.Do("PUT", use, `{"shared":"`+sh.ID+`"}`, alice); w.Code != http.StatusNotFound {
+		t.Fatalf("alice chose an account no admin confirmed: %d %s", w.Code, w.Body)
+	}
+	f.confirm(t, id, sh.ID)
+	got := f.mineShared(t, alice)
+	if got[0].Connected || got[0].Using != "" || len(got[0].Shared) != 1 || got[0].Shared[0].Account != "Example, user U1" {
 		t.Fatalf("alice's list %+v", got)
 	}
-	if got := f.mineShared(t, f.Session(apitest.MemberID, "sales")); len(got) != 1 || got[0].Shared != nil {
+	if got := f.mineShared(t, f.Session(apitest.MemberID, "sales")); len(got) != 1 || len(got[0].Shared) != 0 {
 		t.Fatalf("someone outside the group sees %+v", got[0].Shared)
 	}
+	if w := f.Do("POST", connect, sales, f.admin); w.Code != http.StatusOK {
+		t.Fatalf("start another: %d %s", w.Code, w.Body)
+	}
+	// Signing in to the same account again keeps it, confirmed.
+	again := f.startWith(t, connect, `{"connection":"`+sh.ID+`"}`, f.admin)
+	if w := f.Do("POST", "/api/connectors/oauth/complete", again, f.admin); w.Code != http.StatusOK {
+		t.Fatalf("connect again: %d %s", w.Code, w.Body)
+	}
+	if v := f.adminShared(t, id); len(v.Shared) != 1 || v.Shared[0].ID != sh.ID || !v.Shared[0].Confirmed {
+		t.Fatalf("after connecting again %+v", v.Shared)
+	}
 	// Removing it revokes its tokens at the vendor.
-	if w := f.Do("DELETE", "/api/admin/connectors/"+id+"/shared", "", f.admin); w.Code != http.StatusNoContent {
+	one := "/api/admin/connectors/" + id + "/shared/" + sh.ID
+	if w := f.Do("DELETE", one, "", f.admin); w.Code != http.StatusNoContent {
 		t.Fatalf("remove: %d %s", w.Code, w.Body)
 	}
 	if r := f.as.Revocations(); len(r) == 0 {
 		t.Fatal("the shared tokens were not revoked")
 	}
-	if got := f.mineShared(t, alice); got[0].Shared != nil {
+	if got := f.mineShared(t, alice); len(got[0].Shared) != 0 {
 		t.Fatalf("after removing: %+v", got[0].Shared)
 	}
-	if w := f.Do("DELETE", "/api/admin/connectors/"+id+"/shared", "", f.admin); w.Code != http.StatusNotFound {
+	if w := f.Do("DELETE", one, "", f.admin); w.Code != http.StatusNotFound {
 		t.Fatalf("second remove: %d %s", w.Code, w.Body)
 	}
 }
 
-// An admin gives a key for the shared connection, sent in a header they
-// name. The key is never answered back, headers that could override
-// sign-in, the host or the connection are refused, and the key alone is
-// enough to take a snapshot of the tools.
-func TestAnAdminGivesAKeyForTheSharedConnection(t *testing.T) {
+// A service that does not say which account signed in leaves the account
+// empty, for the page to say so, and a later sign-in cannot take its place.
+func TestASharedAccountTheServiceDoesNotName(t *testing.T) {
+	t.Parallel()
+	f := newOAuthFixture(t)
+	id := f.create(t)
+	connect := "/api/admin/connectors/" + id + "/shared/connect"
+	if w := f.Do("POST", "/api/connectors/oauth/complete", f.startWith(t, connect, `{"name":"Sales","groups":["team"]}`, f.admin), f.admin); w.Code != http.StatusOK {
+		t.Fatalf("complete: %d %s", w.Code, w.Body)
+	}
+	sh := f.adminShared(t, id).Shared[0]
+	if sh.Account != "" {
+		t.Fatalf("account %q", sh.Account)
+	}
+	w := f.Do("POST", "/api/connectors/oauth/complete", f.startWith(t, connect, `{"connection":"`+sh.ID+`"}`, f.admin), f.admin)
+	if w.Code != http.StatusConflict || apitest.Decode[problemJSON](t, w).Title != reasons.Msg(reasons.MsgConnectorSharedOtherAccount) {
+		t.Fatalf("connect again: %d %s", w.Code, w.Body)
+	}
+}
+
+// An admin adds a shared account by its key, sent in a header they name.
+// The key is never answered back, headers that could override sign-in, the
+// host or the connection are refused, and the key alone is enough to take a
+// snapshot of the tools once it is confirmed.
+func TestAnAdminAddsASharedAccountByItsKey(t *testing.T) {
 	t.Parallel()
 	f := newOAuthFixture(t)
 	id := f.create(t)
 	path := "/api/admin/connectors/" + id + "/shared"
-	if w := f.Do("PUT", path, `{"groups":["team"]}`, f.admin); w.Code != http.StatusNotFound ||
-		apitest.Decode[problemJSON](t, w).Title != reasons.Msg(reasons.MsgConnectorSharedNotFound) {
-		t.Fatalf("groups without a shared connection: %d %s", w.Code, w.Body)
-	}
 	for _, h := range []string{"Authorization", "host", "Cookie", "Connection", "X-Forwarded-For", "Mcp-Session-Id", "Bad Header"} {
-		if w := f.Do("PUT", path, `{"groups":["team"],"key":"`+teamKey+`","header":"`+h+`"}`, f.admin); w.Code != http.StatusUnprocessableEntity {
+		if w := f.Do("POST", path, `{"name":"Sales","groups":["team"],"key":"`+teamKey+`","header":"`+h+`"}`, f.admin); w.Code != http.StatusUnprocessableEntity {
 			t.Errorf("header %q: %d %s", h, w.Code, w.Body)
 		}
 	}
-	if w := f.Do("PUT", path, `{"groups":["team"],"header":"X-Api-Key"}`, f.admin); w.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("a header without its key: %d %s", w.Code, w.Body)
-	}
-	w := f.Do("PUT", path, `{"groups":["team"],"key":"`+teamKey+`","header":"X-Api-Key"}`, f.admin)
+	add := `{"name":"Sales","groups":["team"],"key":"` + teamKey + `","header":"X-Api-Key"}`
+	w := f.Do("POST", path, add, f.admin)
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), teamKey) {
-		t.Fatalf("set the key: %d %s", w.Code, w.Body)
+		t.Fatalf("add the key: %d %s", w.Code, w.Body)
 	}
-	if v := apitest.Decode[adminShared](t, w); v.Shared == nil || v.Shared.Credential != "key" || v.Shared.Header != "X-Api-Key" {
+	v := apitest.Decode[adminShared](t, w)
+	if len(v.Shared) != 1 || v.Shared[0].Credential != "key" || v.Shared[0].Header != "X-Api-Key" || v.Shared[0].Confirmed {
 		t.Fatalf("admin view %+v", v.Shared)
 	}
+	if w := f.Do("POST", path, add, f.admin); w.Code != http.StatusConflict || apitest.Decode[problemJSON](t, w).Title != reasons.Msg(reasons.MsgConnectorSharedNameTaken) {
+		t.Fatalf("the same name twice: %d %s", w.Code, w.Body)
+	}
+	one := path + "/" + v.Shared[0].ID
 	f.mcp.AcceptKey("X-Api-Key", teamKey)
-	w = f.Do("POST", "/api/admin/connectors/"+id+"/tools/refresh", "", f.admin)
+	refresh := "/api/admin/connectors/" + id + "/tools/refresh"
+	if w := f.Do("POST", refresh, "", f.admin); w.Code != http.StatusConflict {
+		t.Fatalf("refresh before it is confirmed: %d %s", w.Code, w.Body)
+	}
+	f.confirm(t, id, v.Shared[0].ID)
+	w = f.Do("POST", refresh, "", f.admin)
 	if w.Code != http.StatusOK || len(apitest.Decode[adminShared](t, w).Tools) != 2 {
 		t.Fatalf("refresh with the shared key: %d %s", w.Code, w.Body)
 	}
@@ -146,27 +204,39 @@ func TestAnAdminGivesAKeyForTheSharedConnection(t *testing.T) {
 		t.Fatalf("a snapshot called tools: %+v", calls)
 	}
 	// Groups change without the key.
-	w = f.Do("PUT", path, `{"groups":["team","ops"]}`, f.admin)
-	if v := apitest.Decode[adminShared](t, w); w.Code != http.StatusOK || len(v.Shared.Groups) != 2 || v.Shared.Credential != "key" {
+	w = f.Do("PUT", one, `{"groups":["team","ops"]}`, f.admin)
+	if v := apitest.Decode[adminShared](t, w); w.Code != http.StatusOK || len(v.Shared[0].Groups) != 2 || !v.Shared[0].Confirmed {
 		t.Fatalf("groups: %d %s", w.Code, w.Body)
 	}
-	for _, c := range []*http.Cookie{f.Session(apitest.AliceID, "sales", "team"), f.LoginAlice()} {
-		if w := f.Do("GET", "/api/admin/connectors/"+id, "", c); strings.Contains(w.Body.String(), teamKey) {
-			t.Fatal("the key is answered")
-		}
+	// A new key must be said to be the same account's.
+	if w := f.Do("PUT", one+"/key", `{"key":"new-key","sameAccount":false}`, f.admin); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("a key not said to be the same account's: %d %s", w.Code, w.Body)
+	}
+	w = f.Do("PUT", one+"/key", `{"key":"new-key","sameAccount":true}`, f.admin)
+	if got := apitest.Decode[adminShared](t, w); w.Code != http.StatusOK || got.Shared[0].ID != v.Shared[0].ID || strings.Contains(w.Body.String(), "new-key") {
+		t.Fatalf("a new key: %d %s", w.Code, w.Body)
+	}
+	if w := f.Do("PUT", path+"/no-such", `{"groups":["team"]}`, f.admin); w.Code != http.StatusNotFound {
+		t.Fatalf("groups of none: %d %s", w.Code, w.Body)
 	}
 }
 
-// Only an admin in the browser connects, changes or removes a shared
-// connection: not a member, and not with a token.
-func TestSharedConnectionsAreForAdminsInTheBrowser(t *testing.T) {
+// Only an admin in the browser connects, confirms, changes or removes a
+// shared account: not a member, and not with a token.
+func TestSharedAccountsAreForAdminsInTheBrowser(t *testing.T) {
 	t.Parallel()
 	f := newOAuthFixture(t)
 	id := f.create(t)
+	base := "/api/admin/connectors/" + id + "/shared"
+	w := f.Do("POST", base, `{"name":"Sales","groups":["team"],"key":"`+teamKey+`"}`, f.admin)
+	one := base + "/" + apitest.Decode[adminShared](t, w).Shared[0].ID
 	routes := []struct{ method, path, body string }{
-		{"POST", "/api/admin/connectors/" + id + "/shared/connect", `{"groups":["team"]}`},
-		{"PUT", "/api/admin/connectors/" + id + "/shared", `{"groups":["team"],"key":"` + teamKey + `"}`},
-		{"DELETE", "/api/admin/connectors/" + id + "/shared", ""},
+		{"POST", base + "/connect", `{"name":"Support","groups":["team"]}`},
+		{"POST", base, `{"name":"Support","groups":["team"],"key":"` + teamKey + `"}`},
+		{"POST", one + "/confirm", ""},
+		{"PUT", one, `{"groups":["sales"]}`},
+		{"PUT", one + "/key", `{"key":"other","sameAccount":true}`},
+		{"DELETE", one, ""},
 	}
 	member := f.Session(apitest.MemberID, "sales", "team")
 	tok := f.NewToken(f.LoginAlice(), `{"name":"agent","scope":"admin","expiresInDays":7}`).Token // alice is a platform admin
@@ -178,50 +248,51 @@ func TestSharedConnectionsAreForAdminsInTheBrowser(t *testing.T) {
 			t.Errorf("an admin token: %s %s = %d", r.method, r.path, w.Code)
 		}
 	}
-	if v := f.adminShared(t, id); v.Shared != nil {
-		t.Fatalf("stored %+v", v.Shared)
+	if v := f.adminShared(t, id); len(v.Shared) != 1 || v.Shared[0].Confirmed || v.Shared[0].Groups[0] != "team" {
+		t.Fatalf("changed: %+v", v.Shared)
 	}
 }
 
-// Someone with their own connection and the shared one chooses which their
-// calls use. Without their own, there is nothing to choose; outside the
-// group, the shared one cannot be chosen.
-func TestAPersonChoosesTheSharedConnection(t *testing.T) {
+// A person's calls use their own account until they choose a shared one,
+// with or without an account of their own; Disconnect does not move them to
+// one, and outside the group it cannot be chosen.
+func TestAPersonChoosesASharedAccount(t *testing.T) {
 	t.Parallel()
 	f := newOAuthFixture(t)
 	id := f.create(t)
-	if w := f.Do("PUT", "/api/admin/connectors/"+id+"/shared", `{"groups":["team"],"key":"`+teamKey+`"}`, f.admin); w.Code != http.StatusOK {
-		t.Fatalf("set the key: %d %s", w.Code, w.Body)
-	}
+	w := f.Do("POST", "/api/admin/connectors/"+id+"/shared", `{"name":"Sales","groups":["team"],"key":"`+teamKey+`"}`, f.admin)
+	sh := apitest.Decode[adminShared](t, w).Shared[0].ID
+	f.confirm(t, id, sh)
 	alice := f.Session(apitest.AliceID, "sales", "team")
-	use := "/api/connectors/" + id + "/use"
-	if w := f.Do("PUT", use, `{"shared":true}`, alice); w.Code != http.StatusConflict ||
-		apitest.Decode[problemJSON](t, w).Title != reasons.Msg(reasons.MsgConnectorSharedNeedsOwn) {
-		t.Fatalf("choosing without her own: %d %s", w.Code, w.Body)
+	use, choose := "/api/connectors/"+id+"/use", `{"shared":"`+sh+`"}`
+	if got := f.mineShared(t, alice)[0]; got.Connected || got.Using != "" || len(got.Shared) != 1 {
+		t.Fatalf("before choosing: %+v", got)
+	}
+	w = f.Do("PUT", use, choose, alice)
+	if c := apitest.Decode[struct{ Connector mineShared }](t, w).Connector; w.Code != http.StatusOK || c.Using != sh {
+		t.Fatalf("choose shared without her own: %d %s", w.Code, w.Body)
+	}
+	if w := f.Do("PUT", use, `{"shared":""}`, alice); w.Code != http.StatusOK {
+		t.Fatalf("back to her own: %d %s", w.Code, w.Body)
 	}
 	if w := f.Do("POST", "/api/connectors/oauth/complete", f.start(t, "/api/connectors/"+id+"/connect", alice), alice); w.Code != http.StatusOK {
 		t.Fatalf("connect: %d %s", w.Code, w.Body)
 	}
-	if got := f.mineShared(t, alice); !got[0].Connected || got[0].Shared == nil || got[0].Shared.InUse {
-		t.Fatalf("with her own: %+v", got[0])
+	if w := f.Do("DELETE", "/api/connectors/"+id+"/connection", "", alice); w.Code != http.StatusNoContent {
+		t.Fatalf("disconnect: %d %s", w.Code, w.Body)
 	}
-	w := f.Do("PUT", use, `{"shared":true}`, alice)
-	if c := apitest.Decode[struct{ Connector mineShared }](t, w).Connector; w.Code != http.StatusOK || c.Shared == nil || !c.Shared.InUse {
-		t.Fatalf("choose shared: %d %s", w.Code, w.Body)
+	if got := f.mineShared(t, alice)[0]; got.Connected || got.Using != "" {
+		t.Fatalf("after Disconnect: %+v", got)
 	}
 	tok := f.NewToken(f.LoginAlice(), `{"name":"agent","scope":"read-write"}`).Token
-	if w := f.Bearer("PUT", use, `{"shared":false}`, tok, nil); w.Code != http.StatusForbidden {
+	if w := f.Bearer("PUT", use, choose, tok, nil); w.Code != http.StatusForbidden {
 		t.Fatalf("a token chooses: %d %s", w.Code, w.Body)
 	}
-	// Out of the group the shared one is not offered, and cannot be chosen.
 	out := f.Session(apitest.AliceID, "sales")
-	if got := f.mineShared(t, out); got[0].Shared != nil {
+	if got := f.mineShared(t, out); len(got[0].Shared) != 0 {
 		t.Fatalf("out of the group: %+v", got[0].Shared)
 	}
-	if w := f.Do("PUT", use, `{"shared":true}`, out); w.Code != http.StatusNotFound {
+	if w := f.Do("PUT", use, choose, out); w.Code != http.StatusNotFound {
 		t.Fatalf("out of the group, choose shared: %d %s", w.Code, w.Body)
-	}
-	if w := f.Do("PUT", use, `{"shared":false}`, out); w.Code != http.StatusOK {
-		t.Fatalf("out of the group, back to her own: %d %s", w.Code, w.Body)
 	}
 }

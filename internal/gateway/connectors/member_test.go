@@ -41,11 +41,17 @@ type oauthFixture struct {
 
 func newOAuthFixture(t *testing.T) *oauthFixture {
 	t.Helper()
+	return newOAuthFixtureWith(t, connectorstest.AuthServerOptions{})
+}
+
+// newOAuthFixtureWith is newOAuthFixture with an authorization server as o.
+func newOAuthFixtureWith(t *testing.T, o connectorstest.AuthServerOptions) *oauthFixture {
+	t.Helper()
 	f := apitest.New(t, apitest.Options{
 		Connectors: true, PublicURL: "https://tapas.example.org", ConnectorInternalHosts: []string{"127.0.0.1"},
 		ConnectorHTTP: httpx.Guard{}.Client(),
 	})
-	as := connectorstest.NewAuthServer(t)
+	as := connectorstest.NewAuthServerWith(t, o)
 	return &oauthFixture{Fixture: f, as: as, mcp: connectorstest.NewOAuthConnector(t, as), admin: f.Session(apitest.AdminID, "javo-admins")}
 }
 

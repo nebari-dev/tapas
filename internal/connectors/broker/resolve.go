@@ -25,7 +25,7 @@ func (b *Broker) resolve(ctx context.Context, c *call) *sdk.CallToolResult {
 	if c.mode == connectors.ToolOff {
 		return noSuchTool(c, outcomeDeniedAuthz)
 	}
-	tools, bearer, err := b.upstream(ctx, c.caller, c.conn, c.bearer, c.via)
+	tools, bearer, err := b.upstream(ctx, c.caller, c.conn, c.bearer, c.used)
 	c.bearer = bearer
 	if err != nil {
 		return b.failed(c, err)

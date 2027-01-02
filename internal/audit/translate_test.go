@@ -115,7 +115,7 @@ func TestTranslateEveryAction(t *testing.T) {
 		"app.token_revoked", "app.trust.expire", "app.trust.off", "app.trust.on", "app.update",
 		"approval.approve", "approval.cancel", "approval.create", "approval.decline", "approval.expire",
 		"audit.export.disabled", "audit.export.enabled", "audit.set_aside.discard", "audit.set_aside.retry",
-		"connector.connect", "connector.create", "connector.delete", "connector.share", "connector.share_groups", "connector.update", "connector.use", "device.approve", "device.deny",
+		"connector.connect", "connector.create", "connector.delete", "connector.share", "connector.share_confirm", "connector.share_places", "connector.share_renew", "connector.update", "connector.use", "device.approve", "device.deny",
 		"folder.create", "folder.delete",
 		"gap_report.create", "gap_report.delete", "gap_report.delete_all", "gap_report.list_all", "gap_report.read",
 		"home.adopt", "home.delete", "home.restore",

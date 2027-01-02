@@ -26,6 +26,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/nebari-dev/javo/internal/connectors"
+	"github.com/nebari-dev/javo/internal/connectors/catalog"
 	"github.com/nebari-dev/javo/internal/connectors/vault"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store"
@@ -125,11 +126,13 @@ func (s *Service) Start(ctx context.Context, actor model.Actor, c connectors.Con
 	return s.start(ctx, actor, c, store.ConnectorOAuthState{Person: person})
 }
 
-// StartShared begins an admin's sign-in to c for its shared connection,
-// for groups, as Start does; only admin may finish it, and Complete's
-// grant says it is shared. Who may do so is the caller's to check.
-func (s *Service) StartShared(ctx context.Context, actor model.Actor, c connectors.Connector, admin string, groups []string) (string, error) {
-	return s.start(ctx, actor, c, store.ConnectorOAuthState{Person: admin, Shared: true, SharedGroups: groups})
+// StartShared begins an admin's sign-in to c for a shared connection, as
+// what says, as Start does; only admin may finish it, and Complete's grant
+// has what in Shared. The service is asked to name the account too, where
+// it does so only when asked (catalog.IdentityScopes). Who may do so is the
+// caller's to check.
+func (s *Service) StartShared(ctx context.Context, actor model.Actor, c connectors.Connector, admin string, what store.SharedSignIn) (string, error) {
+	return s.start(ctx, actor, c, store.ConnectorOAuthState{Person: admin, Shared: &what})
 }
 
 // start begins a sign-in to c by st.Person, recording st.
@@ -171,7 +174,11 @@ func (s *Service) start(ctx context.Context, actor model.Actor, c connectors.Con
 	if e.resource != "" {
 		opts = append(opts, oauth2.SetAuthURLParam("resource", e.resource))
 	}
-	return s.config(c, e, "", s.redirectURI(c.Slug)).AuthCodeURL(state, opts...), nil
+	conf := s.config(c, e, "", s.redirectURI(c.Slug))
+	if st.Shared != nil {
+		conf.Scopes = append(slices.Clone(conf.Scopes), catalog.IdentityScopes(c)...)
+	}
+	return conf.AuthCodeURL(state, opts...), nil
 }
 
 // client is c with an OAuth client: its own, or one registered now (RFC
@@ -275,7 +282,10 @@ func (s *Service) Complete(ctx context.Context, person, slug, state, code, iss s
 		return vault.Grant{}, err
 	}
 	t.Account = accountOf(tok)
-	return vault.Grant{Connector: c, Tokens: t, Revoke: s.revokerWith(c, e, secret), Shared: st.Shared, Groups: st.SharedGroups}, nil
+	if st.Shared != nil {
+		t.Identity = identityOf(tok, c.OAuth.ClientID, st.Issuer, s.c.Now())
+	}
+	return vault.Grant{Connector: c, Tokens: t, Revoke: s.revokerWith(c, e, secret), Shared: st.Shared}, nil
 }
 
 // exchangeFailed logs a failed code exchange of a sign-in to c by its OAuth

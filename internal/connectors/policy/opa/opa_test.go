@@ -171,6 +171,35 @@ deny contains rego.metadata.rule() if {
 	}
 }
 
+// Rules can tell a shared account from a person's own, and one shared
+// account from another.
+func TestRulesSeeTheSharedAccount(t *testing.T) {
+	t.Parallel()
+	e := loaded(t, map[string]string{"shared.rego": `package tapas.rules.shared
+
+# METADATA
+# title: Sales only reads
+# description: The Sales account only reads.
+deny contains rego.metadata.rule() if {
+	input.connection.name == "Sales"
+	input.where.mode == "write"
+}
+`})
+	in := policy.Input{
+		Checkpoint: policy.CheckpointToolCall, Phase: policy.PhasePropose,
+		Who: policy.Who{Person: "alice", Groups: []string{}}, Where: policy.Where{Connector: "slack", Tool: "post", Mode: "write"},
+		What: policy.What{Arguments: json.RawMessage(`{}`)},
+	}
+	own := check(t, e, in)
+	in.Connection = &policy.Connection{ID: "sc-1", Name: "Sales"}
+	sales := check(t, e, in)
+	in.Connection = &policy.Connection{ID: "sc-2", Name: "Support"}
+	support := check(t, e, in)
+	if own.Effect == policy.Deny || sales.Effect != policy.Deny || support.Effect == policy.Deny {
+		t.Fatalf("own %+v, sales %+v, support %+v", own, sales, support)
+	}
+}
+
 // jobCall is a job's write of tool with args as the broker asks the rules
 // about it: phase apply, no approval, the grant with the owner's email as
 // it copied it, the job and the run, and the agent that proposed the plan.

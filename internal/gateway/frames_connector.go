@@ -159,21 +159,24 @@ func (t framesTokens) Invalidate(ctx context.Context, c connectors.Connector, su
 }
 
 // TokenVia is Frames' token for the caller, as TokenFor gives it, and every
-// other connector's bearer from base with the connection base picked for
-// the caller: their own, or the connector's shared one.
-func (t framesTokens) TokenVia(ctx context.Context, c connectors.Connector, caller connectors.Caller) (string, connectors.Via, error) {
-	if pick, ok := t.base.(broker.ConnectionTokens); ok && c.Slug != FramesConnectorSlug {
-		return pick.TokenVia(ctx, c, caller)
+// other connector's bearer from base with the connection it came from. Frames
+// has no shared connection, so a pick of one is none.
+func (t framesTokens) TokenVia(ctx context.Context, c connectors.Connector, caller connectors.Caller, pick connectors.Pick) (string, connectors.Connection, error) {
+	if base, ok := t.base.(broker.ConnectionTokens); ok && c.Slug != FramesConnectorSlug {
+		return base.TokenVia(ctx, c, caller, pick)
+	}
+	if id, _ := pick.Pinned(); id != "" {
+		return "", connectors.Connection{}, connectors.ErrSharedGone
 	}
 	tok, err := t.TokenFor(ctx, c, caller)
-	return tok, connectors.Via{}, err
+	return tok, connectors.Connection{}, err
 }
 
 // InvalidateVia passes a refused token of another connector to base, on the
 // connection it came from. A refused Frames token is not replaced.
-func (t framesTokens) InvalidateVia(ctx context.Context, c connectors.Connector, caller connectors.Caller, via connectors.Via, refused string) error {
-	if pick, ok := t.base.(broker.ConnectionTokens); ok && c.Slug != FramesConnectorSlug {
-		return pick.InvalidateVia(ctx, c, caller, via, refused)
+func (t framesTokens) InvalidateVia(ctx context.Context, c connectors.Connector, caller connectors.Caller, used connectors.Connection, refused string) error {
+	if base, ok := t.base.(broker.ConnectionTokens); ok && c.Slug != FramesConnectorSlug {
+		return base.InvalidateVia(ctx, c, caller, used, refused)
 	}
 	return t.Invalidate(ctx, c, caller.Principal.ID, refused)
 }

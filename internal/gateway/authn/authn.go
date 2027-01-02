@@ -1145,7 +1145,7 @@ func isAppRoute(p, verb string) bool {
 
 // IsConnectorSignIn is true for the routes that connect or disconnect an
 // account at a connector's vendor, finish connecting one, or choose between
-// a person's own connection and the connector's shared one, which only a
+// a person's own account and a shared one, which only a
 // signed-in person in the browser may use: no token, so no agent, can
 // connect or choose an account it would then use. The path is cleaned first, as
 // IsPlanDecision does; OpenAPI path templates ({id}) match too.

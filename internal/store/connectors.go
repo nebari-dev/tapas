@@ -166,7 +166,7 @@ func (x *Connectors) Update(ctx context.Context, actor model.Actor, c Connector,
 
 // Move is Update for a change that makes what people connected unusable
 // (another address, authorization server or client): it also deletes
-// every connection to the connector in the same transaction, so one
+// every connection to the connector, the shared ones too, in the same transaction, so one
 // stored while the change was being made (after the caller revoked the
 // others) does not survive it. ConnectorConnections.Put waits for or fails
 // against it, never lands after it.
@@ -201,6 +201,9 @@ func (x *Connectors) update(ctx context.Context, actor model.Actor, c Connector,
 		}
 		if disconnect {
 			if _, err := q.DeleteConnectorConnectionsForConnector(ctx, c.ID); err != nil {
+				return effect{}, err
+			}
+			if _, err := q.DeleteSharedConnectionsForConnector(ctx, c.ID); err != nil {
 				return effect{}, err
 			}
 		}

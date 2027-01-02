@@ -14,6 +14,7 @@ import (
 	"github.com/nebari-dev/javo/internal/connectors"
 	"github.com/nebari-dev/javo/internal/connectors/broker"
 	"github.com/nebari-dev/javo/internal/connectors/client"
+	"github.com/nebari-dev/javo/internal/connectors/policy"
 	"github.com/nebari-dev/javo/internal/connectors/vault"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/plans"
@@ -35,15 +36,71 @@ func sharedFixture(t *testing.T) *fixture {
 	return keyedFixture(t, teamKey)
 }
 
-// keyedFixture is sharedFixture with key in place of teamKey.
+// keyedFixture is sharedFixture with key in place of teamKey. bob and the
+// other callers still choose it (chooses).
 func keyedFixture(t *testing.T, key string) *fixture {
 	t.Helper()
 	f := newFixture(t, options{vault: true})
 	f.fake.AcceptKey("X-Api-Key", key)
-	if err := f.vault.PutSharedKey(ctx, admin, f.conn, []string{"team"}, key, "X-Api-Key"); err != nil {
+	shareKey(t, f, f.conn, "Team", key)
+	return f
+}
+
+// shareKey is key as a confirmed shared connection to conn called name, for
+// the group "team".
+func shareKey(t *testing.T, f *fixture, conn connectors.Connector, name, key string) string {
+	t.Helper()
+	sh, err := f.vault.AddSharedKey(ctx, admin, conn, name, []string{"team"}, key, "X-Api-Key")
+	if err != nil {
 		t.Fatal(err)
 	}
-	return f
+	if err := f.vault.ConfirmShared(ctx, admin, conn, sh.ID); err != nil {
+		t.Fatal(err)
+	}
+	return sh.ID
+}
+
+// sharedID is the id of f.conn's shared connection called name.
+func sharedID(t *testing.T, f *fixture, name string) string {
+	t.Helper()
+	all, err := f.vault.Shared(ctx, f.conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sh := range all {
+		if sh.Name == name {
+			return sh.ID
+		}
+	}
+	t.Fatalf("no shared connection %q", name)
+	return ""
+}
+
+// chooses is who after choosing the shared connection called name for
+// f.conn, or their own account for "".
+func chooses(t *testing.T, f *fixture, who connectors.Caller, name string) connectors.Caller {
+	t.Helper()
+	id := ""
+	if name != "" {
+		id = sharedID(t, f, name)
+	}
+	if err := f.vault.Choose(ctx, admin, f.conn, who, id); err != nil {
+		t.Fatal(err)
+	}
+	return who
+}
+
+// said is the text of res's item i.
+func said(t *testing.T, res *sdk.CallToolResult, i int) string {
+	t.Helper()
+	if i >= len(res.Content) {
+		t.Fatalf("answer %+v has no item %d", res, i)
+	}
+	c, ok := res.Content[i].(*sdk.TextContent)
+	if !ok {
+		t.Fatalf("item %d is %T", i, res.Content[i])
+	}
+	return c.Text
 }
 
 // person is someone in groups calling with their own token t-<id>.
@@ -74,26 +131,37 @@ func lastCall(t *testing.T, db *store.Store) (store.AuditEvent, map[string]any) 
 	return store.AuditEvent{}, nil
 }
 
-// Someone in the shared group, with no connection of their own, calls with
-// the shared key, in the header the admin named. The audit row is theirs
-// and says the shared connection was used.
+// Someone in the shared group who chose the shared account calls with its
+// key, in the header the admin named. The tool and the answer say whose
+// account it is, and the audit row is theirs and says which connection was
+// used.
 func TestTheSharedConnectionServesItsGroupAsEachPerson(t *testing.T) {
 	t.Parallel()
 	f := sharedFixture(t)
 	bob := person("bob", "sales", "team")
-	if tools := names(f.b.Tools(ctx, bob)); tools["fake__echo"] == nil {
+	if tools := f.b.Tools(ctx, bob); len(tools) != 0 {
+		t.Fatalf("bob, who chose nothing, is offered %v", names(tools))
+	}
+	if res := call(t, f, bob, "fake__echo", `{}`); !res.IsError || len(f.fake.Calls()) != 0 {
+		t.Fatalf("bob, who chose nothing: %+v", res)
+	}
+	chooses(t, f, bob, "Team")
+	if tools := names(f.b.Tools(ctx, bob)); tools["fake__echo"] == nil || !strings.Contains(tools["fake__echo"].Description, "the shared account Team (not the person's own account)") {
 		t.Fatalf("bob is offered %v", tools)
 	}
 	res := call(t, f, bob, "fake__echo", `{"text":"hi"}`)
 	if res.IsError {
 		t.Fatalf("echo %+v", res)
 	}
+	if got := said(t, res, len(res.Content)-1); got != reasons.Msg(reasons.MsgConnectorAnswerShared, f.conn.Name, "Team") {
+		t.Fatalf("the answer ends %q", got)
+	}
 	calls := f.fake.Calls()
 	if len(calls) != 1 || calls[0].Key != teamKey || calls[0].Bearer != "" {
 		t.Fatalf("calls %+v", calls)
 	}
 	row, d := lastCall(t, f.db)
-	if row.Actor != "bob" || row.ObjectOwner != "bob" || d["connection"] != "shared" || d["outcome"] != "ok" {
+	if row.Actor != "bob" || row.ObjectOwner != "bob" || d["connection"] != "shared" || d["connectionId"] != sharedID(t, f, "Team") || d["outcome"] != "ok" {
 		t.Fatalf("audit %+v %v", row, d)
 	}
 	if strings.Contains(string(row.Detail), teamKey) {
@@ -127,12 +195,10 @@ func TestTheOwnConnectionIsUsedUntilTheSharedOneIsChosen(t *testing.T) {
 	}
 	alice := person("alice", "sales", "team")
 	call(t, f, alice, "fake__echo", `{}`)
-	if _, d := lastCall(t, f.db); d["connection"] != nil {
+	if _, d := lastCall(t, f.db); d["connection"] != nil || d["connectionId"] != nil {
 		t.Fatalf("connection %v, want none: her own", d["connection"])
 	}
-	if err := f.vault.SetUseShared(ctx, admin, f.conn, "alice", true); err != nil {
-		t.Fatal(err)
-	}
+	chooses(t, f, alice, "Team")
 	call(t, f, alice, "fake__echo", `{}`)
 	calls := f.fake.Calls()
 	if len(calls) != 2 || calls[0].Bearer != bearer || calls[1].Key != teamKey || calls[1].Bearer != "" {
@@ -148,8 +214,8 @@ func TestTheOwnConnectionIsUsedUntilTheSharedOneIsChosen(t *testing.T) {
 func TestToolListsAreKeptPerPersonAndConnection(t *testing.T) {
 	t.Parallel()
 	f := sharedFixture(t)
-	f.b.Tools(ctx, person("bob", "sales", "team"))
-	f.b.Tools(ctx, person("carol", "sales", "team"))
+	f.b.Tools(ctx, chooses(t, f, person("bob", "sales", "team"), "Team"))
+	f.b.Tools(ctx, chooses(t, f, person("carol", "sales", "team"), "Team"))
 	if n := f.fake.Lists(); n != 2 {
 		t.Fatalf("two people on the shared connection listed %d times, want 2", n)
 	}
@@ -158,69 +224,88 @@ func TestToolListsAreKeptPerPersonAndConnection(t *testing.T) {
 	}
 	alice := person("alice", "sales", "team")
 	f.b.Tools(ctx, alice)
-	if err := f.vault.SetUseShared(ctx, admin, f.conn, "alice", true); err != nil {
-		t.Fatal(err)
-	}
-	f.b.Tools(ctx, alice)
+	f.b.Tools(ctx, chooses(t, f, alice, "Team"))
 	if n := f.fake.Lists(); n != 4 {
 		t.Fatalf("alice on her own, then on the shared connection, listed %d times in all, want 4", n)
 	}
 }
 
-// A write through the shared connection is planned as any write, the plan
-// says it goes through the shared connection, and approving it after the
-// person's calls moved to another connection sends nothing.
-func TestAWriteThroughTheSharedConnectionIsPinnedToIt(t *testing.T) {
+// A write through a shared account is planned as any write, and the plan
+// says which account. Approving it uses that one and no other, whatever the
+// person chose since; once it is gone, nothing is sent.
+func TestAWriteThroughASharedAccountIsPinnedToIt(t *testing.T) {
 	t.Parallel()
 	f := sharedFixture(t)
+	shareKey(t, f, f.conn, "Other", teamKey) // the audit row tells them apart
 	if err := f.vault.Put(ctx, admin, f.conn, "alice", vault.Tokens{Access: bearer}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.vault.SetUseShared(ctx, admin, f.conn, "alice", true); err != nil {
-		t.Fatal(err)
+	alice := chooses(t, f, person("alice", "sales", "team"), "Team")
+	plan := func(text string) actions.Planned {
+		t.Helper()
+		pl, err := as(f, alice).Plan(ctx, proposal(`{"text":"`+text+`"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pl
 	}
-	alice := person("alice", "sales", "team")
-	pl, err := as(f, alice).Plan(ctx, proposal(`{"text":"hello"}`))
-	if err != nil {
-		t.Fatal(err)
+	pl, later := plan("hello"), plan("later")
+	if !strings.Contains(pl.Summary, "through the shared account Team") || !strings.HasPrefix(pl.Account, "Team") {
+		t.Fatalf("summary %q, account %q do not name the account", pl.Summary, pl.Account)
 	}
-	if !strings.Contains(pl.Summary, "shared connection") {
-		t.Fatalf("summary %q does not say the shared connection is used", pl.Summary)
+	au := as(f, alice).(*broker.CallAction).PlanAudit(pl.Proposal)
+	if au.ID != f.conn.ID || au.Detail["connectionId"] != sharedID(t, f, "Team") {
+		t.Fatalf("plan audit %+v", au)
 	}
 	browser := alice
 	browser.Token, browser.Client = token.Token{}, ""
-	if err := f.vault.SetUseShared(ctx, admin, f.conn, "alice", false); err != nil {
-		t.Fatal(err)
-	}
-	err = as(f, browser).Apply(ctx, pl.Proposal)
-	if kind(t, err) != broker.RefusedChanged || len(f.fake.Calls()) != 0 {
-		t.Fatalf("apply after moving to her own = %v, calls %v", err, f.fake.Calls())
-	}
-	if err := f.vault.SetUseShared(ctx, admin, f.conn, "alice", true); err != nil {
-		t.Fatal(err)
-	}
+	chooses(t, f, alice, "Other")
 	if err := as(f, browser).Apply(ctx, pl.Proposal); err != nil {
 		t.Fatal(err)
 	}
 	if calls := f.fake.Calls(); len(calls) != 1 || calls[0].Key != teamKey {
-		t.Fatalf("calls %+v", calls)
+		t.Fatalf("calls %+v, want the approved account", calls)
 	}
-	if _, d := lastCall(t, f.db); d["connection"] != "shared" || d["outcome"] != "ok" {
+	if _, d := lastCall(t, f.db); d["connectionId"] != sharedID(t, f, "Team") || d["outcome"] != "ok" {
 		t.Fatalf("audit %v", d)
 	}
-	// A plan made on her own connection does not go out through the shared one.
-	if err := f.vault.SetUseShared(ctx, admin, f.conn, "alice", false); err != nil {
+	// A plan made on her own account goes out as her own.
+	chooses(t, f, alice, "")
+	own := plan("mine")
+	if strings.Contains(own.Summary, "shared") {
+		t.Fatalf("own plan %+v", own)
+	}
+	chooses(t, f, alice, "Team")
+	if err := as(f, browser).Apply(ctx, own.Proposal); err != nil {
 		t.Fatal(err)
 	}
-	own, err := as(f, alice).Plan(ctx, proposal(`{"text":"mine"}`))
-	if err != nil || strings.Contains(own.Summary, "shared") {
-		t.Fatalf("own plan %+v, %v", own, err)
+	if calls := f.fake.Calls(); len(calls) != 2 || calls[1].Bearer != bearer || calls[1].Key != "" {
+		t.Fatalf("calls %+v, want her own account", calls)
 	}
-	if err := f.vault.SetUseShared(ctx, admin, f.conn, "alice", true); err != nil {
+	// The approved account was replaced by another of the same name.
+	if err := f.vault.DeleteShared(ctx, admin, f.conn, sharedID(t, f, "Team")); err != nil {
 		t.Fatal(err)
 	}
-	if err := as(f, browser).Apply(ctx, own.Proposal); kind(t, err) != broker.RefusedChanged {
-		t.Fatalf("apply of her own plan through the shared one = %v", err)
+	shareKey(t, f, f.conn, "Team", teamKey)
+	if err := as(f, browser).Apply(ctx, later.Proposal); kind(t, err) != broker.RefusedChanged || len(f.fake.Calls()) != 2 {
+		t.Fatalf("apply after the account was replaced = %v, calls %d", err, len(f.fake.Calls()))
+	}
+}
+
+// The version before this one compares the whole connector parameter of a
+// plan, and a grant's connector id, with the connector's id. For a shared
+// account they must differ, so that version refuses the call where it would
+// else make it with the person's own account.
+func TestThePreviousVersionRefusesWhatWasApprovedForASharedAccount(t *testing.T) {
+	t.Parallel()
+	f := sharedFixture(t)
+	alice := chooses(t, f, person("alice", "sales", "team"), "Team")
+	pl, err := as(f, alice).Plan(ctx, proposal(`{"text":"hello"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pl.Proposal.Params["connector"]; got == f.conn.ID || !strings.HasPrefix(got, f.conn.ID) {
+		t.Fatalf("connector parameter %q", got)
 	}
 }
 
@@ -229,10 +314,10 @@ func TestAWriteThroughTheSharedConnectionIsPinnedToIt(t *testing.T) {
 func TestReplacingTheSharedKeyKeepsCallsWorking(t *testing.T) {
 	t.Parallel()
 	f := sharedFixture(t)
-	bob := person("bob", "sales", "team")
+	bob := chooses(t, f, person("bob", "sales", "team"), "Team")
 	call(t, f, bob, "fake__echo", `{}`)
 	f.fake.AcceptKey("X-Api-Key", "team-key-2")
-	if err := f.vault.PutSharedKey(ctx, admin, f.conn, []string{"team"}, "team-key-2", "X-Api-Key"); err != nil {
+	if err := f.vault.RenewSharedKey(ctx, admin, f.conn, sharedID(t, f, "Team"), "team-key-2"); err != nil {
 		t.Fatal(err)
 	}
 	if res := call(t, f, bob, "fake__echo", `{}`); res.IsError {
@@ -243,39 +328,50 @@ func TestReplacingTheSharedKeyKeepsCallsWorking(t *testing.T) {
 	}
 }
 
-// viaShared is alice's connections where her calls use the shared
-// connection while shared is set.
-type viaShared struct {
+// picks is alice's connections, where her calls use the shared connection
+// chosen ("" for her own) unless the call names one; those in gone are none.
+type picks struct {
 	mu     sync.Mutex
-	shared bool
+	chosen string
+	gone   string
 }
 
-func (v *viaShared) set(shared bool) {
+func (v *picks) set(chosen, gone string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.shared = shared
+	v.chosen, v.gone = chosen, gone
 }
 
-func (v *viaShared) Token(_ context.Context, conn connectors.Connector, _ string) (string, error) {
+func (v *picks) Token(_ context.Context, conn connectors.Connector, _ string) (string, error) {
 	return "bearer-" + conn.ID, nil
 }
 
-func (v *viaShared) TokenVia(_ context.Context, conn connectors.Connector, _ connectors.Caller) (string, connectors.Via, error) {
+func (v *picks) TokenVia(_ context.Context, conn connectors.Connector, _ connectors.Caller, pick connectors.Pick) (string, connectors.Connection, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return "bearer-" + conn.ID, connectors.Via{Shared: v.shared}, nil
+	id, ok := pick.Pinned()
+	if !ok {
+		id = v.chosen
+	}
+	switch id {
+	case "":
+		return "bearer-" + conn.ID, connectors.Connection{}, nil
+	case v.gone:
+		return "", connectors.Connection{}, connectors.ErrSharedGone
+	}
+	return "bearer-" + conn.ID, connectors.Connection{ID: id, Name: "Team", Account: "team@example.com"}, nil
 }
 
-func (v *viaShared) InvalidateVia(context.Context, connectors.Connector, connectors.Caller, connectors.Via, string) error {
+func (v *picks) InvalidateVia(context.Context, connectors.Connector, connectors.Caller, connectors.Connection, string) error {
 	return nil
 }
 
-// A job planned on the shared connection says so on its approval page and
-// is granted that connection; approving it after the owner's calls moved to
-// their own writes nothing.
+// A job planned on a shared account names it on its approval page and is
+// granted that one, whatever its owner chose since; approving it once the
+// account is gone writes nothing.
 func TestAJobPlanIsPinnedToTheConnectionItUses(t *testing.T) {
 	t.Parallel()
-	tokens := &viaShared{shared: true}
+	tokens := &picks{chosen: "sc-1"}
 	b := planBrokerOver(t, jobConnsOf(), tokens, &orgRules{}, nil)
 	w := &jobWriter{planned: scheduled()}
 	p := jobProposalOf("[]", "github__get_file_contents")
@@ -283,8 +379,8 @@ func TestAJobPlanIsPinnedToTheConnectionItUses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if calls := pl.Job.Calls; len(calls) != 1 || !calls[0].Shared {
-		t.Fatalf("plan calls %+v, want the shared connection shown", calls)
+	if calls := pl.Job.Calls; len(calls) != 1 || calls[0].Account != "Team (team@example.com)" {
+		t.Fatalf("plan calls %+v, want the shared account shown", calls)
 	}
 	approve := func() error {
 		svc := &plans.Service{DB: storetest.New(t)}
@@ -296,44 +392,48 @@ func TestAJobPlanIsPinnedToTheConnectionItUses(t *testing.T) {
 			jobAction(b, aliceInBrowser(), w, true).Apply)
 		return err
 	}
-	tokens.set(false)
+	tokens.set("", "sc-1")
 	if err := approve(); kind(t, err) != broker.RefusedChanged || len(w.applied) != 0 {
-		t.Fatalf("approved after moving to her own = %v, applied %d", err, len(w.applied))
+		t.Fatalf("approved after the account went = %v, applied %d", err, len(w.applied))
 	}
-	tokens.set(true)
+	tokens.set("", "")
 	if err := approve(); err != nil {
 		t.Fatal(err)
 	}
-	if calls := w.applied[0].grant.Calls; len(calls) != 1 || !calls[0].Shared {
+	if calls := w.applied[0].grant.Calls; len(calls) != 1 || !strings.HasSuffix(calls[0].ConnectorID, "/sc-1") || calls[0].Account == "" {
 		t.Fatalf("granted %+v, want the shared connection", calls)
 	}
 }
 
-// A job granted the shared connection uses it only while its owner may, as
-// the run calls: out of the group, the call is refused and nothing is sent.
-// A job granted its owner's own connection is refused once the owner's
-// calls move to the shared one.
+// A job uses the connection it was granted, whatever its owner chose since,
+// and a shared one only while its owner may: out of the group, the call is
+// refused and nothing is sent.
 func TestAJobUsesTheConnectionItWasGranted(t *testing.T) {
 	t.Parallel()
 	f := sharedFixture(t)
 	if err := f.vault.Put(ctx, admin, f.conn, "alice", vault.Tokens{Access: bearer}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.vault.SetUseShared(ctx, admin, f.conn, "alice", true); err != nil {
-		t.Fatal(err)
-	}
 	j := granted(f.conn)
-	for i := range j.grant.Connectors.Calls {
-		j.grant.Connectors.Calls[i].Shared = true
+	grant := func(pin string) {
+		for i := range j.grant.Connectors.Calls {
+			j.grant.Connectors.Calls[i].ConnectorID = pin
+		}
 	}
+	shared := connectors.PinOf(f.conn.ID, sharedID(t, f, "Team"))
+	grant(shared)
 	f.b = broker.New(broker.Config{
 		Connectors: f.reg, Forwarder: &client.Client{HTTP: &http.Client{}}, Tokens: f.vault, Policy: allowAll{},
 		Audit: f.db.Audit(), PublicURL: "https://tapas.example.org", Plans: f.plans, Jobs: j,
 	})
 	inTeam := jobCaller()
 	inTeam.Principal.Groups = []string{"sales", "team"}
-	if res := call(t, f, inTeam, "fake__echo", `{}`); res.IsError {
-		t.Fatalf("job in the group: %+v", res)
+	if tools := names(f.b.Tools(ctx, inTeam)); tools["fake__echo"] == nil {
+		t.Fatalf("the job is offered %v", tools)
+	}
+	res := call(t, f, inTeam, "fake__echo", `{}`)
+	if res.IsError || len(res.Content) != 1 {
+		t.Fatalf("job in the group: %+v, want the connector's answer alone for its script", res)
 	}
 	if calls := f.fake.Calls(); len(calls) != 1 || calls[0].Key != teamKey {
 		t.Fatalf("calls %+v", calls)
@@ -341,20 +441,20 @@ func TestAJobUsesTheConnectionItWasGranted(t *testing.T) {
 	if row, d := lastCall(t, f.db); row.Actor != "alice" || d["connection"] != "shared" {
 		t.Fatalf("audit %+v %v", row, d)
 	}
-	// Out of the group: her calls are her own again, not the granted one.
-	if res := call(t, f, jobCaller(), "fake__echo", `{}`); !res.IsError || len(f.fake.Calls()) != 1 {
+	res = call(t, f, jobCaller(), "fake__echo", `{}`)
+	if !res.IsError || text(t, res) != reasons.Msg(reasons.MsgJobCallConnectionChanged, "fake__echo") || len(f.fake.Calls()) != 1 {
 		t.Fatalf("job out of the group: %+v, calls %d", res, len(f.fake.Calls()))
 	}
 	if _, d := lastCall(t, f.db); d["outcome"] != "denied_grant" {
 		t.Fatalf("outcome %v", d["outcome"])
 	}
-	// Granted her own; her calls use the shared one.
-	for i := range j.grant.Connectors.Calls {
-		j.grant.Connectors.Calls[i].Shared = false
+	grant(f.conn.ID)
+	chooses(t, f, person("alice", "sales", "team"), "Team")
+	if res := call(t, f, inTeam, "fake__echo", `{}`); res.IsError {
+		t.Fatalf("granted her own: %+v", res)
 	}
-	res := call(t, f, inTeam, "fake__echo", `{}`)
-	if !res.IsError || text(t, res) != reasons.Msg(reasons.MsgJobCallConnectionChanged, "fake__echo") || len(f.fake.Calls()) != 1 {
-		t.Fatalf("own grant on the shared connection: %+v, calls %d", res, len(f.fake.Calls()))
+	if calls := f.fake.Calls(); len(calls) != 2 || calls[1].Bearer != bearer {
+		t.Fatalf("calls %+v, want her own account", calls)
 	}
 }
 
@@ -364,8 +464,8 @@ func TestTheSharedKeyIsMaskedInAnswers(t *testing.T) {
 	t.Parallel()
 	f := sharedFixture(t)
 	f.fake.AddAnswer("echo", `{"whoami":"key `+teamKey+`","escaped":"`+strings.ReplaceAll(teamKey, "-", `\u002d`)+`"}`)
-	res := call(t, f, person("bob", "sales", "team"), "fake__echo", `{}`)
-	got := text(t, res)
+	res := call(t, f, chooses(t, f, person("bob", "sales", "team"), "Team"), "fake__echo", `{}`)
+	got := said(t, res, 0)
 	if res.IsError || strings.Contains(got, teamKey) || strings.Contains(got, `team\u002dkey`) || !strings.Contains(got, "[masked]") {
 		t.Fatalf("answer %q", got)
 	}
@@ -397,12 +497,12 @@ func TestTheSharedKeyIsMaskedInEveryPartOfAnAnswer(t *testing.T) {
 			t.Parallel()
 			f := sharedFixture(t)
 			f.fake.AddResult("echo", tc.res)
-			res := call(t, f, person("bob", "sales", "team"), "fake__echo", `{}`)
+			res := call(t, f, chooses(t, f, person("bob", "sales", "team"), "Team"), "fake__echo", `{}`)
 			raw, err := json.Marshal(res)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if res.IsError || len(res.Content) != tc.kept || strings.Contains(string(raw), teamKey) || holdsKey(res) {
+			if res.IsError || len(res.Content) != tc.kept+1 || strings.Contains(string(raw), teamKey) || holdsKey(res) {
 				t.Fatalf("answer %s", raw)
 			}
 		})
@@ -417,13 +517,13 @@ func TestAnAnswerThatCannotBeMaskedIsNotPassedOn(t *testing.T) {
 	const key = `k":"`
 	f := keyedFixture(t, key)
 	f.fake.AddResult("echo", answer(&sdk.TextContent{Text: "hi", Meta: sdk.Meta{"k": "v"}}))
-	res := call(t, f, person("bob", "sales", "team"), "fake__echo", `{}`)
-	if res.IsError || len(res.Content) != 1 || text(t, res) != "ok" {
+	res := call(t, f, chooses(t, f, person("bob", "sales", "team"), "Team"), "fake__echo", `{}`)
+	if res.IsError || len(res.Content) != 2 || said(t, res, 0) != "ok" {
 		t.Fatalf("an item that cannot be masked: %+v", res)
 	}
 	f = keyedFixture(t, key)
 	f.fake.AddResult("echo", &sdk.CallToolResult{Meta: sdk.Meta{"k": "v"}, Content: []sdk.Content{&sdk.TextContent{Text: "ok"}}})
-	res = call(t, f, person("bob", "sales", "team"), "fake__echo", `{}`)
+	res = call(t, f, chooses(t, f, person("bob", "sales", "team"), "Team"), "fake__echo", `{}`)
 	if !res.IsError || text(t, res) != reasons.Msg(reasons.MsgConnectorAnswerWithheld) || res.Meta != nil {
 		t.Fatalf("an answer that cannot be masked: %+v", res)
 	}
@@ -453,15 +553,72 @@ func holdsKey(res *sdk.CallToolResult) bool {
 	return false
 }
 
-// A page's read shows the person's own data as theirs, so it never goes
-// through the shared account: without their own, it is not connected.
-func TestAPagesReadNeverUsesTheSharedAccount(t *testing.T) {
+// A page's read shows the person's own data as theirs, so it goes through
+// their own account also when their agents use a shared one, and through
+// none when they have none. So does any caller that takes only the person's
+// own (an app calling as its visitor).
+func TestWhoTakesOnlyThePersonsOwnNeverGetsTheSharedAccount(t *testing.T) {
 	t.Parallel()
 	f := sharedFixture(t)
-	bob := person("bob", "sales", "team")
-	bob.Token, bob.Client = token.Token{}, ""
-	if r := f.b.Read(ctx, bob, "fake__echo", json.RawMessage(`{}`)); r.Outcome != broker.ReadNotConnected || len(f.fake.Calls()) != 0 {
+	page := chooses(t, f, person("bob", "sales", "team"), "Team")
+	app := page
+	app.OwnOnly = true
+	page.Token, page.Client = token.Token{}, ""
+	if r := f.b.Read(ctx, page, "fake__echo", json.RawMessage(`{}`)); r.Outcome != broker.ReadNotConnected || len(f.fake.Calls()) != 0 {
 		t.Fatalf("read %v, calls %d", r.Outcome, len(f.fake.Calls()))
+	}
+	if res := call(t, f, app, "fake__echo", `{}`); !res.IsError || len(f.fake.Calls()) != 0 || len(f.b.Tools(ctx, app)) != 0 {
+		t.Fatalf("app %+v, calls %d", res, len(f.fake.Calls()))
+	}
+	if err := f.vault.Put(ctx, admin, f.conn, "bob", vault.Tokens{Access: bearer}); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.b.Read(ctx, page, "fake__echo", json.RawMessage(`{}`)); r.Outcome != broker.ReadOK {
+		t.Fatalf("read with his own = %v", r.Outcome)
+	}
+	if res := call(t, f, app, "fake__echo", `{}`); res.IsError {
+		t.Fatalf("app with his own = %+v", res)
+	}
+	for _, c := range f.fake.Calls() {
+		if c.Bearer != bearer || c.Key != "" {
+			t.Fatalf("call %+v, want his own account", c)
+		}
+	}
+}
+
+// The policy is told of a shared account, and of nothing for the person's
+// own.
+func TestThePolicyIsToldOfTheSharedAccount(t *testing.T) {
+	t.Parallel()
+	var seen policy.Input
+	f := newFixture(t, options{vault: true, policy: seenPolicy{effect: policy.Allow, seen: &seen}})
+	f.fake.AcceptKey("X-Api-Key", teamKey)
+	id := shareKey(t, f, f.conn, "Team", teamKey)
+	if err := f.vault.Put(ctx, admin, f.conn, "alice", vault.Tokens{Access: bearer}); err != nil {
+		t.Fatal(err)
+	}
+	alice := person("alice", "sales", "team")
+	call(t, f, alice, "fake__echo", `{}`)
+	if seen.Connection != nil || seen.Where.Tool != "echo" {
+		t.Fatalf("her own: policy input %+v", seen)
+	}
+	call(t, f, chooses(t, f, alice, "Team"), "fake__echo", `{}`)
+	if seen.Connection == nil || *seen.Connection != (policy.Connection{ID: id, Name: "Team"}) {
+		t.Fatalf("shared: policy input %+v", seen.Connection)
+	}
+}
+
+// A shared account that stopped working stops the calls that chose it, and
+// says an admin must act.
+func TestALapsedSharedAccountIsNamed(t *testing.T) {
+	t.Parallel()
+	f := sharedFixture(t)
+	bob := chooses(t, f, person("bob", "sales", "team"), "Team")
+	if err := f.db.SharedConnections().SetStatus(ctx, sharedID(t, f, "Team"), store.ConnectionNeedsReauth); err != nil {
+		t.Fatal(err)
+	}
+	if res := call(t, f, bob, "fake__echo", `{}`); text(t, res) != reasons.Msg(reasons.MsgConnectorSharedLapsed, "Team", f.conn.Name) {
+		t.Fatalf("answer %+v", res)
 	}
 }
 
@@ -476,11 +633,11 @@ func TestAChangeThroughTheSharedAccountIsNeverMadeAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.fake.AcceptKey("X-Api-Key", teamKey)
-	if err := f.vault.PutSharedKey(ctx, admin, cal, []string{"team"}, teamKey, "X-Api-Key"); err != nil {
-		t.Fatal(err)
-	}
 	caller := ownAgent(f)
 	caller.Principal.Groups = []string{"sales", "team"}
+	if err := f.vault.Choose(ctx, admin, cal, caller, shareKey(t, f, cal, "Team", teamKey)); err != nil {
+		t.Fatal(err)
+	}
 	caller.Propose = func(context.Context, actions.Proposal) (connectors.Proposed, error) {
 		return connectors.Proposed{ID: "h-1", ApproveURL: "https://tapas.example.org/approvals/h-1"}, nil
 	}

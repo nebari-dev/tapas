@@ -50,6 +50,10 @@ type Entry struct {
 	// authorize endpoint, for a vendor that needs them (Google issues a
 	// refresh token only with access_type=offline).
 	AuthorizeParams map[string]string `json:"authorizeParams,omitempty"`
+	// IdentityScopes are asked for beside Scopes when an admin signs in to a
+	// shared account, for a service that names the account only then. They
+	// give no access to what the account holds.
+	IdentityScopes []string `json:"identityScopes,omitempty"`
 	// Setup tells the admin what to do at the vendor; Docs links the
 	// vendor's page for its MCP server.
 	Setup string `json:"setup"`
@@ -78,6 +82,7 @@ func (e Entry) Connector() connectors.Connector {
 
 func (e Entry) clone() Entry {
 	e.Scopes, e.ToolModes, e.AuthorizeParams = slices.Clone(e.Scopes), maps.Clone(e.ToolModes), maps.Clone(e.AuthorizeParams)
+	e.IdentityScopes = slices.Clone(e.IdentityScopes)
 	return e
 }
 
@@ -192,6 +197,17 @@ func All() []Entry {
 		out = append(out, e.clone())
 	}
 	return out
+}
+
+// IdentityScopes are the IdentityScopes of c's entry while c still signs in
+// where the entry says; none for any other connector, whose server may
+// refuse them.
+func IdentityScopes(c connectors.Connector) []string {
+	e, ok := Get(c.CatalogID)
+	if !ok || e.OAuth.AuthorizeURL == "" || e.OAuth.AuthorizeURL != c.OAuth.AuthorizeURL {
+		return nil
+	}
+	return e.IdentityScopes
 }
 
 // Get returns a copy of the shipped entry with id.

@@ -12,8 +12,7 @@ import (
 )
 
 // ConnectorConnection is one row of the token vault: the account a person
-// (Subject) connected to a connector, or the connector's shared connection
-// (Shared, Subject ""), one account an admin connected for SharedGroups.
+// (Subject) connected to a connector. Every connection is one person's own.
 // AccessSealed and RefreshSealed are the tokens as the gateway sealed them
 // for this row's id (RefreshSealed nil: none); the clear tokens are never
 // stored. Resource is the MCP address they were issued for. ExpiresAt is
@@ -23,16 +22,10 @@ import (
 // Problem constants) and ProblemAt when, zero with none. AccountTeam and
 // AccountUser are the vendor account the connection was made with, as the
 // vendor's token endpoint named it at the sign-in ("" when it named none);
-// a refresh keeps them. Credential is how it was made (CredentialOAuth or
-// CredentialKey) and KeyHeader the header a key is sent in ("" for
-// Authorization: Bearer). UseShared is set on a person's own connection
-// when they chose that their calls use the shared one.
+// a refresh keeps them.
 type ConnectorConnection struct {
 	ID, ConnectorID, Subject, ConnectedBy, Resource string
 	AccountTeam, AccountUser                        string
-	Shared, UseShared                               bool
-	SharedGroups                                    []string
-	Credential, KeyHeader                           string
 	AccessSealed, RefreshSealed                     []byte
 	Scopes                                          []string
 	Status, Problem                                 string
@@ -47,14 +40,6 @@ const (
 	// ConnectionNeedsReauth: the vendor refused the refresh token (or there
 	// is none); the person must connect again.
 	ConnectionNeedsReauth = "needs_reauth"
-)
-
-// How a connection was made: a sign-in at the vendor (OAuth tokens), or a
-// key the service gave, which is never refreshed. People's own connections
-// are always OAuth.
-const (
-	CredentialOAuth = "oauth"
-	CredentialKey   = "key"
 )
 
 // Why the last exchange with a connection's vendor failed.
@@ -74,9 +59,9 @@ const (
 
 // ConnectorOAuthState is an OAuth sign-in in progress. StateHash is the
 // SHA-256 of the state only the browser holds; VerifierSealed the sealed
-// PKCE verifier. Person started it, for their own connection or, when
-// Shared, for the connector's shared connection for SharedGroups, and is
-// the only one who may finish it. ConnectorBinding is the connector's
+// PKCE verifier. Person started it, for their own connection or, when Shared
+// is set, as an admin for a shared one, and is the only one who may finish
+// it. ConnectorBinding is the connector's
 // SignInBinding when it started. Issuer is the
 // authorization server that must name itself in the answer (RFC 9207), ""
 // when it does not say it will.
@@ -86,15 +71,11 @@ type ConnectorOAuthState struct {
 	VerifierSealed                        []byte
 	RedirectURI, Issuer                   string
 	CreatedAt, ExpiresAt                  time.Time
-	Shared                                bool
-	SharedGroups                          []string
+	Shared                                *SharedSignIn
 }
 
 // ConnectorConnections is the token vault's tables. Connecting and
-// disconnecting are audited (connector.connect, connector.disconnect), as
-// are the shared connection's changes (connector.share,
-// connector.share_groups, connector.unshare) and a person's choice of it
-// (connector.use);
+// disconnecting are audited (connector.connect, connector.disconnect);
 // refresh claims, new tokens from a refresh, status changes and OAuth states
 // are plumbing and are not.
 type ConnectorConnections struct{ s *Store }
@@ -280,12 +261,15 @@ func (x *ConnectorConnections) Delete(ctx context.Context, actor model.Actor, co
 }
 
 // DeleteForSubject removes every connection of the person subject, without
-// revoking them, and records how many on the audit log: for a person who is
+// revoking them, with their choices of a shared one, and records how many on the audit log: for a person who is
 // removed.
 func (x *ConnectorConnections) DeleteForSubject(ctx context.Context, actor model.Actor, subject string) (int64, error) {
 	var n int64
 	err := x.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
-		var err error
+		err := q.DeleteConnectionChoicesForSubject(ctx, subject)
+		if err != nil {
+			return effect{}, err
+		}
 		if n, err = q.DeleteConnectorConnectionsForSubject(ctx, subject); err != nil || n == 0 {
 			return effect{}, err
 		}
@@ -294,150 +278,24 @@ func (x *ConnectorConnections) DeleteForSubject(ctx context.Context, actor model
 	return n, err
 }
 
-// ErrNotShared is a shared connection that names a person or a kind of
-// credential the vault does not know.
-var ErrNotShared = errors.New("store: a shared connection names no person and is an OAuth sign-in or a key")
-
-// PutShared stores c as the shared connection of the connector with
-// c.ConnectorID, replacing any there was (and the credential it held), under
-// a new id and rev; seal gets the new id. c names no person (Subject "")
-// and its Credential is CredentialOAuth or CredentialKey (ErrNotShared
-// otherwise); it records no vendor account. It is active, with no refresh
-// claim and no problem. As Put, it is ErrConflict when the connector's
-// SignInBinding is no longer binding, checked under its row lock. It is
-// audited (connector.share) with the kind of credential, the header and the
-// groups, never the credential.
-func (x *ConnectorConnections) PutShared(ctx context.Context, actor model.Actor, c ConnectorConnection, binding string, seal sealTokensFunc) (ConnectorConnection, error) {
-	if c.Subject != "" || c.Credential != CredentialOAuth && c.Credential != CredentialKey {
-		return ConnectorConnection{}, ErrNotShared
-	}
-	c.ID, c.Rev, c.Status = newID(), newID(), ConnectionActive
-	var err error
-	if c.AccessSealed, c.RefreshSealed, err = seal(c.ID); err != nil {
-		return ConnectorConnection{}, err
-	}
-	scopes, err := marshal(nonNil(c.Scopes), "[]")
-	if err != nil {
-		return ConnectorConnection{}, err
-	}
-	groups, err := marshal(nonNil(c.SharedGroups), "[]")
-	if err != nil {
-		return ConnectorConnection{}, err
-	}
-	t := dbtime.From(now())
-	var out ConnectorConnection
-	err = x.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
-		if _, err := q.LockConnector(ctx, c.ConnectorID); err != nil {
-			return effect{}, err
-		}
-		conn, err := readConnector(q.GetConnector(ctx, c.ConnectorID))
-		if err != nil {
-			return effect{}, err
-		}
-		if conn.SignInBinding() != binding {
-			return effect{}, ErrConflict
-		}
-		if err := q.UpsertSharedConnectorConnection(ctx, sqlcgen.UpsertSharedConnectorConnectionParams{
-			ID: c.ID, ConnectorID: c.ConnectorID, ConnectedBy: c.ConnectedBy, Resource: c.Resource,
-			AccessSealed: c.AccessSealed, RefreshSealed: c.RefreshSealed, Scopes: scopes, Status: c.Status,
-			ExpiresAt: nullTime(c.ExpiresAt), Rev: c.Rev, CreatedAt: t, UpdatedAt: t,
-			SharedGroups: groups, Credential: c.Credential, KeyHeader: c.KeyHeader,
-		}); err != nil {
-			return effect{}, err
-		}
-		out, err = readConnection(q.GetSharedConnectorConnection(ctx, c.ConnectorID))
-		detail := map[string]any{"credential": c.Credential, "header": c.KeyHeader, "groups": nonNil(c.SharedGroups)}
-		return effect{audit: connectionAudit("connector.share", conn, "", detail)}, err
-	})
-	return out, err
-}
-
-// Shared returns the shared connection of the connector with connectorID,
-// or ErrNotFound.
-func (x *ConnectorConnections) Shared(ctx context.Context, connectorID string) (ConnectorConnection, error) {
-	return readConnection(x.s.q.GetSharedConnectorConnection(ctx, connectorID))
-}
-
-// SetSharedGroups sets the groups whose members may use the shared
-// connection of the connector with connectorID (ErrNotFound without one).
-// It is audited (connector.share_groups) with the groups.
-func (x *ConnectorConnections) SetSharedGroups(ctx context.Context, actor model.Actor, connectorID string, groups []string) (ConnectorConnection, error) {
-	text, err := marshal(nonNil(groups), "[]")
-	if err != nil {
-		return ConnectorConnection{}, err
-	}
-	var out ConnectorConnection
-	err = x.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
-		conn, err := readConnector(q.GetConnector(ctx, connectorID))
-		if err != nil {
-			return effect{}, err
-		}
-		n, err := q.SetSharedConnectorGroups(ctx, sqlcgen.SetSharedConnectorGroupsParams{SharedGroups: text, UpdatedAt: dbtime.From(now()), ConnectorID: connectorID})
-		if err != nil {
-			return effect{}, err
-		}
-		if n == 0 {
-			return effect{}, ErrNotFound
-		}
-		out, err = readConnection(q.GetSharedConnectorConnection(ctx, connectorID))
-		return effect{audit: connectionAudit("connector.share_groups", conn, "", map[string]any{"groups": nonNil(groups)})}, err
-	})
-	return out, err
-}
-
-// DeleteShared removes the shared connection of the connector with
-// connectorID (ErrNotFound when there is none) and records it on the audit
-// log (connector.unshare) with detail (names and outcomes only).
-func (x *ConnectorConnections) DeleteShared(ctx context.Context, actor model.Actor, connectorID string, detail any) error {
-	return x.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
-		conn, err := readConnector(q.GetConnector(ctx, connectorID))
-		if err != nil {
-			return effect{}, err
-		}
-		n, err := q.DeleteSharedConnectorConnection(ctx, connectorID)
-		if err != nil {
-			return effect{}, err
-		}
-		if n == 0 {
-			return effect{}, ErrNotFound
-		}
-		return effect{audit: connectionAudit("connector.unshare", conn, "", detail)}, nil
-	})
-}
-
-// SetUseShared records whether the person subject's calls to the connector
-// with connectorID use its shared connection instead of their own, on their
-// own connection (ErrNotFound without one). It is audited (connector.use).
-func (x *ConnectorConnections) SetUseShared(ctx context.Context, actor model.Actor, connectorID, subject string, use bool) error {
-	return x.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
-		conn, err := readConnector(q.GetConnector(ctx, connectorID))
-		if err != nil {
-			return effect{}, err
-		}
-		n, err := q.SetConnectorConnectionUseShared(ctx, sqlcgen.SetConnectorConnectionUseSharedParams{
-			UseShared: use, UpdatedAt: dbtime.From(now()), ConnectorID: connectorID, Subject: subject,
-		})
-		if err != nil {
-			return effect{}, err
-		}
-		if n == 0 {
-			return effect{}, ErrNotFound
-		}
-		return effect{audit: connectionAudit("connector.use", conn, subject, map[string]bool{"shared": use})}, nil
-	})
-}
-
 // StartOAuth stores a sign-in in progress.
 func (x *ConnectorConnections) StartOAuth(ctx context.Context, st ConnectorOAuthState) error {
-	groups, err := marshal(nonNil(st.SharedGroups), "[]")
-	if err != nil {
-		return err
+	if sh := st.Shared; sh != nil {
+		places, err := marshal(nonNil(sh.Places), "[]")
+		if err != nil {
+			return err
+		}
+		return x.s.q.InsertSharedConnectionSignIn(ctx, sqlcgen.InsertSharedConnectionSignInParams{
+			StateHash: st.StateHash, ConnectorID: st.ConnectorID, ConnectorBinding: st.ConnectorBinding, Person: st.Person,
+			VerifierSealed: st.VerifierSealed, RedirectUri: st.RedirectURI, Issuer: st.Issuer,
+			CreatedAt: dbtime.From(st.CreatedAt), ExpiresAt: dbtime.From(st.ExpiresAt),
+			Name: sh.Name, Places: places, ConnectionID: sh.Connection,
+		})
 	}
 	return x.s.q.InsertConnectorOAuthState(ctx, sqlcgen.InsertConnectorOAuthStateParams{
 		StateHash: st.StateHash, ConnectorID: st.ConnectorID, ConnectorBinding: st.ConnectorBinding, Person: st.Person,
 		VerifierSealed: st.VerifierSealed, RedirectUri: st.RedirectURI, Issuer: st.Issuer,
 		CreatedAt: dbtime.From(st.CreatedAt), ExpiresAt: dbtime.From(st.ExpiresAt),
-		Shared: st.Shared, SharedGroups: groups,
 	})
 }
 
@@ -447,25 +305,45 @@ func (x *ConnectorConnections) StartOAuth(ctx context.Context, st ConnectorOAuth
 func (x *ConnectorConnections) TakeOAuthState(ctx context.Context, hash []byte) (ConnectorOAuthState, error) {
 	r, err := x.s.q.TakeConnectorOAuthState(ctx, hash)
 	if errors.Is(err, sql.ErrNoRows) {
+		return x.takeSharedSignIn(ctx, hash)
+	}
+	if err != nil {
+		return ConnectorOAuthState{}, err
+	}
+	return ConnectorOAuthState{
+		StateHash: r.StateHash, ConnectorID: r.ConnectorID, ConnectorBinding: r.ConnectorBinding, Person: r.Person,
+		VerifierSealed: r.VerifierSealed, RedirectURI: r.RedirectUri, Issuer: r.Issuer,
+		CreatedAt: r.CreatedAt.Time(), ExpiresAt: r.ExpiresAt.Time(),
+	}, nil
+}
+
+func (x *ConnectorConnections) takeSharedSignIn(ctx context.Context, hash []byte) (ConnectorOAuthState, error) {
+	r, err := x.s.q.TakeSharedConnectionSignIn(ctx, hash)
+	if errors.Is(err, sql.ErrNoRows) {
 		return ConnectorOAuthState{}, ErrNotFound
 	}
 	if err != nil {
 		return ConnectorOAuthState{}, err
 	}
-	st := ConnectorOAuthState{
-		StateHash: r.StateHash, ConnectorID: r.ConnectorID, ConnectorBinding: r.ConnectorBinding, Person: r.Person,
-		VerifierSealed: r.VerifierSealed, RedirectURI: r.RedirectUri, Issuer: r.Issuer,
-		CreatedAt: r.CreatedAt.Time(), ExpiresAt: r.ExpiresAt.Time(), Shared: r.Shared, SharedGroups: []string{},
-	}
-	if err := unmarshal(r.SharedGroups, &st.SharedGroups); err != nil {
+	sh := &SharedSignIn{Name: r.Name, Places: []SharedPlace{}, Connection: r.ConnectionID}
+	if err := unmarshal(r.Places, &sh.Places); err != nil {
 		return ConnectorOAuthState{}, err
 	}
-	return st, nil
+	return ConnectorOAuthState{
+		StateHash: r.StateHash, ConnectorID: r.ConnectorID, ConnectorBinding: r.ConnectorBinding, Person: r.Person,
+		VerifierSealed: r.VerifierSealed, RedirectURI: r.RedirectUri, Issuer: r.Issuer,
+		CreatedAt: r.CreatedAt.Time(), ExpiresAt: r.ExpiresAt.Time(), Shared: sh,
+	}, nil
 }
 
 // SweepOAuthStates removes the sign-ins that expired before t.
 func (x *ConnectorConnections) SweepOAuthStates(ctx context.Context, t time.Time) (int64, error) {
-	return x.s.q.SweepConnectorOAuthStates(ctx, dbtime.From(t))
+	n, err := x.s.q.SweepConnectorOAuthStates(ctx, dbtime.From(t))
+	if err != nil {
+		return n, err
+	}
+	shared, err := x.s.q.SweepSharedConnectionSignIns(ctx, dbtime.From(t))
+	return n + shared, err
 }
 
 func readConnection(r sqlcgen.ConnectorConnection, err error) (ConnectorConnection, error) {
@@ -480,14 +358,10 @@ func readConnection(r sqlcgen.ConnectorConnection, err error) (ConnectorConnecti
 		AccountTeam: r.AccountTeam, AccountUser: r.AccountUser,
 		AccessSealed: r.AccessSealed, RefreshSealed: r.RefreshSealed, Scopes: []string{}, Status: r.Status,
 		Problem: r.Problem, ProblemAt: timeOf(r.ProblemAt),
-		Shared: r.Shared, UseShared: r.UseShared, SharedGroups: []string{}, Credential: r.Credential, KeyHeader: r.KeyHeader,
 		ExpiresAt: timeOf(r.ExpiresAt), RefreshingUntil: r.RefreshingUntil.Time(), Rev: r.Rev,
 		CreatedAt: r.CreatedAt.Time(), UpdatedAt: r.UpdatedAt.Time(),
 	}
 	if err := unmarshal(r.Scopes, &c.Scopes); err != nil {
-		return ConnectorConnection{}, err
-	}
-	if err := unmarshal(r.SharedGroups, &c.SharedGroups); err != nil {
 		return ConnectorConnection{}, err
 	}
 	return c, nil

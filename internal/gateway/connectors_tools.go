@@ -28,8 +28,8 @@ func connectorTools(cfg Config) gwconnectors.ToolLister {
 
 type toolLister struct{ c *client.Client }
 
-func (l toolLister) ListTools(ctx context.Context, c connectors.Connector, bearer string, via connectors.Via) ([]connectors.Tool, error) {
-	tools, err := l.c.ListTools(ctx, client.Target{URL: c.URL, Header: via.Header}, bearer)
+func (l toolLister) ListTools(ctx context.Context, c connectors.Connector, bearer string, used connectors.Connection) ([]connectors.Tool, error) {
+	tools, err := l.c.ListTools(ctx, client.Target{URL: c.URL, Header: used.Header}, bearer)
 	if err != nil {
 		return nil, err
 	}

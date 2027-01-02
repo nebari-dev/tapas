@@ -2,6 +2,8 @@ package oauth_test
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net"
@@ -14,6 +16,7 @@ import (
 	"github.com/tink-crypto/tink-go/v2/tink"
 
 	"github.com/nebari-dev/javo/internal/connectors"
+	"github.com/nebari-dev/javo/internal/connectors/catalog"
 	"github.com/nebari-dev/javo/internal/connectors/connectorstest"
 	"github.com/nebari-dev/javo/internal/connectors/oauth"
 	"github.com/nebari-dev/javo/internal/connectors/registry"
@@ -559,8 +562,11 @@ func TestWrongPersonIsRefusedAndTheStateIsSpent(t *testing.T) {
 	}
 }
 
-// A sign-in an admin starts for a connector's shared connection finishes
-// as one, for the groups chosen at the start; a person's own sign-in is
+// salesTeam is a shared connection an admin signs in for.
+var salesTeam = store.SharedSignIn{Name: "Sales", Places: []store.SharedPlace{{Kind: store.PlaceGroup, Name: "team"}}}
+
+// A sign-in an admin starts for a shared connection finishes as one, as
+// chosen at the start; a person's own sign-in is
 // never one.
 func TestASharedSignInFinishesAsTheSharedConnection(t *testing.T) {
 	t.Parallel()
@@ -569,7 +575,7 @@ func TestASharedSignInFinishesAsTheSharedConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u, err := f.svc.StartShared(ctx, model.Actor{Person: "admin"}, conn, "admin", []string{"team"})
+	u, err := f.svc.StartShared(ctx, model.Actor{Person: "admin"}, conn, "admin", salesTeam)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -580,15 +586,110 @@ func TestASharedSignInFinishesAsTheSharedConnection(t *testing.T) {
 	if _, err := f.complete("alice", completionOf(back)); !errors.Is(err, connectors.ErrSignInExpired) {
 		t.Fatalf("alice completes the admin's shared sign-in: %v", err)
 	}
-	u, _ = f.svc.StartShared(ctx, model.Actor{Person: "admin"}, conn, "admin", []string{"team"})
+	u, _ = f.svc.StartShared(ctx, model.Actor{Person: "admin"}, conn, "admin", salesTeam)
 	back, _ = f.as.Authorize(u)
 	g, err := f.complete("admin", completionOf(back))
-	if err != nil || !g.Shared || len(g.Groups) != 1 || g.Groups[0] != "team" {
+	if err != nil || g.Shared == nil || g.Shared.Name != "Sales" || len(g.Shared.Places) != 1 {
 		t.Fatalf("Complete = %+v, %v", g, err)
 	}
 	_, back = f.signIn(t, "admin")
-	if g, err := f.complete("admin", completionOf(back)); err != nil || g.Shared {
+	if g, err := f.complete("admin", completionOf(back)); err != nil || g.Shared != nil || g.Tokens.Identity != (vault.Identity{}) {
 		t.Fatalf("own sign-in = shared %v, %v", g.Shared, err)
+	}
+}
+
+// idToken is an ID token of claims, signed by nobody: it comes from the
+// token endpoint itself.
+func idToken(claims map[string]any) string {
+	b, _ := json.Marshal(claims)
+	return "e30." + base64.RawURLEncoding.EncodeToString(b) + ".c2ln"
+}
+
+// A shared sign-in keeps which account the service says it is, by an ID
+// token for this client or as Slack names it, and nothing when it does not
+// say or says it for somebody else.
+func TestASharedSignInNamesItsAccount(t *testing.T) {
+	t.Parallel()
+	soon := time.Now().Add(time.Hour).Unix()
+	claims := func(change map[string]any) map[string]any {
+		c := map[string]any{"iss": "https://id.example.com", "sub": "42", "aud": connectorstest.ClientID, "exp": soon, "email": "sales@example.com", "email_verified": true}
+		for k, v := range change {
+			c[k] = v
+		}
+		return map[string]any{"id_token": idToken(c)}
+	}
+	for _, tc := range []struct {
+		name   string
+		answer map[string]any
+		want   vault.Identity
+	}{
+		{"an email", claims(nil), vault.Identity{ID: "https://id.example.com 42", Name: "sales@example.com"}},
+		{"several audiences", claims(map[string]any{"aud": []string{"other", connectorstest.ClientID}}), vault.Identity{ID: "https://id.example.com 42", Name: "sales@example.com"}},
+		{"an email nobody checked", claims(map[string]any{"email_verified": false, "preferred_username": "sales"}), vault.Identity{ID: "https://id.example.com 42", Name: "sales"}},
+		{"no name", claims(map[string]any{"email": ""}), vault.Identity{ID: "https://id.example.com 42"}},
+		{"unseen characters", claims(map[string]any{"email": "sales\u202e\n@example.com"}), vault.Identity{ID: "https://id.example.com 42", Name: "sales@example.com"}},
+		{"another client's", claims(map[string]any{"aud": "other"}), vault.Identity{}},
+		{"expired", claims(map[string]any{"exp": soon - 7200}), vault.Identity{}},
+		{"no subject", claims(map[string]any{"sub": ""}), vault.Identity{}},
+		{"not a token", map[string]any{"id_token": "x"}, vault.Identity{}},
+		{"slack", map[string]any{"team": map[string]any{"id": "T1", "name": "Example"}, "authed_user": map[string]any{"id": "U1"}}, vault.Identity{ID: "T1 U1", Name: "Example, user U1"}},
+		{"nothing", nil, vault.Identity{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := setup(t, connectorstest.AuthServerOptions{CodeAnswer: tc.answer}, nil)
+			f.withStaticEndpoints(t)
+			u, err := f.svc.StartShared(ctx, model.Actor{Person: "admin"}, f.conn, "admin", salesTeam)
+			if err != nil {
+				t.Fatal(err)
+			}
+			back, err := f.as.Authorize(u)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g, err := f.complete("admin", completionOf(back))
+			if err != nil || g.Tokens.Identity != tc.want {
+				t.Fatalf("Identity = %+v, %v, want %+v", g.Tokens.Identity, err, tc.want)
+			}
+		})
+	}
+}
+
+// Google names the account only when asked. Tapas asks at a shared sign-in
+// alone, and only Google: another server may refuse the scopes.
+func TestASharedSignInAsksGoogleWhichAccountItIs(t *testing.T) {
+	t.Parallel()
+	f := setup(t, connectorstest.AuthServerOptions{}, func(in *registry.Input) { in.CatalogID = "google-gmail" })
+	e, _ := catalog.Get("google-gmail")
+	google, err := connOf(f.reg.Update(ctx, alice, f.conn.ID, registry.Input{
+		Name: "Gmail", URL: f.mcp.URL, Enabled: true, ClientID: connectorstest.ClientID, ClientSecret: connectorstest.ClientSecret, Scopes: []string{"mail"},
+		AllowedGroups: []string{"*"}, AuthorizeURL: e.OAuth.AuthorizeURL, TokenURL: e.OAuth.TokenURL, Rev: f.conn.Rev,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := google
+	other.OAuth.AuthorizeURL = f.as.URL + "/authorize"
+	shared := func(c connectors.Connector) (string, error) {
+		return f.svc.StartShared(ctx, model.Actor{Person: "admin"}, c, "admin", salesTeam)
+	}
+	own := func(c connectors.Connector) (string, error) {
+		return f.svc.Start(ctx, model.Actor{Person: "admin"}, c, "admin")
+	}
+	for _, tc := range []struct {
+		name  string
+		start func(connectors.Connector) (string, error)
+		conn  connectors.Connector
+		want  string
+	}{{"shared", shared, google, "mail openid email"}, {"her own", own, google, "mail"}, {"another server", shared, other, "mail"}} {
+		raw, err := tc.start(tc.conn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u, err := url.Parse(raw)
+		if err != nil || u.Query().Get("scope") != tc.want {
+			t.Errorf("%s: scope %q, %v, want %q", tc.name, u.Query().Get("scope"), err, tc.want)
+		}
 	}
 }
 
