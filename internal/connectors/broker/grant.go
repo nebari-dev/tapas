@@ -51,7 +51,7 @@ func (b *Broker) grantRun(ctx context.Context, c *call) *sdk.CallToolResult {
 	}
 	c.job = &jobCall{grant: g}
 	if g.Void != "" {
-		text, ok := voidText(g.Void, c.name)
+		text, ok := voidText(g, c.name)
 		if !ok {
 			slog.Error("a job's grant is void for an unknown reason", "job", g.Job.ID, "void", g.Void)
 			text = serverError
@@ -132,14 +132,18 @@ func (b *Broker) jobGrant(ctx context.Context, caller connectors.Caller) (connec
 	return g, ""
 }
 
-// voidText is why a call of tool is refused under a grant void for void;
-// false for a reason the broker does not know.
-func voidText(void, tool string) (string, bool) {
+// voidText is why a call of tool is refused under g, a void grant; false
+// for a reason the broker does not know. An ended approval names when it
+// ended, in UTC.
+func voidText(g connectors.JobGrant, tool string) (string, bool) {
+	if g.Void == connectors.VoidEnded && g.Connectors.Until != nil {
+		return reasons.Msg(reasons.MsgJobCallGrantEnded, tool, reasons.FormatWhen(*g.Connectors.Until)), true
+	}
 	code, ok := map[string]reasons.MessageCode{
 		connectors.VoidJobChanged: reasons.MsgJobCallGrantJobChanged,
 		connectors.VoidToolMode:   reasons.MsgJobCallGrantToolModeChanged,
 		connectors.VoidOwnerEmail: reasons.MsgJobCallGrantOwnerEmailChanged,
-	}[void]
+	}[g.Void]
 	if !ok {
 		return "", false
 	}

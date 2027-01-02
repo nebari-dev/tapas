@@ -53,12 +53,13 @@ export function scheduleText(
   return timeZone === readerZone ? text : `${text} ${timeZone}`
 }
 
-function inZone(iso: string, timeZone: string, withDate: boolean): string {
+function inZone(iso: string, timeZone: string, withDate: boolean, withYear = false): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
   try {
     const opts: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }
     if (withDate) Object.assign(opts, { weekday: 'short', day: 'numeric', month: 'short' })
+    if (withYear) opts.year = 'numeric'
     return `${new Intl.DateTimeFormat('en-GB', opts).format(d)} ${timeZone}`
   } catch {
     return ''
@@ -76,6 +77,11 @@ export const isPaused = (job: Pick<JobView, 'paused' | 'schedule'>): boolean => 
 /** "05:00 UTC" style text for the same instant. */
 export function whenUtc(iso: string): string {
   return inZone(iso, 'UTC', true)
+}
+
+/** "Sun, 31 Jan 2027, 18:00 UTC": for a date that may be far off, such as when an approval ends. */
+export function dateUtc(iso: string): string {
+  return inZone(iso, 'UTC', true, true)
 }
 
 /** "10 succeeded, 2 failed": the strip's text alternative, counted in the order outcomes first appear. */

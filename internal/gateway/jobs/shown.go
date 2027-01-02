@@ -288,7 +288,7 @@ func (s *API) show(ctx context.Context, d *jobDraft, next *model.Job, tpl *model
 	if d.current == nil || d.current.Connectors == nil {
 		return nil
 	}
-	void, err := GrantVoid(ctx, s.DB, d.current)
+	void, err := GrantVoid(ctx, s.DB, d.current, time.Now())
 	if err != nil {
 		return problem.Internal("check job grant", err)
 	}

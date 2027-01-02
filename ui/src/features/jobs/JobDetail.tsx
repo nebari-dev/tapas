@@ -21,7 +21,7 @@ import { useMe } from '../../lib/queries'
 import { choiceOf, SizeSetting } from '../sizes/SizeSetting'
 import { openFileUrl } from '../../lib/files'
 import { problemText } from '../../lib/http'
-import { cronText, duration, engineKind, isPaused, outcomeLabel, outcomeStatus, runPath, triggerLabel, when, whenUtc } from './format'
+import { cronText, duration, engineKind, isPaused, outcomeLabel, outcomeStatus, runPath, triggerLabel, when, whenUtc, dateUtc } from './format'
 import { useRunNow } from './firstRun'
 import { NextRun } from './JobsList'
 import { RunNow } from './RunNow'
@@ -217,6 +217,13 @@ const VOID: Record<NonNullable<JobConnectorsView['voidReason']>, string> = {
   'job-changed': 'The job was changed after its connector calls were approved.',
   'tool-mode-changed': 'An admin changed a tool or connector this job calls after the approval.',
   'owner-email-changed': "The owner's email address changed after the approval.",
+  'approval-ended': 'The approval of its connector calls reached its end date.',
+}
+
+/** Why the approval no longer holds, with the date an ended one ended. */
+function voidText(grant: JobConnectorsView): string {
+  if (grant.voidReason === 'approval-ended' && grant.until) return `The approval of its connector calls ended on ${dateUtc(grant.until)}.`
+  return (grant.voidReason && VOID[grant.voidReason]) || 'The approval of its connector calls no longer holds.'
 }
 
 /** The connector calls an approved plan lets the job make, read-only, with a button to take them away. */
@@ -233,7 +240,8 @@ function Connectors({ job, grant }: { job: JobDetailData; grant: JobConnectorsVi
       <ConnectorGrant calls={grant.calls ?? []} rules={grant.rules ?? []} examples={grant.examples ?? []} />
       <div className="jc-foot">
         <span>
-          Approved by {grant.approvedBy === me?.id ? 'you' : grant.approvedBy} on {whenUtc(grant.approvedAt)}. Runs make these calls as the job's owner.
+          Approved by {grant.approvedBy === me?.id ? 'you' : grant.approvedBy} on {whenUtc(grant.approvedAt)}.
+          {grant.until && ` ${grant.voidReason === 'approval-ended' ? 'Ended' : 'Ends'} on ${dateUtc(grant.until)}.`} Runs make these calls as the job's owner.
         </span>
         <span className="grow" />
         <Button icon={Unplug} onClick={() => setAsking(true)}>
@@ -391,7 +399,7 @@ export function JobDetail() {
         )}
         {job.connectors && !job.connectors.valid && (
           <Banner tone="warn" title="This job's connector calls are refused">
-            {(job.connectors.voidReason && VOID[job.connectors.voidReason]) || 'The approval of its connector calls no longer holds.'} Each call fails its run until a new plan for the job is approved: ask
+            {voidText(job.connectors)} Each call fails its run until a new plan for the job is approved: ask
             your coding agent to propose it again.
           </Banner>
         )}

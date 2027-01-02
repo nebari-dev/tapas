@@ -29,6 +29,9 @@ const (
 	// VoidOwnerEmail: the owner's verified email differs from the one
 	// copied into the grant at approval.
 	VoidOwnerEmail = "owner-email-changed"
+	// VoidEnded: the approval's end date (model.JobConnectors.Until) has
+	// come.
+	VoidEnded = "approval-ended"
 )
 
 // JobPlanned is a job form checked for the job plan action.

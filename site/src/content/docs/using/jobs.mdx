@@ -96,11 +96,12 @@ Only you can approve the plan, in your browser or, when you asked from [Slack](/
 - the schedule, the command the job runs and its other settings, and for a job you already have, what changes from what;
 - each connector call the job may make;
 - the job's own rules, written by Tapas and not by the agent;
-- that the job runs as you.
+- that the job runs as you;
+- when the approval ends, if the agent gave it an end date. Without one it holds until you remove it.
 
 The approval page adds each rule's description and examples of what it allows and refuses. The Slack card has no **Approve** for a job it cannot show whole, such as one with a very long script or a schedule it has no words for: it says why and links to the approval page.
 
-Check the rules before you approve. A job that sends mail has a rule that the mail goes only to you, and a job that changes GitHub has a rule naming the organisations it may touch. Your admin's rules still apply on top of the job's rules, and a refusal from either wins. Jobs that use connectors need jobs to run on Kubernetes.
+Check the rules before you approve. A job that sends mail has a rule that the mail goes only to you, and a job that changes GitHub has a rule naming the organisations it may touch. A rule can limit any argument of any tool: to one value, to one of a list, or to your own verified address, each shown in plain words such as which repository or recipient a call may go to. Values are compared exactly, letter case included. A call that leaves a limited argument out, or passes an argument the tool did not take when you approved, is refused. Your admin's rules still apply on top of the job's rules, and a refusal from either wins. Jobs that use connectors need jobs to run on Kubernetes.
 
 The job's script never holds the connector credential. It talks to a helper next to it in the run's pod, which makes only the approved calls. Code in the job cannot widen what you approved. Once a job has approved calls, a coding agent you have not trusted can no longer change, pause or run it directly; it proposes a new plan instead. A trusted agent can, but changing what the job runs stops its approved calls until you approve a new plan. A run with other parameter values than the saved ones starts only from your browser.
 
@@ -112,6 +113,7 @@ The job's page lists its calls and rules and says whether the approval still hol
 
 Its calls are refused, and a run that makes one fails, until you approve a new plan, when:
 
+- the approval's end date passes. You are not told beforehand: the job's page shows the date, and the first run refused after it says when the approval ended and how to renew it;
 - the job's command, its other run settings or its schedule change;
 - an admin changes the mode of a tool on the job's list, or removes or moves its connector;
 - your email address changes.

@@ -93,6 +93,12 @@ func TestLoadRefusesABadEntry(t *testing.T) {
 		"reserved param case":   entry(`authorizeParams={"Client_ID":"x"}`),
 		"empty param name":      entry(`authorizeParams={"":"x"}`),
 		"long param value":      entry(`authorizeParams={"prompt":"` + strings.Repeat("x", 300) + `"}`),
+		"destination no tools":  entry(`destinations=[{"tools":[],"arguments":{"to":"recipient"}}]`),
+		"destination no args":   entry(`destinations=[{"tools":["send"],"arguments":{}}]`),
+		"destination bad noun":  entry(`destinations=[{"tools":["send"],"arguments":{"to":"Recipient!"}}]`),
+		"destination empty arg": entry(`destinations=[{"tools":["send"],"arguments":{"":"recipient"}}]`),
+		"destination twice":     entry(`destinations=[{"tools":["send"],"arguments":{"to":"recipient"}},{"tools":["send"],"arguments":{"to":"address"}}]`),
+		"destination field":     entry(`destinations=[{"tools":["send"],"arguments":{"to":"recipient"},"more":1}]`),
 	} {
 		if _, err := catalog.Load([]byte(`{"entries":[` + doc + `]}`)); err == nil {
 			t.Errorf("%s: Load accepted it", name)
@@ -171,5 +177,35 @@ func TestApolloSpendingAndChangesNeedApproval(t *testing.T) {
 		if got := connectors.ModeOf(e.ToolModes, tool); got != connectors.ToolWrite {
 			t.Errorf("%s is %s, want write", tool, got)
 		}
+	}
+}
+
+// Which argument of a tool says where the call acts is data beside the
+// entry, so a limit on it reads as plain words; any other argument, tool
+// or connector has none.
+func TestDestinationsNameWhereACallActs(t *testing.T) {
+	for _, tc := range []struct {
+		catalog, tool, argument, noun string
+	}{
+		{"google-gmail", "send_message", "to", "recipient"},
+		{"google-gmail", "reply", "bcc", "recipient"},
+		{"github", "create_branch", "repo", "repository"},
+		{"github", "create_branch", "owner", "account"},
+		{"google-gmail", "send_message", "subject", ""},
+		{"google-gmail", "search_threads", "to", ""},
+		{"github", "search_code", "owner", ""},
+		{"slack", "post", "channel", ""},
+		{"no-such-entry", "send_message", "to", ""},
+	} {
+		noun, ok := catalog.ToolDestinations(tc.catalog, tc.tool)[tc.argument]
+		if noun != tc.noun || ok != (tc.noun != "") {
+			t.Errorf("%s %s %s: %q %v, want %q", tc.catalog, tc.tool, tc.argument, noun, ok, tc.noun)
+		}
+	}
+	doc := `{"entries":[{"id":"fake","slug":"fake","name":"Fake","url":"https://mcp.example.org/mcp","oauthEndpoints":"discovered",` +
+		`"setup":"Paste a client.","docs":"https://docs.example.org/mcp","destinations":[{"tools":["post"],"arguments":{"channel":"channel"}}]}]}`
+	entries, err := catalog.Load([]byte(doc))
+	if err != nil || len(entries[0].Destinations) != 1 {
+		t.Fatalf("%+v %v", entries, err)
 	}
 }

@@ -1151,7 +1151,33 @@ const pendingPlans = [
       ] },
   }),
   // Pi asks to create a job with the connector calls it may make. ?jobplans=off: the install has such plans off, so approving it is refused.
-  { ...jobConnectorsPlan, createdAt: minutesAgo(1) },
+  // Its approval ends on a date, and a general limit keeps its posts to one channel.
+  {
+    ...jobConnectorsPlan,
+    createdAt: minutesAgo(1),
+    planned: {
+      ...jobConnectorsPlan.planned,
+      job: {
+        ...jobConnectorsPlan.planned.job,
+        until: '2027-01-31T18:00:00Z',
+        rules: [
+          ...jobConnectorsPlan.planned.job.rules,
+          {
+            template: 'argument-limits',
+            tool: 'fake__post',
+            title: 'Limits on fake__post',
+            description:
+              'Only to channel "C0123456789" (channel). Values are compared exactly, letter case included. A call that leaves out a limited argument, gives it another type, or passes an argument the tool did not take when this was approved is refused.',
+          },
+        ],
+        examples: [
+          ...jobConnectorsPlan.planned.job.examples,
+          { title: 'A call of fake__post inside its limits', tool: 'fake__post', arguments: { channel: 'C0123456789' }, expect: 'allowed' },
+          { title: 'A call with channel outside its limit', tool: 'fake__post', arguments: { channel: 'someone-else' }, expect: 'denied' },
+        ],
+      },
+    },
+  },
   // Claude on the web, which cannot write to the home, proposes a static site together with its files.
   plan({
     id: 'a6', source: 'mcp:claude-ai', requestedBy: { token: 'claude' }, createdAt: minutesAgo(1),
@@ -1182,6 +1208,14 @@ const eventRun = {
 const grantJobs: Record<string, Record<string, unknown>> = {
   nightly: { ...grantJobDetail, displayName: 'Nightly mail' },
   'nightly-changed': { ...voidGrantJobDetail, name: 'nightly-changed', displayName: 'Nightly issue search' },
+  // An approval with an end date ahead, and one whose end date has passed.
+  'nightly-until': { ...grantJobDetail, name: 'nightly-until', displayName: 'Nightly mail until January', connectors: { ...grantJobDetail.connectors, until: '2027-01-31T18:00:00Z' } },
+  'nightly-ended': {
+    ...voidGrantJobDetail,
+    name: 'nightly-ended',
+    displayName: 'Nightly search that ended',
+    connectors: { ...voidGrantJobDetail.connectors, voidReason: 'approval-ended', until: '2026-12-01T18:00:00Z' },
+  },
 }
 const decidedPlans = new Set<string>()
 // Approvals decided before the page opened, for Activity.

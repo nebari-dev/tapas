@@ -5572,6 +5572,11 @@
               "null"
             ]
           },
+          "until": {
+            "description": "When the approval ends, in UTC; absent when it does not",
+            "format": "date-time",
+            "type": "string"
+          },
           "valid": {
             "description": "False once the approval no longer holds: the job makes no connector calls until a new plan is approved",
             "type": "boolean"
@@ -5581,7 +5586,8 @@
             "enum": [
               "job-changed",
               "tool-mode-changed",
-              "owner-email-changed"
+              "owner-email-changed",
+              "approval-ended"
             ],
             "type": "string"
           }
@@ -5907,6 +5913,10 @@
               "array",
               "null"
             ]
+          },
+          "until": {
+            "format": "date-time",
+            "type": "string"
           }
         },
         "required": [
@@ -5999,6 +6009,10 @@
               "array",
               "null"
             ]
+          },
+          "until": {
+            "format": "date-time",
+            "type": "string"
           }
         },
         "required": [

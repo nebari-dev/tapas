@@ -157,7 +157,8 @@ type JobConnectorsView struct {
 	ApprovedBy string           `json:"approvedBy" doc:"Identity name of the person who approved the calls"`
 	ApprovedAt time.Time        `json:"approvedAt"`
 	Valid      bool             `json:"valid" doc:"False once the approval no longer holds: the job makes no connector calls until a new plan is approved"`
-	VoidReason string           `json:"voidReason,omitempty" enum:"job-changed,tool-mode-changed,owner-email-changed" doc:"Why the approval no longer holds; absent while it does"`
+	VoidReason string           `json:"voidReason,omitempty" enum:"job-changed,tool-mode-changed,owner-email-changed,approval-ended" doc:"Why the approval no longer holds; absent while it does"`
+	Until      *time.Time       `json:"until,omitempty" doc:"When the approval ends, in UTC; absent when it does not"`
 }
 
 // JobCallView is one connector tool the job may call.
@@ -193,7 +194,7 @@ func connectorsView(c *model.JobConnectors, void string) *JobConnectorsView {
 	}
 	v := &JobConnectorsView{
 		Calls: []JobCallView{}, Rules: []JobRuleView{}, Examples: []JobExampleView{},
-		ApprovedBy: c.ApprovedBy, ApprovedAt: c.ApprovedAt.UTC(), Valid: void == "", VoidReason: void,
+		ApprovedBy: c.ApprovedBy, ApprovedAt: c.ApprovedAt.UTC(), Valid: void == "", VoidReason: void, Until: utc(c.Until),
 	}
 	for _, call := range c.Calls {
 		v.Calls = append(v.Calls, JobCallView{Tool: call.Tool, Mode: call.Mode})
