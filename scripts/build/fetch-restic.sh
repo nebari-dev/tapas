@@ -26,7 +26,7 @@ esac
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 file=restic_${version}_${os}_${arch}.bz2
-curl -fsSL -o "$tmp/$file" "https://github.com/restic/restic/releases/download/v${version}/${file}"
+"$(dirname "$0")/retry.sh" "fetch restic" curl -fsSL -o "$tmp/$file" "https://github.com/restic/restic/releases/download/v${version}/${file}"
 if command -v sha256sum >/dev/null 2>&1; then
   got=$(sha256sum "$tmp/$file" | cut -d' ' -f1)
 else

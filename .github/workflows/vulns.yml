@@ -28,14 +28,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+          curl -fsSL --retry 5 -H "Authorization: Bearer $GH_TOKEN" \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" |
             tar -xz --strip-components=1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
           cache: false
-      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+      - run: |
+          GOBIN="$RUNNER_TEMP" scripts/build/retry.sh "fetch govulncheck" go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          "$RUNNER_TEMP/govulncheck" ./...
 
   npm:
     name: npm lockfile advisories
@@ -44,7 +46,7 @@ jobs:
       - *source
       - name: Install osv-scanner
         run: |
-          curl -fsSLo "$RUNNER_TEMP/osv-scanner" \
+          scripts/build/retry.sh "fetch osv-scanner" curl -fsSLo "$RUNNER_TEMP/osv-scanner" \
             "https://github.com/google/osv-scanner/releases/download/$OSV_SCANNER_VERSION/osv-scanner_linux_amd64"
           echo "$OSV_SCANNER_SHA256  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/osv-scanner"

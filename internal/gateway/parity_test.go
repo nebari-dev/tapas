@@ -38,46 +38,69 @@ func TestEveryUIOperationAcceptsToken(t *testing.T) {
 			continue
 		}
 		t.Run(op.id, func(t *testing.T) {
-			// Each operation has fixtures of its own.
+			// Each operation has gateways of its own, and each call that may
+			// change something one of its own. Refusals and reads change
+			// nothing, so they share the admin's: building a gateway is
+			// most of this test's time.
 			t.Parallel()
-			asAdmin, c := parityFixture(t, true)
-			wantAdmin := call(asAdmin, op, c, "")
-			if wantAdmin.Code == http.StatusUnauthorized {
-				t.Fatalf("%s: a session gets 401: %s", op, wantAdmin.Body)
+			asAdmin, adminCookie := parityFixture(t, true)
+			withToken := func(f *apitest.Fixture, c *http.Cookie, scope string) *httptest.ResponseRecorder {
+				tok := f.NewToken(c, `{"name":"parity `+scope+`","scope":"`+scope+`","expiresInDays":7}`).Token
+				return call(f, op, nil, tok)
 			}
-			asMember, c := parityFixture(t, false)
-			wantMember := call(asMember, op, c, "")
+			var allowed []string
 			for _, scope := range []string{"admin", "read-write", "read", "propose"} {
-				viaToken, c := parityFixture(t, true)
-				tok := viaToken.NewToken(c, `{"name":"parity","scope":"`+scope+`","expiresInDays":7}`).Token
-				got := call(viaToken, op, nil, tok)
-				want := wantMember
-				if scope == "admin" {
-					want = wantAdmin
-				}
 				readOnly := scope == "read" || scope == "propose" && !(op.method == http.MethodPost && op.path == token.PlansRoute)
-				var wantCode int
-				var wantTitle string
+				code := reasons.MsgTokenReadOnly
 				switch {
 				case op.sessionOnly():
 					// The token routes, approving a proposed change or an
 					// agent's sign-in, and letting an agent act without
 					// asking are for a person in the browser.
-					code, ok := authn.SessionOnlyRefusal(op.method, op.path)
+					refusal, ok := authn.SessionOnlyRefusal(op.method, op.path)
 					if !ok {
 						t.Fatalf("%s needs a browser session; only the operations authn.SessionOnlyRefusal names may", op)
 					}
-					wantCode, wantTitle = http.StatusForbidden, reasons.Msg(code)
+					code = refusal
 				case readOnly && op.method != http.MethodGet:
-					wantCode, wantTitle = http.StatusForbidden, reasons.Msg(reasons.MsgTokenReadOnly)
 				default:
-					wantCode = want.Code
+					allowed = append(allowed, scope)
+					continue
 				}
-				if got.Code != wantCode {
-					t.Fatalf("%s with a %s token: %d %s, want %d (session got %d %s)", op, scope, got.Code, got.Body, wantCode, want.Code, want.Body)
+				got := withToken(asAdmin, adminCookie, scope)
+				if got.Code != http.StatusForbidden || apitest.Decode[apitest.Problem](t, got).Title != reasons.Msg(code) {
+					t.Fatalf("%s with a %s token: %d %s, want %d %q", op, scope, got.Code, got.Body, http.StatusForbidden, reasons.Msg(code))
 				}
-				if wantTitle != "" && apitest.Decode[apitest.Problem](t, got).Title != wantTitle {
-					t.Fatalf("%s with a %s token: %s, want %q", op, scope, got.Body, wantTitle)
+			}
+			// Tokens read first, so that none relies on what a session's
+			// read left behind.
+			reads := map[string]*httptest.ResponseRecorder{}
+			if op.method == http.MethodGet {
+				for _, scope := range allowed {
+					reads[scope] = withToken(asAdmin, adminCookie, scope)
+				}
+			}
+			wantAdmin := call(asAdmin, op, adminCookie, "")
+			if wantAdmin.Code == http.StatusUnauthorized {
+				t.Fatalf("%s: a session gets 401: %s", op, wantAdmin.Body)
+			}
+			if len(allowed) == 0 {
+				return
+			}
+			asMember, c := parityFixture(t, false)
+			wantMember := call(asMember, op, c, "")
+			for _, scope := range allowed {
+				got := reads[scope]
+				if got == nil {
+					f, c := parityFixture(t, true)
+					got = withToken(f, c, scope)
+				}
+				want := wantMember
+				if scope == "admin" {
+					want = wantAdmin
+				}
+				if got.Code != want.Code {
+					t.Fatalf("%s with a %s token: %d %s, want the session's %d %s", op, scope, got.Code, got.Body, want.Code, want.Body)
 				}
 			}
 		})

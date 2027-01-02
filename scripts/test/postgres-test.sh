@@ -13,6 +13,7 @@ image=postgres:17.11-alpine@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f5
 name=javo-test-postgres-$$
 password=$(openssl rand -hex 24)
 
+"$(dirname "$0")/../build/retry.sh" "pull Postgres" docker pull -q "$image" >&2
 docker run -d --rm --name "$name" \
   -e POSTGRES_PASSWORD="$password" \
   -p 127.0.0.1::5432 \

@@ -62,7 +62,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+          curl -fsSL --retry 5 -H "Authorization: Bearer $GH_TOKEN" \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" |
             tar -xz --strip-components=1
       # Go as go.mod's toolchain line names it, installed while the cache
@@ -232,7 +232,9 @@ jobs:
       - *start-go
       - *restore
       - *wait-go
-      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+      - run: |
+          GOBIN="$RUNNER_TEMP" scripts/build/retry.sh "fetch govulncheck" go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          "$RUNNER_TEMP/govulncheck" ./...
 
   # Deletes the entries of the three Go caches that main saved before this
   # commit's (scripts/build/prune-caches.sh). A job of its own, as the only
