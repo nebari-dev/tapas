@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/jsonschema-go/jsonschema"
+
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/workflow"
 )
@@ -85,4 +87,66 @@ func TestSchemaHasEveryField(t *testing.T) {
 		}
 	}
 	check("", doc, reflect.TypeOf(model.WorkflowSpec{}))
+}
+
+// The schema lists the trigger kinds the code accepts: a kind added to
+// model.WorkflowTriggerKinds fails here until the schema has it.
+func TestSchemaHasEveryTriggerKind(t *testing.T) {
+	var doc struct {
+		Defs struct {
+			Trigger struct {
+				Properties struct {
+					Kind struct {
+						Enum []string `json:"enum"`
+					} `json:"kind"`
+				} `json:"properties"`
+			} `json:"trigger"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(workflow.Schema(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	got := slices.Sorted(slices.Values(doc.Defs.Trigger.Properties.Kind.Enum))
+	want := slices.Sorted(slices.Values(model.WorkflowTriggerKinds()))
+	if !slices.Equal(got, want) {
+		t.Fatalf("schema trigger kinds %v, the code accepts %v", got, want)
+	}
+}
+
+// The schema accepts and refuses the same triggers the code does, for every
+// kind the code accepts.
+func TestSchemaAgreesOnTriggers(t *testing.T) {
+	var s jsonschema.Schema
+	if err := json.Unmarshal(workflow.Schema(), &s); err != nil {
+		t.Fatal(err)
+	}
+	rs, err := s.Resolve(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var triggers []string
+	for _, kind := range append(model.WorkflowTriggerKinds(), "unknown") {
+		triggers = append(triggers,
+			"{kind: "+kind+"}",
+			"{kind: "+kind+", cron: \"0 7 * * 1-5\", timeZone: Europe/London}",
+			"{kind: "+kind+", cron: \"0 7 * * 1-5\"}",
+			"{kind: "+kind+", timeZone: Europe/London}",
+		)
+	}
+	for _, trigger := range triggers {
+		yml := "task: run\ntriggers: [" + trigger + "]\n"
+		_, codeErr := model.ParseWorkflowSpec([]byte(yml))
+		j, err := model.YAMLToJSON([]byte(yml))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var instance any
+		if err := json.Unmarshal(j, &instance); err != nil {
+			t.Fatal(err)
+		}
+		schemaErr := rs.Validate(instance)
+		if (codeErr == nil) != (schemaErr == nil) {
+			t.Errorf("%s: the code says %v, the schema says %v", trigger, codeErr, schemaErr)
+		}
+	}
 }
