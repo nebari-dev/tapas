@@ -12,6 +12,9 @@ spec:
   category: web
   kind: container
   maxSharing: Public
+  # Its owner may let an app call the model as them (ai.agent.apps on, the
+  # app not public); that needs no API access, and new apps get none.
+  modelAccess: true
   # Each app names its image and port; 8080 is the port offered first.
   userImage: true
   port: 8080

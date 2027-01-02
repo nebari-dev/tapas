@@ -444,12 +444,13 @@ func (r *Reconciler) run(ctx context.Context, p *pass) (verdict, error) {
 	if err := r.Place.Hold(ctx, ref, port); err != nil {
 		return verdict{}, err
 	}
-	access, hasToken := model.APIAccessOf(app, tpl), false
+	access, hasToken := model.TokenAccessOf(app, tpl), false
 	if scope := token.ScopeOf(app, tpl); scope != "" {
 		if _, err := r.ensureAPIToken(ctx, app, scope); err != nil {
 			return verdict{}, err
 		}
-		hasToken = true
+		// What a coding agent's helper and Frames may use it for.
+		hasToken = scope != token.ScopeModel
 	} else if p.have == nil || p.have.Fingerprint.APIAccess != model.APIAccessNone {
 		// Only an app that had access, or whose workload is not built yet,
 		// can have a token left; others make no call.

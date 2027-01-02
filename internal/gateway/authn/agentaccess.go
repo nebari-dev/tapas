@@ -156,7 +156,12 @@ func ModelRequest(ctx context.Context, service string) (agenttoken.Request, Mode
 		if !caps.Model && !ViaAppModelToken(ctx) {
 			return agenttoken.Request{}, ModelTags{}, ErrNoModelCaller
 		}
-		id := tok.App.Namespace + "/" + tok.App.Name
+		id, scope := AppOf(ctx), tok.Scope
+		if !caps.Model {
+			// The owner's switch lets the app call the model, whatever else
+			// its token may do; the broker knows only the personal scopes.
+			scope = token.ScopeReadWrite
+		}
 		surface := surfaceApp
 		if caps.Chat {
 			surface = surfaceChat
@@ -165,7 +170,7 @@ func ModelRequest(ctx context.Context, service string) (agenttoken.Request, Mode
 				Person:     person,
 				Agent:      agenttoken.Agent{Kind: agenttoken.AgentApp, ID: id},
 				Service:    service,
-				TokenScope: tok.Scope,
+				TokenScope: scope,
 			},
 			ModelTags{Surface: surface, Agent: tagValue(caps.Agent), Instance: tagValue(id)}, nil
 	case tok.Job != "":
