@@ -67,7 +67,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+          curl -fsSL --retry 5 -H "Authorization: Bearer $GH_TOKEN" \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" |
             tar -xz --strip-components=1
 
@@ -75,7 +75,7 @@ jobs:
       # then finds it.
       - &buildkit-pull
         name: Start pulling the BuildKit image
-        run: scripts/build/background.sh start buildkit-pull docker pull "$BUILDKIT_IMAGE"
+        run: scripts/build/background.sh start buildkit-pull scripts/build/retry.sh "pull the BuildKit image" docker pull "$BUILDKIT_IMAGE"
 
       - name: Version from tag
         id: version
@@ -148,7 +148,7 @@ jobs:
 
       - name: Install helm
         run: |
-          curl -fsSLo "$RUNNER_TEMP/helm.tgz" "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz"
+          scripts/build/retry.sh "fetch helm" curl -fsSLo "$RUNNER_TEMP/helm.tgz" "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz"
           echo "$HELM_SHA256  $RUNNER_TEMP/helm.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/helm.tgz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/linux-amd64" >> "$GITHUB_PATH"

@@ -30,7 +30,7 @@ esac
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 file=nebi_${version}_${os}_${arch}.tar.gz
-curl -fsSL -o "$tmp/$file" "https://github.com/nebari-dev/nebi/releases/download/v${version}/${file}"
+"$(dirname "$0")/retry.sh" "fetch nebi" curl -fsSL -o "$tmp/$file" "https://github.com/nebari-dev/nebi/releases/download/v${version}/${file}"
 if command -v sha256sum >/dev/null 2>&1; then
   got=$(sha256sum "$tmp/$file" | cut -d' ' -f1)
 else

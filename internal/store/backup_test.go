@@ -302,9 +302,16 @@ func TestScheduledBackupsRunAndPrune(t *testing.T) {
 	createApp(t, s, "alice", "lab")
 	dir := t.TempDir()
 
-	runCtx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
+	// Stops once three backups were written and pruned; the timeout only
+	// bounds a broken run, so a slow machine cannot fail the test.
+	var written []string
+	runCtx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	err := s.RunBackups(runCtx, store.BackupPlan{Schedule: "@every 1s", Dir: dir, Keep: 2})
+	err := s.RunBackups(runCtx, store.BackupPlan{Schedule: "@every 1s", Dir: dir, Keep: 2, After: func(_ context.Context, file string) {
+		if written = append(written, file); len(written) == 3 {
+			cancel()
+		}
+	}})
 	if err != nil {
 		t.Fatalf("RunBackups = %v, want nil when its context ends", err)
 	}
@@ -312,10 +319,14 @@ func TestScheduledBackupsRunAndPrune(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 2 {
-		t.Fatalf("%d backups on disk after three runs with keep=2, want 2", len(entries))
+	var left []string
+	for _, e := range entries {
+		left = append(left, filepath.Join(dir, e.Name()))
 	}
-	newest := filepath.Join(dir, entries[len(entries)-1].Name())
+	if len(written) != 3 || !slices.Equal(left, written[1:]) {
+		t.Fatalf("left %v of the backups written %v, want the two newest of three", left, written)
+	}
+	newest := left[1]
 	target := filepath.Join(t.TempDir(), "javo.db")
 	if err := store.RestoreSQLite(ctx, target, newest); err != nil {
 		t.Fatal(err)

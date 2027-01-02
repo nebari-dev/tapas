@@ -185,6 +185,17 @@ if [ "$ended" -ne "$started" ]; then
   status=1
 fi
 echo "::group::test times"
-cat "$json"/*.json | jq -r 'select((.Action == "pass" or .Action == "fail") and .Package != null and .Elapsed != null and (.Test == null or (.Test | contains("/") | not))) | if .Test == null then "\(.Package) \(.Elapsed)" else "\(.Package) \(.Test) \(.Elapsed)" end'
+# A test's own clock stands still while its parallel subtests run: it weighs
+# its subtests' time where that is more.
+cat "$json"/*.json | jq -r 'select((.Action == "pass" or .Action == "fail") and .Package != null and .Elapsed != null) | "\(.Package) \(.Elapsed) \(.Test // "" | @json)"' |
+  awk '{
+    key = $1; time = $2
+    test = $0; sub(/^[^ ]+ [^ ]+ "/, "", test); sub(/"$/, "", test)
+    if (test == "") { print key, time; next }
+    depth = split(test, name, "/")
+    if (depth == 1) own[key " " test] = time
+    else if (depth == 2) subs[key " " name[1]] += time
+  }
+  END { for (k in own) print k, (subs[k] > own[k]) ? subs[k] : own[k] }'
 echo "::endgroup::"
 exit "$status"
