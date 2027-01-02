@@ -2309,13 +2309,17 @@ export type JobConnectorsView = {
      */
     rules: Array<JobRuleView> | null;
     /**
+     * When the approval ends, in UTC; absent when it does not
+     */
+    until?: string;
+    /**
      * False once the approval no longer holds: the job makes no connector calls until a new plan is approved
      */
     valid: boolean;
     /**
      * Why the approval no longer holds; absent while it does
      */
-    voidReason?: 'job-changed' | 'tool-mode-changed' | 'owner-email-changed';
+    voidReason?: 'job-changed' | 'tool-mode-changed' | 'owner-email-changed' | 'approval-ended';
 };
 
 export type JobDetail = {
@@ -2422,6 +2426,7 @@ export type JobPlan = {
      * What the job has that settings does not show
      */
     unshown?: Array<string> | null;
+    until?: string;
 };
 
 export type JobPlanCall = {
@@ -2450,6 +2455,7 @@ export type JobPlanExample = {
 export type JobPlanHad = {
     calls: Array<JobPlanCall> | null;
     rules: Array<JobPlanRule> | null;
+    until?: string;
 };
 
 export type JobPlanRule = {
