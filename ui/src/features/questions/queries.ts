@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { answerQuestion, declineQuestion, getQuestion, listJobState, listNotices, listQuestions, type PersonQuestion } from '../../api'
+import { answerQuestion, declineQuestion, getNoticeSettings, getQuestion, listJobState, listNotices, listQuestions, setNoticeSettings, type NoticeSettings, type PersonQuestion } from '../../api'
 
 /** The query key of the questions waiting on the person; answering one reads them again. */
 export const QUESTIONS = ['questions'] as const
@@ -45,6 +45,25 @@ export function useNotices() {
     queryKey: ['notices'],
     queryFn: async () => (await listNotices({ throwOnError: true })).data.items ?? [],
     staleTime: 60_000,
+  })
+}
+
+const NOTICE_SETTINGS = ['notices', 'settings'] as const
+
+/** What the person lets the platform tell them, and where. */
+export function useNoticeSettings() {
+  return useQuery({
+    queryKey: NOTICE_SETTINGS,
+    queryFn: async () => (await getNoticeSettings({ throwOnError: true })).data,
+  })
+}
+
+/** Saves those settings, all of them. */
+export function useSetNoticeSettings() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (to: NoticeSettings) => (await setNoticeSettings({ body: { mail: to.mail, slackRuns: to.slackRuns }, throwOnError: true })).data,
+    onSuccess: (now) => qc.setQueryData(NOTICE_SETTINGS, now),
   })
 }
 

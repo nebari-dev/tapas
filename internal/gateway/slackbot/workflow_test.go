@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +46,10 @@ func (a asks) ask(q model.Question) model.Question {
 	got, err := a.db.Questions().Ask(ctx, model.Actor{Person: a.alice}, q)
 	if err != nil {
 		a.t.Fatal(err)
+	}
+	// Nothing is sent before it was asked.
+	if a.now.Before(got.CreatedAt) {
+		a.now = got.CreatedAt
 	}
 	return got
 }
@@ -216,5 +221,164 @@ func TestAQuestionWaitsForSlack(t *testing.T) {
 	a.h.ShowQuestions(ctx)
 	if posts, _ := a.got(); len(posts) != 1 {
 		t.Fatalf("posted %+v, want the question once", posts)
+	}
+}
+
+// A question with a due date is reminded in Slack once, a day before it:
+// who asks, as on its card, its words as plain text, the due date and the
+// link; one answered is not.
+func TestAQuestionIsRemindedInSlackBeforeItIsDue(t *testing.T) {
+	t.Parallel()
+	a := workflowAsks(t)
+	due := time.Now().Add(72 * time.Hour)
+	q := a.ask(model.Question{Person: a.bob, Text: "Approve <Dana>?", Choices: []string{"Approve", "Deny"}, DueAt: due})
+	answered := a.ask(model.Question{Person: a.bob, Text: "Lunch?", DueAt: due})
+	a.h.ShowQuestions(ctx)
+	if _, err := a.db.Questions().Close(ctx, model.Actor{Person: a.bob}, answered.ID, a.bob, model.QuestionDeclined, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	a.now = due.Add(-24 * time.Hour)
+	a.h.ShowQuestions(ctx)
+	a.h.ShowQuestions(ctx)
+	posts, _ := a.got()
+	if len(posts) != 3 || posts[2].Channel != "D0001" || posts[2].Text != "Reminder: alice's workflow Trips asks: Approve &lt;Dana&gt;?" ||
+		!strings.Contains(a.raw[2], "/questions/"+q.ID) || !strings.Contains(a.raw[2], `"text":"Due \u003c!date^`) || len(a.shown[2].Buttons) != 0 {
+		t.Fatalf("posted %+v, last %s", posts, a.raw[len(a.raw)-1])
+	}
+}
+
+// A run of a job whose owner asked to hear of its success tells them in
+// Slack, once, with a link to the run.
+func TestASucceededRunTellsItsOwnerInSlack(t *testing.T) {
+	t.Parallel()
+	a := workflowAsks(t)
+	job, err := a.db.Jobs().Create(ctx, model.Actor{Person: a.alice}, &model.Job{
+		Namespace: "javo-apps", Name: "nightly", Owner: a.alice,
+		Spec: model.JobSpec{DisplayName: "Nightly <report>", Template: "lab", Engine: "command", Command: []string{"run"}, Notify: model.JobNotify{OnSuccess: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := a.db.Jobs().RecordRun(ctx, model.Run{JobID: job.ID, Trigger: "manual", Handle: "nightly-1", Outcome: model.RunOutcomeSucceeded, FinishTime: a.now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.now = time.Now()
+	a.h.ShowQuestions(ctx)
+	a.h.ShowQuestions(ctx)
+	posts, _ := a.got()
+	if len(posts) != 1 || posts[0].Text != "Nightly &lt;report&gt; succeeded." || !strings.Contains(a.raw[0], "/jobs/nightly/runs/"+run.ID) {
+		t.Fatalf("posted %+v", posts)
+	}
+	if !strings.Contains(strings.Join(a.asked, "\n"), `"users":"U0001"`) {
+		t.Fatalf("sent to %q, want alice's account", a.asked)
+	}
+}
+
+// A question whose card is posted already, by a gateway that stopped before
+// it recorded the notice or by one of the version before, is not posted
+// again: the first card stays the one that says how it ended.
+func TestAQuestionWithACardIsNotPostedAgain(t *testing.T) {
+	t.Parallel()
+	a := workflowAsks(t)
+	q := a.ask(model.Question{Person: a.bob, Text: "Approve?", Choices: []string{"Approve", "Deny"}})
+	cards := a.db.SlackQuestions()
+	if first, err := cards.ToPost(ctx, q.ID, a.now, time.Minute); err != nil || !first {
+		t.Fatal(first, err)
+	}
+	// While the other gateway posts it, this one waits.
+	a.h.ShowQuestions(ctx)
+	if err := cards.Posted(ctx, store.SlackCard{Question: q.ID, Channel: "D0001", TS: "ts-first"}); err != nil {
+		t.Fatal(err)
+	}
+	a.now = a.now.Add(2 * time.Minute)
+	a.h.ShowQuestions(ctx)
+	if posts, _ := a.got(); len(posts) != 0 {
+		t.Fatalf("posted %+v, want no second card", posts)
+	}
+	if ns, err := a.db.Deliveries().ByEmail(0, 365*24*time.Hour).Next(ctx, "email", a.now.Add(time.Hour)); err != nil || len(ns) != 0 {
+		t.Fatalf("still to send: %+v, %v", ns, err)
+	}
+	if _, err := a.db.Questions().Close(ctx, model.Actor{Person: a.bob}, q.ID, a.bob, model.QuestionDeclined, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	a.h.ShowQuestions(ctx)
+	if len(a.updates) != 1 || !strings.Contains(a.updates[0], "ts-first") {
+		t.Fatalf("the first card was not changed: %+v", a.updates)
+	}
+}
+
+// What a notice says is private to its person: where Slack names any other
+// conversation than their direct messages, nothing is sent.
+func TestANoticeGoesToDirectMessagesOnly(t *testing.T) {
+	t.Parallel()
+	a := workflowAsks(t)
+	a.ask(model.Question{Person: a.bob, Text: "Approve?"})
+	for _, channel := range []string{"C0001", "G0001"} {
+		a.api["/conversations.open"] = `{"ok":true,"channel":{"id":"` + channel + `"}}`
+		a.now = a.now.Add(time.Hour)
+		a.h.ShowQuestions(ctx)
+	}
+	if posts, _ := a.got(); len(posts) != 0 {
+		t.Fatalf("posted %+v", posts)
+	}
+}
+
+// fail has a new job of alice's for each name fail once.
+func (a asks) fail(names ...string) {
+	a.t.Helper()
+	for _, name := range names {
+		job, err := a.db.Jobs().Create(ctx, model.Actor{Person: a.alice}, &model.Job{
+			Namespace: "javo-apps", Name: name, Owner: a.alice,
+			Spec: model.JobSpec{Template: "lab", Engine: "command", Command: []string{"run"}},
+		})
+		if err != nil {
+			a.t.Fatal(err)
+		}
+		if _, err := a.db.Jobs().RecordRun(ctx, model.Run{JobID: job.ID, Trigger: "manual", Handle: name + "-1", Outcome: model.RunOutcomeFailed, FinishTime: a.now}); err != nil {
+			a.t.Fatal(err)
+		}
+	}
+	// Nothing is sent before the platform learned of it.
+	a.now = time.Now()
+}
+
+// How alice's runs ended comes as one message, and not at all once she
+// switched it off; a question that waits for her answer still comes.
+func TestRunNoticesComeTogetherAndCanBeSwitchedOff(t *testing.T) {
+	t.Parallel()
+	a := workflowAsks(t)
+	a.fail("one", "two", "three")
+	a.h.ShowQuestions(ctx)
+	posts, _ := a.got()
+	if len(posts) != 1 || posts[0].Channel != "D0001" || strings.Count(posts[0].Text, " failed.") != 3 || strings.Count(a.raw[0], "/runs/") != 3 {
+		t.Fatalf("posted %+v, want one message of three", posts)
+	}
+	if err := a.db.People(store.IDRange{}).SetNoticeSettings(ctx, model.Actor{Person: a.alice}, a.alice, store.NoticeSettings{Mail: true}); err != nil {
+		t.Fatal(err)
+	}
+	a.fail("four")
+	a.ask(model.Question{Person: a.alice, Text: "Approve?"})
+	a.h.ShowQuestions(ctx)
+	if posts, _ := a.got(); len(posts) != 2 || !strings.Contains(posts[1].Text, "Approve?") {
+		t.Fatalf("posted %+v, want the question only", posts)
+	}
+}
+
+// A question never waits behind what is only for information, however much
+// of that waits and however long already.
+func TestAQuestionGoesBeforeRunNotices(t *testing.T) {
+	t.Parallel()
+	a := workflowAsks(t)
+	var names []string
+	for i := range 30 {
+		names = append(names, "job-"+strconv.Itoa(i))
+	}
+	a.fail(names...)
+	a.now = a.now.Add(time.Minute)
+	a.ask(model.Question{Person: a.alice, Text: "Approve?"})
+	a.h.ShowQuestions(ctx)
+	if posts, _ := a.got(); len(posts) != 3 || !strings.Contains(posts[0].Text, "Approve?") {
+		t.Fatalf("posted %d, first %+v, want the question first", len(posts), posts[0])
 	}
 }

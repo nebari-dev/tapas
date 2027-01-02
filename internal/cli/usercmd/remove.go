@@ -35,7 +35,8 @@ func newUserRemoveCmd(newClaims homeclaims.Factory, openStore dbflag.Opener) *co
 			"username or email they sign in with (ignoring case). When more than one person matches, nothing is " +
 			"removed and the command lists them; rerun with the identity name of the one to remove.\n\n" +
 			"A local account is deleted, so it cannot sign in again. Someone who signs in through the identity " +
-			"provider can sign in again, as the same person, until the provider stops them.\n\n" +
+			"provider can sign in again, as the same person, until the provider stops them. Until they do, their last " +
+			"sign-in counts as revoked: nothing acts for them and nothing is mailed to them.\n\n" +
 			"While the person has apps or jobs nothing is removed, unless --delete-apps-and-jobs deletes them too.\n\n" +
 			"Every workflow the person published is withdrawn from the shared workflows, with all its versions; " +
 			"copies other people installed keep their files and keep running.\n\n" +
@@ -185,6 +186,11 @@ func (r remover) remove(ctx context.Context, who string) (string, error) {
 	}
 	if _, err := (&token.DBStore{Tokens: r.db.Tokens()}).DeleteFor(ctx, cliActor, m.name); err != nil {
 		return "", failed("revoking their API tokens", err)
+	}
+	// Their last sign-in counts as revoked, so nothing acts for them or
+	// tells them anything (mail) until they sign in again.
+	if err := r.db.People(store.IDRange{}).Revoked(ctx, m.name); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return "", failed("forgetting their last sign-in", err)
 	}
 	// Marked, not deleted: the gateway's janitor (or Purge with agent
 	// tokens off) ends it at Keycloak, which this process cannot reach

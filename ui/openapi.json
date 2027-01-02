@@ -6887,6 +6887,24 @@
         ],
         "type": "object"
       },
+      "NoticeSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "mail": {
+            "description": "Whether you are mailed what waits for you, and how your job runs ended, when nothing else brings it to you. On until you switch it off",
+            "type": "boolean"
+          },
+          "slackRuns": {
+            "description": "Whether Slack tells you how your job runs ended. Questions that wait for your answer come either way. On until you switch it off",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mail",
+          "slackRuns"
+        ],
+        "type": "object"
+      },
       "OAuthInput": {
         "additionalProperties": false,
         "properties": {
@@ -23353,6 +23371,136 @@
           }
         ],
         "summary": "What workflows told you in the last 30 days (browser only)",
+        "tags": [
+          "questions"
+        ]
+      }
+    },
+    "/api/notices/settings": {
+      "get": {
+        "operationId": "getNoticeSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticeSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "What you let the platform tell you, and where (browser only)",
+        "tags": [
+          "questions"
+        ]
+      },
+      "put": {
+        "operationId": "setNoticeSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoticeSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticeSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Choose what the platform tells you, and where (browser only)",
         "tags": [
           "questions"
         ]

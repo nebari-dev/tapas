@@ -41,6 +41,7 @@ type ClaimSlackQuestionParams struct {
 	HeldUntil_2 dbtime.Time
 }
 
+// To post its card: one caller only, and never where one is posted.
 func (q *Queries) ClaimSlackQuestion(ctx context.Context, arg ClaimSlackQuestionParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, claimSlackQuestion, arg.QuestionID, arg.HeldUntil, arg.HeldUntil_2)
 	if err != nil {
@@ -59,6 +60,18 @@ func (q *Queries) EndSlackQuestion(ctx context.Context, questionID string) (int6
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const hasSlackCard = `-- name: HasSlackCard :one
+SELECT COUNT(*) FROM slack_questions WHERE question_id = $1 AND (ts <> '' OR ended = 1)
+`
+
+// Whether the question has a card, or ended without one.
+func (q *Queries) HasSlackCard(ctx context.Context, questionID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, hasSlackCard, questionID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const listEndedSlackQuestions = `-- name: ListEndedSlackQuestions :many
@@ -108,70 +121,8 @@ func (q *Queries) ListEndedSlackQuestions(ctx context.Context, arg ListEndedSlac
 	return items, nil
 }
 
-const listQuestionsForSlack = `-- name: ListQuestionsForSlack :many
-SELECT q.id, q.person, c.account_user, COALESCE(s.tries, 0) AS tries FROM workflow_questions q
-JOIN connector_connections c ON c.subject = q.person AND c.connector_id = $1 AND c.account_team = $2
-    AND c.status = $3 AND c.resource = $4 AND c.account_team <> '' AND c.account_user <> ''
-LEFT JOIN slack_questions s ON s.question_id = q.id
-WHERE q.state = 'open' AND (s.question_id IS NULL OR (s.ts = '' AND s.ended = 0 AND s.held_until < $5))
-ORDER BY q.created_at, q.id LIMIT $6
-`
-
-type ListQuestionsForSlackParams struct {
-	ConnectorID string
-	AccountTeam string
-	Status      string
-	Resource    string
-	HeldUntil   dbtime.Time
-	Limit       int32
-}
-
-type ListQuestionsForSlackRow struct {
-	ID          string
-	Person      string
-	AccountUser string
-	Tries       int64
-}
-
-// The open questions not shown in Slack yet whose person's connection says
-// which Slack account they have, oldest first.
-func (q *Queries) ListQuestionsForSlack(ctx context.Context, arg ListQuestionsForSlackParams) ([]ListQuestionsForSlackRow, error) {
-	rows, err := q.db.QueryContext(ctx, listQuestionsForSlack,
-		arg.ConnectorID,
-		arg.AccountTeam,
-		arg.Status,
-		arg.Resource,
-		arg.HeldUntil,
-		arg.Limit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListQuestionsForSlackRow
-	for rows.Next() {
-		var i ListQuestionsForSlackRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Person,
-			&i.AccountUser,
-			&i.Tries,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const postSlackQuestion = `-- name: PostSlackQuestion :execrows
-UPDATE slack_questions SET channel = $1, ts = $2, held_until = 0, tries = 0 WHERE question_id = $3
+UPDATE slack_questions SET channel = $1, ts = $2, held_until = 0, tries = 0 WHERE question_id = $3 AND ts = ''
 `
 
 type PostSlackQuestionParams struct {
@@ -180,6 +131,7 @@ type PostSlackQuestionParams struct {
 	QuestionID string
 }
 
+// The first card posted stays the recorded one.
 func (q *Queries) PostSlackQuestion(ctx context.Context, arg PostSlackQuestionParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, postSlackQuestion, arg.Channel, arg.Ts, arg.QuestionID)
 	if err != nil {
