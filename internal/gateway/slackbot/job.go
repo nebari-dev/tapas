@@ -11,8 +11,14 @@ import (
 
 // jobEffects is what approving a job does that its settings do not say, as
 // the browser words it.
-const jobEffects = "Each service sees the calls as made by the account you connected. " +
-	"This approval covers the command, not the contents of the files it runs. If a script changes later, the job keeps these calls."
+func jobEffects(j *actions.JobPlan) string {
+	by := "the account you connected"
+	if j != nil && slices.ContainsFunc(j.Calls, func(c actions.JobPlanCall) bool { return c.Account != "" }) {
+		by += ", or by the shared account named beside it"
+	}
+	return "Each service sees the calls as made by " + by + ". " +
+		"This approval covers the command, not the contents of the files it runs. If a script changes later, the job keeps these calls."
+}
 
 // shownOfJob are the fields of a job's plan that jobText shows, or that are a
 // press away (Examples). One added later and not named here keeps the job
@@ -25,7 +31,7 @@ var shownOfJob = map[reflect.Type][]string{
 		"Examples",
 	},
 	reflect.TypeFor[actions.JobPlanHad]():     {"Calls", "Rules"},
-	reflect.TypeFor[actions.JobPlanCall]():    {"Connector", "ConnectorName", "Address", "Tool", "Mode", "Unchecked"},
+	reflect.TypeFor[actions.JobPlanCall]():    {"Connector", "ConnectorName", "Address", "Account", "Tool", "Mode", "Unchecked"},
 	reflect.TypeFor[actions.JobPlanRule]():    {"Template", "Tool", "Title", "Description"},
 	reflect.TypeFor[actions.Change]():         {"Field", "From", "To"},
 	reflect.TypeFor[actions.JobPlanExample](): nil,
@@ -76,8 +82,8 @@ func alike(a, b string) bool {
 }
 
 // connector is what c's connector is called: its name, with its short name,
-// which no other connector has, beside it when the two differ, and its
-// address when it had another before.
+// which no other connector has, beside it when the two differ, its address
+// when it had another before, and the shared account c is made with.
 func (n callNames) connector(c actions.JobPlanCall) string {
 	var more []string
 	if !strings.EqualFold(c.Connector, c.ConnectorName) {
@@ -85,6 +91,9 @@ func (n callNames) connector(c actions.JobPlanCall) string {
 	}
 	if slices.ContainsFunc(n, func(o actions.JobPlanCall) bool { return o.Connector == c.Connector && o.Address != c.Address }) {
 		more = append(more, c.Address)
+	}
+	if c.Account != "" {
+		more = append(more, "shared account "+c.Account)
 	}
 	if len(more) == 0 {
 		return c.ConnectorName

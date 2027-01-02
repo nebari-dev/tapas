@@ -1722,6 +1722,23 @@ func TestACallShowsWhatIsSentBesideItsAgentsDescription(t *testing.T) {
 	}
 }
 
+// A call made with a shared account names it where the call is named.
+func TestACallsCardNamesTheSharedAccount(t *testing.T) {
+	t.Parallel()
+	pl := invite(t, "Invite Bob", `{"to":"bob@example.com"}`)
+	pl.Account = "Sales (sales@example.com)"
+	f, _ := withPlan(t, pl)
+	v := f.card()
+	const title = "Calendar (cal, shared account Sales (sales@example.com)): create_event"
+	if !slices.Contains(f.shown[1].Notes, title) {
+		t.Errorf("card %q", f.shown[1].Notes)
+	}
+	f.press(click("T0001", "U0001", slackbot.ApproveAction, v[slackbot.ApproveAction]), nil)
+	if got := f.updates[len(f.updates)-1]; got != "ts-2 Approved: "+title {
+		t.Errorf("card became %q", got)
+	}
+}
+
 // A call that its card cannot show in full, or that would not read as it is,
 // is approved in the browser: the card says why and keeps Deny.
 func TestACallItsCardCannotShowIsNotApprovedInSlack(t *testing.T) {
