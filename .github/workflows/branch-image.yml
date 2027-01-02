@@ -287,6 +287,8 @@ jobs:
           # GitHub lists 300 files at most: past that, run it.
           if [ "$(wc -l <<<"$files")" -ge 300 ] || grep -E '^(deploy/helm/|internal/(store|cli/dbcmd)/|scripts/install/sqlite-to-postgres\.sh$|scripts/test/cnpg-move\.sh$|scripts/build/wait-digest\.sh$|\.github/workflows/branch-image\.yml$)' <<<"$files"; then
             echo "cnpg=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "not run: nothing it tests changed" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - *source
