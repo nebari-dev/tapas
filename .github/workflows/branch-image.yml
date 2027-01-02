@@ -129,31 +129,6 @@ jobs:
           JAVO_ARCHES: amd64
         run: scripts/build/background.sh start javo nice -n 10 scripts/build/cross-build-javo.sh "$RUNNER_TEMP/javo-bin"
 
-      # The UI, built on the runner while javo compiles, as the Dockerfile's
-      # ui stage builds it (the same Node, pnpm and commands): in the builder
-      # a UI change first fetched that stage's layers from the cache, which
-      # took longer than the build. ui.yml builds the stage itself, which
-      # the releases use.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22.23.4
-      - run: corepack enable pnpm && "$GITHUB_WORKSPACE/scripts/build/retry.sh" "fetch pnpm" pnpm --version
-        working-directory: ui
-      # Saved by ui.yml on main.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.pnpm-store
-          key: pnpm-store-ui-${{ hashFiles('ui/pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-ui-
-      - name: Start building the UI
-        run: |
-          mkdir -p "$RUNNER_TEMP/ui/src/ui"
-          scripts/build/background.sh start ui sh -euc '
-            cd ui
-            pnpm install --frozen-lockfile --ignore-scripts --store-dir ~/.pnpm-store
-            pnpm build
-            mv dist "$RUNNER_TEMP/ui/src/ui/"'
-
       - name: Wait for the BuildKit image
         run: scripts/build/background.sh wait buildkit-pull
 
@@ -170,11 +145,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      - name: Wait for the UI
-        run: scripts/build/background.sh wait ui
-
       # Every stage but the javo binaries (the Dockerfile's base), while javo
-      # compiles: a stage the layer cache does not hold (a newer nebi, say)
+      # compiles: a stage the layer cache does not hold (a UI change, say)
       # is built now, and the build below finds it in this builder. The
       # layers are kept in the Actions cache: main writes them, every
       # branch reads main's (test/workflows). javo's own layer, new with
@@ -184,7 +156,6 @@ jobs:
         with:
           context: .
           target: base
-          build-contexts: ui=${{ runner.temp }}/ui
           platforms: linux/amd64
           cache-from: type=gha,scope=branch-image
           cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=branch-image,ignore-error=true' || '' }}
@@ -209,9 +180,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          build-contexts: |
-            javo-bin=${{ runner.temp }}/javo-bin
-            ui=${{ runner.temp }}/ui
+          build-contexts: javo-bin=${{ runner.temp }}/javo-bin
           platforms: linux/amd64
           # gzip at level 1: javo's layer (176 MB) compressed in about 5 s
           # instead of 13 s, for a layer 15% larger.
