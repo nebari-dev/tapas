@@ -34,7 +34,7 @@ func (f *fixture) stayed() {
 
 // What the thread says when its mention has no answer.
 const (
-	saidCannotAnswer = "I could not answer this. Mention me here again in a few minutes."
+	saidCannotAnswer = "I could not answer this. Mention me here again in a few minutes. If it stays so, send me a direct message."
 	saidHalfDone     = "I could not finish this, and part of it may be done. Mention me here again to go on with it."
 	saidNotStarted   = "I could not start a computer for this channel. Mention me here again in a few minutes, and tell an admin if it stays so."
 	saidNoThread     = "I could not read this thread, so I did not answer. The Slack app may need to be invited to this channel. Then mention me here again."
