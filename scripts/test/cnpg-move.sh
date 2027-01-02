@@ -7,10 +7,11 @@
 #
 # Usage: scripts/test/cnpg-move.sh <repository> <digest> <tag>
 #   An image the cluster can pull, by digest and by tag: the upgrade goes from
-#   one to the other. With the digest -, the cluster, CloudNativePG and the
-#   database's image are set up first, then scripts/build/wait-image.sh waits
-#   for <repository>:<tag> to be pushed and reads its digest: branch-image.yml
-#   starts this at the same time as the build of the image it tests.
+#   one to the other. With job:<name> as the digest, the cluster,
+#   CloudNativePG and the database's image are set up first, then
+#   scripts/build/wait-digest.sh waits for the digest that job of the same
+#   GitHub run pushed: branch-image.yml starts this at the same time as the
+#   build of the image it tests.
 # Needs docker, kind, kubectl, helm, jq. Uses host port JAVO_HTTP_PORT (18080)
 # and the one after it, and a kubeconfig of its own.
 set -euo pipefail
@@ -77,10 +78,12 @@ echo "$CNPG_MANIFEST_SHA256  $tmp/cnpg.yaml" | sha256sum -c -
 sed "s|\(ghcr.io/cloudnative-pg/cloudnative-pg:$CNPG\)\$|\1@$CNPG_IMAGE_DIGEST|" "$tmp/cnpg.yaml" |
   kubectl apply --server-side -f - >/dev/null
 
-if [ "$digest" = - ]; then
-  step "wait for $repository:$tag"
-  digest=$(scripts/build/wait-image.sh "$repository" "$tag")
-fi
+case "$digest" in
+  job:*)
+    step "wait for the image of the job ${digest#job:}"
+    digest=$(scripts/build/wait-digest.sh "${digest#job:}")
+    ;;
+esac
 
 step "Tapas on SQLite"
 {
