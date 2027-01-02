@@ -60,9 +60,28 @@ describe('Admin, Feedback', () => {
     expect(within(screen.getByRole('navigation', { name: 'Admin sections' })).queryByRole('link', { name: 'Feedback' })).toBeNull()
   })
 
+  it('lists only the open reports until another issue filter is picked, and keeps that pick in its address', async () => {
+    admin()
+    renderApp(PAGE)
+    expect(await titles()).toEqual(['Saving a job fails'])
+    expect(screen.getByText('1 of 3 items')).toBeTruthy()
+    expect(screen.getByRole('combobox', { name: 'Issue' }).textContent).toBe('Open')
+    await choose(screen.getByRole('combobox', { name: 'Issue' }), 'Any issue')
+    expect(await titles()).toHaveLength(3)
+    expect(screen.getByText('3 items')).toBeTruthy()
+    expect(location()).toBe(`${PAGE}?issue=any`)
+  })
+
+  it('lists every report while none was filed as an issue', async () => {
+    admin({ 'GET /api/gaps': { body: [unfiled, { ...unfiled, id: 'r4', title: 'Menu is cut off' }] } })
+    renderApp(PAGE)
+    expect(await titles()).toEqual(['Chart is empty', 'Menu is cut off'])
+    expect(screen.getByRole('combobox', { name: 'Issue' }).textContent).toBe('Any issue')
+  })
+
   it("lists everyone's reports with who sent each, its kind and its issue, and says the list is audited", async () => {
     const api = admin()
-    renderApp(PAGE)
+    renderApp(`${PAGE}?issue=any`)
     expect(await titles()).toEqual(['Saving a job fails', 'Export to CSV', 'Chart is empty'])
     const row = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement
     expect(screen.getByRole('link', { name: 'Saving a job fails' }).getAttribute('href')).toBe(`${PAGE}/r1`)
@@ -78,7 +97,7 @@ describe('Admin, Feedback', () => {
 
   it('searches titles and senders, and filters by kind and issue, without listing the reports again', async () => {
     const api = admin()
-    renderApp(PAGE)
+    renderApp(`${PAGE}?issue=any`)
     await table()
     const search = screen.getByRole('searchbox', { name: 'Search feedback' })
     await userEvent.type(search, 'CAROL')
@@ -141,7 +160,7 @@ describe('Admin, Feedback', () => {
   it('ignores a filter its address does not know', async () => {
     admin()
     renderApp(`${PAGE}?kind=rant&issue=lost`)
-    expect(await titles()).toHaveLength(3)
+    expect(await titles()).toEqual(['Saving a job fails'])
   })
 
   it('says when there are no reports, and when they could not be read', async () => {
@@ -179,7 +198,7 @@ describe('Admin, Feedback', () => {
     const side = screen.getByRole('navigation', { name: 'Main' })
     expect(within(side).queryByRole('link', { name: 'Admin' })).toBeNull()
     await userEvent.click(within(side).getByRole('link', { name: 'Feedback' }))
-    expect(await titles()).toHaveLength(3)
+    expect(await titles()).toEqual(['Saving a job fails'])
     expect(location()).toBe(PAGE)
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Feedback')
     expect(screen.queryByRole('navigation', { name: 'Admin sections' })).toBeNull()
@@ -195,7 +214,7 @@ describe('Admin, Feedback', () => {
       'GET /api/audit/access': { body: { show: true } },
     })
     renderApp(PAGE)
-    expect(await titles()).toHaveLength(3)
+    expect(await titles()).toEqual(['Saving a job fails'])
     const side = screen.getByRole('navigation', { name: 'Main' })
     expect(await within(side).findByRole('link', { name: 'Audit' })).toBeTruthy()
     expect(within(side).getByRole('link', { name: 'Feedback' })).toBeTruthy()

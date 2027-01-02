@@ -1296,8 +1296,13 @@ func TestBadConnectorsOffIsRefused(t *testing.T) {
 // conversation that has not begun.
 func TestAPublicConversationHasItsOwnPi(t *testing.T) {
 	own := &fakePi{t: t, sessions: t.TempDir(), reply: recordedReply(t, "reply-with-tool.jsonl")}
-	bare := &fakePi{t: t, sessions: own.sessions, reply: recordedReply(t, "reply-with-tool.jsonl")}
-	b := New(Config{Start: own.start, StartPublic: bare.start, Sessions: own.sessions, Wait: 5 * time.Second, Log: slog.New(slog.DiscardHandler)})
+	public := PublicSessions(own.sessions)
+	if err := os.Mkdir(public, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bare := &fakePi{t: t, sessions: public, reply: recordedReply(t, "reply-with-tool.jsonl")}
+	unnamed := &fakePi{t: t, sessions: public, reply: recordedReply(t, "reply-with-tool.jsonl")}
+	b := New(Config{Start: own.start, StartPublic: bare.start, StartUnnamed: unnamed.start, Sessions: own.sessions, Wait: 5 * time.Second, Log: slog.New(slog.DiscardHandler)})
 	srv := httptest.NewServer(b.Handler())
 	t.Cleanup(func() { srv.Close(); b.Close() })
 	send := func(route, id, body string) int {
@@ -1327,6 +1332,68 @@ func TestAPublicConversationHasItsOwnPi(t *testing.T) {
 	if bare.startCount() != 1 || own.startCount() != 1 {
 		t.Errorf("bare %d, own %d", bare.startCount(), own.startCount())
 	}
+	// One that did not mention the app has a pi that may leave it.
+	if got := send("public", "aaaaaaaa-0000-4000-8000-000000000003", `{"text":"hi","unnamed":true}`); got != http.StatusOK || unnamed.startCount() != 1 || bare.startCount() != 1 {
+		t.Errorf("status %d, unnamed %d, bare %d", got, unnamed.startCount(), bare.startCount())
+	}
+}
+
+// A public conversation holds others' words: it is not among the person's,
+// is read by the pi that has nothing of theirs, and is deleted some days
+// after its last use when nobody did before, also by a bridge started since.
+func TestAPublicConversationDoesNotStay(t *testing.T) {
+	own := &fakePi{t: t, sessions: t.TempDir(), reply: recordedReply(t, "reply-with-tool.jsonl")}
+	public := PublicSessions(own.sessions)
+	if err := os.Mkdir(public, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bare := &fakePi{t: t, sessions: public, reply: recordedReply(t, "reply-with-tool.jsonl")}
+	const hers, old = "aaaaaaaa-0000-4000-8000-000000000001", "aaaaaaaa-0000-4000-8000-000000000002"
+	now := time.Now()
+	bridge := func() (*Bridge, *httptest.Server) {
+		b := New(Config{Start: own.start, StartPublic: bare.start, Sessions: own.sessions, Wait: 5 * time.Second, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return now }})
+		srv := httptest.NewServer(b.Handler())
+		t.Cleanup(func() { srv.Close(); b.Close() })
+		return b, srv
+	}
+	do := func(method, url string) (int, string) {
+		req, _ := http.NewRequest(method, url, nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(body)
+	}
+	b, srv := bridge()
+	for _, to := range []string{"public/" + convID, "public/" + old, "conversations/" + hers} {
+		resp := post(t, srv.URL+"/v1/"+to+"/messages", `{"text":"hi"}`)
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
+	if _, list := do("GET", srv.URL+"/v1/conversations"); strings.Contains(list, convID) || !strings.Contains(list, hers) {
+		t.Errorf("listed %s", list)
+	}
+	srv.Close()
+	b.Close()
+	b, srv = bridge()
+	if code, _ := do("GET", srv.URL+"/v1/conversations/"+convID); code != http.StatusOK || own.startCount() != 1 || bare.startCount() != 3 {
+		t.Errorf("read later: %d, own %d, bare %d", code, own.startCount(), bare.startCount())
+	}
+	if code, _ := do("DELETE", srv.URL+"/v1/conversations/"+convID); code != http.StatusNoContent {
+		t.Errorf("deleted: %d", code)
+	}
+	files := func() int { m, _ := filepath.Glob(filepath.Join(public, "*")); return len(m) }
+	b.Reap()
+	if files() != 1 {
+		t.Errorf("%d left", files())
+	}
+	now = now.Add(PublicKept + time.Hour)
+	b.Reap()
+	if _, saved := sessionFile(own.sessions, hers); files() != 0 || !saved {
+		t.Errorf("%d left after %s, her own there: %v", files(), PublicKept, saved)
+	}
 }
 
 // Without its own pi there are no public conversations.
@@ -1343,12 +1410,13 @@ func TestNoPublicConversationWithoutItsPi(t *testing.T) {
 // What a public pi is started with leaves it no tool, file or setting of
 // the person's.
 func TestAPublicPiIsStartedBare(t *testing.T) {
+	t.Setenv("TAPAS_UNNAMED", "1")
 	dir := t.TempDir()
 	script := filepath.Join(dir, "pi")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\necho \"$PI_CODING_AGENT_DIR\"; for a; do echo \"$a\"; done\n"), 0o700); err != nil {
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho \"$PI_CODING_AGENT_DIR\"; echo \"unnamed=$TAPAS_UNNAMED\"; for a; do echo \"$a\"; done\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	c := Command{Path: script, Dir: dir, Sessions: "/s", Extensions: []string{"/own.mjs"}, PromptTemplates: []string{"/prompts"}, PublicExtension: "/public.mjs", PublicAgentDir: "/agent/public"}
+	c := Command{Path: script, Dir: dir, Sessions: "/s", Extensions: []string{"/own.mjs"}, PromptTemplates: []string{"/prompts"}, Skills: []string{"/skills"}, PublicExtension: "/public.mjs", PublicAgentDir: "/agent/public"}
 	p, err := c.Public(context.Background(), "c1")
 	if err != nil {
 		t.Fatal(err)
@@ -1356,15 +1424,83 @@ func TestAPublicPiIsStartedBare(t *testing.T) {
 	out, _ := io.ReadAll(p.Stdout())
 	_ = p.Wait()
 	got := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if got[0] != "/agent/public" {
-		t.Errorf("agent folder %q", got[0])
+	if got[0] != "/agent/public" || got[1] != "unnamed=" {
+		t.Errorf("agent folder %q, %q", got[0], got[1])
+	}
+	p, err = c.Unnamed(context.Background(), "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ = io.ReadAll(p.Stdout())
+	_ = p.Wait()
+	if again := strings.Split(strings.TrimSpace(string(out)), "\n"); again[1] != "unnamed=1" || !slices.Equal(again[2:], got[2:]) || again[0] != got[0] {
+		t.Errorf("for an unnamed message: %q, want %q", again, got)
 	}
 	for _, want := range []string{"--no-builtin-tools", "--no-mcp", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-approve", "--system-prompt", "--append-system-prompt", "/public.mjs"} {
 		if !slices.Contains(got, want) {
 			t.Errorf("no %s in %q", want, got)
 		}
 	}
-	if slices.Contains(got, "/own.mjs") || slices.Contains(got, "/prompts") {
+	if i := slices.Index(got, "--session-dir"); got[i+1] != "/s/public" {
+		t.Errorf("kept in %q", got[i+1])
+	}
+	if slices.Contains(got, "/own.mjs") || slices.Contains(got, "/prompts") || slices.Contains(got, "/skills") {
 		t.Errorf("started with the person's: %q", got)
+	}
+}
+
+// A conversation pi summed up a part of is not said to be whole.
+func TestHistorySaysWhetherItIsWhole(t *testing.T) {
+	for name, want := range map[string]bool{"": true, "compactionSummary": false, "branchSummary": false} {
+		f := heldPi(t)
+		if name != "" {
+			f.messages = append([]json.RawMessage{json.RawMessage(`{"role":"` + name + `","summary":"They spoke of pay.","timestamp":1}`)}, f.messages...)
+		}
+		f.save(convID, "hi")
+		_, srv := newBridge(t, f, nil)
+		resp, err := http.Get(srv.URL + "/v1/conversations/" + convID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var h History
+		err = json.NewDecoder(resp.Body).Decode(&h)
+		resp.Body.Close()
+		if err != nil || len(h.Messages) == 0 || h.Whole != want {
+			t.Errorf("%q: %d messages, whole %v, %v", name, len(h.Messages), h.Whole, err)
+		}
+	}
+}
+
+// The sweep deletes the files pi names in the bridge's own folder, and no
+// others: people keep files of their own in their home, and links to them.
+func TestTheSweepDeletesOnlyPublicConversations(t *testing.T) {
+	const old = "2026-11-28T15-57-47-856Z_aaaaaaaa-0000-4000-8000-000000000001.jsonl"
+	others := []string{"thesis.txt", "notes_2026.jsonl", "x_aaaaaaaa-0000-4000-8000-000000000001.jsonl", old + ".bak", "copy " + old, "2026-11-28T15-57-47-856Z_thesis.jsonl"}
+	fill := func(dir string) {
+		t.Helper()
+		for _, n := range append([]string{old}, others...) {
+			p := filepath.Join(dir, n)
+			if err := errors.Join(os.WriteFile(p, []byte("x"), 0o600), os.Chtimes(p, time.Unix(1, 0), time.Unix(1, 0))); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	left := func(dir string) int { e, _ := os.ReadDir(dir); return len(e) }
+	free := func(string) bool { return false }
+	dir := t.TempDir()
+	if err := os.Mkdir(PublicSessions(dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fill(PublicSessions(dir))
+	if err := sweepPublic(dir, time.Now(), free); err != nil || left(PublicSessions(dir)) != len(others) {
+		t.Errorf("%d left of the %d others, %v", left(PublicSessions(dir)), len(others), err)
+	}
+	dir, home := t.TempDir(), t.TempDir()
+	fill(home)
+	if err := os.Symlink(home, PublicSessions(dir)); err != nil {
+		t.Fatal(err)
+	}
+	if err := sweepPublic(dir, time.Now(), free); err == nil || left(home) != len(others)+1 {
+		t.Errorf("through a link: %d left, %v", left(home), err)
 	}
 }

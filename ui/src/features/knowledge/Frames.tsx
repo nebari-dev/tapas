@@ -139,7 +139,7 @@ export function Frames() {
     <SettingsPage label="Frames" intro={INTRO}>
       <div className="stack-sm">
         {ready && (
-          <div className="page-bar fr-bar">
+          <div className="page-bar">
             <p role="status">{count}</p>
             <div className="page-tools">
               <Segmented label="View" value={view} options={VIEWS} onChange={choose} />

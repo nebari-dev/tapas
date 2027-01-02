@@ -2,6 +2,7 @@ package storagecmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -74,6 +75,27 @@ func TestPrepareCommandCreatesTheDirectoryUnlessToldNotTo(t *testing.T) {
 	}
 	if out, err := runStorage(t, nil, args...); err != nil {
 		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+func TestPrepareChannelMovesWhatIsPrivate(t *testing.T) {
+	work, private := t.TempDir(), t.TempDir()
+	for _, name := range []string{".pi/a", "projects/votes/app.py"} {
+		at := filepath.Join(work, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(at), 0o755), os.WriteFile(at, []byte("x"), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, err := runStorage(t, nil, "prepare-channel", "--work", work, "--private", private, "--gid", fmt.Sprint(os.Getgid()), "--folder=projects", "--folder=samples"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for at, there := range map[string]bool{
+		filepath.Join(work, ".pi"): false, filepath.Join(private, ".pi/a"): true, filepath.Join(work, "projects/votes/app.py"): true,
+		filepath.Join(private, "projects/votes"): false, filepath.Join(private, "samples"): true,
+	} {
+		if _, err := os.Stat(at); (err == nil) != there {
+			t.Errorf("%s: %v, want there %v", at, err, there)
+		}
 	}
 }
 

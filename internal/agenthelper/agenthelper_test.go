@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -37,7 +38,7 @@ func upstream(t *testing.T, got *seen) *url.URL {
 
 func do(t *testing.T, h http.Handler, method, target string, hdr map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, "http://helper"+target, strings.NewReader(`{"a":1}`))
+	req := httptest.NewRequest(method, "http://127.0.0.1:7690"+target, strings.NewReader(`{"a":1}`))
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
@@ -120,16 +121,16 @@ func TestOtherRequestsAreRefused(t *testing.T) {
 	}
 }
 
-// A request naming another host reaches only the gateway.
-func TestTheHostIsAlwaysTheGateways(t *testing.T) {
+// A request naming another host reaches nothing, the named host included.
+func TestAnotherHostIsRefused(t *testing.T) {
 	var got seen
 	api := upstream(t, &got)
 	h := Handler(Config{API: api, Token: "app-token", Log: quiet()})
-	req := httptest.NewRequest("GET", "http://helper/api/me", nil)
+	req := httptest.NewRequest("GET", "http://127.0.0.1:7690/api/me", nil)
 	req.Host = "evil.example.net"
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != 200 || got.path != "/api/me" {
+	if rec.Code != http.StatusForbidden || got.path != "" {
 		t.Fatalf("status %d, upstream %+v", rec.Code, got)
 	}
 }
@@ -297,7 +298,7 @@ func TestThereIsNoFramesRoute(t *testing.T) {
 	h := Handler(Config{API: &url.URL{Scheme: "http", Host: "gateway.invalid"}, Token: "app-token", Log: quiet()})
 	for _, p := range []string{"/frames", "/frames/mcp", "/frames/"} {
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest("POST", "http://helper"+p, strings.NewReader(`{}`)))
+		h.ServeHTTP(w, httptest.NewRequest("POST", "http://127.0.0.1:7690"+p, strings.NewReader(`{}`)))
 		if w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d, want 404", p, w.Code)
 		}
@@ -367,7 +368,7 @@ func TestOnlyTheHelperNamesTheRun(t *testing.T) {
 				API: up, Token: "app-token", Model: &model, ModelKey: "model-key",
 				Run: tt.run, Attempt: "job-pod-abc", Log: quiet(),
 			})
-			req := httptest.NewRequest("POST", "http://helper"+tt.path, strings.NewReader(`{}`))
+			req := httptest.NewRequest("POST", "http://127.0.0.1:7690"+tt.path, strings.NewReader(`{}`))
 			for k, v := range tt.client {
 				req.Header[k] = append([]string(nil), v...)
 			}
@@ -407,4 +408,128 @@ func TestRunHeaderNames(t *testing.T) {
 			t.Errorf("header %q, want %q", tt.got, tt.want)
 		}
 	}
+}
+
+// A request for an app of the owner's keeps the app's cookies and the path
+// as it was written; the credential is still the helper's.
+func TestRequestsForAnAppKeepItsCookiesAndPath(t *testing.T) {
+	var got seen
+	var raw string
+	api := upstream(t, &got)
+	h := Handler(Config{API: api, Token: "app-token", Log: quiet()})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { raw = r.URL.EscapedPath() }))
+	defer srv.Close()
+	if rec := do(t, h, "POST", "/api/open/videos/upload", map[string]string{"Authorization": "Bearer stolen", "Cookie": "csrf=1"}); rec.Code != 200 {
+		t.Fatalf("status %d", rec.Code)
+	}
+	if got.path != "/api/open/videos/upload" || got.auth != "Bearer app-token" || got.cookie != "csrf=1" {
+		t.Fatalf("upstream got %+v", got)
+	}
+	u, _ := url.Parse(srv.URL)
+	do(t, Handler(Config{API: u, Token: "app-token", Log: quiet()}), "GET", "/api/open/videos/a%2Fb%20c", nil)
+	if raw != "/api/open/videos/a%2Fb%20c" {
+		t.Errorf("upstream was asked for %q", raw)
+	}
+	for _, p := range []string{"/api/open/videos/../../me", "/api/open/videos/%2e%2e/x", "/api/open/videos/a%2F..%2Fb", "/api%2Fopen/videos/x"} {
+		got = seen{}
+		if rec := do(t, h, "GET", p, nil); rec.Code != http.StatusNotFound || got.path != "" {
+			t.Errorf("%s: status %d, upstream got %+v", p, rec.Code, got)
+		}
+	}
+}
+
+// A page in the person's browser cannot use the helper: neither from
+// another site nor by a name of its own that leads to this address.
+func TestTheHelperRefusesOtherSites(t *testing.T) {
+	var got seen
+	base, sock := serve(t, upstream(t, &got))
+	port := base[strings.LastIndex(base, ":")+1:]
+	onSocket := &http.Client{Transport: &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+		return net.Dial("unix", sock)
+	}}}
+	for name, c := range map[string]struct {
+		socket bool
+		host   string
+		header map[string]string
+		ok     bool
+	}{
+		"plain":                           {ok: true},
+		"localhost":                       {host: "localhost:" + port, ok: true},
+		"IPv6":                            {host: "[::1]:" + port, ok: true},
+		"its own origin":                  {header: map[string]string{"Origin": "http://127.0.0.1:" + port, "Sec-Fetch-Site": "same-origin"}, ok: true},
+		"opened by the person":            {header: map[string]string{"Sec-Fetch-Site": "none"}, ok: true},
+		"another origin":                  {header: map[string]string{"Origin": "https://evil.example.org"}},
+		"another port of this machine":    {header: map[string]string{"Origin": "http://127.0.0.1:3000"}},
+		"no origin of its own":            {header: map[string]string{"Origin": "null"}},
+		"an image or link elsewhere":      {header: map[string]string{"Sec-Fetch-Site": "cross-site"}},
+		"a page on another port":          {header: map[string]string{"Sec-Fetch-Site": "same-site"}},
+		"a name leading here":             {host: "evil.example.org:" + port},
+		"a name leading here, own origin": {host: "evil.example.org:" + port, header: map[string]string{"Origin": "http://evil.example.org:" + port}},
+		"another port":                    {host: "127.0.0.1:1"},
+		"no port":                         {host: "localhost"},
+		"javo-api on the socket":          {socket: true, host: "javo-agent-helper", ok: true},
+		"curl on the socket":              {socket: true, host: "localhost", ok: true},
+		"another origin on the socket":    {socket: true, host: "localhost", header: map[string]string{"Origin": "https://evil.example.org"}},
+	} {
+		got = seen{}
+		r, _ := http.NewRequest("GET", base+"/api/me", nil)
+		r.Host = c.host
+		for k, v := range c.header {
+			r.Header.Set(k, v)
+		}
+		client := http.DefaultClient
+		if c.socket {
+			client = onSocket
+		}
+		res, err := client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if c.ok != (res.StatusCode == http.StatusOK) || c.ok != (got.path != "") || !c.ok && res.StatusCode != http.StatusForbidden {
+			t.Errorf("%s: %d, upstream got %q", name, res.StatusCode, got.path)
+		}
+	}
+}
+
+// Node's own fetch, which the agents' MCP and model clients use, is let in.
+func TestNodesFetchReachesTheHelper(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	var got seen
+	base, _ := serve(t, upstream(t, &got))
+	out, err := exec.Command(node, "--input-type=module", "-e", `const u = process.argv[1]
+const post = await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+const get = await fetch(u, { headers: { Accept: 'text/event-stream' } })
+console.log(post.status, get.status)`, base+MCPPath).CombinedOutput()
+	if err != nil || strings.TrimSpace(string(out)) != "200 200" {
+		t.Errorf("%v: %s", err, out)
+	}
+}
+
+// serve runs a helper in front of api; base is its local address.
+func serve(t *testing.T, api *url.URL) (base, sock string) {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "ah")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := free.Addr().String()
+	_ = free.Close()
+	sock = filepath.Join(dir, "api.sock")
+	go func() { _ = Run(t.Context(), Config{API: api, Token: "app-token", Log: quiet()}, sock, addr) }()
+	for deadline := time.Now().Add(5 * time.Second); Ready(sock) != nil; {
+		if time.Now().After(deadline) {
+			t.Fatal("the helper did not start")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return "http://" + addr, sock
 }

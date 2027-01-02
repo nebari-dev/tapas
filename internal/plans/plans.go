@@ -273,6 +273,13 @@ func planOf(id string, r store.Plan) (Plan, error) {
 		return Plan{}, err
 	}
 	out.Planned, out.RequestedBy = b.Planned, b.RequestedBy
+	// What a call is shown to send is read from what applying it sends, so
+	// the two cannot differ, whichever version stored the plan.
+	if out.Planned.Action == actions.ConnectorCall {
+		if changes, ok := actions.CallChanges(out.Planned.Params[actions.ArgumentsParam]); ok {
+			out.Planned.Changes = changes
+		}
+	}
 	return out, nil
 }
 
@@ -282,7 +289,9 @@ type Audit = store.PlanAudit
 // Approve runs apply once for owner's pending plan id: it claims the plan
 // (a second approval gets ErrDone), calls apply, and records the outcome,
 // audited with the plan's source. When apply fails, the plan is Failed and
-// apply's error is returned.
+// apply's error is returned. The plan, which its owner alone reads, keeps
+// what the error has for them (OwnerText) when that is more than its text;
+// the audit row keeps the text.
 func (s *Service) Approve(ctx context.Context, actor model.Actor, owner, id string, a Audit, apply func(context.Context, actions.Proposal) error) (Plan, error) {
 	p, err := s.Get(ctx, owner, id)
 	if err != nil {
@@ -299,7 +308,12 @@ func (s *Service) Approve(ctx context.Context, actor model.Actor, owner, id stri
 	}
 	a.Detail = decisionDetail(a.Detail, p)
 	if applyErr := apply(context.WithValue(ctx, applyingKey{}, p.row), p.Planned.Proposal); applyErr != nil {
-		if _, err := s.DB.Plans().Transition(ctx, actor, p.row, Applying, Failed, applyErr.Error(), a); err != nil {
+		kept := applyErr.Error()
+		var more interface{ OwnerText() string }
+		if errors.As(applyErr, &more) && more.OwnerText() != "" {
+			kept, a.Error = more.OwnerText(), applyErr.Error()
+		}
+		if _, err := s.DB.Plans().Transition(ctx, actor, p.row, Applying, Failed, kept, a); err != nil {
 			slog.Error("record failed plan", "err", err)
 		}
 		return s.after(ctx, owner, id), applyErr

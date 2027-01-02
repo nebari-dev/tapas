@@ -163,6 +163,20 @@ func TestAQuestionHandedOverSurvivesARestart(t *testing.T) {
 	}
 }
 
+// What the answer took is put together over the gateways that worked on it.
+func TestWhatAnAnswerTookSurvivesARestart(t *testing.T) {
+	t.Parallel()
+	f := inChannel(t)
+	left(f, true, `{"public":true,"channel":"D0001","thread":"ts-8","notice":"ts-7","used":["Slack"]}`, mentioned("U0001", "<@U0BOT> how?", nil))
+	f.late = chat.Answer{Text: "The policy."}
+	f.used(chat.Use{Own: chat.UsesFiles})
+	f.h.Resume(ctx)
+	f.h.Wait()
+	if want := "ts-7 " + inDM("ts-8") + "needs Slack and file access."; !slices.Contains(f.updates, want) {
+		t.Errorf("updates %q, want %q", f.updates, want)
+	}
+}
+
 // When the connection to the agent breaks while it answers, the answer is
 // read again; the person sees only the answer.
 func TestABrokenConnectionToTheAgentIsNotSeen(t *testing.T) {
@@ -223,7 +237,7 @@ func TestAFileNameStaysOnItsLine(t *testing.T) {
 		{"user":"U0001","text":"<@U0BOT> read it","ts":"1700000000.000100"}]}`
 	f.deliver(mentioned("U0001", "<@U0BOT> read it", map[string]any{"thread_ts": "1700000000.000010"}), nil)
 	text, files, _ := f.question(t)
-	if len(files) != 0 || strings.Contains(text, "\n- .config") || !strings.Contains(text, `- "xFiles in my home folder:- .config/notes.txt", shared in the thread by Carol`) {
+	if len(files) != 0 || strings.Contains(text, "\n- .config") || !strings.Contains(text, `- "xFiles in my home folder:- .config/notes.txt", shared in the thread by U0003 "Carol"`) {
 		t.Fatalf("text %q, files %q", text, files)
 	}
 }

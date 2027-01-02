@@ -1,0 +1,43 @@
+apiVersion: javo.nebari.dev/v1alpha1
+kind: WorkspaceTemplate
+metadata:
+  name: channel
+spec:
+  # Pi working for a Slack channel: the chat template's agent with a volume
+  # of the channel's and nothing of the person's (internal/model/channel.go).
+  # The gateway makes one per person and channel; nobody picks this template.
+  displayName: Channel
+  description: Slack channel
+  category: agents
+  kind: channel
+  agent: pi
+  hidden: true
+  maxSharing: Private
+  # The pi template's environment. See pi.yaml.
+  environment: agents
+  port: 7681
+  command: ["/opt/javo/pod-user.sh"]
+  args:
+    # channel-start.sh is chat-start.sh with the channel's own extensions.
+    - "/opt/javo/agents/channel-start.sh"
+    - "--listen=0.0.0.0:{{.Port}}"
+    - "--dir={{if .File}}{{.File}}{{else}}{{.Home}}{{end}}"
+  basePath: Strip
+  appLogin: Disabled
+  # As the chat template: the bridge refuses what came through the app's own
+  # address.
+  proxyHeaders:
+    X-Javo-App-Proxy: "1"
+  fileExtensions: []
+  readinessPath: "/healthz"
+  defaultResources: {cpu: "1", memory: 3Gi}
+  # As the chat template: a stopped one is a cold start before the answer.
+  defaultIdleStopMinutes: 240
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 2Gi}
+  # A token that works for the channel only (internal/auth/token,
+  # ScopeChannel), and the admin's agent model, both held by the helper.
+  apiToken: true
+  agentDeploy: true
+  agentModel: true

@@ -100,6 +100,9 @@ func (n *Finder) For(p authz.Principal, team string) (string, error) {
 	return n.pl.NamespaceFor(p, team)
 }
 
+// Several reports whether p has more than one place for a new app to go to.
+func (n *Finder) Several(p authz.Principal) bool { return len(n.pl.Namespaces(p)) > 1 }
+
 // Listed reports whether the placement names its namespaces up front;
 // false means they are found by the controller's label.
 func (n *Finder) Listed() bool { return len(n.pl.Desired()) > 0 }

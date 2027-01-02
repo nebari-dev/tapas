@@ -10,7 +10,8 @@ import { listChatCommands } from '../../api'
 import { useMemories } from '../../lib/queries'
 import { useAgentStatus } from '../ai/ai'
 import { useGapsShown } from '../gaps/queries'
-import { useChatModel } from './model'
+import { useDefaultChatModel } from './model'
+import { tooLongToRemember } from './remember'
 import { useChatStatus } from './queries'
 
 export interface SlashCommand {
@@ -51,6 +52,25 @@ export interface CommandContext {
   gaps: boolean
   /** The open conversation's id, which /report attaches. */
   conversation?: string
+  /** The reply the person pressed Report a gap under: what they write next is the report about it. */
+  reply?: ReportedReply
+}
+
+/** A reply a report is about. */
+export interface ReportedReply {
+  id: string
+  /** How the reply starts, so the agent and the person can tell which it is. */
+  starts: string
+}
+
+/** The longest start of a reply a report quotes. */
+const MAX_STARTS = 80
+
+/** The reply with this id and text, as a report names it. */
+export function reportedReply(id: string, text: string): ReportedReply {
+  const line = text.trim().split('\n', 1)[0].trim()
+  const chars = [...line]
+  return { id, starts: chars.length > MAX_STARTS ? `${chars.slice(0, MAX_STARTS).join('').trimEnd()}...` : line }
 }
 
 /** The chat's own commands that apply in ctx. */
@@ -99,8 +119,19 @@ export type Outcome =
   /** It runs here. note says what happened; keep leaves the text in the composer to fix. */
   | { note: string; keep?: boolean; newChat?: boolean; model?: string }
 
-/** What sending text does in ctx. Any text that is not one of the chat's own commands is sent as it is. */
-export function outcomeOf(text: string, ctx: CommandContext): Outcome {
+/** Text starts with one of the chat's own commands. */
+function ownCommand(text: string): boolean {
+  const name = /^\/(\S+)/.exec(text.trim())?.[1].toLowerCase()
+  return CHAT_COMMANDS.some((c) => c.name === name)
+}
+
+/**
+ * What sending text does in ctx. Any text that is not one of the chat's own
+ * commands is sent as it is, or as the report while one about a reply is
+ * being written (ctx.reply).
+ */
+export function outcomeOf(typed: string, ctx: CommandContext): Outcome {
+  const text = ctx.reply && !ownCommand(typed) ? `/report ${typed}` : typed
   const m = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(text.trim())
   if (!m) return { send: text }
   const name = m[1].toLowerCase()
@@ -118,17 +149,20 @@ export function outcomeOf(text: string, ctx: CommandContext): Outcome {
       if (!found) return { note: `There is no model named ${args}. Pick one from the list.`, keep: true }
       return { note: `${found} answers from your next message.`, model: found }
     }
-    case 'remember':
+    case 'remember': {
       if (!ctx.memory) return { note: 'Memory is off for you, so nothing can be saved.', keep: true }
       if (!args) return { note: 'Write what to remember after /remember.', keep: true }
+      const tooLong = tooLongToRemember(args)
+      if (tooLong) return { note: `${tooLong} Shorten it to save it.`, keep: true }
       // The gateway saves a message that starts so (internal/ai/agentproxy).
       return { send: `remember: ${args}` }
+    }
     case 'report':
       if (!ctx.gaps) return { note: 'Reporting a gap is not turned on here.', keep: true }
       if (!args) return { note: 'Write what went wrong, or what you need, after /report.', keep: true }
       // In plain words: the agents' guide tells the agent to draft it with the MCP
       // tool report_gap, attaching the chat named here, and the person approves its card.
-      return { send: `Report a gap: ${args}${ctx.conversation ? `\n\nAttach this chat (${ctx.conversation}).` : ''}\n\n${REPORT_ONLY}` }
+      return { send: `Report a gap: ${args}${ctx.reply ? `\n\nIt is about your reply that starts "${ctx.reply.starts}" (${ctx.reply.id}).` : ''}${ctx.conversation ? `\n\nAttach this chat (${ctx.conversation}).` : ''}\n\n${REPORT_ONLY}` }
     case 'compact':
       if (!ctx.open) return { note: 'There is no conversation to compact yet.', keep: true }
       return { send: text }
@@ -156,7 +190,7 @@ export function usePiCommands(): SlashCommand[] {
 
 /** The chat's state that commands depend on. */
 export function useCommandContext(open: boolean, conversation?: string): CommandContext {
-  const models = useChatModel().choices
+  const models = useDefaultChatModel().choices
   const mode = useAgentStatus().data?.mode
   const memories = useMemories()
   const gaps = useGapsShown()

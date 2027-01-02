@@ -88,10 +88,9 @@ func (b *Broker) Read(ctx context.Context, caller connectors.Caller, name string
 	return r
 }
 
-// pageOnly refuses, for a page's read, any tool the admin did not set to
-// read. It runs after resolve, which takes the mode. identify refused a
-// caller with a token.
-func (b *Broker) pageOnly(_ context.Context, c *call) *sdk.CallToolResult {
+// readsOnly refuses, for a page's read or a look, any tool that is not a
+// read. It runs after resolve, which takes the mode.
+func (b *Broker) readsOnly(_ context.Context, c *call) *sdk.CallToolResult {
 	if c.mode != connectors.ToolRead {
 		return noSuchTool(c, outcomeDeniedAuthz)
 	}

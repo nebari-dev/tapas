@@ -22,5 +22,11 @@ if [ -n "${JAVO_MCP_URL:-}" ]; then
     set -- --mcp-config "$cfg" --allowedTools mcp__tapas__frames__list_frames,mcp__tapas__frames__get_frame
   fi
 fi
+# The skills everyone has. Claude Code reads .claude/skills of a folder added
+# with --add-dir; the person's own in ~/.claude/skills win over the same name.
+skills=${JAVO_FILES_DIR:-/opt/javo}/skills
+if [ -d "$skills" ] && dir=$(mktemp -d) && mkdir "$dir/.claude" && ln -s "$skills" "$dir/.claude/skills"; then
+  set -- --add-dir "$dir" "$@"
+fi
 claude "$@" --continue || claude "$@"
 exec bash

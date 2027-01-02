@@ -1,0 +1,84 @@
+name: Render
+
+# Makes a real video on GitHub's amd64 machine with the shipped demo-video
+# skill and the environment jobs-render: the browser, the voice and the
+# encoder are native programs, which only running them proves.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - 'pod/files/envs/jobs-render/**'
+      - 'pod/files/skills/demo-video/**'
+      - 'deploy/helm/javo/files/templates/jobs-render.yaml'
+      - 'internal/pixienv/**'
+      - 'pod/files/spare-env.sh'
+      - 'scripts/test/render-video.sh'
+      - '.github/workflows/render.yml'
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOCACHE: /dev/shm/go-build
+  GOMODCACHE: /dev/shm/go-mod
+
+jobs:
+  video:
+    name: Video (amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # As go.yml: the commit's tarball, Go beside its cache, main's cache.
+      - name: Fetch the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" |
+            tar -xz --strip-components=1
+      # The environment's conda packages are fetched while the platform is
+      # built; the job installs from them and fetches the rest itself.
+      - name: Start installing Go and fetching the packages
+        run: |
+          scripts/build/background.sh start go-install scripts/build/install-go.sh "$RUNNER_TEMP/go"
+          mkdir "$RUNNER_TEMP/pixi-cache" && chmod 777 "$RUNNER_TEMP/pixi-cache"
+          scripts/build/background.sh start packages docker run --rm --user 10001:10001 -e HOME=/tmp \
+            -e PIXI_CACHE_DIR=/cache -v "$RUNNER_TEMP/pixi-cache:/cache" -v "$PWD/pod/files/envs/jobs-render:/env:ro" \
+            "$(sed -n 's/^ *pixiImage: //p' deploy/helm/javo/values.yaml)" \
+            sh -c 'cp -r /env /tmp/env && cd /tmp/env && pixi install -q --frozen'
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /dev/shm/go-build
+            /dev/shm/go-mod/cache/download
+          key: go-local-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-local-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
+            go-local-${{ runner.os }}-
+      # As make test-local compiles it, so main's cache has all but the last
+      # package. The web pages are not looked at: an empty one stands in.
+      - name: Build the platform
+        run: |
+          scripts/build/background.sh wait go-install
+          PATH="$(cat "$RUNNER_TEMP/go/goroot")/bin:$PATH"
+          export PATH GOTOOLCHAIN=local
+          mkdir "$RUNNER_TEMP/ui"
+          echo '<!doctype html>' > "$RUNNER_TEMP/ui/index.html"
+          go run ./internal/bundle/pack -ui "$RUNNER_TEMP/ui" -os linux -arch amd64 -o internal/bundle/assets/bundle.zip
+          go build -tags local -o "$RUNNER_TEMP/javo" ./cmd/javo
+      - name: Make a video as an agent does
+        run: |
+          scripts/build/background.sh wait packages
+          scripts/test/render-video.sh "$RUNNER_TEMP/javo" "$RUNNER_TEMP/video" "$RUNNER_TEMP/pixi-cache"
+      # To look at: what this machine drew and said.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: video
+          path: ${{ runner.temp }}/video
+          retention-days: 7

@@ -185,4 +185,10 @@ describe('decidedUpdates', () => {
     expect(got[0]).toMatchObject({ at: Date.parse(daysAgo(1)), agentKind: 'pi', to: '/approvals/a' })
     expect(got[1].person).toBe('Bo Diaz')
   })
+
+  it('says a change made at once was done, not that the person approved it', () => {
+    const p = plan({ id: 'o', state: 'applied', decidedAt: daysAgo(1) }) as Plan
+    p.planned.atOnce = true
+    expect(decidedUpdates([p])[0].title).toMatch(/^Done: /)
+  })
 })

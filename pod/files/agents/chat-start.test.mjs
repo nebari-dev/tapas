@@ -11,14 +11,14 @@ const temp = () => mkdtempSync(join(tmpdir(), 'chat-start-'))
 // start runs chat-start.sh as the chat template does, with node running this
 // folder's pi-setup.mjs in place of the image's and a javo in the
 // environment's folder that only logs its arguments. It returns them.
-function start(home, args, env = {}) {
+function start(home, args, env = {}, script = 'chat-start.sh') {
   const bin = temp()
   const envDir = temp()
   const log = join(envDir, 'calls')
   const stub = (path, body) => writeFileSync(path, `#!/bin/sh\n${body}\n`, { mode: 0o755 })
   stub(join(bin, 'node'), `a=$1; shift; [ "$a" = /opt/javo/agents/pi-setup.mjs ] && a=${join(dir, 'pi-setup.mjs')}; exec ${process.execPath} "$a" "$@"`)
   stub(join(envDir, 'javo'), `for a; do printf '[%s]' "$a"; done >>${log}`)
-  execFileSync('sh', [join(dir, 'chat-start.sh'), ...args], {
+  execFileSync('sh', [join(dir, script), ...args], {
     env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, JAVO_ENV_DIR: envDir, ...env },
   })
   return readFileSync(log, 'utf8')
@@ -27,7 +27,14 @@ function start(home, args, env = {}) {
 test('runs the bridge from the environment with the arguments given', () => {
   assert.equal(
     start(temp(), ['--listen=0.0.0.0:7681', '--dir=/home/user']),
-    '[chat-bridge][--pi-extension=/opt/javo/agents/chat-results.mjs][--pi-extension=/opt/javo/agents/chat-connectors.mjs][--pi-extension=/opt/javo/agents/chat-commands.mjs][--pi-extension=/opt/javo/agents/chat-style.mjs][--pi-extension=/opt/javo/agents/chat-ask.mjs][--pi-extension=/opt/javo/agents/chat-tell.mjs][--pi-public-extension=/opt/javo/agents/chat-public.mjs][--pi-prompt-template=/opt/javo/agents/chat-prompts][--listen=0.0.0.0:7681][--dir=/home/user]',
+    '[chat-bridge][--pi-extension=/opt/javo/agents/chat-results.mjs][--pi-extension=/opt/javo/agents/chat-connectors.mjs][--pi-extension=/opt/javo/agents/chat-commands.mjs][--pi-extension=/opt/javo/agents/chat-style.mjs][--pi-extension=/opt/javo/agents/chat-ask.mjs][--pi-extension=/opt/javo/agents/chat-tell.mjs][--pi-extension=/opt/javo/agents/chat-doing.mjs][--pi-public-extension=/opt/javo/agents/chat-public.mjs][--pi-prompt-template=/opt/javo/agents/chat-prompts][--pi-skill=/opt/javo/skills][--listen=0.0.0.0:7681][--dir=/home/user]',
+  )
+})
+
+test('in a channel pi has only the extensions of a channel', () => {
+  assert.equal(
+    start(temp(), ['--listen=0.0.0.0:7681'], {}, 'channel-start.sh'),
+    '[chat-bridge][--pi-extension=/opt/javo/agents/chat-channel.mjs][--pi-extension=/opt/javo/agents/chat-doing.mjs][--listen=0.0.0.0:7681]',
   )
 })
 

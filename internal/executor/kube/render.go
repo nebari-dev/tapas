@@ -35,6 +35,9 @@ func Render(s workload.Spec, iso podspec.Isolation) *corev1.Pod {
 			Affinity: affinity(s.Ref.Owner, s.CoLocate),
 		},
 	}
+	if s.Channel != "" {
+		pod.Labels[model.LabelChannel] = s.Channel
+	}
 	spec := &pod.Spec
 	runAs(spec, s.User)
 	for _, v := range s.Volumes {
@@ -64,6 +67,11 @@ func Render(s workload.Spec, iso podspec.Isolation) *corev1.Pod {
 	}
 	spec.Containers = []corev1.Container{app}
 	s.Size.Apply(spec, &spec.Containers[0], s.Resources)
+	for i, u := range s.Steps {
+		if u.Sized {
+			spec.InitContainers[i].Resources = *spec.Containers[0].Resources.DeepCopy()
+		}
+	}
 
 	evictable(pod)
 	switch {

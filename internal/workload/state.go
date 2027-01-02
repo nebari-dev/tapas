@@ -6,6 +6,7 @@ package workload
 import (
 	"time"
 
+	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
 )
 
@@ -45,6 +46,9 @@ type State struct {
 	// Commit is the commit of the code it runs, once it has fetched it;
 	// empty for a workload that runs no code from Git.
 	Commit string
+	// Files is what an app made in a Slack channel started from, once its
+	// step (model.AppFilesContainer) said so.
+	Files model.AppFiles
 
 	// Run is set for a run (Spec.Batch), which has no Phase or Step: Code
 	// and Evidence are then the problem its newest attempt has while the

@@ -24,6 +24,17 @@ describe('Plan page', () => {
     expect(calls.count('POST', '/api/plans/p1/approve')).toBe(1)
   })
 
+  it('approves nothing while a change is out of view', async () => {
+    const changes = Array.from({ length: 201 }, (_, i) => ({ field: `f${i}`, from: '', to: 'x' }))
+    mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans/p1': { body: { ...fromAgent, planned: { ...fromAgent.planned, changes } } } })
+    renderApp('/plans/p1')
+    const approve = await screen.findByRole('button', { name: 'Approve' })
+    expect(approve).toHaveProperty('disabled', true)
+    expect(screen.getByText('To approve, first show all the values.')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Show 1 more' }))
+    expect(approve).toHaveProperty('disabled', false)
+  })
+
   it('names the credential that asked, not only the name the agent gave itself', async () => {
     for (const [requestedBy, want] of [
       [{ token: 'laptop-cli' }, 'Requested with your API token laptop-cli, by an agent that calls itself claude-code'],

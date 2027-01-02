@@ -33,8 +33,13 @@ type Details struct {
 }
 
 // Error is the catalog title, the text a person sees (stored on a plan that
-// failed).
+// failed, and audited).
 func (e *Details) Error() string { return e.Title }
+
+// OwnerText is what a plan that failed with e keeps for its owner in place
+// of the title: the detail, which says more to them alone (what a connector
+// answered). The audit log keeps the title. "" for a problem with no detail.
+func (e *Details) OwnerText() string { return e.Detail }
 
 // GetHeaders lets huma send the headers set with WithHeader. It never
 // returns nil: huma.ErrorWithHeaders adds to the map it returns.

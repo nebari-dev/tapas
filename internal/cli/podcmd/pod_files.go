@@ -1,6 +1,8 @@
 package podcmd
 
 import (
+	"os"
+
 	"github.com/spf13/cobra"
 
 	"github.com/nebari-dev/javo/internal/podfiles"
@@ -20,7 +22,10 @@ func NewPodFiles() *cobra.Command {
 			if keep {
 				return podfiles.CopyMissing(from, to)
 			}
-			return podfiles.Copy(from, to)
+			if err := podfiles.Copy(from, to); err != nil {
+				return err
+			}
+			return podfiles.WriteSkills(os.Getenv(podfiles.SkillsEnv), to)
 		},
 	}
 	cmd.Flags().StringVar(&from, "from", podfiles.ImageDir, "folder of this image that holds the files")

@@ -287,7 +287,7 @@ func planRun(in Inputs, name, runID, run, secretName string) (workload.Spec, err
 			workload.Env{Name: workload.EnvToken, From: &workload.SecretRef{Bundle: in.API.Secret, Key: APITokenKey}},
 		)
 	}
-	src := pixienv.Source{Files: in.Environment, Default: t.Spec.Environment}
+	src := pixienv.Source{Files: in.Environment, Default: t.Spec.Environment, Spare: t.Spec.SpareEnvironment}
 	if d.Spec.Engine == model.EngineWorkflow {
 		if !filepath.IsLocal(d.Spec.Source.Path) {
 			return workload.Spec{}, fmt.Errorf("workflow folder %q is not inside the home", d.Spec.Source.Path)
@@ -304,6 +304,9 @@ func planRun(in Inputs, name, runID, run, secretName string) (workload.Spec, err
 		if err := madeRun(in, host).Confine(&s); err != nil {
 			return workload.Spec{}, err
 		}
+		if src.Spare && src.Files == nil {
+			app.Command = pixienv.SpareCommand(host.Environment().Files, app.Command)
+		}
 		return s, nil
 	}
 	if t.Spec.UsesPodFiles() {
@@ -315,6 +318,10 @@ func planRun(in Inputs, name, runID, run, secretName string) (workload.Spec, err
 	addHelper(&s, in, runID)
 	if err := madeRun(in, nil).Confine(&s); err != nil {
 		return workload.Spec{}, err
+	}
+	if src.Spare && src.Files == nil {
+		// Outside the lock, which keeps the environments read-only.
+		app.Command = pixienv.SpareCommand(podfiles.Dir, app.Command)
 	}
 	return s, nil
 }

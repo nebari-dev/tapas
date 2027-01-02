@@ -103,3 +103,20 @@ func TestTheMirrorsAuthSecretIsCopiedWithThePullSecrets(t *testing.T) {
 		})
 	}
 }
+
+// Only a mirror the admin runs in the cluster, in a namespace pods may
+// reach, names one.
+func TestTheMirrorsNamespaceIsReadFromItsAddress(t *testing.T) {
+	allowed := []string{"mirror"}
+	for address, want := range map[string]string{
+		"oci://conda.mirror.svc/channels/conda-forge":             "mirror",
+		"https://conda.mirror.svc.cluster.local:8443/conda-forge": "mirror",
+		"oci://conda.other.svc/channels":                          "",
+		"https://conda.mirror.example.com/conda-forge":            "",
+		"": "",
+	} {
+		if got := mirrorNamespace(address, allowed); got != want {
+			t.Errorf("%s: %q, want %q", address, got, want)
+		}
+	}
+}

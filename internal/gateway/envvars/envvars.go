@@ -222,6 +222,7 @@ func errAgentNeedsPerson() error {
 // credentials (holdsCredentials: no secret, repository token, API token,
 // Nebi token or connector grant): such an app or job is the agent's to
 // manage, any other is the person's. Reads and every other caller pass.
+// An app others may open is not a channel's agent's to change either.
 // Every app and job route that changes something finds its target through
 // it.
 func AgentTarget(ctx context.Context, db *store.Store, target authz.Object) error {
@@ -245,6 +246,11 @@ func AgentTarget(ctx context.Context, db *store.Store, target authz.Object) erro
 	}
 	if owner == "" || owner != authn.User(ctx).ID {
 		return errAgentNeedsPerson()
+	}
+	// What people outside a channel see is its owner's to change, not what
+	// somebody in the channel asks its agent for.
+	if target.App != nil && authn.AgentCapsOf(ctx).Channel != "" && !target.App.Sharing.OwnerOnly() {
+		return problem.New(http.StatusForbidden, reasons.Msg(reasons.MsgChannelAppShared))
 	}
 	held, err := holdsCredentials(ctx, db, target)
 	if err != nil {
@@ -297,6 +303,17 @@ func AgentCreate(ctx context.Context, app *model.App, job *model.Job, tpl *model
 // owner's own provider key, also once the owner adds one later).
 func AppGetsToken(app *model.App, tpl *model.Template) bool {
 	return model.APIAccessOf(app, tpl) != model.APIAccessNone || model.NebiTokenFor(app, tpl) || tpl.Spec.AgentModel
+}
+
+// HoldsNone is whether app is bound to none of its owner's secrets and runs
+// with no token of theirs; false when that cannot be told.
+func HoldsNone(ctx context.Context, db *store.Store, app *model.App) bool {
+	t, err := db.Templates().Get(ctx, app.Template)
+	if err != nil {
+		return false
+	}
+	held, err := holdsCredentials(ctx, db, authz.Object{App: app, Template: &t})
+	return err == nil && !held
 }
 
 // holdsCredentials is whether target's app or job is bound to any of its
