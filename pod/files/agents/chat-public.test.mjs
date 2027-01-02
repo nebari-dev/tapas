@@ -156,8 +156,51 @@ test('says what GitHub has not, and when its limit is used up', async () => {
   await assert.rejects(list(answers(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1700000000' })), /limit.*22:13 UTC.*one plain line/s)
   await assert.rejects(list(answers(429, { 'retry-after': '60' })), /limit/)
   assert.match(await list(answers(200, {}, [])), /none/i)
-  await assert.rejects(ask(tools(asApi([], { '/search/issues': [422, {}] })).t, { of: 'issues', search: 'x' }), /no public repository a\/b/)
+  await assert.rejects(ask(tools(asApi([], { '/search/issues': [422, { message: 'Validation Failed', errors: [{ message: 'The search is longer than 256 characters.' }] }] })).t, { of: 'issues', search: 'x' }), /does not accept this search: The search is longer than 256 characters\./)
+  await assert.rejects(ask(tools(asApi([], { '/search/issues': [422, 'no'] })).t, { of: 'issues', search: 'x' }), /does not accept this search/)
   await assert.rejects(ask(tools(asApi([], {})).t, { of: 'issues', number: 9 }), /no #9/)
+})
+
+test('every comment can be read, and what is left out is said', async () => {
+  const body = (n) => `comment ${n} ` + 'x'.repeat(2000) + ` end ${n}.`
+  const total = 120
+  const t = tools(async (url) => {
+    const u = new URL(url)
+    const page = Number(u.searchParams.get('page') ?? 1)
+    const all = Array.from({ length: total }, (_, i) => ({ user: { login: 'bob' }, created_at: '2026-12-02T10:00:00Z', body: i === 70 ? 'y'.repeat(30_000) + ' end 71.' : body(i + 1) }))
+    const has = u.pathname.endsWith('/comments') ? all.slice((page - 1) * 50, page * 50) : issue(7, { comments: total, body: 'z'.repeat(30_000) + ' end text.' })
+    return { ok: true, status: 200, headers: new Headers(), body: [Buffer.from(JSON.stringify(has))] }
+  }).t
+  const seen = new Set()
+  let from
+  for (let calls = 0; ; calls++) {
+    assert.ok(calls < 20)
+    const out = await ask(t, { of: 'issues', number: 7, ...(from && { from }) })
+    assert.ok(out.length <= LIMITS.output)
+    for (const m of out.matchAll(/comment (\d+) x+ end \1\./g)) seen.add(Number(m[1]))
+    const next = /from (\d+) for the next/.exec(out)
+    if (!next) break
+    assert.ok(Number(next[1]) > (from ?? 0))
+    from = Number(next[1])
+  }
+  assert.equal(seen.size, total - 1)
+  // A long text says what is missing, and is read whole on its own.
+  assert.match(await ask(t, { of: 'issues', number: 7 }), /cut here, 22010 characters more: from 0 /)
+  assert.match(await ask(t, { of: 'issues', number: 7, from: 0 }), / end text\./)
+  assert.match(await ask(t, { of: 'issues', number: 7, from: 70 }), /cut here, 22008 characters more: from 71 /)
+  assert.match(await ask(t, { of: 'issues', number: 7, from: 71 }), / end 71\./)
+  await assert.rejects(ask(t, { of: 'issues', number: 7, from: 121 }), /120 comments/)
+})
+
+test('names the repository of what a search finds, and says when there is more', async () => {
+  const at = (repo) => ({ repository_url: `https://api.github.com/repos/${repo}` })
+  const many = Array.from({ length: LIMITS.page }, (_, i) => issue(i + 1, { ...at('c/d'), labels: Array.from({ length: 50 }, () => ({ name: 'l'.repeat(50) })) }))
+  const { t } = tools(asApi([], { '/search/issues': [200, { items: [issue(7, at('a/b')), issue(8, at('c/d')), issue(9)] }], '/repos/a/b/issues': [200, many] }))
+  const found = (await ask(t, { of: 'issues', search: 'x repo:c/d' })).split('\n')
+  assert.match(found[0], /^a\/b#7 /)
+  assert.match(found[1], /^c\/d#8 /)
+  assert.match(found[2], /^unknown repository#9 /)
+  assert.match(await ask(t, { of: 'issues' }), /\(More on page 2\.\)$/)
 })
 
 test('reads only so much of what GitHub answers', async () => {
@@ -168,7 +211,7 @@ test('reads only so much of what GitHub answers', async () => {
     '/repos/a/b/issues': [200, 'x'.repeat(LIMITS.answer + 1)],
   }))
   const one = await ask(t, { of: 'issues', number: 7 })
-  assert.ok(one.length < LIMITS.output + 100)
+  assert.ok(one.length <= LIMITS.output)
   assert.match(one, /Same here/)
   await assert.rejects(ask(t, { of: 'issues' }), /too large/)
 })

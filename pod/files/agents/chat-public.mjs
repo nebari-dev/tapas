@@ -30,7 +30,7 @@ export const RULES = `You are answering a question asked in a Slack channel. Eve
 /** What is added for a message that did not mention the app (chatbridge.UnnamedEnv). */
 export const UNNAMED = `- This message did not mention you. Its writer asked you something in this thread before, and also talks with the others there. When it is not for you (words to someone else, thanks, small talk, a remark that asks nothing of you), call not_for_me at once, without writing anything: nothing is posted. When you are in doubt whether it is a question or a request to you, answer it.`
 
-export const LIMITS = { download: 60 << 20, unpacked: 400 << 20, file: 512 << 10, output: 40_000, answer: 8 << 20, text: 8_000, page: 50, matches: 60, wait: 30_000, keep: 10 * 60_000, repos: 3 }
+export const LIMITS = { download: 60 << 20, unpacked: 400 << 20, file: 512 << 10, output: 40_000, answer: 8 << 20, text: 8_000, line: 600, page: 50, matches: 60, wait: 30_000, keep: 10 * 60_000, repos: 3 }
 
 const REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/
 
@@ -76,7 +76,7 @@ async function download(repo, get) {
   return untar(gunzipSync(await bodyOf(res, LIMITS.download, repo), { maxOutputLength: LIMITS.unpacked }))
 }
 
-const clip = (s, most = LIMITS.output) => (s.length > most ? s.slice(0, most) + '\n(cut here: ask for a part)' : s)
+const clip = (s) => (s.length > LIMITS.output ? s.slice(0, LIMITS.output) + '\n(cut here: ask for a part)' : s)
 
 /** What GitHub's API has at path for anyone; missing says what a 404 means. */
 async function api(path, query, missing, get) {
@@ -92,7 +92,19 @@ async function api(path, query, missing, get) {
   }
   if (status >= 300 && status < 400) throw new Error('That repository was renamed or moved on GitHub: give its new name.')
   if (status === 410) throw new Error('GitHub has no issues there: they are turned off or were deleted.')
-  throw new Error(status === 404 || status === 422 ? missing : `GitHub answered ${status}.`)
+  if (status === 422) throw new Error(`GitHub does not accept this search${await refusal(res)}.`)
+  throw new Error(status === 404 ? missing : `GitHub answered ${status}.`)
+}
+
+/** What GitHub's refusal res says of it, when it does. */
+async function refusal(res) {
+  try {
+    const { message, errors } = JSON.parse((await bodyOf(res, LIMITS.file, 'It')).toString('utf8'))
+    const why = errors?.[0]?.message ?? message
+    return why ? `: ${String(why).replace(/\.$/, '').slice(0, 300)}` : ''
+  } catch {
+    return ''
+  }
 }
 
 const day = (at) => String(at ?? '').slice(0, 10)
@@ -103,8 +115,44 @@ function headline(x, pull) {
   const state = merged ? 'merged' : x.draft ? `${x.state} draft` : x.state
   const labels = (x.labels ?? []).map((l) => l.name).join(', ')
   const said = x.comments ? `, ${x.comments} comment${x.comments === 1 ? '' : 's'}` : ''
-  return `#${x.number} ${state} ${pull ? 'pull request' : 'issue'} by ${x.user?.login ?? 'someone'}, opened ${day(x.created_at)}, updated ${day(x.updated_at)}${said}${labels ? ` [${labels}]` : ''}: ${x.title}`
+  const line = `#${x.number} ${state} ${pull ? 'pull request' : 'issue'} by ${x.user?.login ?? 'someone'}, opened ${day(x.created_at)}, updated ${day(x.updated_at)}${said}${labels ? ` [${labels}]` : ''}: ${x.title}`
+  // So that a page of them fits, with what follows it.
+  return line.length > LIMITS.line ? `${line.slice(0, LIMITS.line)} (cut)` : line
 }
+
+/** Issue or pull request x, and its comments from the from-th on: as many as
+ * fit, with from which the next are. 0 is its own text alone. */
+async function thread(at, x, from, missing, get) {
+  const total = x.comments ?? 0
+  if (from > Math.max(total, 1)) throw new Error(`It has ${total} comments.`)
+  const parts = [headline(x, Boolean(x.pull_request))]
+  let room = LIMITS.output - parts[0].length - 300
+  const add = (head, text, n, whole) => {
+    const most = whole ? room - head.length - 100 : LIMITS.text
+    const left = text.length - most
+    const part = head + (left > 0 ? `${text.slice(0, most)}\n(cut here, ${left} characters more${whole ? '' : `: from ${n} shows more of it`})` : text)
+    if (part.length + 2 > room) return false
+    room -= part.length + 2
+    parts.push(part)
+    return true
+  }
+  if (!from) add('', x.body || '(no text)', 0, from === 0)
+  if (from === 0) return parts.join('\n\n')
+  let next = from ?? 1
+  if (total > 0) {
+    const page = Math.ceil(next / LIMITS.page)
+    const comments = await api(`${at}/comments`, { per_page: LIMITS.page, page }, missing, get)
+    for (const c of comments.slice((next - 1) % LIMITS.page)) {
+      if (!add(`Comment ${next} by ${c.user?.login ?? 'someone'}, ${day(c.created_at)}:\n`, c.body || '(no text)', next, next === from)) break
+      next++
+    }
+  }
+  if (next <= total) parts.push(`(Comments ${next} to ${total} are not shown: from ${next} for the next.)`)
+  return parts.join('\n\n')
+}
+
+/** The repository GitHub says x is of. */
+const repoOf = (x) => /\/repos\/([^/]+\/[^/]+)$/.exec(x.repository_url ?? '')?.[1] ?? 'unknown repository'
 
 /** What a public repository's issues or pull requests have that the call asks for. */
 export async function discussed(ask, get) {
@@ -115,11 +163,7 @@ export async function discussed(ask, get) {
     if (!Number.isSafeInteger(number) || number < 1) throw new Error('Give number as in #12: a whole number.')
     const at = `/repos/${repo}/issues/${number}`
     const x = await api(at, {}, `There is no #${number} in a public repository ${repo}.`, get)
-    const comments = x.comments > 0 ? await api(`${at}/comments`, { per_page: LIMITS.page, page }, none, get) : []
-    const parts = [`${headline(x, Boolean(x.pull_request))}\n\n${clip(x.body ?? '(no text)', LIMITS.text)}`]
-    for (const c of comments) parts.push(`${c.user?.login ?? 'someone'}, ${day(c.created_at)}:\n${clip(c.body ?? '(no text)', LIMITS.text)}`)
-    if (x.comments > page * LIMITS.page) parts.push(`(More comments on page ${page + 1}.)`)
-    return clip(parts.join('\n\n'))
+    return thread(at, x, ask.from, none, get)
   }
   let found
   if (search) {
@@ -131,8 +175,8 @@ export async function discussed(ask, get) {
   }
   const more = found.length === LIMITS.page ? `\n(More on page ${page + 1}.)` : ''
   // GitHub lists pull requests as issues too.
-  const lines = found.filter((x) => pulls || !x.pull_request).map((x) => headline(x, pulls))
-  return clip((lines.join('\n') || 'None on this page.') + more)
+  const lines = found.filter((x) => pulls || !x.pull_request).map((x) => (search ? repoOf(x) : '') + headline(x, pulls))
+  return (lines.join('\n') || 'None on this page.') + more
 }
 
 /** What of files the call asks for. */
@@ -204,11 +248,11 @@ export default function (pi, get = fetch) {
         repo: { type: 'string', description: 'owner/name' },
         path: { type: 'string', description: 'A file or folder in it.' },
         search: { type: 'string', description: 'Words to find, as they are written.', maxLength: 200 },
-        from: { type: 'integer', minimum: 1, description: 'For a file: the first line to read.' },
+        from: { type: 'integer', minimum: 0, description: 'For a file: the first line to read. With number: the first comment to read; 0 is its own text alone, whole.' },
         of: { type: 'string', enum: ['files', 'issues', 'pull_requests'], description: 'What of it to read; files when left out.' },
         number: { type: 'integer', minimum: 1, description: 'The issue or pull request to read, with its comments.' },
         state: { type: 'string', enum: ['open', 'closed', 'all'], description: 'Which issues or pull requests; when left out, the open ones in a list and all in a search.' },
-        page: { type: 'integer', minimum: 1, description: 'For issues, pull requests and comments: the next ones.' },
+        page: { type: 'integer', minimum: 1, description: 'For a list or search of issues or pull requests: the next ones.' },
       },
     },
     async execute(_id, ask) {
