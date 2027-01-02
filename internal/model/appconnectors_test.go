@@ -39,6 +39,7 @@ func TestAppRunsDigest(t *testing.T) {
 		"source path": func(a *model.App) { a.Source.Path = "other" },
 		"build":       func(a *model.App) { a.Source.Build = &model.SourceBuild{Command: "make"} },
 		"environment": func(a *model.App) { a.Environment.Digest = "d2" },
+		"fixed files": func(a *model.App) { a.FixedFiles = "c2" },
 		"no source":   func(a *model.App) { a.Source = nil },
 	}
 	for name, edit := range changes {

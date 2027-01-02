@@ -90,17 +90,23 @@ type appRunsDigest struct {
 	Source      *Source      `json:"source"`
 	Environment *Environment `json:"environment"`
 	Env         []EnvVar     `json:"env"`
+	// FixedFiles is left out where there is none, so that the digest of
+	// every other app stays as it was approved.
+	FixedFiles string `json:"fixedFiles,omitempty"`
 }
 
 // RunsDigest is the hex SHA-256 of what the app runs: its template, file,
-// command, image, source (address, branch, folder and build), environment
-// and variables (sorted by name). A change of any voids its connector grant,
-// as a job's RunsDigest does. As for a job, the files in the owner's home
-// are not covered: the owner may change them without a new approval.
+// command, image, source (address, branch, folder and build), environment,
+// variables (sorted by name) and, for an app made in a Slack channel, the
+// fixed copy of its files that others open (App.FixedFiles). A change of any
+// voids its connector grant, as a job's RunsDigest does. As for a job, the
+// files in the owner's home are not covered: the owner may change them
+// without a new approval.
 func (a *App) RunsDigest() string {
 	d := appRunsDigest{
 		Template: a.Template, File: a.File, Command: a.Command, Image: a.Image,
 		Environment: a.Environment, Env: noneIfEmpty(slices.Clone(a.Env)),
+		FixedFiles: a.FixedFiles,
 	}
 	if s := a.Source; s != nil {
 		// Only where the code comes from and how it is built: previews and
