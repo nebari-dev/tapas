@@ -477,9 +477,10 @@ in the home folder without a shell; a notebook job names its `source` (a path
 in the home) with an engine such as `papermill`. Change a job with
 `PUT /api/jobs/NAME` (the whole job), its size with `PUT /api/jobs/NAME/size`
 and its plain environment with `PUT /api/jobs/NAME/env`. Tapas can notify
-about failed runs where the admin set that up, and with `"notify":
-{"onSuccess": true}` tells the job's owner in Slack or by email when a run
-succeeds. A job cannot send email itself.
+about failed runs where the admin set that up, and tells the job's owner in
+Slack or by email when a run fails (`"notify": {"onFailure": false}` stops
+that) and, with `"notify": {"onSuccess": true}`, when one succeeds.
+A job cannot send email itself.
 
 Every step of a run gets the run folder as `JAVO_RUN_DIR`. A step that runs
 pi keeps its session there with `pi --session-dir "$JAVO_RUN_DIR/agent"`, and
