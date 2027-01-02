@@ -52,7 +52,11 @@ func (f *fixture) account(t *testing.T, c connectors.Connector, name, id string,
 
 func (f *fixture) confirm(t *testing.T, c connectors.Connector, id string) {
 	t.Helper()
-	if err := f.v.ConfirmShared(ctx, alice, c, id); err != nil {
+	row, err := f.db.SharedConnections().Get(ctx, c.ID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.v.ConfirmShared(ctx, alice, c, id, row.Rev); err != nil {
 		t.Fatal(err)
 	}
 }

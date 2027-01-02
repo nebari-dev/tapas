@@ -511,3 +511,61 @@ func TestConnectorsScopeIsNeverAtLeast(t *testing.T) {
 		})
 	}
 }
+
+// A model token may call the model endpoint and nothing else, reads
+// included.
+func TestModelScopeAllowsOnlyTheModelEndpoint(t *testing.T) {
+	for _, m := range []string{"GET", "HEAD", "POST", "PUT", "DELETE"} {
+		for p, want := range map[string]bool{
+			"/api/ai/openai/v1/chat/completions":    true,
+			"/api/ai/openai/v1/models":              true,
+			"/api/ai/openai/v1x":                    false,
+			"/api/ai/openai/v1/../../../workspaces": false,
+			"/api/ai/openai/v1//models":             false,
+			"/api/workspaces":                       false,
+			"/api/me":                               false,
+			"/api/run/questions":                    false,
+			"/api/plans":                            false,
+			"/code/alice/clock.git/info/refs":       false,
+			"/mcp":                                  false,
+			"/":                                     false,
+			"":                                      false,
+		} {
+			if got := token.ScopeModel.Allows(m, p); got != want {
+				t.Errorf("%s %q: %v, want %v", m, p, got, want)
+			}
+		}
+	}
+	if !token.ScopeModel.Valid() || token.ScopeModel.Personal() || token.ScopeModel.Elevated() || token.ScopeModel.AtLeast(token.ScopeRead) {
+		t.Error("a model token is one a person may pick, or ranks with those")
+	}
+}
+
+// The token an app holds: its API access, or with none a model token once
+// its owner turned model access on. An app that had both keeps the token it
+// has, so an upgrade changes nothing for it. An app made in a channel has
+// none until its owner turns model access on.
+func TestScopeOfAnApp(t *testing.T) {
+	tpl := &model.Template{Spec: model.TemplateSpec{ModelAccess: true}}
+	channel := &model.Template{Spec: model.TemplateSpec{APIToken: true, Kind: model.KindChannel}}
+	for name, tc := range map[string]struct {
+		app  model.App
+		tpl  *model.Template
+		want token.Scope
+	}{
+		"nothing on":                     {model.App{}, tpl, ""},
+		"model access alone":             {model.App{ModelAccess: true}, tpl, token.ScopeModel},
+		"read access too":                {model.App{ModelAccess: true, APIAccess: model.APIAccessRead}, tpl, token.ScopeRead},
+		"read and write access too":      {model.App{ModelAccess: true, APIAccess: model.APIAccessReadWrite}, tpl, token.ScopeReadWrite},
+		"the template does not allow it": {model.App{ModelAccess: true}, &model.Template{}, ""},
+		"a preview":                      {model.App{ModelAccess: true, ParentID: "p"}, tpl, ""},
+		"code of others":                 {model.App{ModelAccess: true, Editors: []string{"bob"}}, tpl, ""},
+		"made in a channel":              {model.App{Channel: "c"}, tpl, ""},
+		"made in a channel, turned on":   {model.App{Channel: "c", ModelAccess: true}, tpl, token.ScopeModel},
+		"the channel's agent":            {model.App{Channel: "c"}, channel, token.ScopeChannel},
+	} {
+		if got := token.ScopeOf(&tc.app, tc.tpl); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}

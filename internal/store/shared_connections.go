@@ -14,7 +14,7 @@ import (
 )
 
 // SharedConnection is one account at a connector's service that an admin
-// connected for other people (00081_shared_connections.sql). Its Subject is
+// connected for other people (00080_shared_connections.sql). Its Subject is
 // "". ID names the account: a new credential of the same account keeps it,
 // another account is another connection. Name is the admin's for it;
 // AccountID and AccountName are what the service said of the account at the
@@ -135,12 +135,17 @@ func (x *SharedConnections) Renew(ctx context.Context, actor model.Actor, c Shar
 }
 
 // Confirm records that actor looked at the account of the shared connection
-// id and lets people use it; one already confirmed stays as it was.
-func (x *SharedConnections) Confirm(ctx context.Context, actor model.Actor, connectorID, id string) (SharedConnection, error) {
+// id as it was at rev and lets people use it; one already confirmed stays as
+// it was. It is ErrConflict when its rev is another: its credential was
+// replaced since.
+func (x *SharedConnections) Confirm(ctx context.Context, actor model.Actor, connectorID, id, rev string) (SharedConnection, error) {
 	return x.change(ctx, actor, "connector.share_confirm", connectorID, id, func(q *sqlcgen.Queries, _ Connector) (any, error) {
 		c, err := oneShared(ctx, q, connectorID, id)
 		if err != nil {
 			return nil, err
+		}
+		if c.Rev != rev {
+			return nil, ErrConflict
 		}
 		t := now()
 		_, err = q.ConfirmSharedConnection(ctx, sqlcgen.ConfirmSharedConnectionParams{

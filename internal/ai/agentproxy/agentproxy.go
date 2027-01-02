@@ -84,6 +84,12 @@ type Proxy struct {
 	// Caller is who the request comes from, and whether they may use the
 	// endpoint at all.
 	Caller func(ctx context.Context) (person string, ok bool)
+	// App is the app whose token a request came with, for the audit line;
+	// "" for any other. Nil is none.
+	App func(ctx context.Context) string
+	// Limit is asked before each chat call; false refuses it, with how long
+	// to wait. Nil is no limit.
+	Limit func(ctx context.Context) (wait time.Duration, ok bool)
 	// Client sends the requests; nil is http.DefaultClient.
 	Client *http.Client
 	// Memory is the person's memory store; nil turns memory off, and requests
@@ -240,6 +246,16 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "permission_denied", notAllowed)
 		return
 	}
+	app := p.appOf(r.Context())
+	if p.Limit != nil {
+		if wait, ok := p.Limit(r.Context()); !ok {
+			audit(person, app, "", 0, 0, "rate_limit")
+			secs := int(wait.Seconds()) + 1
+			w.Header().Set("Retry-After", strconv.Itoa(secs))
+			fail(w, http.StatusTooManyRequests, "rate_limit_error", reasons.Msg(reasons.MsgAppModelTooMany, secs))
+			return
+		}
+	}
 	up, ok := p.Upstream(r.Context())
 	if !ok {
 		fail(w, http.StatusServiceUnavailable, "server_error", noModel)
@@ -268,13 +284,13 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 		cred, err = p.Credentials(r.Context())
 		if status, kind, msg, outcome := credentialRefusal(err, cred); status != 0 {
 			// The error is not logged: it comes from the person's sign-in.
-			audit(person, "", 0, 0, outcome)
+			audit(person, app, "", 0, 0, outcome)
 			fail(w, status, kind, msg)
 			return
 		}
 		m, ok := personModel(body, cred)
 		if !ok {
-			audit(person, "", 0, 0, "model_not_allowed")
+			audit(person, app, "", 0, 0, "model_not_allowed")
 			fail(w, http.StatusForbidden, "permission_denied", reasons.Msg(reasons.MsgModelNotAllowed))
 			return
 		}
@@ -352,8 +368,8 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 	resp, err := p.client(up).Do(req)
 	if err != nil {
 		// The error names the URL, never the key or the body.
-		slog.Warn("agent model call failed", "user", person, "err", err)
-		audit(person, model, 0, 0, "unavailable")
+		slog.Warn("agent model call failed", "user", person, "app", app, "err", err)
+		audit(person, app, model, 0, 0, "unavailable")
 		end("unavailable")
 		fail(w, http.StatusBadGateway, "server_error", "The AI provider could not be reached.")
 		return
@@ -406,7 +422,7 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
 	case resp.StatusCode >= 400:
 		result = fmt.Sprintf("status %d", resp.StatusCode)
 	}
-	audit(person, model, in, outTok, result)
+	audit(person, app, model, in, outTok, result)
 	end(result)
 	if limited && p.LimitSeen != nil {
 		p.LimitSeen(person)
@@ -579,10 +595,19 @@ func usageOf(b []byte) (in, out int, found bool) {
 	return v.Usage.Prompt, v.Usage.Completion, true
 }
 
-// audit writes one line per call: who, the model, the tokens and the
-// outcome. Never the prompt or the answer.
-func audit(person, model string, in, out int, result string) {
-	slog.Info("ai.call", "user", person, "feature", "agent", "model", model, "tokens_in", in, "tokens_out", out, "outcome", result)
+// appOf is the app the request in ctx came from; "" for none.
+func (p *Proxy) appOf(ctx context.Context) string {
+	if p.App == nil {
+		return ""
+	}
+	return p.App(ctx)
+}
+
+// audit writes one line per call: who pays, the app that called ("" for a
+// job), the model, the tokens and the outcome. Never the prompt or the
+// answer.
+func audit(person, app, model string, in, out int, result string) {
+	slog.Info("ai.call", "user", person, "app", app, "feature", "agent", "model", model, "tokens_in", in, "tokens_out", out, "outcome", result)
 }
 
 // sameFirst reports whether both slices start with the same message, which

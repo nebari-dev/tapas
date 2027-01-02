@@ -25,10 +25,12 @@ import (
 // store.CredentialKey, Header the header a key is sent in ("" for
 // Authorization: Bearer), Groups whose members may use it ("*" for everyone
 // who may use the connector), and Confirmed when an admin said the account
-// is the right one (zero before that).
+// is the right one (zero before that). Rev is another one once the
+// credential is.
 type SharedConnection struct {
 	Connection
-	ID, Name, Account  string
+	ID, Rev            string
+	Name, Account      string
 	Credential, Header string
 	Groups             []string
 	Confirmed          time.Time
@@ -126,9 +128,11 @@ func (v *Vault) renewShared(ctx context.Context, actor model.Actor, c connectors
 }
 
 // ConfirmShared records that actor looked at the account of c's shared
-// connection id and lets people choose it. store.ErrNotFound without one.
-func (v *Vault) ConfirmShared(ctx context.Context, actor model.Actor, c connectors.Connector, id string) error {
-	_, err := v.c.DB.SharedConnections().Confirm(ctx, actor, c.ID, id)
+// connection id as it was at rev and lets people choose it.
+// store.ErrNotFound without one, store.ErrConflict when its credential was
+// replaced since.
+func (v *Vault) ConfirmShared(ctx context.Context, actor model.Actor, c connectors.Connector, id, rev string) error {
+	_, err := v.c.DB.SharedConnections().Confirm(ctx, actor, c.ID, id, rev)
 	return err
 }
 
@@ -477,7 +481,7 @@ func sharedOf(c connectors.Connector, row store.SharedConnection) SharedConnecti
 			ConnectorID: row.ConnectorID, ConnectedBy: row.ConnectedBy, Status: heldShared(row).status(c), Problem: row.Problem,
 			ConnectedAt: row.CreatedAt, ProblemAt: row.ProblemAt,
 		},
-		ID: row.ID, Name: row.Name, Account: row.AccountName, Credential: row.Credential, Header: row.KeyHeader,
+		ID: row.ID, Rev: row.Rev, Name: row.Name, Account: row.AccountName, Credential: row.Credential, Header: row.KeyHeader,
 		Groups: GroupsOf(row.Places), Confirmed: row.ConfirmedAt,
 	}
 }

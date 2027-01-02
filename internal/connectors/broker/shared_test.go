@@ -54,7 +54,7 @@ func shareKey(t *testing.T, f *fixture, conn connectors.Connector, name, key str
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.vault.ConfirmShared(ctx, admin, conn, sh.ID); err != nil {
+	if err := f.vault.ConfirmShared(ctx, admin, conn, sh.ID, sh.Rev); err != nil {
 		t.Fatal(err)
 	}
 	return sh.ID
@@ -325,7 +325,11 @@ func TestReplacingTheSharedKeyKeepsCallsWorking(t *testing.T) {
 	if res := call(t, f, bob, "fake__echo", `{}`); !res.IsError || len(f.fake.Calls()) != 1 {
 		t.Fatalf("with a key nobody confirmed: %+v, %d calls", res, len(f.fake.Calls()))
 	}
-	if err := f.vault.ConfirmShared(ctx, admin, f.conn, id); err != nil {
+	row, err := f.db.SharedConnections().Get(ctx, f.conn.ID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.vault.ConfirmShared(ctx, admin, f.conn, id, row.Rev); err != nil {
 		t.Fatal(err)
 	}
 	if res := call(t, f, bob, "fake__echo", `{}`); res.IsError {

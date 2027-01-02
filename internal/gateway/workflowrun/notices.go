@@ -61,6 +61,16 @@ type noticeListOutput struct {
 	}
 }
 
+// NoticeSettings are what a person lets the platform tell them, and where.
+type NoticeSettings struct {
+	Mail      bool `json:"mail" doc:"Whether you are mailed what waits for you, and how your job runs ended, when nothing else brings it to you. On until you switch it off"`
+	SlackRuns bool `json:"slackRuns" doc:"Whether Slack tells you how your job runs ended. Questions that wait for your answer come either way. On until you switch it off"`
+}
+
+type noticeSettingsOutput struct{ Body NoticeSettings }
+
+type noticeSettingsInput struct{ Body NoticeSettings }
+
 func (a *API) registerNotices(api huma.API, run, mine func(huma.Operation) huma.Operation) {
 	huma.Register(api, run(huma.Operation{
 		OperationID: "tellPerson", Method: http.MethodPost, Path: token.RunRoute + "/notices", DefaultStatus: http.StatusCreated,
@@ -72,6 +82,14 @@ func (a *API) registerNotices(api huma.API, run, mine func(huma.Operation) huma.
 		OperationID: "listNotices", Method: http.MethodGet, Path: authn.NoticesRoute,
 		Summary: "What workflows told you in the last 30 days (browser only)",
 	}), a.listNotices)
+	huma.Register(api, mine(huma.Operation{
+		OperationID: "getNoticeSettings", Method: http.MethodGet, Path: authn.NoticesRoute + "/settings",
+		Summary: "What you let the platform tell you, and where (browser only)",
+	}), a.noticeSettings)
+	huma.Register(api, mine(huma.Operation{
+		OperationID: "setNoticeSettings", Method: http.MethodPut, Path: authn.NoticesRoute + "/settings",
+		Summary: "Choose what the platform tells you, and where (browser only)",
+	}), a.setNoticeSettings)
 }
 
 func (a *API) tell(ctx context.Context, in *tellInput) (*runNoticeOutput, error) {
@@ -110,6 +128,23 @@ func (a *API) tell(ctx context.Context, in *tellInput) (*runNoticeOutput, error)
 	return &runNoticeOutput{Body: RunNotice{
 		ID: told.ID, Person: told.AskedAs, PersonName: cmpOr(who.DisplayName, who.Username), Text: told.Text, Link: told.Link, SentAt: told.CreatedAt,
 	}}, nil
+}
+
+func (a *API) noticeSettings(ctx context.Context, _ *struct{}) (*noticeSettingsOutput, error) {
+	got, err := a.DB.People(store.IDRange{}).NoticeSettings(ctx, authn.User(ctx).ID)
+	// Nobody is told anything without a row; the switches are as they start.
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, problem.Internal("read a person's notice settings", err)
+	}
+	return &noticeSettingsOutput{Body: NoticeSettings(got)}, nil
+}
+
+func (a *API) setNoticeSettings(ctx context.Context, in *noticeSettingsInput) (*noticeSettingsOutput, error) {
+	err := a.DB.People(store.IDRange{}).SetNoticeSettings(ctx, authn.Actor(ctx), authn.User(ctx).ID, store.NoticeSettings(in.Body))
+	if err != nil {
+		return nil, problem.Internal("save a person's notice settings", err)
+	}
+	return &noticeSettingsOutput{Body: in.Body}, nil
 }
 
 func (a *API) listNotices(ctx context.Context, _ *struct{}) (*noticeListOutput, error) {

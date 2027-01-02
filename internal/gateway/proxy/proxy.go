@@ -31,6 +31,7 @@ import (
 	"github.com/nebari-dev/javo/internal/gateway/authn"
 	"github.com/nebari-dev/javo/internal/gateway/branding"
 	"github.com/nebari-dev/javo/internal/gateway/nebi"
+	"github.com/nebari-dev/javo/internal/gateway/ratelimit"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
 	"github.com/nebari-dev/javo/internal/store"
@@ -114,6 +115,10 @@ type proxy struct {
 	apps      *AppLookup
 	transport http.RoundTripper
 	pages     pages
+	// starts limits starts on open (wake.go).
+	starts *ratelimit.Buckets
+	// now is the clock.
+	now func() time.Time
 
 	adminMu   sync.Mutex
 	adminSeen map[string]time.Time
@@ -171,7 +176,7 @@ func New(cfg Config) http.Handler {
 	}
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.DialContext = retryDial(cfg.DialWait)
-	p := &proxy{cfg: cfg, apps: &AppLookup{DB: cfg.Store}, transport: t, adminSeen: map[string]time.Time{}}
+	p := &proxy{cfg: cfg, apps: &AppLookup{DB: cfg.Store}, transport: t, adminSeen: map[string]time.Time{}, starts: ratelimit.NewBuckets(), now: time.Now}
 	p.pages = newPages(cfg.Branding, p.uiLink)
 	return p
 }
@@ -292,9 +297,12 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if signedIn {
 		p.cfg.NebiTokens.Touch(r.Context(), app, tpl, who.ID, p.idToken(a.uiID))
 	}
-	if app.Paused {
-		// Stopped by its owner: nothing listens, so do not wait to dial.
-		p.badGateway(w, ownName(who, signedIn, app))
+	base := p.cfg.Exposure.BasePath(t.Owner, t.Name)
+	if t.Rest == startPath {
+		p.pressStart(w, r, a, base)
+		return
+	}
+	if p.wake(w, r, a, base) {
 		return
 	}
 	backend, err := p.cfg.Resolve(r.Context(), app, tpl)

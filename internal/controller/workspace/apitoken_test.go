@@ -355,3 +355,50 @@ func TestAppTokenNotStoredIsRevoked(t *testing.T) {
 		return true
 	})
 }
+
+// Turning model access on gives an app without API access a token for the
+// model alone, which its program finds after one restart; turning it off
+// takes the token away.
+func TestModelAccessGivesAnAppWithoutAPIAccessAModelToken(t *testing.T) {
+	t.Parallel()
+	fx := newEnv(t)
+	fx.newTemplate(t, "form-tpl", func(s *model.TemplateSpec) { s.ModelAccess = true })
+	alice := fx.signedIn(t, "alice-model")
+	app := fx.newApp(t, "ws-form", alice, "form-tpl")
+	old := fx.appPod(t, app.ObjectName(), "pod", func(p *corev1.Pod) bool { return !hasTokenEnv(p) })
+	editApp(t, fx.db, app.ID, func(a *model.App) { a.ModelAccess = true })
+	pod := fx.appPod(t, app.ObjectName(), "a new pod with the token", func(p *corev1.Pod) bool { return p.UID != old.UID && hasTokenEnv(p) })
+	if tok := fx.authenticateSecret(t, app.ObjectName()); tok.Scope != token.ScopeModel {
+		t.Fatalf("scope %q, want model", tok.Scope)
+	}
+	for _, m := range pod.Spec.Containers[0].VolumeMounts {
+		if m.MountPath == APIGuidePath {
+			t.Error("an app that may only call the model got the guide to the API")
+		}
+	}
+	reconcileNow(t, fx.rec, app.ID)
+	if again := fx.appPod(t, app.ObjectName(), "pod", func(*corev1.Pod) bool { return true }); again.UID != pod.UID {
+		t.Fatal("restarted again with nothing changed")
+	}
+	editApp(t, fx.db, app.ID, func(a *model.App) { a.ModelAccess = false })
+	fx.appPod(t, app.ObjectName(), "a pod without the token", func(p *corev1.Pod) bool { return p.UID != pod.UID && !hasTokenEnv(p) })
+}
+
+// An app that had model access with Read and write API access before there
+// was a token for the model alone keeps its token and its pod.
+func TestModelAccessLeavesAnAppWithAPIAccessItsToken(t *testing.T) {
+	t.Parallel()
+	fx := newEnv(t)
+	fx.newTemplate(t, "form-rw-tpl", func(s *model.TemplateSpec) { s.ModelAccess = true })
+	alice := fx.signedIn(t, "alice-model-rw")
+	app := fx.newApp(t, "ws-form-rw", alice, "form-rw-tpl")
+	editApp(t, fx.db, app.ID, func(a *model.App) { a.APIAccess = model.APIAccessReadWrite })
+	pod := fx.appPod(t, app.ObjectName(), "pod", hasTokenEnv)
+	before := fx.authenticateSecret(t, app.ObjectName())
+	editApp(t, fx.db, app.ID, func(a *model.App) { a.ModelAccess = true })
+	reconcileNow(t, fx.rec, app.ID)
+	after := fx.authenticateSecret(t, app.ObjectName())
+	if again := fx.appPod(t, app.ObjectName(), "pod", hasTokenEnv); again.UID != pod.UID || after.ID != before.ID || after.Scope != token.ScopeReadWrite {
+		t.Fatalf("token %+v, pod replaced %v", after, again.UID != pod.UID)
+	}
+}

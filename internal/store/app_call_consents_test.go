@@ -9,8 +9,6 @@ import (
 	"github.com/nebari-dev/javo/internal/store/storetest"
 )
 
-var bob = model.Actor{Person: "bob"}
-
 func yes(person, plan string) store.AppCallConsent {
 	return store.AppCallConsent{Person: person, App: "a-1", AppName: "Team board", AppOwner: "alice", Plan: plan}
 }

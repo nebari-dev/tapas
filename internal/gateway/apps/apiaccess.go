@@ -94,8 +94,10 @@ func (s *Workspaces) registerAPIAccess(api huma.API) {
 }
 
 // AppTokenWanted reports whether a token of scope made for app a is still
-// one the app should hold: the app exists, is not being deleted, its channel
-// is open, and scope is its own (token.ScopeOf). The token names the app by
+// one the app should hold: the app exists, is not being deleted, scope is its
+// own (token.ScopeOf), and a channel's is open. The owner turning model access
+// on for an app made in a channel closes the channel (store.closeChannel):
+// its token for the model is theirs and goes on. The token names the app by
 // the name its Pod and Service carry.
 func AppTokenWanted(db *store.Store) token.AppCheck {
 	return func(ctx context.Context, a token.App, scope token.Scope) (bool, error) {
@@ -103,7 +105,7 @@ func AppTokenWanted(db *store.Store) token.AppCheck {
 		if err != nil || !ok {
 			return false, err
 		}
-		if app.Channel != "" {
+		if scope == token.ScopeChannel {
 			if c, err := db.Channels().Get(ctx, app.Channel); err != nil || c.Closed() {
 				return false, notFoundIsNone(err)
 			}

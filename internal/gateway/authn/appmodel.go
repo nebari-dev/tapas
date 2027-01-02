@@ -3,6 +3,7 @@ package authn
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"sync"
 
 	"github.com/nebari-dev/javo/internal/auth/token"
@@ -43,6 +44,31 @@ func (a *Authenticator) withAppModel(ctx context.Context, tok token.Token) conte
 		return ok
 	}}
 	return context.WithValue(ctx, appModelKey{}, check)
+}
+
+// readerCallsModel reports whether r is a model call, a POST that reads
+// nothing and changes nothing, with the read token of an app that may make
+// it (Authenticator.AppModels). Such an app keeps its read token: it holds
+// one token, and a second would only repeat what this one may do.
+func (a *Authenticator) readerCallsModel(ctx context.Context, tok token.Token, r *http.Request) bool {
+	if tok.Scope != token.ScopeRead || tok.App == nil || a.AppModels == nil || !token.ScopeModel.Allows(r.Method, r.URL.Path) {
+		return false
+	}
+	ok, err := a.AppModels(ctx, *tok.App)
+	if err != nil {
+		slog.Error("app model check", "err", err)
+	}
+	return err == nil && ok
+}
+
+// AppOf is the app whose token the request came with, as
+// namespace/name of its Pod and Service; "" for any other request.
+func AppOf(ctx context.Context) string {
+	tok, ok := APIToken(ctx)
+	if !ok || tok.App == nil {
+		return ""
+	}
+	return tok.App.Namespace + "/" + tok.App.Name
 }
 
 // ViaAppModelToken reports whether the request came with the token of an

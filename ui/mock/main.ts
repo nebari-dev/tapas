@@ -2,7 +2,7 @@
 // looked at without a cluster (pnpm mock). Not part of the production build,
 // which starts from ui/index.html.
 import catalogJSON from '../../internal/connectors/catalog/catalog.json?raw'
-import type { ApprovalRequest, Ask, CatalogEntry } from '../src/api'
+import type { ApprovalRequest, Ask, CatalogEntry, Workspace } from '../src/api'
 import { FakeXHR } from '../src/test/xhr'
 import {
   allReady,
@@ -310,6 +310,7 @@ const nextMonth = () => {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString()
 }
 let agentSettings = { allowTrusted: true, configAllows: true }
+let noticeSettings = { mail: true, slackRuns: true }
 
 // The hidden places of a home and how a locked agent is held to each, as an app's folders carry them.
 const shellStart = { what: 'commands your terminal runs every time it opens', means: 'They often hold passwords, and an agent that can change them can run commands as you, outside its lock.' }
@@ -375,6 +376,11 @@ const adminStorage = quiet
     }
 
 
+// Model access of an app whose template allows it, on a platform that allows it.
+function modelAccessOf(on: boolean): Partial<Workspace> {
+  return { modelAccess: on, modelAccessAvailable: true, modelAccessNotice: undefined }
+}
+
 const apps = [
   // Coding-agent apps built from a prompt: a short one and one long enough to fold.
   ws('stock-explorer', 'Nvidia stock explorer', 'Running', allReady(), {
@@ -417,7 +423,21 @@ const apps = [
   ws('notebook', 'Idle notebook', 'Stopped', stoppedIdle('60 minutes'), { kind: 'jupyterlab', template: 'jupyterlab', file: '', idleStopMinutes: 60, stoppedIdleAfter: 60 }),
   ws('gpu-run', 'GPU run', 'Stopped', stoppedByAdmin(), { kind: 'jupyterlab', template: 'jupyterlab', file: '' }),
   ws('restored', 'Restored dashboard', 'Pending', heldSteps(), { kind: 'panel', template: 'panel', file: 'dash/app.py' }),
-  ws('orders-api', 'Orders API', 'Running', allReady(), { kind: 'custom', template: 'custom', file: '', command: './orders-api --port={{.Port}}', apiAccess: 'Read' }),
+  ws('orders-api', 'Orders API', 'Running', allReady(), {
+    kind: 'custom',
+    template: 'custom',
+    file: '',
+    command: './orders-api --port={{.Port}}',
+    apiAccess: 'Read',
+    ...modelAccessOf(false),
+  }),
+  // Made by the agent in a Slack channel, which turning model access on ends.
+  ws('lunch-votes', 'Lunch votes', 'Running', allReady(), {
+    template: 'streamlit',
+    ...modelAccessOf(false),
+    modelAccessNotice:
+      'The agent in a Slack channel made this app. Once you turn on model access, that agent can no longer change this app, or any other app it made there.',
+  }),
   ws('clock', 'Server clock', 'Running', allReady(), {
     template: 'custom',
     kind: 'custom',
@@ -980,21 +1000,21 @@ function saveConnections() {
 }
 // Each connector's shared accounts, by connector id (never a key), and the one the person chose
 // instead of their own. ?shared=none starts with none.
-type MockShared = { id: string; name: string; account: string; confirmed: boolean; credential: 'oauth' | 'key'; header?: string; groups: string[]; connectedBy: string; connectedAt: string; state: string }
+type MockShared = { id: string; rev: string; name: string; account: string; confirmed: boolean; credential: 'oauth' | 'key'; header?: string; groups: string[]; connectedBy: string; connectedAt: string; state: string }
 const mockShared: Record<string, MockShared[]> =
   params.get('shared') === 'none'
     ? {}
     : {
         'c-1': [
-          { id: 's-1', name: 'Alerts bot', account: '', confirmed: true, credential: 'key', header: 'X-Api-Key', groups: ['*'], connectedBy: 'alice', connectedAt: at(-86400 * 3), state: 'connected' },
-          { id: 's-2', name: 'Sales', account: 'sales@example.com', confirmed: true, credential: 'oauth', groups: ['sales'], connectedBy: 'alice', connectedAt: at(-86400 * 2), state: 'connected' },
-          { id: 's-3', name: 'Support', account: 'support@example.com', confirmed: false, credential: 'oauth', groups: ['support'], connectedBy: 'alice', connectedAt: at(-3600), state: 'connected' },
+          { id: 's-1', rev: 'r-1', name: 'Alerts bot', account: '', confirmed: true, credential: 'key', header: 'X-Api-Key', groups: ['*'], connectedBy: 'alice', connectedAt: at(-86400 * 3), state: 'connected' },
+          { id: 's-2', rev: 'r-1', name: 'Sales', account: 'sales@example.com', confirmed: true, credential: 'oauth', groups: ['sales'], connectedBy: 'alice', connectedAt: at(-86400 * 2), state: 'connected' },
+          { id: 's-3', rev: 'r-1', name: 'Support', account: 'support@example.com', confirmed: false, credential: 'oauth', groups: ['support'], connectedBy: 'alice', connectedAt: at(-3600), state: 'connected' },
         ],
       }
 const mockUsing: Record<string, string> = {}
 const sharedOf = (c: MockConnector) => mockShared[c.id] ?? []
-function addShared(c: MockConnector, s: Omit<MockShared, 'id' | 'confirmed' | 'connectedBy' | 'connectedAt' | 'state'>) {
-  mockShared[c.id] = [...sharedOf(c), { ...s, id: `s-${hex(4)}`, confirmed: false, connectedBy: me.id, connectedAt: new Date().toISOString(), state: 'connected' }]
+function addShared(c: MockConnector, s: Omit<MockShared, 'id' | 'rev' | 'confirmed' | 'connectedBy' | 'connectedAt' | 'state'>) {
+  mockShared[c.id] = [...sharedOf(c), { ...s, id: `s-${hex(4)}`, rev: 'r-1', confirmed: false, connectedBy: me.id, connectedAt: new Date().toISOString(), state: 'connected' }]
 }
 // The admin view of c with how many people connected it, as the gateway answers it.
 function withConnections(c: MockConnector): MockConnector {
@@ -1623,6 +1643,12 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   // The coding agent has the platform's model unless ?model=off (Describe it then says how to add one); ?agent=off has no agent at all. Its first model takes images unless ?images=off.
   if (key === 'GET /api/ai/agent')
     return reply(200, { available: aiParams.get('agent') !== 'off', mode: aiParams.get('model') === 'off' ? 'login' : 'platform', ...(aiParams.get('model') === 'off' ? {} : { model: CHAT_MODELS[0], models: aiParams.get('models') === 'one' ? [CHAT_MODELS[0]] : CHAT_MODELS, ...(aiParams.get('images') === 'off' ? {} : { imageModels: [CHAT_MODELS[0]] }) }), template: 'pi', templateName: 'pi coding agent' })
+  // Told everything until she switches it off.
+  if (key === 'GET /api/notices/settings') return reply(200, noticeSettings)
+  if (key === 'PUT /api/notices/settings') {
+    noticeSettings = (await req.json()) as typeof noticeSettings
+    return reply(200, noticeSettings)
+  }
   // Agents act for alice in other services, since a month ago, unless ?access=off.
   if (key === 'GET /api/auth/agent-access')
     return reply(200, aiParams.get('access') === 'off' ? { enabled: false, active: false, blocked: false } : { enabled: true, active: true, blocked: false, since: hoursAgo(24 * 30) })
@@ -2201,6 +2227,13 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const w = apps.find((a) => a.name === access[1])
     if (!w) return reply(404, { title: 'No app with that name.' })
     w.apiAccess = (await req.json()).apiAccess
+    return reply(200, w)
+  }
+  const modelAccessPath = url.pathname.match(/^\/api\/workspaces\/([^/]+)\/model-access$/)
+  if (req.method === 'PUT' && modelAccessPath) {
+    const w = apps.find((a) => a.name === modelAccessPath[1])
+    if (!w) return reply(404, { title: 'No app with that name.' })
+    Object.assign(w, modelAccessOf((await req.json()).modelAccess))
     return reply(200, w)
   }
   const opens = url.pathname.match(/^\/api\/workspaces\/([^/]+)\/folders$/)

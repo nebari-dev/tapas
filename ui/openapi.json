@@ -613,6 +613,10 @@
             "description": "What an admin called it",
             "type": "string"
           },
+          "rev": {
+            "description": "Another one once the sign-in or the key is replaced; send it to confirm what you saw",
+            "type": "string"
+          },
           "state": {
             "description": "As a person's connection: needs_reconnect: the service refused it; connect again or give a new key",
             "enum": [
@@ -630,6 +634,7 @@
         },
         "required": [
           "id",
+          "rev",
           "name",
           "account",
           "confirmed",
@@ -3319,7 +3324,8 @@
               "read-write",
               "admin",
               "connectors",
-              "channel"
+              "channel",
+              "model"
             ],
             "type": "string"
           },
@@ -7254,6 +7260,24 @@
         ],
         "type": "object"
       },
+      "NoticeSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "mail": {
+            "description": "Whether you are mailed what waits for you, and how your job runs ended, when nothing else brings it to you. On until you switch it off",
+            "type": "boolean"
+          },
+          "slackRuns": {
+            "description": "Whether Slack tells you how your job runs ended. Questions that wait for your answer come either way. On until you switch it off",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mail",
+          "slackRuns"
+        ],
+        "type": "object"
+      },
       "OAuthInput": {
         "additionalProperties": false,
         "properties": {
@@ -10044,6 +10068,20 @@
         ],
         "type": "object"
       },
+      "SharedConfirmInput": {
+        "additionalProperties": false,
+        "properties": {
+          "rev": {
+            "description": "The shared account's rev as you saw it (409 when its sign-in or key was replaced since)",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "rev"
+        ],
+        "type": "object"
+      },
       "SharedConnectInput": {
         "additionalProperties": false,
         "properties": {
@@ -11313,7 +11351,8 @@
               "read-write",
               "admin",
               "connectors",
-              "channel"
+              "channel",
+              "model"
             ],
             "type": "string"
           }
@@ -12042,6 +12081,14 @@
           "modelAccessAvailable": {
             "description": "The platform and the template let the owner turn modelAccess on, and the app is not public",
             "type": "boolean"
+          },
+          "modelAccessNotice": {
+            "description": "What ends when the caller turns modelAccess on: for an app made in a Slack channel, that the agent there can no longer change it; absent otherwise",
+            "type": "string"
+          },
+          "modelAccessRefusal": {
+            "description": "Why the caller cannot turn modelAccess on now, or why the app's model calls are refused while it is on, with who can change it; absent when nothing is missing, and while it is off on an app whose template does not offer it",
+            "type": "string"
           },
           "name": {
             "type": "string"
@@ -15526,6 +15573,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedConfirmInput"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -24999,6 +25056,136 @@
         ]
       }
     },
+    "/api/notices/settings": {
+      "get": {
+        "operationId": "getNoticeSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticeSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "What you let the platform tell you, and where (browser only)",
+        "tags": [
+          "questions"
+        ]
+      },
+      "put": {
+        "operationId": "setNoticeSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoticeSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticeSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Choose what the platform tells you, and where (browser only)",
+        "tags": [
+          "questions"
+        ]
+      }
+    },
     "/api/plans": {
       "get": {
         "description": "With state=decided, those you decided in the last 30 days instead, the newest decision first, at most 200.",
@@ -31507,7 +31694,7 @@
     },
     "/api/workspaces/{name}/model-access": {
       "put": {
-        "description": "With it on, the app calls $JAVO_URL/api/ai/openai/v1 with its JAVO_TOKEN; the calls are yours, whoever uses the app. Only the owner turns it on; whoever may manage the app may turn it off.",
+        "description": "With it on, the app calls $JAVO_URL/api/ai/openai/v1 with its JAVO_TOKEN; the calls are yours, whoever uses the app. Only the owner turns it on; whoever may manage the app may turn it off. An app without API access gets a token that can only call the model, and restarts to get or lose it; any other keeps its token and runs on.",
         "operationId": "setWorkspaceModelAccess",
         "parameters": [
           {
@@ -31613,7 +31800,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Change whether an app can call the model as you (no restart)",
+        "summary": "Change whether an app can call the model as you",
         "tags": [
           "workspaces"
         ]

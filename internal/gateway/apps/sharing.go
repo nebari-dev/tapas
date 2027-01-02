@@ -104,8 +104,9 @@ type SharingView struct {
 	Runs string `json:"runs,omitempty"`
 	// APIAccess is the app's API access (see Workspace.apiAccess).
 	APIAccess string `json:"apiAccess" enum:"None,Read,ReadWrite"`
-	// ActsAsOwner says that the app calls the API as its owner, so anyone it
-	// is shared with can make it do so; empty when it has no API access.
+	// ActsAsOwner says that the app calls the API, or only the model, as its
+	// owner, so anyone it is shared with can make it do so; empty when it
+	// has neither API access nor model access.
 	ActsAsOwner string `json:"actsAsOwner,omitempty"`
 }
 
@@ -287,8 +288,11 @@ func (s *sharing) output(ctx context.Context, app *model.App) (*sharingOutput, e
 	if t != nil && model.MadeInChannel(app, t) {
 		v.Runs, v.Look = runs(app), lookAt(app)
 	}
-	if v.APIAccess != model.APIAccessNone {
+	switch {
+	case v.APIAccess != model.APIAccessNone:
 		v.ActsAsOwner = reasons.Msg(reasons.MsgAPIAccessActsAsOwner)
+	case t != nil && model.TokenAccessOf(app, t) == model.APIAccessModel:
+		v.ActsAsOwner = reasons.Msg(reasons.MsgModelAccessActsAsOwner)
 	}
 	if model.AccessRank(max) < model.AccessRank(model.AccessPublic) {
 		v.TooOpen = reasons.Msg(reasons.MsgShareTooOpen, reasons.Msg(accessWords[max]))

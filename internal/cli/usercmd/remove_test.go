@@ -295,7 +295,7 @@ func TestUserRemoveDeletesOrNamesTheVolumesOfTheirChannels(t *testing.T) {
 					if gone := apierrors.IsNotFound(err); gone != (hers && deleteFiles) {
 						t.Errorf("%s, hers %v: %v", name, hers, err)
 					}
-					if named := regexp.MustCompile(`javo-apps/`+name+`(,|\n|$)`).MatchString(out); named != (hers && !deleteFiles) {
+					if named := regexp.MustCompile(`javo-apps/` + name + `(,|\n|$)`).MatchString(out); named != (hers && !deleteFiles) {
 						t.Errorf("%s, hers %v: named %v in %q", name, hers, named, out)
 					}
 				}
@@ -823,5 +823,31 @@ func TestUserRemoveForgetsTheirSlackFiles(t *testing.T) {
 		if got, err := rows.In(ctx, who, "c-"+who, now); err != nil || len(got) != want {
 			t.Errorf("%s: %+v, %v, want %d", who, got, err, want)
 		}
+	}
+}
+
+// Someone removed is no longer mailed what waits for them: removing them
+// counts as a sign-in their provider revoked, which every channel checks.
+func TestUserRemoveStopsMailToThem(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	alice := ssoPerson(t, e, "s-1", "alice", "alice@example.com")
+	bob := ssoPerson(t, e, "s-2", "bob", "bob@example.com")
+	j, err := e.db.Jobs().Create(ctx, model.Actor{Person: bob.Name}, &model.Job{
+		Namespace: "javo-apps", Name: "talk", Owner: bob.Name,
+		Spec: model.JobSpec{Template: "lab", Engine: model.EngineWorkflow, Source: model.JobSource{Path: "Workflows/talk/v1"}, Command: []string{"run"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Questions().Ask(ctx, model.Actor{Person: bob.Name}, model.Question{JobID: j.ID, Owner: bob.Name, Person: alice.Name, AskedAs: "alice", Text: "Ready?"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := runUser(t, e, "remove", alice.Name); err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.db.Deliveries().ByEmail(0, 7*24*time.Hour).Next(ctx, "email", time.Now().Add(time.Second))
+	if err != nil || len(got) != 0 {
+		t.Fatalf("offered %+v, %v after the removal", got, err)
 	}
 }

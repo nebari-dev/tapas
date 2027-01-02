@@ -54,8 +54,11 @@ var jobKind = rowKind[model.Job]{
 		if err != nil || n == 0 {
 			return n, err
 		}
-		// Its open questions wait on nobody once it is gone, and its
-		// state goes with it.
+		// Its open questions wait on nobody once it is gone, nobody is told
+		// of its runs, and its state goes with it.
+		if err := forgetRunNotices(ctx, q, id); err != nil {
+			return 0, err
+		}
 		if err := q.WithdrawQuestionsByJob(ctx, sqlcgen.WithdrawQuestionsByJobParams{AnsweredAt: nullTime(at), JobID: id}); err != nil {
 			return 0, err
 		}
@@ -517,7 +520,7 @@ func (j *Jobs) RequestCancel(ctx context.Context, actor model.Actor, runID strin
 func (j *Jobs) RecordRun(ctx context.Context, run model.Run) (model.Run, error) {
 	var out model.Run
 	err := j.s.inTx(ctx, func(q *sqlcgen.Queries) error {
-		added := false
+		added, before := false, ""
 		if run.ID == "" {
 			var err error
 			if added, err = addRun(ctx, q, &run); err != nil {
@@ -529,6 +532,7 @@ func (j *Jobs) RecordRun(ctx context.Context, run model.Run) (model.Run, error) 
 			if err != nil {
 				return err
 			}
+			before = stored.Outcome
 			mergeRun(&run, stored)
 			outputs, err := marshal(run.Outputs, "[]")
 			if err != nil {
@@ -547,8 +551,13 @@ func (j *Jobs) RecordRun(ctx context.Context, run model.Run) (model.Run, error) 
 			}
 		}
 		var err error
-		out, err = readRun(ctx, q, run.ID)
-		return err
+		if out, err = readRun(ctx, q, run.ID); err != nil {
+			return err
+		}
+		if out.Outcome == before {
+			return nil
+		}
+		return tellEnded(ctx, q, out, before)
 	})
 	return out, err
 }

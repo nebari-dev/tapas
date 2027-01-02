@@ -59,7 +59,7 @@ Pick one of the sizes your admin defined. A size sets the CPU and memory the app
 
 ## Advanced options
 
-- **API access**: None, Read, or Read and write. With access, the app gets `JAVO_URL` and `JAVO_TOKEN` in its environment and can call the [API](/using/api/) as you. Read allows only reads. Changing the level restarts the app and revokes the old token.
+- **API access**: None, Read, or Read and write. With access, the app gets `JAVO_URL` and `JAVO_TOKEN` in its environment and can call the [API](/using/api/) as you. Read allows only reads. Changing the level restarts the app and revokes the old token. An app with None and [model access](#model-access) gets both variables too, with a token that can only call the model.
 - **Environment variables**: typed values or [secrets](/using/secrets/).
 - **When nobody uses it**: [stop when idle](#stop-when-idle).
 
@@ -68,6 +68,10 @@ An app with API access acts as you. Anyone you share it with can make it act as 
 </Aside>
 
 A coding agent (pi, Claude Code) makes [some changes without asking](/using/chat/#what-pi-does-without-asking) and proposes the others, and you approve them. On its app page you can instead turn on **Let it act without asking** for a few hours: it then does what you can do in Tapas without asking, including deleting apps and using your secrets. If a web page, file or package tricks it, it can do those things for whoever tricked it. It ends at the time shown, and **Turn off** ends it at once.
+
+### Model access
+
+An app from a web app or dashboard template that runs a server program of its own can call the platform's model without a key of its own: it sends OpenAI chat completions to `$JAVO_URL/api/ai/openai/v1` with its `JAVO_TOKEN`. To turn it on, click **Turn on model access** on its page. The app needs no API access for it: one with API access **None** restarts and gets a token that can only call the model. Only you, the owner, can turn it on, and its calls count as yours, whoever uses the app. A public app cannot use it. Turning it on for an app made in a Slack channel ends the work of the agent there on it and on every other app it made in that channel; the page says so before you do. When something is missing (your admin has not turned it on, the template does not allow it, the app is public, or other people edit it), the page says what and who can change it in place of the button. An app may make 30 calls at once and then one every 2 seconds, all its visitors together. See [Apps that call the model](/admin/ai/#apps-that-call-the-model).
 
 ## The app page
 
@@ -101,6 +105,8 @@ An app can trust these headers. Tapas removes every header whose name starts wit
 ## Stop when idle
 
 When your admin allows it, the **Stop when idle** switch and **Stop after** choice (from 15 minutes to 7 days, within your admin's limits) stop an app that has had no visits and no open connections for that long. An open JupyterLab or terminal tab counts as use. Some templates start with their own time: a new Terminal stops after 10 minutes and your Home chat after 4 hours, unless you pick another time or turn it off. The app shows **Stopped when idle**; its files and settings are kept, and it starts again from its card. Jobs are not affected.
+
+A shared app that stopped when idle also starts when someone it is shared with opens its address in their browser while signed in: they see a page that says it is starting, which opens the app once it is ready, or says if the start failed or takes more than a few minutes. On an install served over plain http they first get a page with a **Start** button. Visitors who are not signed in are told the app is asleep. An app you or an admin stopped stays stopped, and its page says a person stopped it, without saying who. A private app only starts from its card. Starts this way count against your running-apps limit as your own do, are limited to a few per app and per person in a short while, and show in the audit log with the person who opened it.
 
 ## Export and import
 

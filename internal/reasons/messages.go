@@ -28,6 +28,15 @@ const (
 	MsgAdminOpenNeedsAppsHost MessageCode = "AdminOpenNeedsAppsHost"
 	MsgPreviewNeedsAppsHost   MessageCode = "PreviewNeedsAppsHost"
 	MsgSharedNeedsAppsHost    MessageCode = "SharedNeedsAppsHost"
+	// A shared app that is stopped, or that opening it started: page only.
+	MsgAppStarting        MessageCode = "AppStarting"
+	MsgAppAsleep          MessageCode = "AppAsleep"
+	MsgAppAsleepStart     MessageCode = "AppAsleepStart"
+	MsgAppStoppedByPerson MessageCode = "AppStoppedByPerson"
+	MsgAppStartsLimited   MessageCode = "AppStartsLimited"
+	MsgAppCannotStart     MessageCode = "AppCannotStart"
+	MsgAppStartFailed     MessageCode = "AppStartFailed"
+	MsgAppStartSlow       MessageCode = "AppStartSlow"
 	// A platform admin and someone else's app that runs code as its owner.
 	MsgOwnerOnlyOpens        MessageCode = "OwnerOnlyOpens"
 	MsgOpenedFromAnotherApp  MessageCode = "OpenedFromAnotherApp"
@@ -55,12 +64,20 @@ const (
 	MsgAPIAccessTooHigh     MessageCode = "APIAccessTooHigh" // arg: highest allowed level in plain words
 	// MsgAPIAccessActsAsOwner explains what API access means for sharing.
 	MsgAPIAccessActsAsOwner MessageCode = "APIAccessActsAsOwner"
-	MsgAPIAccessNone        MessageCode = "APIAccessNone" // the words for each level, used inside MsgAPIAccessTooHigh
-	MsgAPIAccessRead        MessageCode = "APIAccessRead"
-	MsgAPIAccessReadWrite   MessageCode = "APIAccessReadWrite"
+	// MsgModelAccessActsAsOwner is that for an app that can only call the
+	// model.
+	MsgModelAccessActsAsOwner MessageCode = "ModelAccessActsAsOwner"
+	// MsgModelAccessEndsChannel is what turning model access on does to an
+	// app made in a Slack channel, told before its owner does so.
+	MsgModelAccessEndsChannel MessageCode = "ModelAccessEndsChannel"
+	MsgAPIAccessNone          MessageCode = "APIAccessNone" // the words for each level, used inside MsgAPIAccessTooHigh
+	MsgAPIAccessRead          MessageCode = "APIAccessRead"
+	MsgAPIAccessReadWrite     MessageCode = "APIAccessReadWrite"
 	// Model access of a regular app (PUT /api/workspaces/{name}/model-access).
-	MsgModelAccessNotAllowed     MessageCode = "ModelAccessNotAllowed"
-	MsgModelAccessNeedsReadWrite MessageCode = "ModelAccessNeedsReadWrite"
+	MsgModelAccessPlatformOff    MessageCode = "ModelAccessPlatformOff"
+	MsgModelAccessTemplate       MessageCode = "ModelAccessTemplate"
+	MsgModelAccessOthersCode     MessageCode = "ModelAccessOthersCode"
+	MsgModelAccessPublic         MessageCode = "ModelAccessPublic"
 	MsgModelAccessOwnerOnly      MessageCode = "ModelAccessOwnerOnly"
 	MsgModelAccessShareOwnerOnly MessageCode = "ModelAccessShareOwnerOnly"
 	// Stop when idle (authz.ActIdleStop and the stopped app's status).
@@ -217,6 +234,8 @@ const (
 	MsgTokenSignInAgain        MessageCode = "TokenSignInAgain"
 	MsgTokenConnectorsOnly     MessageCode = "TokenConnectorsOnly"
 	MsgTokenChannelOnly        MessageCode = "TokenChannelOnly"
+	MsgTokenModelOnly          MessageCode = "TokenModelOnly"
+	MsgAppModelTooMany         MessageCode = "AppModelTooMany"
 	MsgTokenCannotManageTokens MessageCode = "TokenCannotManageTokens"
 	MsgTokenNotFound           MessageCode = "TokenNotFound"
 	MsgTokenNameInvalid        MessageCode = "TokenNameInvalid"
@@ -834,12 +853,16 @@ var messages = map[MessageCode]string{
 	MsgSizeOrCustom:              "Pick a size or a custom amount, not both.",
 	MsgAPIAccessInvalid:          "Pick None, Read or Read and write.",
 	MsgAPIAccessTooHigh:          "This kind of app can have %s API access at most.",
+	MsgModelAccessActsAsOwner:    "This app can call the model as you. Anyone you share it with can make it spend as you.",
+	MsgModelAccessEndsChannel:    "The agent in a Slack channel made this app. Once you turn on model access, that agent can no longer change this app, or any other app it made there.",
 	MsgAPIAccessActsAsOwner:      "This app can call the API as you. Anyone you share it with can make it act as you.",
 	MsgAPIAccessNone:             "no",
 	MsgAPIAccessRead:             "read",
 	MsgAPIAccessReadWrite:        "read and write",
-	MsgModelAccessNotAllowed:     "This app cannot call the model: your admin does not allow it for this kind of app, or the app is public.",
-	MsgModelAccessNeedsReadWrite: "Model access needs Read and write API access first: model calls are POST requests.",
+	MsgModelAccessPlatformOff:    "Your admin has not turned on model access for apps.",
+	MsgModelAccessTemplate:       "Apps of this kind cannot call the model. Your admin can allow it on the app's template.",
+	MsgModelAccessOthersCode:     "An app others can edit cannot call the model as you: their changes would spend as you.",
+	MsgModelAccessPublic:         "A public app cannot call the model. Share it with fewer people to turn it on.",
 	MsgModelAccessOwnerOnly:      "Only the app's owner can turn its model access on, in the browser or with a personal token: its model calls count as theirs.",
 	MsgModelAccessShareOwnerOnly: "Only the app's owner can share it with more people while it can call the model, in the browser or with a personal token: its model calls count as theirs.",
 	MsgIdleStopOutOfRange:        "Pick between %s and %s.",
@@ -991,6 +1014,8 @@ var messages = map[MessageCode]string{
 	MsgTokenReadOnly:           "This API token can only read. Use a token that can read and write to make changes.",
 	MsgTokenSignInAgain:        "Your API tokens are paused because you have not signed in for a long time. Sign in again to use them.",
 	MsgTokenChannelOnly:        "You work for a Slack channel, so you have nothing of the person's here: only the apps you made in this channel. For anything else, call answer_privately.",
+	MsgTokenModelOnly:          "This app's token can only call the model. To let the app use the rest of the API as you, give it API access on its page.",
+	MsgAppModelTooMany:         "This app is calling the model too often. Try again in %d seconds.",
 	MsgTokenConnectorsOnly:     "This token is a job's run token. It can only make the connector calls approved for its job, through the MCP endpoint, and use its run's own routes under /api/run.",
 	MsgTokenCannotManageTokens: "API tokens cannot create, list or revoke tokens. Use Settings in the browser.",
 	MsgTokenNotFound:           "No token with that id.",

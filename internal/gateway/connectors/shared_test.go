@@ -12,9 +12,9 @@ import (
 
 // sharedView is a shared account as an admin sees it.
 type sharedView struct {
-	ID, Name, Account, Credential, Header, ConnectedBy, ConnectedAt, State string
-	Confirmed                                                              bool
-	Groups                                                                 []string
+	ID, Rev, Name, Account, Credential, Header, ConnectedBy, ConnectedAt, State string
+	Confirmed                                                                   bool
+	Groups                                                                      []string
 }
 
 type adminShared struct {
@@ -55,7 +55,13 @@ const teamKey = "team-key-sentinel-1"
 // confirm confirms the connector's shared account sh.
 func (f *oauthFixture) confirm(t *testing.T, id, sh string) {
 	t.Helper()
-	if w := f.Do("POST", "/api/admin/connectors/"+id+"/shared/"+sh+"/confirm", "", f.admin); w.Code != http.StatusOK {
+	rev := ""
+	for _, s := range f.adminShared(t, id).Shared {
+		if s.ID == sh {
+			rev = s.Rev
+		}
+	}
+	if w := f.Do("POST", "/api/admin/connectors/"+id+"/shared/"+sh+"/confirm", `{"rev":"`+rev+`"}`, f.admin); w.Code != http.StatusOK {
 		t.Fatalf("confirm: %d %s", w.Code, w.Body)
 	}
 }
@@ -222,6 +228,10 @@ func TestAnAdminAddsASharedAccountByItsKey(t *testing.T) {
 	if got := apitest.Decode[adminShared](t, w); w.Code != http.StatusOK || got.Shared[0].ID != v.Shared[0].ID || got.Shared[0].Confirmed || strings.Contains(w.Body.String(), "new-key") {
 		t.Fatalf("a new key: %d %s", w.Code, w.Body)
 	}
+	// Confirming what was there before the new key is refused.
+	if w := f.Do("POST", one+"/confirm", `{"rev":"`+v.Shared[0].Rev+`"}`, f.admin); w.Code != http.StatusConflict || f.adminShared(t, id).Shared[0].Confirmed {
+		t.Fatalf("confirm a key the admin did not see: %d %s", w.Code, w.Body)
+	}
 	if w := f.Do("PUT", path+"/no-such", `{"groups":["team"]}`, f.admin); w.Code != http.StatusNotFound {
 		t.Fatalf("groups of none: %d %s", w.Code, w.Body)
 	}
@@ -239,7 +249,7 @@ func TestSharedAccountsAreForAdminsInTheBrowser(t *testing.T) {
 	routes := []struct{ method, path, body string }{
 		{"POST", base + "/connect", `{"name":"Support","groups":["team"]}`},
 		{"POST", base, `{"name":"Support","groups":["team"],"key":"` + teamKey + `"}`},
-		{"POST", one + "/confirm", ""},
+		{"POST", one + "/confirm", `{"rev":"r"}`},
 		{"PUT", one, `{"groups":["sales"]}`},
 		{"PUT", one + "/key", `{"key":"other","sameAccount":true}`},
 		{"DELETE", one, ""},

@@ -273,6 +273,10 @@ export type AdminShared = {
      */
     name: string;
     /**
+     * Another one once the sign-in or the key is replaced; send it to confirm what you saw
+     */
+    rev: string;
+    /**
      * As a person's connection: needs_reconnect: the service refused it; connect again or give a new key
      */
     state: 'connected' | 'needs_reconnect' | 'settings_changed' | 'unavailable';
@@ -1387,7 +1391,7 @@ export type CreatedToken = {
      * The start of the token, enough to recognise it
      */
     prefix: string;
-    scope: 'read' | 'propose' | 'read-write' | 'admin' | 'connectors' | 'channel';
+    scope: 'read' | 'propose' | 'read-write' | 'admin' | 'connectors' | 'channel' | 'model';
     /**
      * The token. It is not stored and cannot be shown again.
      */
@@ -2992,6 +2996,17 @@ export type NoticeListOutputBody = {
     items: Array<PersonNotice>;
 };
 
+export type NoticeSettings = {
+    /**
+     * Whether you are mailed what waits for you, and how your job runs ended, when nothing else brings it to you. On until you switch it off
+     */
+    mail: boolean;
+    /**
+     * Whether Slack tells you how your job runs ended. Questions that wait for your answer come either way. On until you switch it off
+     */
+    slackRuns: boolean;
+};
+
 export type OAuthInput = {
     /**
      * Static authorize endpoint; empty: discovered from the MCP server
@@ -4238,6 +4253,13 @@ export type SharedApp = {
     via: string;
 };
 
+export type SharedConfirmInput = {
+    /**
+     * The shared account's rev as you saw it (409 when its sign-in or key was replaced since)
+     */
+    rev: string;
+};
+
 export type SharedConnectInput = {
     /**
      * The id of a shared account to sign in to again. Only the same account is taken; another one is added as new
@@ -4714,7 +4736,7 @@ export type TokenView = {
      * The start of the token, enough to recognise it
      */
     prefix: string;
-    scope: 'read' | 'propose' | 'read-write' | 'admin' | 'connectors' | 'channel';
+    scope: 'read' | 'propose' | 'read-write' | 'admin' | 'connectors' | 'channel' | 'model';
 };
 
 export type ToolView = {
@@ -5038,6 +5060,14 @@ export type Workspace = {
      * The platform and the template let the owner turn modelAccess on, and the app is not public
      */
     modelAccessAvailable: boolean;
+    /**
+     * What ends when the caller turns modelAccess on: for an app made in a Slack channel, that the agent there can no longer change it; absent otherwise
+     */
+    modelAccessNotice?: string;
+    /**
+     * Why the caller cannot turn modelAccess on now, or why the app's model calls are refused while it is on, with who can change it; absent when nothing is missing, and while it is off on an app whose template does not offer it
+     */
+    modelAccessRefusal?: string;
     name: string;
     phase: string;
     port: number;
@@ -5356,6 +5386,14 @@ export type WorkspaceWritable = {
      * The platform and the template let the owner turn modelAccess on, and the app is not public
      */
     modelAccessAvailable: boolean;
+    /**
+     * What ends when the caller turns modelAccess on: for an app made in a Slack channel, that the agent there can no longer change it; absent otherwise
+     */
+    modelAccessNotice?: string;
+    /**
+     * Why the caller cannot turn modelAccess on now, or why the app's model calls are refused while it is on, with who can change it; absent when nothing is missing, and while it is off on an app whose template does not offer it
+     */
+    modelAccessRefusal?: string;
     name: string;
     phase: string;
     port: number;
@@ -7096,7 +7134,7 @@ export type AdminSetSharedGroupsResponses = {
 export type AdminSetSharedGroupsResponse = AdminSetSharedGroupsResponses[keyof AdminSetSharedGroupsResponses];
 
 export type AdminConfirmSharedConnectionData = {
-    body?: never;
+    body: SharedConfirmInput;
     path: {
         id: string;
         shared: string;
@@ -11965,6 +12003,76 @@ export type ListNoticesResponses = {
 };
 
 export type ListNoticesResponse = ListNoticesResponses[keyof ListNoticesResponses];
+
+export type GetNoticeSettingsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/notices/settings';
+};
+
+export type GetNoticeSettingsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetNoticeSettingsError = GetNoticeSettingsErrors[keyof GetNoticeSettingsErrors];
+
+export type GetNoticeSettingsResponses = {
+    /**
+     * OK
+     */
+    200: NoticeSettings;
+};
+
+export type GetNoticeSettingsResponse = GetNoticeSettingsResponses[keyof GetNoticeSettingsResponses];
+
+export type SetNoticeSettingsData = {
+    body: NoticeSettings;
+    path?: never;
+    query?: never;
+    url: '/api/notices/settings';
+};
+
+export type SetNoticeSettingsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type SetNoticeSettingsError = SetNoticeSettingsErrors[keyof SetNoticeSettingsErrors];
+
+export type SetNoticeSettingsResponses = {
+    /**
+     * OK
+     */
+    200: NoticeSettings;
+};
+
+export type SetNoticeSettingsResponse = SetNoticeSettingsResponses[keyof SetNoticeSettingsResponses];
 
 export type ListPlansData = {
     body?: never;
