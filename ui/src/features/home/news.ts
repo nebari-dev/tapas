@@ -7,7 +7,7 @@ import type { ApprovalRequest, JobRuns, JobView, Plan, RunMessage, RunView, Shar
 import { problemStep } from '../apps/status'
 import { visibleText } from '../../lib/visibleText'
 import { isFailedOutcome } from '../jobs/format'
-import { agentOf, askedLine, askerName, describe, failed as failedText } from '../approvals/copy'
+import { agentOf, askedLine, askedSentence, askerName, describe, failed as failedText } from '../approvals/copy'
 
 /** How far back a finished run or a newly shared app still counts as new on Home. */
 export const NEW_FOR_MS = 7 * 24 * 3600 * 1000
@@ -155,7 +155,7 @@ export function approvalUpdates(plans: Plan[]): Update[] {
       kind: 'approval',
       at: time(p.createdAt),
       title: one ? question : `${waiting.length} approvals wait for you`,
-      body: one ? (asked ? `${asked.startsWith('asked ') ? 'A' + asked.slice(1) : `Asked ${asked}`}.` : p.planned.summary) : `The newest: ${question}`,
+      body: one ? (asked ? `${askedSentence(asked)}.` : p.planned.summary) : `The newest: ${question}`,
       to: one ? `/approvals/${encodeURIComponent(p.id)}` : '/activity',
       person: by.person ? askerName(by) : undefined,
       agentKind: by.person ? undefined : agent.kind || undefined,
@@ -195,7 +195,7 @@ const DECIDED_WORD: Record<string, string> = { applied: 'Approved', rejected: 'D
 function askedBy(p: Plan): string {
   const where = agentOf(p).where
   if (!where) return 'You asked for it.'
-  return where.startsWith('asked ') ? `A${where.slice(1)}.` : `Asked ${where}.`
+  return `${askedSentence(where)}.`
 }
 
 /** Approvals the person decided, and changes made at once, each when it was decided or made. */

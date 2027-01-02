@@ -103,6 +103,28 @@ describe('Approvals inbox', () => {
     expect(screen.getByText('1 request needs your decision. Nothing happens until you decide.')).toBeTruthy()
   })
 
+  it("names another person's app that asks, and who made it", async () => {
+    const write = plan({
+      id: 'p7',
+      source: 'app',
+      requestedBy: { app: 'board', appName: 'Team board', appOwner: 'bob-1f2e3d4c', appOwnerName: 'Bob Ruiz' },
+      createdAt: minutesAgo(2),
+      planned: { action: 'connector-call', target: 'github__create_issue', targetName: 'GitHub', summary: 'GitHub: create_issue', destructive: false, changes: [{ field: 'title', from: '', to: 'Hi' }] },
+    })
+    const own = plan({ ...write, id: 'p8', requestedBy: { app: 'notes', appName: 'Notes' } })
+    mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans': { body: [write, own] } })
+    renderApp('/approvals')
+    const [card, mine] = await screen.findAllByRole('article', { name: 'Create issue in GitHub?' })
+    expect(card.querySelector('.rq-asked')?.textContent).toBe('The app Team board made by Bob Ruiz, 2 minutes ago')
+    expect(card.querySelector('.say')?.textContent).toBe('The app Team board asks to do this once in GitHub, with exactly these values.')
+    await userEvent.click(within(card).getByRole('button', { name: 'Details' }))
+    expect(within(card).getByText('The app Team board, made by Bob Ruiz (bob-1f2e3d4c), while you used it')).toBeTruthy()
+    expect(card.textContent).not.toMatch(/agent|your app/i)
+    expect(mine.querySelector('.rq-asked')?.textContent).toBe('Your app Notes 2 minutes ago')
+    // Each is decided on its own card: the list of routine requests does not say who asks.
+    expect(screen.queryByRole('button', { name: /routine requests/ })).toBeNull()
+  })
+
   it('keeps the technical details behind Details', async () => {
     mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans': { body: [attach()] } })
     renderApp('/approvals')

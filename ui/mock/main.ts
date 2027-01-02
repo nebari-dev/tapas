@@ -1164,6 +1164,12 @@ const pendingPlans = [
         { field: 'text', from: '', to: 'The parser PR is open for review.' },
       ] },
   }),
+  // An app Bob made, which you use, asks to open an issue as you.
+  plan({
+    id: 'a8', source: 'app', requestedBy: { app: 'board', appName: 'Team board', appOwner: 'bob-1f2e3d4c', appOwnerName: 'Bob Ruiz' }, createdAt: minutesAgo(4),
+    planned: { action: 'connector-call', target: 'github__create_issue', targetName: 'GitHub', params: { arguments: '{}' }, destructive: false,
+      summary: 'GitHub: create_issue', changes: [{ field: 'repo', from: '', to: 'docs' }, { field: 'title', from: '', to: 'Fix the broken link' }] },
+  }),
   // Pi asks to create a job with the connector calls it may make. ?jobplans=off: the install has such plans off, so approving it is refused.
   // Its approval ends on a date, and a general limit keeps its posts to one channel.
   {

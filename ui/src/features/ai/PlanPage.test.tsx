@@ -35,6 +35,13 @@ describe('Plan page', () => {
     expect(approve).toHaveProperty('disabled', false)
   })
 
+  it("names another person's app that asked, and who made it", async () => {
+    const body = { ...fromAgent, source: 'app', requestedBy: { app: 'board', appName: 'Team board', appOwner: 'bob-1', appOwnerName: 'Bob Ruiz' } }
+    mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans/p1': { body } })
+    renderApp('/plans/p1')
+    expect(await screen.findByText('Asked by the app Team board, made by Bob Ruiz')).toBeTruthy()
+  })
+
   it('names the credential that asked, not only the name the agent gave itself', async () => {
     for (const [requestedBy, want] of [
       [{ token: 'laptop-cli' }, 'Requested with your API token laptop-cli, by an agent that calls itself claude-code'],

@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import type { Plan } from '../../api'
 import { Card } from '../../components/Card'
 import { ConnectorLogo } from '../../components/KindLogo'
+import { ago } from '../../lib/ago'
 import { useMyConnectors } from '../../lib/queries'
 import { Diff } from '../ai/Plan'
 import { agentOf, askedLine } from './copy'
@@ -50,7 +51,7 @@ export function ApprovalCard({ plan, onDecided, toast, link = false }: { plan: P
         <div>
           <h2 id={titleId}>{d.r.question}</h2>
           <p className="rq-asked">
-            <b>{agent.name}</b> <span>{askedLine(plan)}</span>
+            <b>{agent.name}</b> <span>{plan.source === 'app' ? [agent.made, ago(plan.createdAt)].filter(Boolean).join(', ') : askedLine(plan)}</span>
           </p>
         </div>
         {link && (

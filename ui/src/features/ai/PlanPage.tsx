@@ -5,7 +5,7 @@ import { Card } from '../../components/Card'
 import { PlanReview } from './Plan'
 import { problemText } from '../../lib/http'
 import type { Plan } from '../../api'
-import { askerName } from '../approvals/copy'
+import { agentOf, askedSentence, askerName } from '../approvals/copy'
 
 /**
  * Which credential proposed a plan, as the gateway knows it; empty for the
@@ -55,7 +55,7 @@ export function PlanPage() {
         <Card className="pad plan-page">
           <div className="label">
             <ClipboardCheck size={15} aria-hidden="true" />
-            {requestedBy(p.source, p.requestedBy)}
+            {p.source === 'app' ? askedSentence(agentOf(p).where) : requestedBy(p.source, p.requestedBy)}
           </div>
           <PlanReview plan={p} applyLabel="Approve" cancelLabel="Reject" confirmDestructive />
         </Card>

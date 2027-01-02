@@ -65,6 +65,8 @@ export interface Agent {
   kind: string
   /** "in Sales agent", "with your API token laptop"; empty for the person's own session. */
   where: string
+  /** "made by Bob Ruiz", for an app that is not the person's own. */
+  made?: string
 }
 
 // Agents whose names and logos Tapas knows, by template kind and by the name
@@ -80,9 +82,18 @@ export function askerName(by: NonNullable<Plan['requestedBy']>): string {
   return by.personName || 'someone who can edit the app'
 }
 
+/** An app that asks as the person uses it, never an agent: its name, and whose it is when not theirs. */
+function askingApp(by: NonNullable<Plan['requestedBy']>): Agent {
+  const app = visibleText(by.appName || by.app || '')
+  if (!by.appOwner) return { name: `Your app ${app}`, kind: '', where: `asked by your app ${app}` }
+  const made = `made by ${visibleText(by.appOwnerName || by.appOwner)}`
+  return { name: `The app ${app}`, kind: '', where: `asked by the app ${app}, ${made}`, made }
+}
+
 /** Who asked for plan: the agent's name and logo, and where it asked from. */
 export function agentOf(plan: Plan): Agent {
   const by = plan.requestedBy ?? {}
+  if (plan.source === 'app') return askingApp(by)
   const self = plan.source.startsWith('mcp:') ? plan.source.slice(4) : ''
   const kind = by.appKind || (AGENTS[key(self)] ? key(self) : '')
   // The chat app's agent goes by the install's name, as the sidebar shows it.
@@ -100,9 +111,16 @@ export function askedLine(plan: Plan, now = Date.now()): string {
   return [agentOf(plan).where, ago(plan.createdAt, now)].filter(Boolean).join(', ')
 }
 
+/** "Asked in Sales agent", "Asked by Bob Ruiz": what (askedLine, or an Agent's where) as a sentence of its own. */
+export const askedSentence = (what: string): string => (what.startsWith('asked ') ? cap(what) : `Asked ${what}`)
+
 /** The credential the gateway saw, in words, for Details. */
 function credential(plan: Plan): string {
   const by = plan.requestedBy ?? {}
+  if (plan.source === 'app') {
+    const a = askingApp(by)
+    return a.made ? `${a.name}, ${a.made} (${visibleText(by.appOwner ?? '')}), while you used it` : `${a.name}, while you used it`
+  }
   if (by.app) return `The token of your app ${by.appName || by.app}`
   if (by.token) return `Your API token ${by.token}`
   if (by.job) return 'The token of one of your jobs'

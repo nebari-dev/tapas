@@ -12,10 +12,13 @@ import { useDecidePlan } from '../ai/ai'
 import { describe } from './copy'
 import { Fields } from './values'
 
-/** The actions that may be approved together; anything else, or a change marked as impossible to undo, is decided on its own card. */
+/**
+ * The actions that may be approved together; anything else, a change marked as impossible to undo, or one an app asks for
+ * (this list does not say who asks) is decided on its own card.
+ */
 const ROUTINE = new Set(['connector-call'])
 
-export const isRoutine = (p: Plan) => p.state === 'pending' && ROUTINE.has(p.planned.action) && !p.planned.destructive
+export const isRoutine = (p: Plan) => p.state === 'pending' && p.source !== 'app' && ROUTINE.has(p.planned.action) && !p.planned.destructive
 
 /** One listed request: its question, then what it sends (as its card shows them), else what it says. */
 function Listed({ plan, onAll }: { plan: Plan; onAll: () => void }) {
