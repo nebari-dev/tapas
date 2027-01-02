@@ -272,7 +272,12 @@ describe('Publishing a workflow', () => {
     })
     renderApp('/jobs/weekly-report')
     const d = await dialog()
-    expect(await within(d).findByText('Reading the folder (1 s)', {}, { timeout: 3000 })).toBeTruthy()
+    const counted = async () => {
+      const line = await within(d).findByText(/^Reading the folder \(\d+ s\)$/, {}, { timeout: 5000 })
+      return Number(line.textContent?.match(/\d+/)?.[0])
+    }
+    const first = await counted()
+    await waitFor(async () => expect(await counted()).toBeGreaterThan(first), { timeout: 5000 })
     release()
     expect(await within(d).findByText(/took longer than 20 seconds/)).toBeTruthy()
     expect(within(d).getByRole('button', { name: 'Choose a folder' })).toBeTruthy()

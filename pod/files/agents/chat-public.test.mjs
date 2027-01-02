@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { gzipSync } from 'node:zlib'
-import extension, { NEEDS, look, untar } from './chat-public.mjs'
+import extension, { look, untar } from './chat-public.mjs'
 
 function entry(name, body, type = '0') {
   const h = Buffer.alloc(512)
@@ -70,12 +69,59 @@ test('asks GitHub once, for a repository only, with no sign-in', async () => {
 
 test('handing the question over ends the run', async () => {
   const { t, on } = tools(asGitHub([]))
-  assert.deepEqual(Object.keys(t).sort(), ['answer_privately', 'public_repo'])
+  assert.deepEqual(Object.keys(t).sort(), ['answer_privately', 'public_repo', 'work_here'])
   assert.equal((await t.answer_privately.execute()).terminate, true)
-  // Every word has the gateway's own words for the channel.
-  const go = readFileSync(new URL('../../../internal/gateway/slackbot/public.go', import.meta.url), 'utf8')
-  for (const need of NEEDS) assert.ok(go.includes(`"${need}":`), need)
+  assert.equal((await t.work_here.execute()).terminate, true)
+  // Why is for the platform to say, from what it sees (public.go).
+  assert.deepEqual(t.answer_privately.parameters.properties, {})
   const event = { systemPromptOptions: { sections: {} } }
   on.before_agent_start(event)
   assert.match(event.systemPromptOptions.sections.channel, /Everyone in the channel reads your answer/)
+})
+
+// In whatever words: a refusal in the channel is what these are against.
+test('hands over what it cannot do or find, public or not, instead of saying so', () => {
+  const { t, on } = tools(asGitHub([]))
+  const event = { systemPromptOptions: { sections: {} } }
+  on.before_agent_start(event)
+  const rules = event.systemPromptOptions.sections.channel
+  for (const [what, re] of [
+    ["what is the organization's", /their organization/],
+    ['live public things', /issues and pull requests/],
+    ['to which of the two', /call work_here[^.]*nothing of theirs[^.]*answer_privately/i],
+    ['no refusal', /never say that you cannot do, see or find/i],
+    ['no sending them away', /never send them elsewhere/i],
+  ]) {
+    assert.match(rules, re, `the rules do not have ${what}`)
+  }
+  assert.doesNotMatch(rules, /if you do not know/i)
+  assert.match(t.answer_privately.description, /cannot do or find/)
+  assert.match(t.work_here.description, /internet/)
+  assert.match(t.public_repo.description, /not its issues or pull requests/i)
+})
+
+test('only a message that did not mention the app may be left alone', async () => {
+  const { t, on } = tools(asGitHub([]))
+  const rules = (f) => {
+    const event = { systemPromptOptions: { sections: {} } }
+    f.before_agent_start(event)
+    return event.systemPromptOptions.sections.channel
+  }
+  assert.equal(t.not_for_me, undefined)
+  assert.doesNotMatch(rules(on), /not_for_me/)
+  process.env.TAPAS_UNNAMED = '1'
+  try {
+    const { t, on } = tools(asGitHub([]))
+    assert.deepEqual(Object.keys(t).sort(), ['answer_privately', 'not_for_me', 'public_repo', 'work_here'])
+    assert.equal((await t.not_for_me.execute()).terminate, true)
+    for (const said of [/not_for_me/, /someone else/, /thanks/, /small talk/, /in doubt/i]) assert.match(rules(on), said)
+  } finally {
+    delete process.env.TAPAS_UNNAMED
+  }
+})
+
+test('says what it is doing with every call, for the note in the channel', () => {
+  const { on } = tools(asGitHub([]))
+  const payload = on.before_provider_request({ payload: { tools: [{ function: { name: 'public_repo', parameters: { type: 'object', properties: {}, required: ['repo'] } } }] } })
+  assert.deepEqual(payload.tools[0].function.parameters.required, ['step_text', 'repo'])
 })

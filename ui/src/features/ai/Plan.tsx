@@ -5,21 +5,26 @@ import type { Change, Plan } from '../../api'
 import { problemText } from '../../lib/http'
 import { Button } from '../../components/Button'
 import { Confirm } from '../../components/Confirm'
+import { longList, SHOW_ALL_FIRST, useFirstRows } from '../../components/FirstRows'
 
-/** What a change does, field by field: the old value struck out, the new one added. */
-export function Diff({ changes }: { changes: Change[] | null }) {
+/** What a change does, field by field: the old value struck out, the new one added. onAll as for useFirstRows. */
+export function Diff({ changes, onAll }: { changes: Change[] | null; onAll?: () => void }) {
+  const { first, more } = useFirstRows(changes ?? [], onAll)
   return (
-    <dl className="diff" aria-label="Changes">
-      {(changes ?? []).map((c) => (
-        <div className="diff-row" key={c.field}>
-          <dt>{c.field}</dt>
-          <dd>
-            <del aria-label={`from ${c.from || 'nothing'}`}>{c.from || 'nothing'}</del>
-            <ins aria-label={`to ${c.to}`}>{c.to}</ins>
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      <dl className="diff" aria-label="Changes">
+        {first.map((c) => (
+          <div className="diff-row" key={c.field}>
+            <dt>{c.field}</dt>
+            <dd>
+              <del aria-label={`from ${c.from || 'nothing'}`}>{c.from || 'nothing'}</del>
+              <ins aria-label={`to ${c.to}`}>{c.to}</ins>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {more}
+    </>
   )
 }
 
@@ -52,6 +57,8 @@ export function PlanReview({
   const decide = useDecidePlan()
   const [current, setCurrent] = useState(plan)
   const [asking, setAsking] = useState(false)
+  const [allShown, setAllShown] = useState(false)
+  const blocked = longList(current.planned.changes?.length) && !allShown
   const pending = current.state === 'pending'
   const run = (approve: boolean) =>
     decide.mutate(
@@ -69,7 +76,7 @@ export function PlanReview({
   return (
     <div className="plan" aria-label={current.planned.summary}>
       <div className="plan-summary">{current.planned.summary}</div>
-      <Diff changes={current.planned.changes} />
+      <Diff changes={current.planned.changes} onAll={() => setAllShown(true)} />
       {decide.isError && (
         <p className="plan-error" role="alert">
           {problemText(decide.error)}
@@ -87,7 +94,7 @@ export function PlanReview({
           <Button
             variant={current.planned.destructive ? 'danger' : 'primary'}
             icon={Check}
-            disabled={decide.isPending}
+            disabled={decide.isPending || blocked}
             onClick={approve}
           >
             {applyLabel}
@@ -95,6 +102,7 @@ export function PlanReview({
           <Button variant="ghost" icon={X} disabled={decide.isPending} onClick={() => run(false)}>
             {cancelLabel}
           </Button>
+          {blocked && <span className="muted small">{SHOW_ALL_FIRST}</span>}
         </div>
       )}
       {asking && (

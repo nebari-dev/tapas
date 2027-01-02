@@ -1,20 +1,18 @@
 import { ChevronLeft, ChevronRight, Trash2 } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import type { MemoryView } from '../../api'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { EmptyState } from '../../components/EmptyState'
 import { InlineConfirm, useAsking } from '../../components/InlineConfirm'
+import { SearchBox } from '../../components/SearchBox'
 import { ApiError, problemText } from '../../lib/http'
 import { useDeleteMemory, useMemories } from '../../lib/queries'
 import { useAgentStatus } from '../ai/ai'
 import { SettingsPage } from '../settings/SettingsPage'
 
 const HINT = 'Tell the chat or a coding agent "remember that ..." to add one.'
-
-/** From this many memories on, the list gets a filter. */
-const FILTER_FROM = 8
 
 /** Memories a page; a longer list gets Previous and Next. */
 const PAGE_SIZE = 10
@@ -82,13 +80,11 @@ export function Memories() {
   const own = useAgentStatus().data?.mode === 'own'
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(0)
-  const filterId = useId()
   const list = memories.data ?? []
   const q = query.trim().toLowerCase()
   const shown = q ? list.filter((m) => m.text.toLowerCase().includes(q)) : list
-  const filtering = list.length >= FILTER_FROM
   const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE))
-  // A delete or a filter can leave fewer pages than the one open.
+  // A delete or a search can leave fewer pages than the one open.
   const at = Math.min(page, pages - 1)
   const first = at * PAGE_SIZE
   const onPage = shown.slice(first, first + PAGE_SIZE)
@@ -120,28 +116,16 @@ export function Memories() {
         <EmptyState title="Nothing remembered yet." body={HINT} />
       ) : (
         <div className="stack-sm">
-          <div className="mem-bar">
-            <span className="muted small" role="status">
-              {count}
-            </span>
-            {filtering && (
-              <>
-                <label htmlFor={filterId} className="sr-only">
-                  Filter memories
-                </label>
-                <input
-                  id={filterId}
-                  type="search"
-                  className="input mem-filter"
-                  placeholder="Filter memories"
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value)
-                    setPage(0)
-                  }}
-                />
-              </>
-            )}
+          <div className="page-bar">
+            <p role="status">{count}</p>
+            <SearchBox
+              label="Search memories"
+              value={query}
+              onChange={(v) => {
+                setQuery(v)
+                setPage(0)
+              }}
+            />
           </div>
           {shown.length === 0 ? (
             <p className="muted tight">No memory matches "{query.trim()}".</p>

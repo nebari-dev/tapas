@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"regexp"
 	"runtime/debug"
@@ -31,13 +32,24 @@ const (
 	maxNoteRunes      = 2500
 	// maxAnswerRunes is the most answer text learned along with a typed turn.
 	maxAnswerRunes = 4000
-	// maxRememberRunes is the longest "remember that" sentence that is stored.
+	// maxRememberRunes is the longest "remember that" text that is stored. The
+	// chat says so before and after a longer one is sent (MAX_REMEMBER in
+	// ui/src/features/chat/remember.ts): change the two together.
 	maxRememberRunes = 1000
 	// learnSlots is how many learn calls may run at once.
 	learnSlots = 4
 )
 
 const noteHeader = "What this person has told you in earlier conversations (from Tapas memory). Use it when it is relevant; do not mention this note."
+
+// savesNote tells the agent that a "remember that" message is saved without
+// it. An agent that does not know writes the text to its AGENTS.md or a skill,
+// or says it will remember with nothing saved.
+const savesNote = `This person's message starts with "remember that" or "remember:", so Tapas saves it to their memory on its own after you answer. Do not write it to AGENTS.md, another file or a skill unless they ask for that. You cannot see whether the save worked, so do not say it is saved: say that Tapas saves it, and that Knowledge > Memories lists what was saved.`
+
+// tooLongNote tells the agent that a "remember that" message is not saved; it
+// takes the longest text saved and the length of this one.
+const tooLongNote = `This person's message asks to have something remembered, but Tapas does not save it: a memory holds at most %d characters and this one has %d. Say so in your answer, with both numbers, and do not say that you will remember it. Offer a shorter version they can send, starting with "remember that". You may offer to keep the full text in a file or a skill, but do not write one until they agree.`
 
 var rememberRE = regexp.MustCompile(`(?is)^\s*remember(?:\s+that|:)\s+(.+)$`)
 
@@ -110,9 +122,22 @@ func explicitRemember(text string) (string, bool) {
 	return got, got != ""
 }
 
-// withNote returns a copy of msgs with the memory note added to the first
-// message when it is a system message, or as a new system message at the front.
-// The input slice and its messages are not changed.
+// rememberNote is what the agent is told about a "remember that" message:
+// that Tapas saves it, or that it is too long to be saved. It is empty for any
+// other text.
+func rememberNote(text string) string {
+	capture, explicit := explicitRemember(text)
+	if !explicit {
+		return ""
+	}
+	if n := utf8.RuneCountInString(capture); n > maxRememberRunes {
+		return fmt.Sprintf(tooLongNote, maxRememberRunes, n)
+	}
+	return savesNote
+}
+
+// withNote returns a copy of msgs with the note of mems added (addNote), or
+// msgs itself when there is nothing to say.
 func withNote(msgs []json.RawMessage, mems []memory.Memory) []json.RawMessage {
 	lines := []string{noteHeader}
 	total := 0
@@ -137,8 +162,13 @@ func withNote(msgs []json.RawMessage, mems []memory.Memory) []json.RawMessage {
 	if len(lines) == 1 {
 		return msgs
 	}
-	note := strings.Join(lines, "\n")
+	return addNote(msgs, strings.Join(lines, "\n"))
+}
 
+// addNote returns a copy of msgs with note added to the first message when it
+// is a system message, or as a new system message at the front. The input
+// slice and its messages are not changed.
+func addNote(msgs []json.RawMessage, note string) []json.RawMessage {
 	out := make([]json.RawMessage, 0, len(msgs)+1)
 	if len(msgs) > 0 {
 		if role, _ := messageText(msgs[0]); role == "system" {

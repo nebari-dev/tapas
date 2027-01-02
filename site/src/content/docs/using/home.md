@@ -20,7 +20,7 @@ Select the **Customize** button at the bottom right corner of the window on Home
 
 With the keyboard, move focus to a block. The arrow keys move it one cell. Shift and the arrow keys resize it. **Undo** and **Redo** are in the bar, and on `Ctrl+Z` and `Ctrl+Shift+Z` (`Cmd` on a Mac).
 
-Nothing is kept until you select **Save**. **Cancel** leaves Home as it was.
+Nothing is kept until you select **Save**. **Cancel** leaves Home as it was. If you follow a link to another page, reload or close the tab with changes not saved, you are asked first.
 
 **Reset to default** removes your arrangement and brings the standard Home back. It does not touch your apps, workflows or files.
 

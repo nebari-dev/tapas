@@ -38,6 +38,18 @@ An app with [API access](/using/api/) also lets them call the Tapas API as you; 
 
 **A shared app sees your files read-only.** While an app is shared at any level above Private, it can read your home folder and group folders but not change them, so nobody you share it with can change the files your other apps and jobs run. Its caches (`~/.cache`) and `/tmp` stay writable. Changing an app's sharing between Private and any other level restarts it. Give an app that must write files to others a private copy, or keep it private.
 
+## Apps made in a Slack channel
+
+An app that an agent made for you in a Slack channel is private until you share it. It has the files of its own folder and no other files of the channel: never its conversations or uploads. The agent can still have put what people wrote in the channel into that folder, so look at what the app shows before you share it.
+
+**Others get what you looked at.** On the Sharing tab, choose **Start a copy to look at**. The app restarts from a copy of its folder, data included, still only for you. Open it, look at it, and then add people. Others get that very copy. If you decide not to share it, choose **Stop looking**, and the app runs in its own folder again. Only you can share it, signed in in the browser: no agent can, also not one you let act without asking. Asking the agent for a change, or changing the files, shows nobody anything new. If the app started again after you opened it, Tapas asks you to look again. What the app loads from the internet, such as a page, a script or live data, can still change.
+
+**Data.** While only you can open the app, what it writes in its folder stays when it restarts. While others can open it, what anyone types into it is gone when it restarts, also when it stops because nobody used it. What you type into the copy while you look is not kept either. When you stop looking or sharing, the app has its own data again. The agent works on the same files as the app while only you can open it. The channel's agent can read the app's log at any time.
+
+**To show a change,** remove everyone and choose **Only people added**, so that only you can open the app. Ask for the change in the channel, start a copy to look at, open it, and share it again.
+
+An app that runs a container image can be shared only with the image named by its digest (`name@sha256:...`), because whoever can push a tag could change what others see. An app with more than 512 MiB or 20,000 files, its data included, cannot be shared.
+
 ## A known limitation: apps share one address
 
 On most installs every app is served from the same web address, with each app under its own path. Browsers keep pages apart by address, not by path, so a shared app's page can act as whoever opens it there: for example, it could drive their own JupyterLab or terminal while they have it open. Admins who open an app shared with them take the same risk. Share apps only with people who trust you, and keep apps that hold secrets private. Giving every app an address of its own (a subdomain) removes this; that will be added to the standard setup.

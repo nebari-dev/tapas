@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"path"
 	"regexp"
 	"slices"
@@ -58,7 +59,53 @@ const (
 	// /api/ it may use only its run's own routes (RunRoute), and no person
 	// may pick it (Personal is false).
 	ScopeConnectors Scope = "connectors"
+	// ScopeChannel is the token of the app that works for a Slack channel,
+	// whose answers everyone there reads. Only the workspace controller
+	// makes one. It may use ChannelRoutes and nothing else, so a gateway of
+	// a version that does not know it refuses it everywhere.
+	ScopeChannel Scope = "channel"
 )
+
+// ChannelRoutes are what a ScopeChannel token may use, as http.ServeMux
+// patterns: nothing they answer is the person's.
+var ChannelRoutes = []string{
+	ModelRoute + "/",
+	"GET /api/branding",
+	"GET /api/engines",
+	"GET /api/idle-stop",
+	"GET /api/info",
+	"GET /api/openapi.json",
+	"GET /api/sizes",
+	"GET /api/templates",
+	// Only the apps made for the channel are there (apps.Workspaces.byName).
+	"GET /api/workspaces",
+	"POST /api/workspaces",
+	"GET /api/workspaces/{name}",
+	"GET /api/workspaces/{name}/diagnosis",
+	"GET /api/workspaces/{name}/events",
+	"GET /api/workspaces/{name}/logs",
+	"GET /api/workspaces/{name}/steps/{step}/log",
+	"POST /api/workspaces/{name}/restart",
+	"POST /api/workspaces/{name}/start",
+	"POST /api/workspaces/{name}/stop",
+	"PUT /api/workspaces/{name}/env",
+	"PUT /api/workspaces/{name}/idle-stop",
+	"PUT /api/workspaces/{name}/launch",
+	"PUT /api/workspaces/{name}/size",
+	"PUT /api/workspaces/{name}/thumbnail",
+}
+
+// channelNever are the routes that a pattern of ChannelRoutes covers and a
+// ScopeChannel token may not use all the same.
+var channelNever = []string{"GET /api/workspaces/export"}
+
+var channelMux = func() *http.ServeMux {
+	mux := http.NewServeMux()
+	for _, route := range slices.Concat(ChannelRoutes, channelNever) {
+		mux.Handle(route, http.NotFoundHandler())
+	}
+	return mux
+}()
 
 // AdminMaxLifetime is the longest an admin token may live.
 const AdminMaxLifetime = 30 * 24 * time.Hour
@@ -87,14 +134,24 @@ func ScopeFor(access string) Scope {
 	return ""
 }
 
+// ScopeOf is the scope of the token app a from template t gets; "" for none.
+// One of a channel never has its owner's.
+func ScopeOf(a *model.App, t *model.Template) Scope {
+	scope := ScopeFor(model.APIAccessOf(a, t))
+	if scope != "" && a.Channel != "" {
+		return ScopeChannel
+	}
+	return scope
+}
+
 // Valid reports whether s is a known scope, so the store may make and read
 // it. A person may pick only a Personal one.
 func (s Scope) Valid() bool {
-	return s.Personal() || s == ScopeConnectors
+	return s.Personal() || s == ScopeConnectors || s == ScopeChannel
 }
 
 // Personal reports whether s is one of the scopes a person may pick: read,
-// propose, read-write and admin. ScopeConnectors is not.
+// propose, read-write and admin. ScopeConnectors and ScopeChannel are not.
 func (s Scope) Personal() bool {
 	return s == ScopeRead || s == ScopePropose || s == ScopeReadWrite || s == ScopeAdmin
 }
@@ -106,6 +163,13 @@ func (s Scope) Allows(method, p string) bool {
 		c := path.Clean("/" + p)
 		under := func(route string) bool { return c == route || strings.HasPrefix(c, route+"/") }
 		return c == p && (under(RunRoute) || under(ModelRoute))
+	}
+	if s == ScopeChannel {
+		if p == "" || path.Clean(p) != p {
+			return false
+		}
+		_, pattern := channelMux.Handler(&http.Request{Method: method, URL: &url.URL{Path: p}})
+		return pattern != "" && !slices.Contains(channelNever, pattern)
 	}
 	if method == http.MethodGet || method == http.MethodHead {
 		return s.Valid()
@@ -125,7 +189,7 @@ func (s Scope) Elevated() bool { return s == ScopeAdmin }
 
 // AtLeast reports whether s is the same as min or above it, in the order
 // read, propose, read-write, admin. It is false when either is unknown or
-// ScopeConnectors, which is not in that order.
+// ScopeConnectors or ScopeChannel, which are not in that order.
 func (s Scope) AtLeast(min Scope) bool {
 	order := []Scope{ScopeRead, ScopePropose, ScopeReadWrite, ScopeAdmin}
 	i, j := slices.Index(order, s), slices.Index(order, min)

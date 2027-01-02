@@ -33,7 +33,7 @@ type rowKind[T any] struct {
 	madeBy func(actor model.Actor, next, old *T)
 	// guard, when set, runs after validate in the update's transaction and
 	// may refuse the change (a per-person cap it would pass).
-	guard func(ctx context.Context, s *Store, q *sqlcgen.Queries, next, old *T) error
+	guard func(ctx context.Context, s *Store, q *sqlcgen.Queries, actor model.Actor, next, old *T) error
 	// writeSpec stores next's spec columns where id and version match and returns
 	// the rows changed; it must raise the version by one.
 	writeSpec   func(ctx context.Context, q *sqlcgen.Queries, id string, version int64, next *T) (int64, error)
@@ -100,7 +100,7 @@ func (k rowKind[T]) updateWith(ctx context.Context, s *Store, actor model.Actor,
 		}
 		k.madeBy(actor, &next, &old)
 		if k.guard != nil {
-			if err := k.guard(ctx, s, q, &next, &old); err != nil {
+			if err := k.guard(ctx, s, q, actor, &next, &old); err != nil {
 				return effect{}, err
 			}
 		}

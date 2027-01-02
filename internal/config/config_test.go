@@ -1664,6 +1664,32 @@ func TestAIAgentAppTools(t *testing.T) {
 	}
 }
 
+// Skills the operator gives every coding agent (ai.agent.skills): a
+// SKILL.md by skill name, which agents skip unless its front matter names it
+// and says what it is for. An empty one turns a shipped skill off.
+func TestAIAgentSkills(t *testing.T) {
+	const base = "auth: {local: {enabled: true}}\nai: {agent: {skills: {%s: %q}}}\n"
+	good := "---\nname: house-style\ndescription: How we write.\n---\nBe brief.\n"
+	for _, text := range []string{good, ""} {
+		p, err := load(t, fmt.Sprintf(base, "house-style", text))
+		if err != nil || p.AI.Agent.Skills["house-style"] != text {
+			t.Errorf("%q: %q %v", text, p.AI.Agent.Skills, err)
+		}
+	}
+	for name, text := range map[string]string{
+		"../up":       good,
+		"House":       good,
+		"other-name":  good,
+		"no-front":    "Be brief.",
+		"no-words":    "---\nname: no-words\n---\n",
+		"house-style": good + strings.Repeat("a", 64<<10),
+	} {
+		if _, err := load(t, fmt.Sprintf(base, name, text)); err == nil || !strings.Contains(err.Error(), "ai.agent.skills") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
 // OAuth sign-in on /mcp is off by default. On, it needs the endpoint and an
 // OIDC provider to sign in at, and the audience a token must carry defaults
 // to the endpoint's own address.

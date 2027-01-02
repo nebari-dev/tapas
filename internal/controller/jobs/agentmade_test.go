@@ -84,6 +84,27 @@ func TestARunOfAJobAnAgentMadeStaysInsideTheAgentsLimits(t *testing.T) {
 	}
 }
 
+// On a template with a spare environment the run ends with the step that
+// removes it when the home is nearly full, outside the agent's lock, which
+// keeps the environments read-only. One in a picked environment has none.
+func TestARunInASpareEnvironmentTidiesUpOutsideTheLock(t *testing.T) {
+	t.Parallel()
+	in := madeInputs()
+	in.LockAgents, in.PixiImage = true, "example.com/pixi:1"
+	in.Template.Spec.Environment = "jobs-render"
+	locked, _, _ := runContainers(t, in)
+	in.Template.Spec.SpareEnvironment = true
+	spare, _, _ := runContainers(t, in)
+	if want := append([]string{"sh", "/opt/javo/spare-env.sh", "run"}, locked.Command...); !slices.Equal(spare.Command, want) {
+		t.Fatalf("command =\n%q\nwant\n%q", spare.Command, want)
+	}
+	in.Job.MadeBy, in.Maker, in.Environment = "", nil, &envFiles
+	picked, _, _ := runContainers(t, in)
+	if slices.Contains(picked.Command, "/opt/javo/spare-env.sh") {
+		t.Fatalf("a picked environment: command = %q", picked.Command)
+	}
+}
+
 // A job a coding agent made whose runs cannot start in that agent's lock
 // does not run outside it: the agent is gone, the template has none of the
 // platform's files, or the job brings an environment of its own.

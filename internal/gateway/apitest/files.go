@@ -66,6 +66,33 @@ type StubFilesLister struct {
 	PutName    string
 	Removed    []string
 	RemoveErrs []error
+
+	// Remove records "user:path" in Deleted and answers DeleteErr, or the
+	// file with the size Open gives it.
+	Deleted   []string
+	DeleteErr error
+}
+
+// DeleteFolder records "user:path/" in Deleted and answers DeleteErr.
+func (f *StubFilesLister) DeleteFolder(_ context.Context, userID, path string) error {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	f.Deleted = append(f.Deleted, userID+":"+path+"/")
+	return f.DeleteErr
+}
+
+func (f *StubFilesLister) Remove(_ context.Context, userID, path string) (files.FileInfo, error) {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	f.Deleted = append(f.Deleted, userID+":"+path)
+	if f.DeleteErr != nil {
+		return files.FileInfo{}, f.DeleteErr
+	}
+	size := f.Size
+	if size == 0 {
+		size = int64(len(f.Content))
+	}
+	return files.FileInfo{Name: pathpkg.Base(path), Size: size, ModTime: f.ModTime}, nil
 }
 
 func (f *StubFilesLister) Put(_ context.Context, userID, dir, name string, body io.Reader, limit int64) (string, error) {

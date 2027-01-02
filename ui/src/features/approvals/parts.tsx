@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Plan } from '../../api'
 import { Button } from '../../components/Button'
 import { Confirm } from '../../components/Confirm'
+import { longList, SHOW_ALL_FIRST } from '../../components/FirstRows'
 import { KindLogo } from '../../components/KindLogo'
 import { problemText } from '../../lib/http'
 import { useDecidePlan } from '../ai/ai'
@@ -59,6 +60,7 @@ export function useDecision(plan: Plan, { onDecided, toast }: { onDecided?: (p: 
   const [current, setCurrent] = useState(plan)
   const [error, setError] = useState('')
   const [asking, setAsking] = useState(false)
+  const [allShown, setAllShown] = useState(false)
   const run = (approve: boolean) =>
     decide.mutate(
       { id: plan.id, approve },
@@ -98,6 +100,9 @@ export function useDecision(plan: Plan, { onDecided, toast }: { onDecided?: (p: 
     result: error || (current.state !== 'pending' ? outcome(current, r, earlier) : ''),
     ok: !error && current.state !== 'failed',
     busy: decide.isPending,
+    /** Why it cannot be approved yet; empty once all its values were shown. */
+    blocked: longList(r.values?.length) && !allShown ? SHOW_ALL_FIRST : '',
+    onAllShown: () => setAllShown(true),
     approve: () => (r.confirm ? setAsking(true) : run(true)),
     decline: () => run(false),
     confirm:
@@ -121,10 +126,11 @@ export function useDecision(plan: Plan, { onDecided, toast }: { onDecided?: (p: 
 export function Actions({ d }: { d: ReturnType<typeof useDecision> }) {
   return (
     <>
+      {d.blocked && <span className="muted small">{d.blocked}</span>}
       <Button variant="ghost" disabled={d.busy} onClick={d.decline}>
         Decline
       </Button>
-      <Button variant={d.r.danger ? 'danger' : 'primary'} disabled={d.busy} onClick={d.approve}>
+      <Button variant={d.r.danger ? 'danger' : 'primary'} disabled={d.busy || !!d.blocked} onClick={d.approve}>
         {d.r.primary}
       </Button>
     </>

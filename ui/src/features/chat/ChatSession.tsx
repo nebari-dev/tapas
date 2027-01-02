@@ -2,7 +2,6 @@
 // chunk, loaded when the composer first gets focus. useChat lives here, and
 // this view stays mounted through Home's transition, so the stream is never
 // owned by something that unmounts.
-import { usePromptInputController } from '@/components/ai-elements/prompt-input'
 import { useChat } from '@ai-sdk/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { DefaultChatTransport, type UIMessage } from 'ai'
@@ -27,9 +26,11 @@ import { StartSteps } from '../apps/AppDetail'
 import { ChatSkeleton } from './ChatSkeleton'
 import { tapasCode } from './highlight'
 import { replyRemarkPlugins } from './lineBreaks'
-import { MemoryNote, rememberText } from './MemoryNote'
+import { MemoryNote } from './MemoryNote'
+import { rememberText } from './remember'
 import { useConnectorsOff } from './connectors'
-import { modelChanges, useChatModel } from './model'
+import { reportedReply, type ReportedReply } from './commands'
+import { lastModel, modelChanges, noteAnswered, useChatModel } from './model'
 import { modelNames } from './modelNames'
 import { LimitNotice } from './LimitNotice'
 import { type ProviderFailure, providerFailure } from './providerError'
@@ -73,6 +74,8 @@ interface Props {
   /** The first message, when Home just started this conversation; absent when it is reloaded. */
   first?: Outgoing
   onControls: (c: ChatControls) => void
+  /** Report a gap was pressed under a reply: the composer takes the report. */
+  onReport: (reply: ReportedReply) => void
 }
 
 const HEADERS = { 'X-Javo-Request': '1' }
@@ -314,16 +317,12 @@ export function Parts({
   )
 }
 
-/** Under a finished reply, while Report a gap is on: starts /report about it in the chat box. */
-function ReplyActions({ message }: { message: UIMessage }) {
+/** Under a finished reply, while Report a gap is on: the chat box then asks what went wrong with it. */
+function ReplyActions({ message, onReport }: { message: UIMessage; onReport: Props['onReport'] }) {
   const gaps = useGapsShown()
-  const { textInput } = usePromptInputController()
-  if (!gaps || !textOf(message)) return null
-  const report = () => {
-    textInput.setInput(`/report About your reply ${message.id}: `)
-    const box = document.querySelector<HTMLTextAreaElement>('.chat-composer textarea')
-    box?.focus()
-  }
+  const text = textOf(message)
+  if (!gaps || !text) return null
+  const report = () => onReport(reportedReply(message.id, text))
   return (
     <div className="reply-actions">
       <button type="button" className="reply-action" aria-label="Report a gap about this reply" onClick={report}>
@@ -333,7 +332,7 @@ function ReplyActions({ message }: { message: UIMessage }) {
   )
 }
 
-export default function ChatSession({ id, first, onControls }: Props) {
+export default function ChatSession({ id, first, onControls, onReport }: Props) {
   const fresh = first !== undefined
   const app = useChatApp()
   const ready = app.state.phase === 'ready'
@@ -341,7 +340,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
   const resumed = useRef(false)
   // The model picked in the composer, read when a message goes.
   const picked = useRef<string | undefined>(undefined)
-  const { choices, model: pick } = useChatModel()
+  const { choices, model: pick } = useChatModel(id)
   picked.current = pick
   // The connectors turned off in the composer, read when a message goes.
   const off = useRef<string[]>([])
@@ -408,6 +407,10 @@ export default function ChatSession({ id, first, onControls }: Props) {
     setMessages(old)
     setLoaded(true)
   }, [history.data, loaded, setMessages])
+  // The chat stays on the model that answers in it. Before the effect that sends
+  // waiting messages, so one that waited for the history goes to the chat's model.
+  const answeredBy = lastModel(messages)
+  useEffect(() => noteAnswered(id, answeredBy), [id, answeredBy])
 
   // A reply that was streaming when the conversation loaded (a reload, or a
   // dropped connection) is followed from its start. One that ended before
@@ -483,16 +486,19 @@ export default function ChatSession({ id, first, onControls }: Props) {
   // fails too. Each message sent gets one try of its own.
   const dropped = error !== undefined && !restarting && failureOf(error, reason).action === 'reconnect'
   const triedReconnect = useRef(false)
-  const [reconnecting, setReconnecting] = useState(false)
+  const [retrying, setRetrying] = useState(false)
+  const streaming = status === 'submitted' || status === 'streaming'
+  // reconnect() ends with the reply it follows, but the connection is back
+  // once that reply streams.
+  const reconnecting = retrying && !streaming
   useEffect(() => {
     if (!dropped || triedReconnect.current) return
     triedReconnect.current = true
-    setReconnecting(true)
-    void reconnect().finally(() => setReconnecting(false))
+    setRetrying(true)
+    void reconnect().finally(() => setRetrying(false))
   }, [dropped, reconnect])
 
   const failed = app.state.phase === 'failed'
-  const streaming = status === 'submitted' || status === 'streaming'
   // A reply can leave a new memory: the gateway learns from the turn in the
   // background, so the list is read again when the reply ends and once more
   // after the learning has had time to finish.
@@ -542,8 +548,8 @@ export default function ChatSession({ id, first, onControls }: Props) {
       void follow()
     },
     reconnect: () => {
-      setReconnecting(true)
-      void reconnect().finally(() => setReconnecting(false))
+      setRetrying(true)
+      void reconnect().finally(() => setRetrying(false))
     },
     retry: () => {
       clearError()
@@ -605,7 +611,7 @@ export default function ChatSession({ id, first, onControls }: Props) {
                     <Parts message={m} streaming={(streaming || awaited) && m === last} newest={m === last} links={links} onFollowUp={controls.current.send} />
                   </MessageContent>
                   {said && <MemoryNote said={said} live={!saved.current.has(m.id)} replied={!(m === lastAsked && (streaming || m.id.startsWith('pending-')))} />}
-                  {m.role === 'assistant' && !(streaming && m === last) && <ReplyActions message={m} />}
+                  {m.role === 'assistant' && !(streaming && m === last) && <ReplyActions message={m} onReport={onReport} />}
                 </Message>
               )
             })}

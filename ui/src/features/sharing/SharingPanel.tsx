@@ -4,7 +4,7 @@ import type { SharingInputBody, SharingView, Workspace } from '../../api'
 
 type Access = SharingView['access']
 import { fieldErrors, problemText } from '../../lib/http'
-import { useSetSharing, useSharing } from '../../lib/queries'
+import { useLook, useSetSharing, useSharing } from '../../lib/queries'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
@@ -31,6 +31,49 @@ function restricted(users: string[], groups: string[]): Access {
   return users.length + groups.length > 0 ? 'Restricted' : 'Private'
 }
 
+/** What the owner of an app made in a Slack channel does before others may open it; opened is whether they did, looked what ran the last time. */
+function LookFirst({ name, view, looked, opened, onOpen }: { name: string; view: SharingView; looked: string; opened: boolean; onOpen: () => void }) {
+  const look = useLook(name)
+  const copy = view.look === 'Copy'
+  const [title, text] =
+    view.look === 'Start'
+      ? ['Look at this app before you share it', 'Others get a copy of it, as you see it. The app restarts from that copy, still only for you. What you type into the copy is not kept when you stop looking.']
+      : !view.runs
+        ? copy
+          ? ['The copy is starting', 'You can open it here once it runs. If it does not start, the Overview tab says why.']
+          : ['You can share this app once it runs', 'It does not run now, or is starting. Others get it as you looked at it, so open it first.']
+        : opened
+          ? ['You can share it now', 'Others get the copy as you just looked at it.']
+          : looked
+            ? ['Open the app again before you share it', 'It started again since you opened it, so it may show something else now.']
+            : ['Open the app before you share it', 'Others get it as you looked at it.']
+  return (
+    <>
+      <Banner tone="info" title={title}>
+        {text}
+        <div className="b-actions">
+          {view.look === 'Start' && (
+            <Button disabled={look.isPending} onClick={() => look.mutate(true)}>
+              Start a copy to look at
+            </Button>
+          )}
+          {view.runs && !opened && (
+            <a className="btn" href={view.link} target="_blank" rel="noopener" onClick={onOpen}>
+              Open the app
+            </a>
+          )}
+          {copy && (
+            <Button variant="ghost" disabled={look.isPending} onClick={() => look.mutate(false)}>
+              Stop looking
+            </Button>
+          )}
+        </div>
+      </Banner>
+      {look.isError && <Banner tone="err" title={problemText(look.error)} />}
+    </>
+  )
+}
+
 function SharingForm({ name, displayName, view }: { name: string; displayName: string; view: SharingView }) {
   const save = useSetSharing(name)
   const users = view.users ?? []
@@ -38,6 +81,10 @@ function SharingForm({ name, displayName, view }: { name: string; displayName: s
   const userIds = users.map((u) => u.id)
   const groupValues = groups.map((g) => g.value)
   const canShareWithPeople = rank(view.maxAccess) >= rank('Restricted')
+
+  // Others get an app made in a Slack channel as its owner looked at it: looked is what ran when they opened it from here.
+  const [looked, setLooked] = useState('')
+  const mustLook = !!view.look && (!view.runs || looked !== view.runs)
 
   // Each change saves at once; once the save succeeds, say so and tick the row it added for a moment.
   const [saved, setSaved] = useState('')
@@ -50,7 +97,7 @@ function SharingForm({ name, displayName, view }: { name: string; displayName: s
   const send = (body: SharingInputBody, done?: { message: string; added?: string }) => {
     setSaved('')
     setJustAdded('')
-    save.mutate(body, {
+    save.mutate(looked ? { ...body, runs: looked } : body, {
       onSuccess: () => {
         if (!done) return
         setSaved(done.message)
@@ -107,10 +154,22 @@ function SharingForm({ name, displayName, view }: { name: string; displayName: s
           // What the people it is shared with get through this kind of app, from the API.
           <Banner tone="warn" title={view.exposes} />
         )}
+        {view.look && (mustLook || view.look === 'Copy') && (
+          <LookFirst
+            name={name}
+            view={view}
+            looked={looked}
+            opened={!mustLook}
+            onOpen={() => {
+              save.reset()
+              setLooked(view.runs ?? '')
+            }}
+          />
+        )}
         {canShareWithPeople && (
           <>
             <p className="muted">People you add can open the app. They never get your sign-in.</p>
-            <PeoplePicker taken={[...userIds, ...groupValues]} onPick={add} disabled={busy} />
+            <PeoplePicker taken={[...userIds, ...groupValues]} onPick={add} disabled={busy || mustLook} />
             <ul className="people">
               {users.map((u) => (
                 <li key={u.id}>
@@ -161,7 +220,7 @@ function SharingForm({ name, displayName, view }: { name: string; displayName: s
             label="General access"
             value={current}
             onChange={setGeneral}
-            options={(view.levels ?? []).map((l) => ({ value: l.value as General, label: l.label, disabled: busy || rank(l.value) > rank(view.maxAccess) }))}
+            options={(view.levels ?? []).map((l) => ({ value: l.value as General, label: l.label, disabled: busy || rank(l.value) > rank(view.maxAccess) || (mustLook && rank(l.value) > rank(current || 'Private')) }))}
           />
           {view.tooOpen && <span className="hint">{view.tooOpen}</span>}
           {accessErr && <Banner tone="err" title={accessErr} />}

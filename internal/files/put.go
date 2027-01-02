@@ -128,6 +128,19 @@ func (l *Lister) RemoveFolder(ctx context.Context, userID, rel string) error {
 	if rel == "" {
 		return ErrNotFound
 	}
+	if err := l.DeleteFolder(ctx, userID, rel); !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	return nil
+}
+
+// DeleteFolder is RemoveFolder that answers ErrNotFound for a folder that is
+// missing or is not a real folder. Once the delete has begun it goes on when
+// ctx ends (the client went away), so it does not stop half way.
+func (l *Lister) DeleteFolder(ctx context.Context, userID, rel string) error {
+	if rel == "" {
+		return ErrNotFound
+	}
 	addr, err := l.pods.Ensure(ctx, userID)
 	if err != nil {
 		return err
@@ -138,22 +151,49 @@ func (l *Lister) RemoveFolder(ctx context.Context, userID, rel string) error {
 	}
 	defer unlock()
 	parent, _ := path.Split(rel)
-	switch err := l.checkFolders(ctx, addr, dataDir, strings.TrimSuffix(parent, "/"), false); {
-	case errors.Is(err, ErrNotFound):
-		return nil
-	case err != nil:
+	if err := l.checkFolders(ctx, addr, dataDir, strings.TrimSuffix(parent, "/"), false); err != nil {
 		return err
 	}
 	e, err := l.remote.Stat(ctx, addr, dataDir, rel)
-	switch {
-	case errors.Is(err, ErrNotFound):
-		return nil
-	case err != nil:
+	if err != nil {
 		return err
-	case !e.IsDir:
-		return nil
 	}
-	return l.remote.Purge(ctx, addr, rel)
+	if !e.IsDir {
+		return ErrNotFound
+	}
+	return l.remote.Purge(context.WithoutCancel(ctx), addr, rel)
+}
+
+// Remove deletes the file at rel, a non-empty path from CleanPath, and
+// returns what it was. It deletes only what Open would open: a missing
+// file, a folder, a link and anything behind a link are ErrNotFound. It
+// waits for a save of the file under way.
+func (l *Lister) Remove(ctx context.Context, userID, rel string) (FileInfo, error) {
+	dir, name := path.Split(rel)
+	if name == "" {
+		return FileInfo{}, ErrNotFound
+	}
+	dir = strings.TrimSuffix(dir, "/")
+	addr, err := l.pods.Ensure(ctx, userID)
+	if err != nil {
+		return FileInfo{}, err
+	}
+	unlock, err := l.saving.lock(ctx, userID+"\x00"+rel)
+	if err != nil {
+		return FileInfo{}, err
+	}
+	defer unlock()
+	if err := l.checkFolders(ctx, addr, dataDir, dir, false); err != nil {
+		return FileInfo{}, err
+	}
+	e, err := l.remote.FindFile(ctx, addr, dir, name)
+	if err != nil {
+		return FileInfo{}, err
+	}
+	if err := l.remote.DeleteFile(ctx, addr, rel); err != nil {
+		return FileInfo{}, err
+	}
+	return infoOf(e), nil
 }
 
 // oneName reports whether name is one name of a folder: not empty, not a

@@ -189,7 +189,7 @@ func (s *WorkflowSpec) Validate() error {
 		case t.Cron == "" || t.TimeZone == "":
 			v.add(f+".timeZone", "a suggested cron and timeZone are given together")
 		default:
-			(&JobSchedule{Cron: t.Cron, TimeZone: t.TimeZone}).validate(&v, f)
+			(&JobSchedule{Cron: t.Cron, TimeZone: t.TimeZone}).validate(&v, f, nil)
 		}
 	}
 	s.validateInputs(&v)

@@ -10,7 +10,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -202,21 +205,41 @@ func TestBackendDownBrandedBadGateway(t *testing.T) {
 	}
 }
 
+// reservedPort is a port that refuses connections until listen is called. It
+// stays bound meanwhile, so no other test is given it.
+func reservedPort(t *testing.T) (addr string, listen func() (net.Listener, error)) {
+	t.Helper()
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := os.NewFile(uintptr(fd), "reserved port")
+	t.Cleanup(func() { file.Close() })
+	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+		t.Fatal(err)
+	}
+	sa, err := syscall.Getsockname(fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(sa.(*syscall.SockaddrInet4).Port)), func() (net.Listener, error) {
+		if err := syscall.Listen(fd, 16); err != nil {
+			return nil, err
+		}
+		return net.FileListener(file)
+	}
+}
+
 // An app can be Ready (the kubelet's probe passed) a moment before the
 // network policy lets the gateway in. The proxy keeps dialing for a short
 // while instead of answering 502 at once.
 func TestProxyWaitsForAppThatIsNotReachableYet(t *testing.T) {
 	t.Parallel()
 	f := setup(t, http.NotFoundHandler())
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	ln.Close()
+	addr, listen := reservedPort(t)
 	go func() {
 		time.Sleep(700 * time.Millisecond)
-		l, err := net.Listen("tcp", addr)
+		l, err := listen()
 		if err != nil {
 			t.Error(err)
 			return

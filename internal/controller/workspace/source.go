@@ -196,15 +196,19 @@ func withSiteConfigStep(steps []workload.Unit, t *model.Template) ([]workload.Un
 }
 
 // siteFromHomeStep copies one file of the home to the folder a static
-// template serves, as its index. It is the only unit that sees the home.
-func siteFromHomeStep(t *model.Template, homeFile string) workload.Unit {
-	tb := t.Spec.Build
+// template serves, as its index. It is the only unit that sees the home,
+// which for an app made in a channel is the copy of its folder.
+func siteFromHomeStep(t *model.Template, homeFile string, madeInChannel bool) workload.Unit {
+	tb, home := t.Spec.Build, homeVolume
+	if madeInChannel {
+		home = podspec.HomeScratchVolume
+	}
 	return workload.Unit{
 		Name: source.SiteCopyContainer, Image: tb.Image, ReadOnlyRoot: true,
 		Env:     []workload.Env{{Name: "HOME", Value: "/tmp"}},
 		Command: []string{"cp", homeFile, path.Join(tb.ServeDir, "index.html")},
 		Mounts: []workload.Mount{
-			{Volume: homeVolume, Path: homeDir, ReadOnly: true},
+			{Volume: home, Path: homeDir, ReadOnly: true},
 			{Volume: siteVolume, Path: tb.ServeDir},
 		},
 	}

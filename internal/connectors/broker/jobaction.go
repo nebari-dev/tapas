@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"log/slog"
+	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -22,8 +24,11 @@ import (
 	"github.com/nebari-dev/javo/internal/reasons"
 )
 
+// maxJobWords is the most characters actions.WordsParam may have.
+const maxJobWords = 500
+
 // The parameters of a job-connectors proposal and of its plan. A proposal
-// has jobParam only; its plan keeps it and adds what applying it checks
+// has jobParam and actions.WordsParam only; its plan keeps them and adds what applying it checks
 // again: the job as it was planned, each listed call's connector by id and
 // address with the tool's mode, and the agent that proposed it
 // (agentParam, as for a connector call) and whether it was trusted.
@@ -104,7 +109,8 @@ func (a *JobAction) Info() actions.Info {
 		ID:      actions.JobConnectors,
 		Summary: "Create or change a job together with the connector calls it may make and the job rules that guard them",
 		Params: []actions.Param{{Name: jobParam, Doc: `A JSON object: {"job": the jobs form, "calls": ["<connector>__<tool>", ...], ` +
-			`"rules": [{"template": "<id>", "params": {...}}, ...]}. Tapas makes the examples; send none.`}},
+			`"rules": [{"template": "<id>", "params": {...}}, ...]}. Tapas makes the examples; send none.`},
+			{Name: actions.WordsParam, Doc: "What the job does, in one to three sentences for someone who does not code: the person decides from it"}},
 		Hidden: true,
 	}
 }
@@ -122,7 +128,7 @@ func (a *JobAction) PlanAudit(p actions.Proposal) plans.Audit {
 }
 
 // Apply makes the approved plan p for its owner, who approves it in the
-// browser: every check of Plan again, as the owner, with the agent that
+// browser or on their Slack card: every check of Plan again, as the owner, with the agent that
 // proposed it as recorded then (agentParam, trustedParam); the job (its
 // id, version, digest, secrets and whether its runs get an API token) and
 // each call's connector, by id, address and the admin's mode, compared
@@ -232,8 +238,8 @@ func readApproval(params map[string]string) (*jobApproval, *Refusal) {
 	return ap, nil
 }
 
-// mayApprove refuses the approval of p by anyone but its owner in their
-// browser session (no token, theirs included), and on a platform whose
+// mayApprove refuses the approval of p by anyone but its owner in person
+// (their browser session or Slack press, never a token), and on a platform whose
 // jobs do not run on Kubernetes (Q23). Who proposed it was checked when it
 // was proposed (mayPropose).
 func mayApprove(c connectors.Caller, p actions.Proposal, supported bool) *Refusal {
@@ -362,6 +368,9 @@ func (a *JobAction) Plan(ctx context.Context, p actions.Proposal) (actions.Plann
 	if r := a.untilAhead(prop); r != nil {
 		return actions.Planned{}, r
 	}
+	if n := utf8.RuneCountInString(strings.TrimSpace(p.Params[actions.WordsParam])); n == 0 || n > maxJobWords {
+		return actions.Planned{}, &Refusal{Kind: RefusedRejected, Message: reasons.Msg(reasons.MsgJobPlanWords, maxJobWords)}
+	}
 	planned, err := a.jobs.PlanJob(ctx, p.Target, prop.Job)
 	if err != nil {
 		return actions.Planned{}, err
@@ -400,22 +409,40 @@ func mayPropose(c connectors.Caller, p actions.Proposal, supported bool) *Refusa
 }
 
 // readJobProposal is raw read strictly, within the limits of a grant
-// (model.MaxJobCalls, MaxJobRuleUses), each tool listed once.
+// (model.MaxJobCalls, MaxJobRuleUses), each tool listed once. One that
+// cannot be read is refused with what is wrong with it said first, then
+// what to send (MsgJobPlanBodyInvalid): an agent that is told only the
+// second sends the same again.
 func readJobProposal(raw string) (jobProposal, *Refusal) {
 	rejected := func(code reasons.MessageCode, args ...any) (jobProposal, *Refusal) {
 		return jobProposal{}, &Refusal{Kind: RefusedRejected, Message: reasons.Msg(code, args...)}
 	}
-	var prop jobProposal
-	dec := json.NewDecoder(strings.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if !namesOnce([]byte(raw)) || dec.Decode(&prop) != nil {
-		return rejected(reasons.MsgJobPlanBodyInvalid)
+	unread := func(code reasons.MessageCode, args ...any) (jobProposal, *Refusal) {
+		return jobProposal{}, &Refusal{Kind: RefusedRejected, Message: reasons.Msg(code, args...) + " " + reasons.Msg(reasons.MsgJobPlanBodyInvalid)}
 	}
-	if _, err := dec.Token(); err != io.EOF || !spelledAsDeclared([]byte(raw)) {
+	data := bytes.TrimSpace([]byte(raw))
+	switch {
+	case len(data) == 0:
+		return unread(reasons.MsgJobPlanBodyMissing)
+	case data[0] != '{' || !json.Valid(data):
+		return unread(reasons.MsgJobPlanBodyNotJSON)
+	case !namesOnce(data):
+		return unread(reasons.MsgJobPlanBodyTwice)
+	}
+	switch field, inRule, ok := undeclared(data); {
+	case !ok:
+		return rejected(reasons.MsgJobPlanBodyInvalid)
+	case field != "" && inRule:
+		return unread(reasons.MsgJobPlanRuleField, field)
+	case field != "":
+		return unread(reasons.MsgJobPlanBodyField, field)
+	}
+	var prop jobProposal
+	if json.Unmarshal(data, &prop) != nil {
 		return rejected(reasons.MsgJobPlanBodyInvalid)
 	}
 	if body := bytes.TrimSpace(prop.Job); len(body) == 0 || body[0] != '{' {
-		return rejected(reasons.MsgJobPlanBodyInvalid)
+		return unread(reasons.MsgJobPlanBodyJobNotObject)
 	}
 	switch {
 	case len(prop.Calls) == 0:
@@ -435,42 +462,48 @@ func readJobProposal(raw string) (jobProposal, *Refusal) {
 	return prop, nil
 }
 
-// spelledAsDeclared reports whether every key of the proposal raw, and of
-// each of its rules, is one of its fields spelled exactly as declared:
-// encoding/json matches keys without case, and the stored proposal must
-// keep the one spelling every reader takes.
-func spelledAsDeclared(raw []byte) bool {
+// undeclared is the first key, in order, of the proposal raw (one JSON
+// object) that is not one of its fields spelled exactly as declared, or of
+// one of its rules (inRule); "" when there is none. encoding/json matches
+// keys without case, and the stored proposal must keep the one spelling
+// every reader takes. ok is false when the rules are no list of objects, or
+// until is no string.
+func undeclared(raw []byte) (field string, inRule, ok bool) {
 	var top map[string]json.RawMessage
-	if !keysAmong(raw, &top, "job", "calls", "rules", "until") {
-		return false
+	if json.Unmarshal(raw, &top) != nil {
+		return "", false, false
+	}
+	if k := keyNotAmong(top, "job", "calls", "rules", "until"); k != "" {
+		return k, false, true
 	}
 	if until, ok := top["until"]; ok && !bytes.HasPrefix(bytes.TrimSpace(until), []byte(`"`)) {
-		return false // null would read as no end date
+		return "", false, false // null would read as no end date
 	}
 	var rules []json.RawMessage
-	if json.Unmarshal(top["rules"], &rules) != nil && top["rules"] != nil {
-		return false
+	if top["rules"] != nil && json.Unmarshal(top["rules"], &rules) != nil {
+		return "", false, false
 	}
 	for _, r := range rules {
-		if !keysAmong(r, new(map[string]json.RawMessage), "template", "params") {
-			return false
+		var rule map[string]json.RawMessage
+		if json.Unmarshal(r, &rule) != nil {
+			return "", false, false
+		}
+		if k := keyNotAmong(rule, "template", "params"); k != "" {
+			return k, true, true
 		}
 	}
-	return true
+	return "", false, true
 }
 
-// keysAmong reads the object raw into m and reports whether each of its
-// keys is one of keys.
-func keysAmong(raw []byte, m *map[string]json.RawMessage, keys ...string) bool {
-	if json.Unmarshal(raw, m) != nil {
-		return false
-	}
-	for k := range *m {
+// keyNotAmong is the first key of m, in order, that is not one of keys; ""
+// when each is.
+func keyNotAmong(m map[string]json.RawMessage, keys ...string) string {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		if !slices.Contains(keys, k) {
-			return false
+			return k
 		}
 	}
-	return true
+	return ""
 }
 
 // listJobCalls resolves each of names as a call caller could make: the
@@ -687,6 +720,52 @@ func exampleInput(caller connectors.Caller, agent policy.Agent, plan string, pla
 	}
 }
 
+// plannedFields are the fields of a planned job that jobPlanned shows, or
+// that only applying it compares. One added later and not named here is said
+// not to be shown.
+var plannedFields = map[reflect.Type][]string{
+	reflect.TypeFor[connectors.JobPlanned](): {
+		"Creates", "Name", "Template", "Schedule", "Command", "Secrets", "APIToken", "DisplayName", "Settings", "Unshown", "Had",
+		"ID", "Version", "RunsDigest", "Size", "Namespace", "OwnerEmail",
+	},
+	reflect.TypeFor[actions.Change]():      nil,
+	reflect.TypeFor[model.JobConnectors](): nil,
+}
+
+// unchecked reports whether no rule checks what the job sends in the write c:
+// each on it only counts its calls.
+func unchecked(c actions.JobPlanCall, rules []actions.JobPlanRule) bool {
+	return c.Mode != string(connectors.ToolRead) && !slices.ContainsFunc(rules, func(r actions.JobPlanRule) bool {
+		return r.Tool == c.Tool && r.Template != policy.TemplateMaxCallsPerRun
+	})
+}
+
+// hadOf is the calls and rules of had, the job's grant before the plan, as
+// the plan shows its own; a connector has the name it has among calls.
+func hadOf(had *model.JobConnectors, listed []listedTool) *actions.JobPlanHad {
+	if had == nil {
+		return nil
+	}
+	out := &actions.JobPlanHad{Calls: []actions.JobPlanCall{}, Rules: []actions.JobPlanRule{}}
+	for i, r := range had.Described {
+		rule := actions.JobPlanRule{Template: r.Template, Title: r.Title, Description: r.Description}
+		if i < len(had.Rules) {
+			rule.Tool = had.Rules[i].Tool()
+		}
+		out.Rules = append(out.Rules, rule)
+	}
+	for _, c := range had.Calls {
+		slug, _, _ := connectors.SplitTool(c.Tool)
+		call := actions.JobPlanCall{Connector: slug, ConnectorName: slug, Address: c.ConnectorURL, Tool: c.Tool, Mode: c.Mode}
+		if i := slices.IndexFunc(listed, func(l listedTool) bool { return l.conn.ID == c.ConnectorID }); i >= 0 {
+			call.ConnectorName = listed[i].conn.Name
+		}
+		call.Unchecked = unchecked(call, out.Rules)
+		out.Calls = append(out.Calls, call)
+	}
+	return out
+}
+
 // jobPlanned is the checked proposal as its plan: the parameters applying
 // it checks again, and what the approval page shows (Planned.Job).
 func jobPlanned(caller connectors.Caller, p actions.Proposal, prop jobProposal, planned connectors.JobPlanned,
@@ -695,11 +774,18 @@ func jobPlanned(caller connectors.Caller, p actions.Proposal, prop jobProposal, 
 	calls := make([]actions.JobPlanCall, len(listed))
 	for i, l := range listed {
 		pins[i] = model.JobConnectorCall{Tool: l.name, ConnectorID: l.conn.ID, ConnectorURL: l.conn.URL, Mode: string(l.mode)}
-		calls[i] = actions.JobPlanCall{Connector: l.conn.Slug, ConnectorName: l.conn.Name, Tool: l.name, Mode: string(l.mode)}
+		calls[i] = actions.JobPlanCall{Connector: l.conn.Slug, ConnectorName: l.conn.Name, Address: l.conn.URL, Tool: l.name, Mode: string(l.mode)}
 	}
 	worded := make([]actions.JobPlanRule, len(rules))
 	for i, r := range rules {
 		worded[i] = actions.JobPlanRule{Template: prop.Rules[i].Template, Tool: model.JobRuleUse{Template: prop.Rules[i].Template, Params: prop.Rules[i].Params}.Tool(), Title: r.Title, Description: r.Description}
+	}
+	for i, c := range calls {
+		calls[i].Unchecked = unchecked(c, worded)
+	}
+	unshown := planned.Unshown
+	if actions.Unlisted(planned, plannedFields) {
+		unshown = append(slices.Clone(unshown), "one of its settings")
 	}
 	shown := make([]actions.JobPlanExample, len(examples))
 	for i, ex := range examples {
@@ -720,6 +806,7 @@ func jobPlanned(caller connectors.Caller, p actions.Proposal, prop jobProposal, 
 			Params: map[string]string{
 				jobParam: body.String(), jobPinParam: string(pin), pinsParam: string(pinned),
 				agentParam: string(agent), trustedParam: strconv.FormatBool(caller.Trusted),
+				actions.WordsParam: strings.TrimSpace(p.Params[actions.WordsParam]),
 			},
 		},
 		TargetName: planned.Name,
@@ -729,6 +816,8 @@ func jobPlanned(caller connectors.Caller, p actions.Proposal, prop jobProposal, 
 			Creates: planned.Creates, RunsAs: caller.Principal.ID, Template: planned.Template,
 			Schedule: planned.Schedule, Command: planned.Command, Secrets: planned.Secrets,
 			Calls: calls, Rules: worded, Examples: shown, Until: utc(prop.Until),
+			DisplayName: planned.DisplayName, Settings: planned.Settings, Unshown: unshown,
+			Had: hadOf(planned.Had, listed),
 		},
 	}
 }

@@ -34,6 +34,11 @@ func (a *Apps) SetEnv(ctx context.Context, actor model.Actor, id string, version
 		app.Env = slices.Clone(plain)
 		return nil
 	}, func(q *sqlcgen.Queries, app *model.App) (any, error) {
+		if app.Channel != "" && len(bindings) > 0 {
+			if _, err := q.CloseChannel(ctx, sqlcgen.CloseChannelParams{ClosedAt: nullTime(now()), ID: app.Channel}); err != nil {
+				return nil, err
+			}
+		}
 		return envAudit(plain, bindings), writeAppBindings(ctx, q, app.ID, app.Owner, bindings)
 	})
 }

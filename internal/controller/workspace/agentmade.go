@@ -53,30 +53,52 @@ func hideSSH(s *workload.Spec, home string) {
 // while the platform locks no agent in. Such an app is not started without
 // the lock instead.
 func madeProblem(in Inputs) error {
-	ws, t := in.App, in.Template
+	ws := in.App
 	if ws.MadeBy == "" || !in.Images.LockAgents {
 		return nil
 	}
-	why := cannotLock(t, in.Maker, ws.Environment != nil)
-	switch {
-	case why != "":
-	case ws.Source != nil:
-		why = "it runs from a repository, whose steps run outside the lock"
-	case t.Spec.Build != nil:
-		why = "its site is built and copied outside the lock"
+	why := agentGone
+	if in.Maker != nil {
+		why = AppCannotLock(in.Template, ws)
 	}
 	return madeError("app", ws.MadeBy, why)
 }
 
+// AppCannotLock is why app, on t, cannot start in the lock of the coding
+// agent that makes it, in words that follow "it cannot start, because";
+// empty when it can. Where an app is made asks it too (the gateway's
+// create), so an agent is refused there what would not start here.
+func AppCannotLock(t *model.Template, app *model.App) string {
+	switch why := templateCannotLock(t, app.Environment != nil); {
+	case why != "":
+		return why
+	case app.Source != nil:
+		return "it runs from a repository, whose steps run outside the lock"
+	case t.Spec.Build != nil:
+		return fmt.Sprintf("template %q builds its site and copies it outside the lock", t.Name)
+	}
+	return ""
+}
+
+// agentGone is why nothing an agent made can start once that agent is
+// deleted: the lock is that agent's.
+const agentGone = "that agent is gone"
+
 // cannotLock is why nothing on t that the coding agent maker made can
 // start in maker's lock, in words that follow "it cannot start, because";
 // empty when it can. picked says it brings an environment of its own.
-// The lock is the platform's files' (agent-lock.sh, javo-sandbox), and an
-// environment's install step runs outside it.
 func cannotLock(t *model.Template, maker *model.App, picked bool) string {
+	if maker == nil {
+		return agentGone
+	}
+	return templateCannotLock(t, picked)
+}
+
+// templateCannotLock is cannotLock for an agent that is there. The lock is
+// the platform's files' (agent-lock.sh, javo-sandbox), and an environment's
+// install step runs outside it.
+func templateCannotLock(t *model.Template, picked bool) string {
 	switch {
-	case maker == nil:
-		return "that agent is gone"
 	case !t.Spec.UsesPodFiles():
 		return fmt.Sprintf("template %q has none of the platform's files, which carry the lock", t.Name)
 	case picked:

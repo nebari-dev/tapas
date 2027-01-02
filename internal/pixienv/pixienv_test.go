@@ -287,6 +287,26 @@ func TestAFailedInstallIsNotMarkedReady(t *testing.T) {
 
 // Precedence: a picked environment, else the repository's pixi.toml and
 // pixi.lock, else the template's.
+func TestAFailedInstallOfASpareEnvironmentTidiesUp(t *testing.T) {
+	m := newMachine(t)
+	m.bundle("render", "render-lock")
+	m.write(filepath.Join(m.files, "spare-env.sh"), `echo "$@" >> "$MACHINE/tidied"`, 0o755)
+	src := Source{Default: "render", Spare: true}
+	m.write(filepath.Join(m.files, "envs", "render", "fail"), "Error: no space left on device\n", 0o644)
+	if out, err := m.step(src); err == nil {
+		t.Fatalf("the install did not fail:\n%s", out)
+	}
+	if got := m.read(filepath.Join(m.root, "tidied")); !strings.HasPrefix(got, "tidy "+filepath.Join(m.home, HomeFolder, "envs")+"/") {
+		t.Fatalf("tidied %q", got)
+	}
+	m.must(os.Remove(filepath.Join(m.root, "tidied")))
+	m.must(os.Remove(filepath.Join(m.files, "envs", "render", "fail")))
+	m.run(src)
+	if _, err := os.Stat(filepath.Join(m.root, "tidied")); err == nil {
+		t.Fatal("tidied before the run")
+	}
+}
+
 func TestAPickBeatsTheRepositoryWhichBeatsTheTemplate(t *testing.T) {
 	m := newMachine(t)
 	repo := Source{Default: "streamlit", RepoDir: "/srv/src/current"}

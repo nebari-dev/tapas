@@ -198,7 +198,7 @@ function askedBy(p: Plan): string {
   return where.startsWith('asked ') ? `A${where.slice(1)}.` : `Asked ${where}.`
 }
 
-/** Approvals the person decided, each when it was decided. */
+/** Approvals the person decided, and changes made at once, each when it was decided or made. */
 export function decidedUpdates(plans: Plan[]): Update[] {
   return plans
     .filter((p) => p.state !== 'pending' && p.state !== 'applying')
@@ -209,7 +209,7 @@ export function decidedUpdates(plans: Plan[]): Update[] {
         key: `decided:${p.id}`,
         kind: 'approval',
         at: time(p.decidedAt ?? p.createdAt),
-        title: `${DECIDED_WORD[p.state] ?? 'Decided'}: ${describe(p).questionText.replace(/\?$/, '')}`,
+        title: `${p.planned.atOnce && p.state === 'applied' ? 'Done' : (DECIDED_WORD[p.state] ?? 'Decided')}: ${describe(p).questionText.replace(/\?$/, '')}`,
         body: p.state === 'failed' ? failedText(describe(p), p.error || 'it did not work') : askedBy(p),
         to: `/approvals/${encodeURIComponent(p.id)}`,
         person: by.person ? askerName(by) : undefined,
