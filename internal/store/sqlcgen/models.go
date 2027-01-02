@@ -247,6 +247,17 @@ type AuditExportLease struct {
 	Refused int32
 }
 
+type Channel struct {
+	ID        string
+	Namespace string
+	Owner     string
+	Place     string
+	Status    string
+	CreatedAt dbtime.Time
+	UsedAt    dbtime.Time
+	ClosedAt  dbtime.NullTime
+}
+
 type ClusterFact struct {
 	Key        string
 	Value      string
@@ -658,12 +669,36 @@ type SlackEvent struct {
 	Conversation string
 	Sender       string
 	Turn         int64
+	Message      string
+}
+
+type SlackFile struct {
+	Conversation string
+	File         string
+	Person       string
+	Channel      string
+	Sharer       string
+	ExpiresAt    dbtime.Time
+	NextAt       dbtime.Time
+	Slow         int64
+	TooLarge     bool
 }
 
 type SlackPlanCard struct {
 	PlanID   string
 	EventID  string
 	CardedAt dbtime.Time
+}
+
+type SlackPost struct {
+	ID        string
+	Person    string
+	Post      string
+	Card      string
+	State     int64
+	HeldUntil dbtime.Time
+	PressedAt dbtime.Time
+	CreatedAt dbtime.Time
 }
 
 type SlackQuestion struct {
@@ -673,6 +708,15 @@ type SlackQuestion struct {
 	HeldUntil  dbtime.Time
 	Tries      int64
 	Ended      int64
+}
+
+type SlackThread struct {
+	Team    string
+	Channel string
+	Thread  string
+	Sender  string
+	Told    string
+	UsedAt  dbtime.Time
 }
 
 type StorageSetting struct {

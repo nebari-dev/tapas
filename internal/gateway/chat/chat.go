@@ -102,6 +102,10 @@ type API struct {
 	// Frames is whether agents reach the organization's Frames: a chat app
 	// whose template sets agentFrames then has /frames and /frame.
 	Frames bool
+	// StartChannel makes or starts the caller's app that works for the Slack
+	// channel place (apps.Workspaces.StartChannel); the app is nil while its
+	// volume is being made. Nil answers no channel.
+	StartChannel func(ctx context.Context, place string) (model.Channel, *model.App, error)
 	// Client calls the chat app. Nil is a client of its own.
 	Client *http.Client
 	Log    *slog.Logger
@@ -268,6 +272,9 @@ const maxAnswer = 32 << 20
 // maxEvent bounds one event of a reply's stream.
 const maxEvent = 16 << 20
 
+// maxHeader bounds the headers of an answer of the chat app.
+const maxHeader = 64 << 10
+
 // callWait bounds a call that is not a reply's stream. Loading a
 // conversation can start pi for it, which takes a few seconds.
 const callWait = time.Minute
@@ -275,7 +282,9 @@ const callWait = time.Minute
 // Register adds the chat routes.
 func (a *API) Register(api huma.API) {
 	if a.Client == nil {
-		a.Client = &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()}
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.MaxResponseHeaderBytes = maxHeader
+		a.Client = &http.Client{Transport: tr}
 	}
 	if a.Log == nil {
 		a.Log = slog.Default()
@@ -441,7 +450,12 @@ func (a *API) chatApp(ctx context.Context) (target, error) {
 	if a.Addr == nil {
 		return target{}, problem.Unavailable()
 	}
-	found, tpl, err := a.findApp(ctx)
+	channel, there := ctx.Value(channelKey{}).(inChannel)
+	find := a.findApp
+	if there {
+		find = a.channelApp
+	}
+	found, tpl, err := find(ctx)
 	if err != nil {
 		return target{}, err
 	}
@@ -450,6 +464,8 @@ func (a *API) chatApp(ctx context.Context) (target, error) {
 		return target{}, chatProblem(http.StatusNotFound, reasons.MsgChatNoApp)
 	case found.Status.Phase != "Running" && found.Paused:
 		return target{}, chatProblem(http.StatusConflict, reasons.MsgChatNotRunning)
+	case found.Status.Phase == "Starting":
+		return target{}, errors.Join(chatProblem(http.StatusConflict, reasons.MsgChatNotRunning), errStarting)
 	case found.Status.Phase != "Running":
 		return target{}, errors.Join(chatProblem(http.StatusConflict, reasons.MsgChatNotRunning), ErrAway)
 	}
@@ -457,6 +473,9 @@ func (a *API) chatApp(ctx context.Context) (target, error) {
 	if err != nil {
 		a.Log.Warn("chat app address", "app", found.ID, "error", err)
 		return target{}, chatProblem(http.StatusBadGateway, reasons.MsgChatUnavailable)
+	}
+	if there && !a.worksFor(ctx, "http://"+addr, channel.id) {
+		return target{}, errors.Join(chatProblem(http.StatusBadGateway, reasons.MsgChatUnavailable), ErrAway)
 	}
 	if a.Activity != nil {
 		a.Activity.Touch(found.ID)
@@ -498,9 +517,32 @@ func (a *API) status(ctx context.Context, _ *struct{}) (*statusOutput, error) {
 	return out, nil
 }
 
-// call sends a request to the chat app's bridge. An answer that is not
-// 2xx is returned as the problem it stands for.
+// do sends req to a chat app and goes nowhere the answer sends it: what
+// listens in the pod may be a program an agent wrote, and the gateway reaches
+// every person's agent. A redirect is an answer like any other, and no good one.
+func (a *API) do(req *http.Request) (*http.Response, error) {
+	c := *a.Client
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return c.Do(req)
+}
+
+// call is request, whose answer counts against what a channel's app may send.
 func (a *API) call(ctx context.Context, t target, method, path string, body any) (*http.Response, error) {
+	in, ok := ctx.Value(channelKey{}).(inChannel)
+	if ok && in.left.Load() < 0 {
+		a.Log.Warn("a channel's app sent too much", "app", t.app.ID)
+		return nil, chatProblem(http.StatusConflict, reasons.MsgChatUnavailable)
+	}
+	resp, err := a.request(ctx, t, method, path, body)
+	if ok && err == nil {
+		resp.Body = bounded{resp.Body, in}
+	}
+	return resp, err
+}
+
+// request sends a request to the chat app's bridge. An answer that is not
+// 2xx is returned as the problem it stands for.
+func (a *API) request(ctx context.Context, t target, method, path string, body any) (*http.Response, error) {
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -516,7 +558,7 @@ func (a *API) call(ctx context.Context, t target, method, path string, body any)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := a.Client.Do(req)
+	resp, err := a.do(req)
 	if err != nil {
 		if ctx.Err() == nil {
 			a.Log.Warn("chat app did not answer", "app", t.app.ID, "error", err)
@@ -715,6 +757,46 @@ func (a *API) stop(ctx context.Context, in *idInput) (*struct{}, error) {
 	return nil, nil
 }
 
+// Forget deletes the caller's conversation id, one with no uploads, whose
+// reply it stops first. It tries again while the chat app is away or the
+// conversation busy, until ctx ends.
+func (a *API) Forget(ctx context.Context, id string) error {
+	for {
+		err := a.forget(ctx, id)
+		var d *problem.Details
+		later := errors.As(err, &d) && (d.Status >= 500 || reasons.MessageCode(d.Reason) == reasons.MsgChatBusy)
+		if err == nil || !later && !errors.Is(err, ErrAway) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(rejoinEvery):
+		}
+	}
+}
+
+func (a *API) forget(ctx context.Context, id string) error {
+	if _, err := a.stop(ctx, &idInput{ID: id}); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, callWait)
+	defer cancel()
+	t, err := a.chatApp(ctx)
+	if err != nil {
+		return err
+	}
+	resp, err := a.call(ctx, t, http.MethodDelete, "/v1/conversations/"+id, nil)
+	var d *problem.Details
+	if errors.As(err, &d) && reasons.MessageCode(d.Reason) == reasons.MsgChatNotFound {
+		return nil
+	}
+	if err == nil {
+		resp.Body.Close()
+	}
+	return err
+}
+
 func (a *API) remove(ctx context.Context, in *idInput) (*struct{}, error) {
 	ctx, cancel := context.WithTimeout(ctx, callWait)
 	defer cancel()
@@ -730,6 +812,10 @@ func (a *API) remove(ctx context.Context, in *idInput) (*struct{}, error) {
 	// Its uploads go with it. A person who may have no home has none.
 	if ns, err := a.home(ctx); err == nil {
 		a.removeUploads(authn.User(ctx).ID, ns, in.ID)
+	}
+	if err := a.DB.SlackFiles().DeleteIn(ctx, authn.User(ctx).ID, in.ID); err != nil {
+		// They are over within a week, and deleted at someone's next message.
+		a.Log.Warn("forget a conversation's Slack files", "conversation", in.ID, "err", err)
 	}
 	return nil, nil
 }

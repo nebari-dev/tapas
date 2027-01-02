@@ -50,7 +50,7 @@ func (h *Handler) showQuestions(ctx context.Context) {
 	t := time.NewTicker(questionsEvery)
 	defer t.Stop()
 	for {
-		h.ShowQuestions(ctx)
+		guarded("show questions", func() { h.ShowQuestions(ctx) }, nil)
 		select {
 		case <-ctx.Done():
 			return
@@ -137,10 +137,10 @@ func (c notices) Send(ctx context.Context, n deliver.Notice) error {
 		return err
 	}
 	if !question || n.Kind != deliver.Waiting {
-		_, err = h.api.post(ctx, c.keys.token, channel, "", h.noticeMessage(n))
+		_, _, err = h.api.post(ctx, c.keys.token, channel, "", h.noticeMessage(n))
 		return err
 	}
-	ts, err := h.api.post(ctx, c.keys.token, channel, "", h.workflowCard(view, channel, c.keys.signing))
+	ts, _, err := h.api.post(ctx, c.keys.token, channel, "", h.workflowCard(view, channel, c.keys.signing))
 	if err != nil {
 		return err
 	}

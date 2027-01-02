@@ -143,3 +143,8 @@ func (fx *env) stuckHome(t *testing.T, owner string, ready metav1.Condition) {
 	ready.Type, ready.LastTransitionTime = model.ConditionReady, metav1.Now()
 	fx.setHome(t, owner, func(h *model.Home) { h.Status.Conditions = []metav1.Condition{ready} })
 }
+
+// readyNow is a Ready condition that is true.
+func readyNow() []metav1.Condition {
+	return []metav1.Condition{{Type: model.ConditionReady, Status: metav1.ConditionTrue, Reason: "Ready", LastTransitionTime: metav1.Now()}}
+}

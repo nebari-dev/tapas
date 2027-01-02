@@ -127,6 +127,21 @@ describe('the file view', () => {
     expect((await screen.findByRole('region', { name: 'Contents of a.py' })).textContent).toContain('one')
   })
 
+  it('asks before a link leaves with unsaved changes, but not for Settings, which opens over the page', async () => {
+    mockApi({ 'GET /api/me': ME, 'GET /api/files/raw': text('one\n') })
+    renderApp('/files/view?path=notes/a.py')
+    fireEvent.input(await openEditor(), { target: { value: 'two\n' } })
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    await userEvent.click(screen.getByRole('link', { name: 'Apps' }))
+    expect(ask).toHaveBeenCalledOnce()
+    expect(location()).toBe('/files/view?path=notes/a.py')
+    await userEvent.click(screen.getByRole('button', { name: /^Account/ }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Settings' }))
+    expect(ask).toHaveBeenCalledOnce()
+    expect(location()).toMatch(/^\/settings/)
+    expect((screen.getByRole('textbox', { name: 'File text', hidden: true }) as HTMLTextAreaElement).value).toBe('two\n')
+  })
+
   it('shows a picture in the page, without reading it as text', async () => {
     const api = mockApi({ 'GET /api/me': ME })
     renderApp('/files/view?path=plots/fig%201.png')
@@ -285,5 +300,40 @@ describe('the file view', () => {
     renderApp('/files/view?path=agents/data')
     expect(await screen.findAllByRole('treeitem', { name: 'rows.csv' })).toBeTruthy()
     expect(location()).toBe('/files?path=agents%2Fdata')
+  })
+
+  it('deletes the file once confirmed and goes to its folder', async () => {
+    const api = mockApi({
+      'GET /api/me': ME,
+      'GET /api/files': { body: { path: 'notes', entries: [], count: 0, truncated: false, stale: false, ageSeconds: 0 } },
+      'GET /api/files/raw': text('old\n'),
+      'DELETE /api/files/raw': { status: 204 },
+    })
+    renderApp('/files/view?path=notes/a.py')
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    expect(api.count('DELETE', '/api/files/raw')).toBe(0)
+    await userEvent.click(within(screen.getByRole('alertdialog', { name: 'Delete a.py?' })).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(location()).toBe('/files?path=notes'))
+    expect(api.calls.find((c: Call) => c.method === 'DELETE')!.path).toBe('/api/files/raw?path=notes%2Fa.py')
+    expect(api.count('GET', '/api/files/raw')).toBe(1)
+  })
+
+  // Every way a file is shown has the delete, not just text.
+  it.each([
+    ['a picture', 'pic.png', text('x')],
+    ['a PDF', 'report.pdf', text('x')],
+    ['a page', 'page.html&show=page', text('x')],
+    ['a file that is not text', 'data.bin', text('a\0b')],
+  ])('offers to delete %s', async (_what, path, raw) => {
+    mockApi({ 'GET /api/me': ME, 'GET /api/files/raw': raw })
+    renderApp(`/files/view?path=${path}`)
+    expect(await screen.findByRole('button', { name: 'Delete' })).toBeTruthy()
+  })
+
+  it('offers no delete while the file is edited', async () => {
+    mockApi({ 'GET /api/me': ME, 'GET /api/files/raw': text('a\n') })
+    renderApp('/files/view?path=notes/a.py')
+    await openEditor()
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
   })
 })

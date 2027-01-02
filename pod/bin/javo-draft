@@ -2,7 +2,7 @@
 // javo-draft changes, in a draft, an app whose code Tapas keeps and that the
 // person owns or may edit: it runs git against $JAVO_CODE_URL (the agent
 // helper, which adds the token) and calls the API with javo-api. The live
-// app changes only when a person publishes the draft.
+// app changes only when a draft is published.
 //
 //   javo-draft list                    the apps the person can change, and their drafts
 //   javo-draft open OWNER/NAME DRAFT   ./NAME on the draft DRAFT (a new one starts from the live app)
@@ -10,9 +10,10 @@
 //   javo-draft status                  the draft's title, preview link and clashes with the live app
 //   javo-draft update                  bring the draft up to date with the live app
 //   javo-draft keep draft|live FILE    settle a clash in FILE with one side's version
+//   javo-draft publish                 put the saved draft live, or ask the person to
 //   javo-draft remove                  remove the draft
 //
-// save, status, update, keep and remove run inside the folder open made.
+// save, status, update, keep, publish and remove run inside the folder open made.
 // Exit codes: 0 done, 1 failed, 2 usage, 3 update found clashes to settle.
 // CommonJS, so it runs on any Node the agent has.
 'use strict'
@@ -43,13 +44,15 @@ const usage = () =>
   javo-draft status
   javo-draft update
   javo-draft keep draft|live FILE
+  javo-draft publish
   javo-draft remove`,
     2,
   )
 
-// api calls javo-api (on PATH beside this) and answers the JSON it printed.
-function api(path) {
-  const r = spawnSync('javo-api', [path], { encoding: 'utf8' })
+// api calls javo-api (on PATH beside this), with a POST of body when there is
+// one, and answers the JSON it printed.
+function api(path, body) {
+  const r = spawnSync('javo-api', body ? ['POST', path, JSON.stringify(body)] : [path], { encoding: 'utf8' })
   if (r.error) throw new Fail(`javo-api: ${r.error.message}`)
   if (r.status !== 0) throw new Fail(`${path} failed:\n${r.stdout}${r.stderr}`)
   return JSON.parse(r.stdout)
@@ -213,8 +216,12 @@ function report(h, out, wait) {
       out(`Draft ${h.draft}: "${d.title}"\n`)
       out(d.preview?.url ? `Preview (give the person this link): ${d.preview.url}\n` : 'Its preview is not there yet: run javo-draft status in a minute.\n')
       if (d.conflicts?.length) out(`Both it and the live app changed ${d.conflicts.join(', ')}, so it cannot be published: javo-draft update\n`)
+      if (h.owner === me) {
+        out('The live app is as it was: javo-draft publish puts the draft live.\n')
+        return 0
+      }
       const page = process.env.JAVO_URL ? `${process.env.JAVO_URL.replace(/\/+$/, '')}/editing/${h.owner}/${h.name}` : "the app's Drafts page in Tapas"
-      out(`Only a person publishes it, on ${page}.\n`)
+      out(`The app is someone else's: only a person publishes the draft, on ${page}.\n`)
       return 0
     }
     spawnSync('sleep', ['3'])
@@ -275,6 +282,23 @@ function keep(args, out) {
   return 0
 }
 
+// publish asks for the saved draft of the person's own app to be put live.
+// The server makes the change at once, or has it wait for the person.
+function publish(out) {
+  const h = here()
+  const me = api('/api/me').id
+  if (h.owner !== me) throw new Fail("The app is someone else's: only a person publishes its drafts, on the app's Drafts page in Tapas.")
+  if (merging(h.dir) || git(h.dir, 'status', '--porcelain').trim()) throw new Fail('Save the changes in this folder first: javo-draft save "<what it does>"')
+  const head = git(h.dir, 'rev-parse', 'HEAD').trim()
+  const p = api('/api/plans', {
+    source: 'mcp:agent',
+    proposal: { action: 'publish-draft', target: h.name, params: { author: me, draft: h.draft, head } },
+  })
+  if (p.state === 'applied') out(`The draft ${h.draft} is live: ${h.owner}/${h.name} restarts on it.\n`)
+  else out(`The person approves this first. Print this link and ask them to open it: ${p.approveURL}\n`)
+  return 0
+}
+
 function remove(out) {
   const h = here()
   git(h.dir, 'push', '--quiet', 'origin', '--delete', h.branch)
@@ -297,6 +321,8 @@ function main(argv, out) {
       return update(out)
     case 'keep':
       return keep(args, out)
+    case 'publish':
+      return publish(out)
     case 'remove':
       return remove(out)
   }

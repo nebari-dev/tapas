@@ -37,6 +37,8 @@ func TestHomeRoutesNeedTheMemberRole(t *testing.T) {
 		{"POST", "/api/files/warm", ""},
 		{"GET", "/api/files/raw?path=a.txt", ""},
 		{"PUT", "/api/files/raw?path=a.txt", "new"},
+		{"DELETE", "/api/files/raw?path=a.txt", ""},
+		{"DELETE", "/api/files/folder?path=deploys/site", ""},
 		{"PUT", "/api/files/archive?path=deploys/site", "tar.gz"},
 	} {
 		w := f.Do(c.method, c.path, c.body, carol)
@@ -48,10 +50,10 @@ func TestHomeRoutesNeedTheMemberRole(t *testing.T) {
 		t.Errorf("storage: %d %s", w.Code, w.Body)
 	}
 	l.Mu.Lock()
-	calls, opened, saved, unpacked := l.Calls, len(l.Opened), len(l.Saved), len(l.Unpacks)
+	calls, opened, saved, unpacked, deleted := l.Calls, len(l.Opened), len(l.Saved), len(l.Unpacks), len(l.Deleted)
 	l.Mu.Unlock()
-	if calls != 0 || opened != 0 || saved != 0 || unpacked != 0 || u.Calls != 0 {
-		t.Fatalf("reached the home: lister %d, opened %d, saved %d, unpacked %d, usage %d", calls, opened, saved, unpacked, u.Calls)
+	if calls != 0 || opened != 0 || saved != 0 || unpacked != 0 || deleted != 0 || u.Calls != 0 {
+		t.Fatalf("reached the home: lister %d, opened %d, saved %d, unpacked %d, deleted %d, usage %d", calls, opened, saved, unpacked, deleted, u.Calls)
 	}
 	if w := f.Do("GET", "/api/files?path=", "", f.Session(apitest.AliceID, "/org/members")); w.Code != http.StatusOK {
 		t.Fatalf("member: %d %s", w.Code, w.Body)

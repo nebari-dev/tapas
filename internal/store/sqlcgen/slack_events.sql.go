@@ -149,7 +149,7 @@ func (q *Queries) HoldSlackEvent(ctx context.Context, arg HoldSlackEventParams) 
 }
 
 const insertSlackEvent = `-- name: InsertSlackEvent :execrows
-INSERT INTO slack_events (event_id, taken_at, payload, held_until, holder, conversation, sender) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (event_id) DO NOTHING
+INSERT INTO slack_events (event_id, taken_at, payload, held_until, holder, conversation, sender, message) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING
 `
 
 type InsertSlackEventParams struct {
@@ -160,6 +160,7 @@ type InsertSlackEventParams struct {
 	Holder       string
 	Conversation string
 	Sender       string
+	Message      string
 }
 
 func (q *Queries) InsertSlackEvent(ctx context.Context, arg InsertSlackEventParams) (int64, error) {
@@ -171,6 +172,7 @@ func (q *Queries) InsertSlackEvent(ctx context.Context, arg InsertSlackEventPara
 		arg.Holder,
 		arg.Conversation,
 		arg.Sender,
+		arg.Message,
 	)
 	if err != nil {
 		return 0, err

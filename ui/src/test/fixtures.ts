@@ -680,7 +680,7 @@ export function approvalRequest(over: Record<string, unknown> = {}) {
  * A job-connectors plan as GET /api/plans/{id} answers it: pi asks to create
  * the job nightly-sync with one read call and one write call that only
  * max-calls-per-run covers, so its arguments are not checked. planned.params
- * is internal and never shown.
+ * is internal and never shown, but for words.
  */
 export const jobConnectorsPlan = {
   id: 'Ob1LcmXEdMAcGMOwJ6YwvQ',
@@ -697,6 +697,7 @@ export const jobConnectorsPlan = {
       job: '{"calls":["fake__echo","fake__post"],"job":{"displayName":"Nightly sync","template":"lab","engine":"command","command":"python sync.py","schedule":{"cron":"0 6 * * *","timeZone":"UTC"},"env":[]},"rules":[{"template":"max-calls-per-run","params":{"tool":"fake__post","n":3}}]}',
       jobPin: '{"id":"","version":0,"runsDigest":"dd2bca75c97295cfae3f79e75ebde4692f67e8e5d72709c28534280bc8f361b5","secrets":null,"apiToken":false}',
       pins: '[{"tool":"fake__echo","connectorId":"01a26478-3ffe-75ad-a6af-1842e244113e","connectorUrl":"http://127.0.0.1:37545/mcp","mode":"read"},{"tool":"fake__post","connectorId":"01a26478-3ffe-75ad-a6af-1842e244113e","connectorUrl":"http://127.0.0.1:37545/mcp","mode":"write"}]',
+      words: 'Syncs your Fake records every morning and posts a summary.',
     },
     targetName: 'nightly-sync',
     summary: 'Create job nightly-sync with the connector calls it may make',
@@ -723,6 +724,14 @@ export const jobConnectorsPlan = {
       examples: [
         { title: 'Call 3 of fake__post in one run', tool: 'fake__post', arguments: {}, calls: 2, expect: 'allowed' },
         { title: 'Call 4 of fake__post in one run', tool: 'fake__post', arguments: {}, calls: 3, expect: 'denied' },
+      ],
+      displayName: 'Nightly sync',
+      settings: [
+        { field: 'Schedule', from: '', to: 'Every day at 06:00 (UTC)' },
+        { field: 'Command', from: '', to: 'python sync.py' },
+        { field: 'Template', from: '', to: 'lab' },
+        { field: 'Secrets', from: '', to: 'None' },
+        { field: 'API token', from: '', to: 'None' },
       ],
     },
   },

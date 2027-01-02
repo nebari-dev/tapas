@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -55,4 +55,16 @@ test('a URL with characters JSON and the shell care about stays one argument', (
   const url = 'http://127.0.0.1:7690/mcp?a="b"&c=$d'
   const [[, cfg]] = start({ JAVO_MCP_URL: url }, [0])
   assert.equal(JSON.parse(cfg).mcpServers.tapas.url, url)
+})
+
+// Claude Code reads the skills in .claude/skills of a folder added with
+// --add-dir, after the person's own (checked with 2.1.302).
+test("it reads the platform's skills, and starts without them where there are none", () => {
+  const files = temp()
+  mkdirSync(join(files, 'skills', 'demo-video'), { recursive: true })
+  const [[flag, dir, ...rest]] = start({ JAVO_FILES_DIR: files, TMPDIR: temp() })
+  assert.equal(flag, '--add-dir')
+  assert.deepEqual(readdirSync(join(dir, '.claude', 'skills')), ['demo-video'])
+  assert.deepEqual(rest, ['--continue'])
+  assert.ok(!existsSync(join(files, '.claude')))
 })

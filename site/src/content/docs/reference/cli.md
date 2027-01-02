@@ -1202,14 +1202,14 @@ Every workflow the person published is withdrawn from the shared workflows, with
 
 Every gap report the person sent is deleted, with what is attached to it; the issues filed on GitHub for them stay there, without their name.
 
-The person's home folder is forgotten: it is no longer listed or backed up (its claims are labelled javo.nebari.dev/forgotten=true so the controller does not find them again). Its files stay on their claim, and the same person coming back gets them back (for a local account, `javo user add --reuse-person`), unless --delete-home deletes them too. Neither removes the home's backups in the bucket: delete the repository homes/<namespace>/<identity name> under the bucket's prefix to remove them.
+The person's home folder is forgotten: it is no longer listed or backed up (its claims are labelled javo.nebari.dev/forgotten=true so the controller does not find them again). Its files stay on their claim, and the same person coming back gets them back (for a local account, `javo user add --reuse-person`), unless --delete-home deletes them too. The same goes for the volumes of the Slack channels the person asked in, but nobody gets those back: without --delete-home the command names their claims. Neither removes the home's backups in the bucket: delete the repository homes/<namespace>/<identity name> under the bucket's prefix to remove them.
 
 Usage:
   javo user remove <identity name | username | email> [flags]
 
 Flags:
       --delete-apps-and-jobs   also delete the person's apps (with their previews) and jobs; without it the command refuses while they have any
-      --delete-home            also delete the home folder's files (its claims); they cannot be brought back except from a backup
+      --delete-home            also delete the files of the home folder and of their Slack channels (their claims); they cannot be brought back except from a backup
   -h, --help                   help for remove
 
 Global Flags:

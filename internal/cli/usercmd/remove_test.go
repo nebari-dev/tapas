@@ -3,8 +3,10 @@ package usercmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +26,7 @@ import (
 	"github.com/nebari-dev/javo/internal/cli/kubeclient"
 	"github.com/nebari-dev/javo/internal/controller/storage"
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/naming"
 	"github.com/nebari-dev/javo/internal/secrets"
 	"github.com/nebari-dev/javo/internal/store"
 )
@@ -243,6 +246,60 @@ func TestUserRemoveRemovesTheirHomeAndOnlyAskedDeletesTheirFiles(t *testing.T) {
 		err = c.Get(ctx, client.ObjectKeyFromObject(job), &batchv1.Job{})
 		if deleteFiles != apierrors.IsNotFound(err) {
 			t.Fatalf("--delete-home %v: the home's backup Job get = %v", deleteFiles, err)
+		}
+	}
+}
+
+// The volumes of the person's Slack channels go with --delete-home, also
+// where they never had a home. Else they stay, and the command names them, as
+// nothing else does from then on.
+func TestUserRemoveDeletesOrNamesTheVolumesOfTheirChannels(t *testing.T) {
+	ctx := context.Background()
+	for _, hasHome := range []bool{false, true} {
+		for _, deleteFiles := range []bool{false, true} {
+			t.Run(fmt.Sprintf("home %v, delete %v", hasHome, deleteFiles), func(t *testing.T) {
+				e, c := newEnv(t), clitest.Cluster(t)
+				if _, _, err := runUserAdd(t, e, "alice", "--password-file", filepath.Join(t.TempDir(), "alice")); err != nil {
+					t.Fatal(err)
+				}
+				owner := local.UserID("alice")
+				if hasHome {
+					if _, err := e.db.Homes().Ensure(ctx, "javo-apps", owner, nil); err != nil {
+						t.Fatal(err)
+					}
+				}
+				claims := map[string]*corev1.PersistentVolumeClaim{}
+				for who, place := range map[string]string{owner: "T1/C1", "bob": "T1/C2"} {
+					ch, err := e.db.Channels().Ensure(ctx, "javo-apps", who, place, time.Now())
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, name := range []string{naming.ChannelClaimName(ch.ID), naming.ChannelPrivateClaimName(ch.ID)} {
+						claims[name] = &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "javo-apps", Labels: map[string]string{model.LabelOwner: who, model.LabelChannel: ch.ID}}}
+						if err := c.Create(ctx, claims[name]); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				args := []string{"user", "remove", "alice"}
+				if deleteFiles {
+					args = append(args, "--delete-home")
+				}
+				out, err := runWith(t, e, c, args...)
+				if err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+				for name, claim := range claims {
+					hers := claim.Labels[model.LabelOwner] == owner
+					err := c.Get(ctx, client.ObjectKeyFromObject(claim), &corev1.PersistentVolumeClaim{})
+					if gone := apierrors.IsNotFound(err); gone != (hers && deleteFiles) {
+						t.Errorf("%s, hers %v: %v", name, hers, err)
+					}
+					if named := regexp.MustCompile(`javo-apps/` + name + `(,|\n|$)`).MatchString(out); named != (hers && !deleteFiles) {
+						t.Errorf("%s, hers %v: named %v in %q", name, hers, named, out)
+					}
+				}
+			})
 		}
 	}
 }
@@ -715,6 +772,28 @@ func TestUserRemoveDeletesTheirGapReports(t *testing.T) {
 	}
 	if len(deletes) != 1 || deletes[0].ObjectOwner != alice.Name {
 		t.Errorf("audit: %+v", deletes)
+	}
+}
+
+// The Slack files still to be saved for a removed person are forgotten.
+func TestUserRemoveForgetsTheirSlackFiles(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	alice := ssoPerson(t, e, "s-1", "alice", "alice@example.com")
+	bob := ssoPerson(t, e, "s-2", "bob", "bob@example.com")
+	rows, now := e.db.SlackFiles(), time.Now()
+	for _, who := range []string{alice.Name, bob.Name} {
+		if err := rows.Keep(ctx, store.SlackFile{Conversation: "c-" + who, File: "F0001", Person: who, Channel: "D0001", Expires: now.Add(time.Hour)}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := runUser(t, e, "remove", alice.Name); err != nil {
+		t.Fatal(err)
+	}
+	for who, want := range map[string]int{alice.Name: 0, bob.Name: 1} {
+		if got, err := rows.In(ctx, who, "c-"+who, now); err != nil || len(got) != want {
+			t.Errorf("%s: %+v, %v, want %d", who, got, err, want)
+		}
 	}
 }
 

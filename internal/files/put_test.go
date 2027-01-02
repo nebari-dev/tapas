@@ -209,6 +209,64 @@ func TestRemoveFolder(t *testing.T) {
 	})
 }
 
+// Remove deletes one real file and says what it was. A folder, a link, a
+// missing file and a file behind a link are not found, and stay.
+func TestRemoveDeletesOnlyARealFile(t *testing.T) {
+	home := map[string][]byte{"notes/a.py": []byte("abc"), "notes/sub/keep.txt": []byte("keep")}
+	eachHome(t, home, func(t *testing.T, h testHome) {
+		h.link("notes/link.py")
+		h.link("out")
+		l := listerOf(h)
+		for _, rel := range []string{"", "notes", "notes/sub", "notes/nope.py", "notes/nope/a.py", "notes/link.py", "out/a.py"} {
+			if _, err := l.Remove(context.Background(), owner, rel); !errors.Is(err, files.ErrNotFound) {
+				t.Errorf("Remove(%q): err = %v, want ErrNotFound", rel, err)
+			}
+		}
+		if tree := h.tree(); !maps.EqualFunc(tree, home, bytes.Equal) {
+			t.Fatalf("a refused delete changed the home: %q", tree)
+		}
+		info, err := l.Remove(context.Background(), owner, "notes/a.py")
+		if err != nil || info.Name != "a.py" || info.Size != 3 {
+			t.Fatalf("Remove = %+v, %v", info, err)
+		}
+		want := map[string][]byte{"notes/sub/keep.txt": []byte("keep")}
+		if tree := h.tree(); !maps.EqualFunc(tree, want, bytes.Equal) {
+			t.Fatalf("home = %q", tree)
+		}
+		if h.escaped() {
+			t.Error("went through a link")
+		}
+	})
+}
+
+// DeleteFolder is RemoveFolder that says when there is no such folder: a
+// missing one, a file, a link and what is behind a link are not found.
+func TestDeleteFolderDeletesOnlyARealFolder(t *testing.T) {
+	home := map[string][]byte{"work/old/a.txt": []byte("a"), "work/old/deep/b.txt": []byte("b"), "work/keep.txt": []byte("k")}
+	eachHome(t, home, func(t *testing.T, h testHome) {
+		h.link("work/link")
+		l := listerOf(h)
+		for _, rel := range []string{"", "work/none", "none/old", "work/keep.txt", "work/link", "work/link/old"} {
+			if err := l.DeleteFolder(context.Background(), owner, rel); !errors.Is(err, files.ErrNotFound) {
+				t.Errorf("DeleteFolder(%q): err = %v, want ErrNotFound", rel, err)
+			}
+		}
+		if tree := h.tree(); !maps.EqualFunc(tree, home, bytes.Equal) {
+			t.Fatalf("a refused delete changed the home: %q", tree)
+		}
+		if err := l.DeleteFolder(context.Background(), owner, "work/old"); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string][]byte{"work/keep.txt": []byte("k")}
+		if tree := h.tree(); !maps.EqualFunc(tree, want, bytes.Equal) {
+			t.Fatalf("home = %q", tree)
+		}
+		if h.escaped() {
+			t.Error("went through a link")
+		}
+	})
+}
+
 // DeleteFile asks rclone to delete the one file of the home mount.
 func TestRcloneDeleteFile(t *testing.T) {
 	var op, body string

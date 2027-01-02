@@ -318,9 +318,16 @@ func (r Rclone) MoveDir(ctx context.Context, addr, src, dst string) error {
 	return resp.Body.Close()
 }
 
+// purgeTimeout is how long deleting a folder may take.
+const purgeTimeout = 5 * time.Minute
+
 // Purge deletes folder dir of the home mount and all it holds, with
-// operations/purge.
+// operations/purge. A folder of many files (an environment, node_modules)
+// takes longer than other calls, so it has purgeTimeout.
 func (r Rclone) Purge(ctx context.Context, addr, dir string) error {
+	if r.HTTP == nil {
+		r.HTTP = &http.Client{Timeout: purgeTimeout}
+	}
 	resp, err := r.post(ctx, addr, "operations/purge", map[string]any{"fs": dataDir, "remote": dir})
 	if err != nil {
 		return err

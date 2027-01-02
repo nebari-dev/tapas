@@ -5,13 +5,13 @@ import { MemoryRouter } from 'react-router'
 import type { MemoryView } from '../../api'
 import { makeQueryClient } from '../../lib/queries'
 import { mockApi } from '../../test/api'
-import { MEMORY_WAIT_MS, MemoryNote, rememberText } from './MemoryNote'
+import { MEMORY_WAIT_MS, MemoryNote } from './MemoryNote'
 
 const agent = { mode: 'platform', template: 'pi', templateName: 'pi', available: true }
 const polars: MemoryView = { id: 'm1', text: 'I prefer Polars over pandas', createdAt: '2026-12-03T09:00:00Z', updatedAt: '2026-12-03T09:00:00Z' }
 const off = { status: 404, body: { title: 'Memory is off on this platform.', status: 404 } }
 
-function show(props: { live: boolean; replied: boolean }) {
+function show(props: { live: boolean; replied: boolean; said?: string }) {
   const client = makeQueryClient()
   const tree = (p: typeof props) => (
     <QueryClientProvider client={client}>
@@ -23,16 +23,6 @@ function show(props: { live: boolean; replied: boolean }) {
   const view = render(tree(props))
   return { ...view, set: (p: typeof props) => view.rerender(tree(p)) }
 }
-
-describe('rememberText', () => {
-  it('reads what follows "remember that" or "remember:", as the gateway does', () => {
-    expect(rememberText('remember: I prefer Polars')).toBe('I prefer Polars')
-    expect(rememberText('  Remember that\nI work in Go ')).toBe('I work in Go')
-    expect(rememberText('please remember that I work in Go')).toBeUndefined()
-    expect(rememberText('remember:')).toBeUndefined()
-    expect(rememberText('Chart sales by month')).toBeUndefined()
-  })
-})
 
 describe('MemoryNote', () => {
   afterEach(() => vi.useRealTimers())
@@ -56,6 +46,17 @@ describe('MemoryNote', () => {
     })
     expect(await screen.findByText('Not saved to memory')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'See your memories' }).getAttribute('href')).toBe('/knowledge/memories')
+  })
+
+  it('says at once that a text is too long to save, and does not wait for it', async () => {
+    const api = mockApi({ 'GET /api/ai/agent': { body: agent }, 'GET /api/memories': { body: [polars] } })
+    const view = show({ live: true, replied: false, said: 'x'.repeat(1240) })
+    const note = 'Not saved to memory. A memory holds at most 1,000 characters, and this has 1,240.'
+    expect(await screen.findByText(note)).toBeTruthy()
+    const reads = api.count('GET', '/api/memories')
+    view.set({ live: true, replied: true, said: 'x'.repeat(1240) })
+    expect(screen.getByText(note)).toBeTruthy()
+    expect(api.count('GET', '/api/memories')).toBe(reads)
   })
 
   it('counts a new memory whose wording the memory service changed', async () => {

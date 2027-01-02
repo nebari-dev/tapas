@@ -34,6 +34,9 @@ const CategoryOther = "other"
 // an ssh-agent sidecar.
 const CategoryAgents = "agents"
 
+// categoryNotebooks is the category of the notebook and code editor templates.
+const categoryNotebooks = "notebooks"
+
 // TemplateCategory is a group of templates on New app and the Templates page.
 type TemplateCategory struct {
 	ID    string
@@ -43,7 +46,7 @@ type TemplateCategory struct {
 // TemplateCategories are the categories a template may name, in the order
 // they are shown: the most used first, Other last.
 var TemplateCategories = []TemplateCategory{
-	{"notebooks", "Notebooks and IDEs"},
+	{categoryNotebooks, "Notebooks and IDEs"},
 	{"dashboards", "Dashboards and visualization"},
 	{"web", "Web apps and APIs"},
 	{CategoryAgents, "Coding agents"},
@@ -109,6 +112,12 @@ type TemplateSpec struct {
 	// kernel and by name in terminals, instead of replacing it. Needs
 	// Environment.
 	ServesKernels bool `json:"servesKernels,omitempty"`
+
+	// SpareEnvironment says Environment is large and seldom used: when the
+	// home is nearly full after a run, or after a failed install, it is
+	// removed, and the next run installs it again (pod/files/spare-env.sh).
+	// For a jobOnly template with an environment.
+	SpareEnvironment bool `json:"spareEnvironment,omitempty"`
 
 	// PodFiles gives the pod the platform's files at PodFilesDir
 	// (pod-user.sh, the samples, the terminal page, the environments),
@@ -242,9 +251,9 @@ type TemplateSpec struct {
 
 	// AgentDeploy lets the own API token of an app from this template, a
 	// coding agent working for its owner, do more than the read-only
-	// workload allow-list: create, change, start, restart and delete the
-	// owner's apps and jobs that hold no secret, API token or Nebi token
-	// (authn.AgentDeployWrites). Anything else stays refused and is left to
+	// workload allow-list: create, change, start and restart the owner's
+	// apps and jobs, and delete jobs, that hold no secret, API token or Nebi
+	// token (authn.AgentDeployWrites, internal/consent). Anything else stays refused and is left to
 	// the person in the browser. Needs apiToken and apps that are never
 	// shared (maxSharing Private).
 	AgentDeploy bool `json:"agentDeploy,omitempty"`
@@ -403,7 +412,7 @@ type Template struct {
 
 var agentNameRE = regexp.MustCompile(`^[a-z0-9-]+$`)
 
-var templateKinds = []string{"jupyterlab", "streamlit", "vscode", "marimo", "pluto", "rstudio", "panel", "bokeh", "dash", "gradio", "voila", "custom", "fastapi", "container", "static", "claude-code", "pi", "chat", "herdr", "terminal", "whybook", "harf", "python", "julia", "r", "go", "node"}
+var templateKinds = []string{"jupyterlab", "streamlit", "vscode", "marimo", "pluto", "rstudio", "panel", "bokeh", "dash", "gradio", "voila", "custom", "fastapi", "container", "static", "claude-code", "pi", "chat", KindChannel, "herdr", "terminal", "whybook", "harf", "python", "julia", "r", "go", "node"}
 
 // Activity values (TemplateSpec.Activity).
 const (
@@ -506,6 +515,9 @@ func (s *TemplateSpec) Validate() error {
 	}
 	if s.ServesKernels && s.Environment == "" {
 		v.add("spec.servesKernels", "needs an environment of the template's own, which runs the program beside the picked one")
+	}
+	if s.SpareEnvironment && (s.Environment == "" || !s.JobOnly) {
+		v.add("spec.spareEnvironment", "needs an environment of the template's own and jobOnly: an app keeps its environment")
 	}
 	if s.UserImage && s.Environment != "" {
 		v.add("spec.environment", "a userImage template runs the image as it is, without an environment")
@@ -650,7 +662,7 @@ func (j *TemplateJobs) validate(v *validator, field string) {
 
 // privateOnlyKinds hand whoever opens the app a shell, a notebook kernel or
 // a coding agent that runs as the owner, with the owner's files.
-var privateOnlyKinds = []string{"terminal", "jupyterlab", "whybook", "claude-code", "pi", "chat", "herdr", "harf"}
+var privateOnlyKinds = []string{"terminal", "jupyterlab", "whybook", "claude-code", "pi", "chat", KindChannel, "herdr", "harf"}
 
 // codeEditorKinds are IDEs and editable notebooks: whoever opens the app can
 // run any code or command as its owner.
@@ -659,6 +671,16 @@ var codeEditorKinds = []string{"vscode", "rstudio", "marimo", "pluto"}
 // RunsAnyCode reports whether whoever opens an app from t can run any code
 // as its owner (a code editor kind).
 func RunsAnyCode(t *Template) bool { return slices.Contains(codeEditorKinds, t.Spec.Kind) }
+
+// RunsForVisitor reports whether an app from t is one that runs what its
+// visitor tells it as its owner: a shell, a notebook kernel, a code editor or
+// a coding agent. True for a missing template, which cannot be known.
+func RunsForVisitor(t *Template) bool {
+	return t == nil || RunsAnyCode(t) || slices.Contains(privateOnlyKinds, t.Spec.Kind) ||
+		t.Spec.Category == CategoryAgents || t.Spec.Category == categoryNotebooks ||
+		t.Spec.ServesKernels || t.Spec.Activity == ActivityJupyter ||
+		t.Spec.Agent != "" || t.Spec.AgentDeploy || t.Spec.AgentModel || t.Spec.AgentFrames
+}
 
 // MaxSharing is the most open level an app from t may be shared at, whatever
 // spec.maxSharing says above it: Private for a missing template, a
