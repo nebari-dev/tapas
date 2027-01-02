@@ -284,7 +284,7 @@ func TestAPodNotBuiltForTheChannelIsAskedNothing(t *testing.T) {
 		t.Errorf("asked %q", got)
 	}
 	m.status(app, "Failed")
-	if at := m.said("The private answer."); at != "D0001" {
+	if at := m.said("I could not start a computer for this channel."); at != "C0001" {
 		t.Errorf("answered in %s", at)
 	}
 }
@@ -300,7 +300,7 @@ func TestAnAnswerOfAClosedChannelIsNotPosted(t *testing.T) {
 	m.pod.channel, m.pod.onAsk = c.ID, func() { _ = m.Db.Channels().Close(context.Background(), c.ID, time.Now()) }
 	m.pod.mu.Unlock()
 	m.ready(c)
-	if at := m.said("The private answer."); at != "D0001" {
+	if at := m.said("I could not finish this, and part of it may be done."); at != "C0001" {
 		t.Errorf("answered in %s", at)
 	}
 	m.mu.Lock()
@@ -312,18 +312,14 @@ func TestAnAnswerOfAClosedChannelIsNotPosted(t *testing.T) {
 	m.mu.Unlock()
 }
 
-// Where nothing holds what its pod reaches, nothing is made and the person
-// is answered in private, told why.
+// Where nothing holds what its pod reaches, nothing is made and the thread
+// says so.
 func TestWithoutAnEnforcedNetworkPolicyNothingStarts(t *testing.T) {
 	t.Parallel()
 	m := newMentionFixture(t, func(o *apitest.Options) { o.Policy = "NotEnforced" })
 	m.mention("Ev0001", "make an app")
-	if at := m.said("The private answer."); at != "D0001" {
+	if at := m.said("I could not start a computer for this channel."); at != "C0001" {
 		t.Errorf("answered in %s", at)
-	}
-	m.said("I could not start there: ")
-	if at := m.said("Replying in DM: could not start here."); at != "C0001" {
-		t.Errorf("told %s", at)
 	}
 	if all, err := m.Db.Channels().List(context.Background()); err != nil || len(all) != 0 {
 		t.Errorf("made %+v, %v", all, err)
@@ -423,7 +419,11 @@ func TestAChannelsPodSendsTheGatewayNowhere(t *testing.T) {
 				m.status(app, "Failed")
 			}
 			if !tc.public && name != "the conversation" && name != "the rest of the reply" {
-				if at := m.said("The private answer."); at != "D0001" {
+				want := "I could not finish this, and part of it may be done."
+				if name == "the look at it" {
+					want = "I could not start a computer for this channel."
+				}
+				if at := m.said(want); at != "C0001" {
 					t.Errorf("answered in %s", at)
 				}
 			}
@@ -475,7 +475,7 @@ func TestOnlyAPlainYesSaysThatAPodIsTheChannels(t *testing.T) {
 	}
 }
 
-// A reply without an end is cut off, and the question answered in private.
+// A reply without an end is cut off, and the thread says that it did not finish.
 func TestAChannelsPodCannotTalkForever(t *testing.T) {
 	t.Parallel()
 	m := newMentionFixture(t)
@@ -504,7 +504,7 @@ func TestAChannelsPodCannotTalkForever(t *testing.T) {
 	m.pod.at = strings.TrimPrefix(endless.URL, "http://")
 	m.pod.mu.Unlock()
 	m.ready(c)
-	if at := m.said("The private answer."); at != "D0001" {
+	if at := m.said("I could not finish this, and part of it may be done."); at != "C0001" {
 		t.Errorf("answered in %s", at)
 	}
 }
@@ -517,10 +517,9 @@ func TestAPersonsOwnModelKeyStartsNothingInAChannel(t *testing.T) {
 	m.WithSecretKeys()
 	wantCode(t, "her own key", m.Do("PUT", "/api/ai/agent/settings", `{"baseURL":"https://models.example.com/v1","model":"m-1","apiKey":"made-up-key-1"}`, m.LoginAlice()), http.StatusOK)
 	m.mention("Ev0001", "make an app")
-	if at := m.said("The private answer."); at != "D0001" {
+	if at := m.said("I could not start a computer for this channel."); at != "C0001" {
 		t.Errorf("answered in %s", at)
 	}
-	m.said("I could not start there: ")
 	if all, err := m.Db.Channels().List(t.Context()); err != nil || len(all) != 0 {
 		t.Errorf("made %+v, %v", all, err)
 	}

@@ -77,7 +77,8 @@ func TestAThreadIsReadAsItWasWhenTheMessageWasWritten(t *testing.T) {
 }
 
 // A message taken up long after it was written does not have its thread read:
-// the person is told to ask again there. One in no thread is as ever.
+// nothing is asked, and the thread says to ask again. One in no thread is as
+// ever.
 func TestAMessageTakenUpLateHasNoThreadRead(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -95,12 +96,15 @@ func TestAMessageTakenUpLateHasNoThreadRead(t *testing.T) {
 			f := inChannel(t)
 			f.now = f.now.Add(tc.after)
 			f.deliver(mentioned("U0001", "<@U0BOT> why?", tc.in), nil)
+			if _, ran := f.got(); tc.told > 0 {
+				if len(ran)+len(f.openly)+len(f.reads()) != 0 || !slices.Equal(f.left(), []string{saidLate}) {
+					t.Errorf("ran %+v, left %q", ran, f.left())
+				}
+				return
+			}
 			text, _, _ := f.question(t)
 			if reads := f.reads(); len(reads) != tc.reads || strings.Contains(text, "The export is broken") != (tc.reads == 1) {
 				t.Errorf("read %q, asked %q", reads, text)
-			}
-			if n := f.count("I got to this message over an hour after you wrote it"); n != tc.told {
-				t.Errorf("told %d times", n)
 			}
 		})
 	}
@@ -292,7 +296,11 @@ func TestTheOpenConversationIsDeletedWhenItIsOver(t *testing.T) {
 			f.forgotten, f.openIDs = nil, nil
 			tc.set(f)
 			f.deliver(tc.event, nil)
-			if len(f.openIDs) != 1 || !slices.Equal(f.forgotten, []string{f.alice + " " + f.openIDs[0]}) {
+			var asked []string
+			for _, id := range f.openIDs {
+				asked = append(asked, f.alice+" "+id)
+			}
+			if len(asked) == 0 || !slices.Equal(f.forgotten, asked) {
 				t.Errorf("asked in %q, deleted %q", f.openIDs, f.forgotten)
 			}
 		})
@@ -388,7 +396,7 @@ func TestAnAnswerWrittenInTheOpenIsPostedLate(t *testing.T) {
 	left(f, true, `{"public":true,"note":"ts-0","question":"q1"}`, mentioned("U0001", "<@U0BOT> why?", map[string]any{"thread_ts": inThread}))
 	f.h.Resume(ctx)
 	f.h.Wait()
-	if _, ran := f.got(); len(ran) != 1 || len(f.openly) != 0 || f.count("I got to this message over an hour after you wrote it") != 1 {
+	if _, ran := f.got(); len(ran)+len(f.openly) != 0 || f.count(saidLate) != 1 {
 		t.Errorf("not asked: ran %v, posted %+v", ran, f.posts)
 	}
 }

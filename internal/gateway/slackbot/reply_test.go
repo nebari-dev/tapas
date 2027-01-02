@@ -297,12 +297,12 @@ func TestWhoMayNotAskIsToldOnce(t *testing.T) {
 			if err := f.db.ConnectorConnections().Delete(ctx, model.Actor{Person: f.alice}, f.conn.ID, f.alice, nil); err != nil {
 				t.Fatal(err)
 			}
-		}, "Connect your Slack account"},
+		}, saidNotYet},
 		"signed in long ago": {func(f *fixture) {
 			f.now = time.Now().Add(20 * 24 * time.Hour)
 			f.deliver(strings.Replace(mentioned("U0001", "<@U0BOT> still there", map[string]any{"thread_ts": inThread, "ts": "1700000000.000901"}), "Ev0001", "Ev0002", 1), nil)
 			f.now = f.now.Add(20 * 24 * time.Hour)
-		}, "Sign in to PowerShift again"},
+		}, saidNotYet},
 	} {
 		f := begun(t)
 		tc.lose(f)
@@ -555,7 +555,7 @@ func TestWhoDisconnectsAgainIsToldAgain(t *testing.T) {
 		n++
 		posts, _ := f.got()
 		f.deliver(spoken("Ev030"+strconv.Itoa(n), "U0001", "hello?", map[string]any{"ts": "1700000000.00098" + strconv.Itoa(n)}), nil)
-		return strings.Count(strings.Join(f.since(len(posts)), "\n"), "Connect your Slack account")
+		return strings.Count(strings.Join(f.since(len(posts)), "\n"), saidNotYet)
 	}
 	for round := range 2 {
 		if err := f.db.ConnectorConnections().Delete(ctx, model.Actor{Person: f.alice}, f.conn.ID, f.alice, nil); err != nil {
