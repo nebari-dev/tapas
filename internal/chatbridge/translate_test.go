@@ -69,7 +69,7 @@ var chunkFields = map[string]struct{ required, optional []string }{
 	"reasoning-end":         {[]string{"id"}, nil},
 	"tool-input-start":      {[]string{"toolCallId", "toolName"}, []string{"dynamic"}},
 	"tool-input-delta":      {[]string{"toolCallId", "inputTextDelta"}, nil},
-	"tool-input-available":  {[]string{"toolCallId", "toolName", "input"}, []string{"dynamic"}},
+	"tool-input-available":  {[]string{"toolCallId", "toolName", "input"}, []string{"dynamic", "title"}},
 	"tool-output-available": {[]string{"toolCallId", "output"}, []string{"dynamic", "toolMetadata", "preliminary"}},
 	"tool-output-error":     {[]string{"toolCallId", "errorText"}, []string{"dynamic", "toolMetadata"}},
 	"error":                 {[]string{"errorText"}, nil},
@@ -683,8 +683,8 @@ func TestHistoryKeepsMarksFromDetails(t *testing.T) {
 }
 
 func TestPiLoadsTheExtensions(t *testing.T) {
-	c := Command{Path: "pi", Sessions: "/s", Extensions: []string{"/opt/javo/agents/chat-results.mjs"}, PromptTemplates: []string{"/opt/javo/agents/chat-prompts"}}
-	want := []string{"--mode", "rpc", "--session-dir", "/s", "--session-id", "c1", "--extension", "/opt/javo/agents/chat-results.mjs", "--prompt-template", "/opt/javo/agents/chat-prompts"}
+	c := Command{Path: "pi", Sessions: "/s", Extensions: []string{"/opt/javo/agents/chat-results.mjs"}, PromptTemplates: []string{"/opt/javo/agents/chat-prompts"}, Skills: []string{"/opt/javo/skills"}}
+	want := []string{"--mode", "rpc", "--session-dir", "/s", "--session-id", "c1", "--extension", "/opt/javo/agents/chat-results.mjs", "--prompt-template", "/opt/javo/agents/chat-prompts", "--skill", "/opt/javo/skills"}
 	if got := c.args("c1"); !slices.Equal(got, want) {
 		t.Fatalf("args %q, want %q", got, want)
 	}
@@ -936,5 +936,32 @@ func TestHistoryKeepsTheNoAnswerNote(t *testing.T) {
 	}
 	if noteOfReply(t, parts) == "" {
 		t.Errorf("no note: %v", msgs[1].Parts)
+	}
+}
+
+// The words the agent gives with a step (chat-doing.mjs) are the step's
+// title, and not among what the tool is said to be called with.
+func TestAStepsWordsAreItsTitle(t *testing.T) {
+	tr := NewTranslator("m1")
+	var got []Chunk
+	for _, line := range []string{
+		`{"type":"message_start","message":{"role":"assistant"}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"toolcall_start","contentIndex":0,"id":"c1","toolName":"bash"}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"toolcall_end","contentIndex":0,"toolCall":{"id":"c1","name":"bash","arguments":{"step_text":"Listing the files","command":"ls"}}}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"toolcall_end","contentIndex":1,"toolCall":{"id":"c2","name":"bash","arguments":{"command":"ls"}}}}`,
+	} {
+		got = append(got, tr.Event([]byte(line))...)
+	}
+	var calls []Chunk
+	for _, c := range got {
+		if c["type"] == "tool-input-available" {
+			calls = append(calls, c)
+		}
+	}
+	if len(calls) != 2 || calls[0]["title"] != "Listing the files" || string(calls[0]["input"].(json.RawMessage)) != `{"command":"ls"}` {
+		t.Fatalf("calls %v", calls)
+	}
+	if _, ok := calls[1]["title"]; ok {
+		t.Errorf("a call without words has a title: %v", calls[1])
 	}
 }

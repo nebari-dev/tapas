@@ -452,7 +452,7 @@ func TestDefaultRenderInstallsBuiltInTemplatesWithBaseURLIntact(t *testing.T) {
 	// builds one into a site served by an upstream image (nginx), or runs the
 	// command its creator types in an environment (node, Go): none of them has
 	// a sample to open. Every other template, the Python ones included, ships
-	// its sample.
+	// its sample, but channel, which only the gateway makes apps of.
 	for name, tpl := range got {
 		title, _, _ := unstructured.NestedString(tpl.Object, "spec", "sample", "title")
 		engines, _, _ := unstructured.NestedStringSlice(tpl.Object, "spec", "jobs", "engines")
@@ -465,7 +465,7 @@ func TestDefaultRenderInstallsBuiltInTemplatesWithBaseURLIntact(t *testing.T) {
 		env, _, _ := unstructured.NestedString(tpl.Object, "spec", "environment")
 		userCommand, _, _ := unstructured.NestedString(tpl.Object, "spec", "userCommand")
 		typed := env != "" && userCommand == "Required"
-		if title == "" && (!jobOnly || len(engines) == 0) && fromRepo != "Required" && !builds && !userImage && !upstream && !typed {
+		if title == "" && name != "channel" && (!jobOnly || len(engines) == 0) && fromRepo != "Required" && !builds && !userImage && !upstream && !typed {
 			t.Errorf("%s has no sample, so it must be jobOnly with job engines, require a repository, build one, run the user's image or an upstream one, or run a typed command in an environment", name)
 		}
 		if jobOnly && title != "" {

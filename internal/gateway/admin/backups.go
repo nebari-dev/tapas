@@ -229,8 +229,9 @@ func (a *API) restoreApps(ctx context.Context, name string, scope restoreScope, 
 	err = store.ReadBackup(ctx, filepath.Join(a.Backups.Dir, name), func(b *store.Store) error {
 		all, err := b.Apps().ListAll(ctx)
 		for _, app := range all {
-			// A preview of a pull request is made again by its app, not restored.
-			if app.DeletedAt.IsZero() && app.ParentID == "" && (scope.Owner == "" || app.Owner == scope.Owner) && (scope.App == "" || app.Name == scope.App) {
+			// A preview of a pull request is made again by its app, not restored,
+			// and an app of a Slack channel has its files in no backup.
+			if app.DeletedAt.IsZero() && app.ParentID == "" && app.Channel == "" && (scope.Owner == "" || app.Owner == scope.Owner) && (scope.App == "" || app.Name == scope.App) {
 				saved = append(saved, app)
 			}
 		}

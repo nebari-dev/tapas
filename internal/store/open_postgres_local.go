@@ -3,6 +3,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 
 	"github.com/nebari-dev/javo/internal/buildinfo"
@@ -18,3 +19,8 @@ func openPostgres(Config) (*sql.DB, error) { return nil, errNoPostgres }
 // newPostgresNotifier is the change feed of a database that is never
 // opened here (openPostgres): none.
 func newPostgresNotifier(string, func(Change)) notifier { return nil }
+
+// CopySQLite copies into Postgres, which is never opened here.
+func (s *Store) CopySQLite(context.Context, string, bool) (Copied, error) {
+	return Copied{}, errNoPostgres
+}

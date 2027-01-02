@@ -10,6 +10,7 @@ import (
 
 	"github.com/nebari-dev/javo/internal/cli/clitest"
 	"github.com/nebari-dev/javo/internal/store"
+	"github.com/nebari-dev/javo/internal/store/storetest"
 )
 
 func runDBFlags(t *testing.T, args ...string) (string, error) {
@@ -93,5 +94,41 @@ func TestDBUpgradeMigratesANewDatabase(t *testing.T) {
 	defer s.Close()
 	if err := s.Ready(ctx); err != nil {
 		t.Fatalf("schema after upgrade: %v", err)
+	}
+}
+
+// The copy is refused before anything is opened when the flags name SQLite.
+func TestDBCopyGoesIntoPostgres(t *testing.T) {
+	_, err := runDBFlags(t, "copy", "--database-path", filepath.Join(t.TempDir(), "new.db"), "old.db")
+	if err == nil || !strings.Contains(err.Error(), "--database-engine postgres") {
+		t.Fatalf("copy into sqlite = %v", err)
+	}
+}
+
+func TestDBCopyBringsTheRows(t *testing.T) {
+	if storetest.Engine() != store.EnginePostgres {
+		t.Skip("copies into Postgres: run make test-db")
+	}
+	dir := t.TempDir()
+	from := store.Config{Engine: store.EngineSQLite, Path: filepath.Join(dir, "javo.db")}
+	if out, err := runDBFlags(t, "upgrade", "--database-path", from.Path); err != nil {
+		t.Fatalf("upgrade: %v\n%s", err, out)
+	}
+	storetest.Fill(t, from, 2)
+	dsn := filepath.Join(dir, "dsn")
+	if err := os.WriteFile(dsn, []byte(storetest.Config(t).DSN), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	into := []string{"copy", "--database-engine", "postgres", "--database-dsn-file", dsn, from.Path}
+	for _, step := range []struct {
+		args []string
+		want string
+	}{{append(into, "--dry-run"), "nothing kept"}, {into, "copied "}} {
+		if out, err := runDBFlags(t, step.args...); err != nil || !strings.Contains(out, step.want) {
+			t.Fatalf("%v: %v\n%s", step.args, err, out)
+		}
+	}
+	if _, err := runDBFlags(t, into...); err == nil || !strings.Contains(err.Error(), "has rows already") {
+		t.Fatalf("a second copy = %v", err)
 	}
 }

@@ -78,6 +78,10 @@ func (r *Reconciler) agentModelOf(ctx context.Context, app *model.App, tpl *mode
 		return agentModel{mode: model.AgentModePlatform, model: platform.Model, baseURL: strings.TrimRight(base, "/") + agentproxy.Route,
 			more: platform.More, images: platform.Images}, nil
 	}
+	if app.Channel != "" {
+		// The key is a secret of the person's, which a channel's app never has.
+		return agentModel{mode: model.AgentModeLogin}, nil
+	}
 	own, err := r.Store.AgentSettings().Get(ctx, app.Owner)
 	switch {
 	case errors.Is(err, store.ErrNotFound):

@@ -128,7 +128,7 @@ func TestAConnectorWriteIsAppliedOnceAfterApproval(t *testing.T) {
 	args := got.Planned.Params["arguments"]
 	if got.State != plans.Pending || got.Planned.Action != "connector-call" || got.Planned.Target != "fake__post" ||
 		got.Planned.Summary != "Fake: post" || args != `{"channel":"c-1","text":"hello"}` || len(got.Planned.Changes) != 2 ||
-		got.Planned.Changes[0].Field != "channel" || got.Planned.Changes[0].To != `"c-1"` {
+		got.Planned.Changes[0].Field != "channel" || got.Planned.Changes[0].To != "c-1" {
 		t.Fatalf("plan %+v", got)
 	}
 	proposed := rows(t, f, "connector.call")
@@ -214,8 +214,10 @@ func TestAToolErrorFailsTheApproval(t *testing.T) {
 }
 
 // The owner approving a call the connector refused is told what it
-// answered, so they can fix the request; the plan and the audit log keep
-// only Tapas's own words.
+// answered, so they can fix the request, and the failed plan keeps it for
+// them: its page and Activity still say why later. A plan is read by its
+// owner alone. The audit log, which admins read, keeps only Tapas's own
+// words.
 func TestTheOwnerSeesWhyTheConnectorRefusedAnApprovedCall(t *testing.T) {
 	t.Parallel()
 	f := newWritesFixture(t)
@@ -226,17 +228,25 @@ func TestTheOwnerSeesWhyTheConnectorRefusedAnApprovedCall(t *testing.T) {
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(p.Detail, "channel not found") || !strings.HasPrefix(p.Detail, reasons.Msg(reasons.MsgConnectorCallFailed)) {
 		t.Fatalf("approve: %d %s", w.Code, w.Body)
 	}
-	if got := f.Do("GET", "/api/plans/"+id, "", f.alice).Body.String(); strings.Contains(got, "channel not found") {
-		t.Fatalf("the plan keeps the connector's words: %s", got)
+	kept := apitest.Decode[apitest.PlanJSON](t, f.Do("GET", "/api/plans/"+id, "", f.alice))
+	if kept.State != "failed" || kept.Error != p.Detail {
+		t.Fatalf("the plan is %s with error %q, want it failed with what the owner was told: %q", kept.State, kept.Error, p.Detail)
 	}
 	all, err := f.Db.Audit().List(context.Background(), 1000)
 	if err != nil {
 		t.Fatal(err)
 	}
+	failed := false
 	for _, r := range all {
 		if strings.Contains(string(r.Detail), "channel not found") {
 			t.Fatalf("audit row %s keeps the connector's words: %s", r.Action, r.Detail)
 		}
+		if r.Action == "ActionFailed" {
+			failed = strings.Contains(string(r.Detail), reasons.Msg(reasons.MsgConnectorCallFailed))
+		}
+	}
+	if !failed {
+		t.Fatal("the failed plan's audit row does not say the call failed")
 	}
 }
 

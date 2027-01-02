@@ -39,7 +39,8 @@ var WorkloadTokenWrites = []string{
 // (ViaAgentToken) may call besides WorkloadTokenWrites: creating, changing
 // and deleting its owner's apps and jobs, and setting an app's card picture
 // (where thumbnails are on; the gateway stores only the pixels it encodes
-// again). Each handler refuses it on an app
+// again). Deleting an app is refused until the owner trusts the agent: it
+// asks for it as a plan (internal/consent). Each handler refuses it on an app
 // or job that holds a secret, an API token or a Nebi token, and refuses to
 // give one any (envvars.AgentTarget, envvars.AgentCreate); sharing, API
 // access, secrets and tokens stay off this list.
@@ -56,7 +57,7 @@ var AgentDeployWrites = []string{
 // holds no private key, and one that starts locked in opens only its
 // folders), and these would hand it the rest. A files route added later
 // goes here.
-var HomeFiles = []string{"listFiles", "getRawFile", "saveRawFile", "uploadArchive"}
+var HomeFiles = []string{"listFiles", "getRawFile", "saveRawFile", "deleteRawFile", "deleteHomeFolder", "uploadArchive"}
 
 // WorkloadTokensReadOnly is API middleware that refuses a workload token on
 // every operation that is not a read and not in WorkloadTokenWrites, and on

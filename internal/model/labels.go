@@ -25,6 +25,10 @@ const (
 	// LabelGroupFolder carries the shared folder's name on a group folder
 	// claim and its prepare Job.
 	LabelGroupFolder = Group + "/group-folder"
+	// LabelChannel carries the Channel's id on the pods of its apps, whose
+	// network is narrower than that of others (NetworkPolicy
+	// limit-egress-channels), and on its claim.
+	LabelChannel = Group + "/channel"
 	// LabelHome carries the home's row id on the Jobs made for it (prepare,
 	// copy), so the controller finds its own and the sweep the orphans.
 	LabelHome = Group + "/home"
@@ -182,6 +186,16 @@ const (
 	// LimitRange of limits.namespace in a per-user or per-team namespace.
 	RoleNamespaceLimits = "namespace-limits"
 
+	// NetworkPolicyContainer names the first step of an app of a channel: it
+	// ends once the pod's network policy is in force.
+	NetworkPolicyContainer = "network-policy"
+	// AppFilesContainer names the step that sees to the files of an app made
+	// in a channel (internal/appfiles).
+	AppFilesContainer = "app-files"
+	// AppEnvContainer names the step that makes the environment beside the
+	// file of such an app again from its lock file, for one that runs from a
+	// copy.
+	AppEnvContainer = "app-env"
 	// SampleCopyContainer is the init container that copies a template's
 	// sample into the home; its failure is reported as SampleMissing.
 	SampleCopyContainer = "sample-copy"

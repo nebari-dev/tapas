@@ -154,6 +154,14 @@ func FolderClaimName(name string) string {
 	return "folder-" + name
 }
 
+// ChannelClaimName is the name of the claim of the channel with id.
+// It holds the folders of the apps made there.
+func ChannelClaimName(id string) string { return "channel-" + strings.ToLower(id) }
+
+// ChannelPrivateClaimName is the name of the claim that holds the rest of
+// what the channel's agent has: its home, with its saved conversations.
+func ChannelPrivateClaimName(id string) string { return ChannelClaimName(id) + "-private" }
+
 // NamespaceName is the namespace "<prefix>-<suffix>". A name over 63
 // characters is cut and ends in 8 hex chars of SHA-256 of the full name, so two
 // long names that agree up to the cut stay apart. The result is a DNS-1123

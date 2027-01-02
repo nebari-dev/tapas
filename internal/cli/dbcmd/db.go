@@ -1,9 +1,10 @@
-// Package dbcmd is `javo db`: migrate, back up and restore the database.
+// Package dbcmd is `javo db`: migrate, back up, restore and copy the database.
 package dbcmd
 
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
@@ -14,7 +15,7 @@ import (
 // New is `javo db`: the database commands. openStore nil means open the
 // database the flags name.
 func New(openStore dbflag.Opener) *cobra.Command {
-	db := &cobra.Command{Use: "db", Short: "Migrate, back up and restore the database"}
+	db := &cobra.Command{Use: "db", Short: "Migrate, back up, restore and copy the database"}
 	var flags dbflag.Flags
 	flags.Register(db.PersistentFlags())
 	if openStore == nil {
@@ -38,7 +39,8 @@ func New(openStore dbflag.Opener) *cobra.Command {
 	db.AddCommand(&cobra.Command{
 		Use:   "backup <file>",
 		Short: "Write a consistent copy of the SQLite database to a new file",
-		Long: "Copies the live SQLite database to <file>, which must not exist. It is safe while the server runs. " +
+		Long: "Copies the live SQLite database to <file>, which must not exist, and reads all of the copy back: there is no " +
+			"<file> unless that worked. It is safe while the server runs. " +
 			"With Postgres the chart's backup CronJob runs pg_dump instead (see the Backups page of the admin guide).",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -55,10 +57,11 @@ func New(openStore dbflag.Opener) *cobra.Command {
 				return err
 			}
 			defer s.Close()
-			if err := s.Backup(cmd.Context(), args[0]); err != nil {
-				return err
+			got, err := s.BackupChecked(cmd.Context(), args[0])
+			if err != nil {
+				return fmt.Errorf("%w (%s needs free room of about twice the database's size)", err, filepath.Dir(args[0]))
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "backup written to %s\n", args[0])
+			fmt.Fprintf(cmd.OutOrStdout(), "backup written to %s: %d bytes, %d rows in %d tables, all read back\n", args[0], got.Bytes, got.Rows, got.Tables)
 			return nil
 		},
 	})
@@ -85,5 +88,38 @@ func New(openStore dbflag.Opener) *cobra.Command {
 			return nil
 		},
 	})
+	var dryRun bool
+	copyCmd := &cobra.Command{
+		Use:   "copy <sqlite file>",
+		Short: "Copy a SQLite database into an empty Postgres one",
+		Long: "Copies every row of the SQLite database <sqlite file> into the Postgres database the flags name, which must have " +
+			"no rows, and checks that every table arrived whole. It makes the schema first. Scale the server to 0 before: it refuses " +
+			"while any process has the SQLite database open. On any error, and with --dry-run, no row stays in Postgres; a dry run " +
+			"also takes a database in use, or a backup. Keep the same secrets key: what is sealed is copied as it is. See the " +
+			"Configuration page of the admin guide.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if flags.Engine != store.EnginePostgres {
+				return errors.New("copy is into Postgres: pass --database-engine postgres and --database-dsn-file")
+			}
+			s, err := openStore(cmd.Context())
+			if err != nil {
+				return err
+			}
+			defer s.Close()
+			done, err := s.CopySQLite(cmd.Context(), args[0], dryRun)
+			if err != nil {
+				return err
+			}
+			what := "copied"
+			if dryRun {
+				what = "dry run, nothing kept: would copy"
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "%s %d rows in %d tables, each table checked\n", what, done.Rows, done.Tables)
+			return nil
+		},
+	}
+	copyCmd.Flags().BoolVar(&dryRun, "dry-run", false, "copy and check, then undo it")
+	db.AddCommand(copyCmd)
 	return db
 }

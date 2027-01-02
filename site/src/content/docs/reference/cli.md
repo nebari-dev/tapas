@@ -25,7 +25,7 @@ Available Commands:
   clear-execstack Clear the executable-stack request of the shared libraries under DIR (used by the environment install step)
   completion      Generate the autocompletion script for the specified shell
   controller      Run the workspace controller
-  db              Migrate, back up and restore the database
+  db              Migrate, back up, restore and copy the database
   env-kernels     Offer the Jupyter kernels of an installed environment under its name (used by the environment install step)
   gateway         Serve the API, the UI and the app proxy
   help            Help about any command
@@ -419,13 +419,14 @@ Flags:
 ## javo db
 
 ```text
-Migrate, back up and restore the database
+Migrate, back up, restore and copy the database
 
 Usage:
   javo db [command]
 
 Available Commands:
   backup      Write a consistent copy of the SQLite database to a new file
+  copy        Copy a SQLite database into an empty Postgres one
   restore     Replace the SQLite database with a backup
   upgrade     Migrate the schema
 
@@ -433,7 +434,7 @@ Flags:
       --database-dsn-file string   file holding the Postgres connection string
       --database-engine string     database engine: sqlite or postgres (default "sqlite")
       --database-path string       SQLite database file (default "/var/lib/javo/javo.db")
-  -h, --help                       help for db
+  -h, --help[=true|false]          help for db
 
 Use "javo db [command] --help" for more information about a command.
 ```
@@ -441,13 +442,31 @@ Use "javo db [command] --help" for more information about a command.
 ## javo db backup
 
 ```text
-Copies the live SQLite database to <file>, which must not exist. It is safe while the server runs. With Postgres the chart's backup CronJob runs pg_dump instead (see the Backups page of the admin guide).
+Copies the live SQLite database to <file>, which must not exist, and reads all of the copy back: there is no <file> unless that worked. It is safe while the server runs. With Postgres the chart's backup CronJob runs pg_dump instead (see the Backups page of the admin guide).
 
 Usage:
   javo db backup <file> [flags]
 
 Flags:
-  -h, --help   help for backup
+  -h, --help[=true|false]   help for backup
+
+Global Flags:
+      --database-dsn-file string   file holding the Postgres connection string
+      --database-engine string     database engine: sqlite or postgres (default "sqlite")
+      --database-path string       SQLite database file (default "/var/lib/javo/javo.db")
+```
+
+## javo db copy
+
+```text
+Copies every row of the SQLite database <sqlite file> into the Postgres database the flags name, which must have no rows, and checks that every table arrived whole. It makes the schema first. Scale the server to 0 before: it refuses while any process has the SQLite database open. On any error, and with --dry-run, no row stays in Postgres; a dry run also takes a database in use, or a backup. Keep the same secrets key: what is sealed is copied as it is. See the Configuration page of the admin guide.
+
+Usage:
+  javo db copy <sqlite file> [flags]
+
+Flags:
+      --dry-run[=true|false]   copy and check, then undo it
+  -h, --help[=true|false]      help for copy
 
 Global Flags:
       --database-dsn-file string   file holding the Postgres connection string
@@ -1183,14 +1202,14 @@ Every workflow the person published is withdrawn from the shared workflows, with
 
 Every gap report the person sent is deleted, with what is attached to it; the issues filed on GitHub for them stay there, without their name.
 
-The person's home folder is forgotten: it is no longer listed or backed up (its claims are labelled javo.nebari.dev/forgotten=true so the controller does not find them again). Its files stay on their claim, and the same person coming back gets them back (for a local account, `javo user add --reuse-person`), unless --delete-home deletes them too. Neither removes the home's backups in the bucket: delete the repository homes/<namespace>/<identity name> under the bucket's prefix to remove them.
+The person's home folder is forgotten: it is no longer listed or backed up (its claims are labelled javo.nebari.dev/forgotten=true so the controller does not find them again). Its files stay on their claim, and the same person coming back gets them back (for a local account, `javo user add --reuse-person`), unless --delete-home deletes them too. The same goes for the volumes of the Slack channels the person asked in, but nobody gets those back: without --delete-home the command names their claims. Neither removes the home's backups in the bucket: delete the repository homes/<namespace>/<identity name> under the bucket's prefix to remove them.
 
 Usage:
   javo user remove <identity name | username | email> [flags]
 
 Flags:
       --delete-apps-and-jobs   also delete the person's apps (with their previews) and jobs; without it the command refuses while they have any
-      --delete-home            also delete the home folder's files (its claims); they cannot be brought back except from a backup
+      --delete-home            also delete the files of the home folder and of their Slack channels (their claims); they cannot be brought back except from a backup
   -h, --help                   help for remove
 
 Global Flags:

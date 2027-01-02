@@ -108,8 +108,9 @@ func (p places) value(v string) string {
 // linuxOnly are the bundled environments (pod/files/envs) that are locked
 // for Linux only, each with why: what they need has no build for macOS.
 var linuxOnly = map[string]string{
-	"jobs-julia": "conda-forge has no julia for macOS",
-	"pluto":      "conda-forge has no julia for macOS",
+	"jobs-julia":  "conda-forge has no julia for macOS",
+	"jobs-render": "its browser is pinned for Linux",
+	"pluto":       "conda-forge has no julia for macOS",
 }
 
 // RunsAsProcesses says whether apps of t can run as plain processes of a
@@ -196,6 +197,10 @@ func hostProblem(in Inputs) error {
 	switch {
 	case in.App.Source != nil:
 		return &executor.UnsupportedError{Why: "the app runs from a repository, which is cloned by an image, and nothing here runs images"}
+	case in.App.Channel != "":
+		// Processes of one machine share its files: nothing would keep the
+		// app from the channel's conversations.
+		return &executor.UnsupportedError{Why: "the app was made in a Slack channel, and only a container keeps it to its own files"}
 	case in.NebiURL != "":
 		return &executor.UnsupportedError{Why: "the app gets Nebi access, whose CLI comes from the platform's image, and nothing here runs images"}
 	case in.Images.Runner.Ref == "":

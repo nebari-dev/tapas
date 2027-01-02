@@ -1,0 +1,46 @@
+{{- /*
+The Postgres database, made by the CloudNativePG operator
+(database.postgres.cnpg). The operator makes the database javo, its owner and
+the Secret javo-db-app, whose key uri is the connection string; pods that
+mount it wait for it. The data's claims belong to the Cluster, so the Cluster
+is kept on uninstall (helm.sh/resource-policy: keep).
+*/ -}}
+{{- if include "javo.cnpg" . }}
+{{- $c := .Values.database.postgres.cnpg }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: javo-db
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "javo.labels" . | nindent 4 }}
+    app.kubernetes.io/component: database
+  annotations:
+    helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  instances: {{ int $c.instances }}
+  imageName: {{ $c.image | quote }}
+  # With one instance the budget would keep its node from being drained.
+  enablePDB: {{ gt (int $c.instances) 1 }}
+  bootstrap:
+    initdb: {database: javo, owner: javo}
+  storage:
+    size: {{ $c.storage.size }}
+    {{- with $c.storage.storageClass }}
+    storageClass: {{ . | quote }}
+    {{- end }}
+  resources:
+    {{- toYaml $c.resources | nindent 4 }}
+  {{- if or .Values.nodeSelector .Values.tolerations }}
+  affinity:
+    {{- with .Values.nodeSelector }}
+    nodeSelector:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+    {{- with .Values.tolerations }}
+    tolerations:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+  {{- end }}
+{{- end }}

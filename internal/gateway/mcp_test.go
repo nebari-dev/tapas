@@ -28,6 +28,7 @@ import (
 	"github.com/nebari-dev/javo/internal/connectors/registry"
 	"github.com/nebari-dev/javo/internal/gateway/apitest"
 	"github.com/nebari-dev/javo/internal/gateway/branding"
+	"github.com/nebari-dev/javo/internal/gateway/chat"
 	"github.com/nebari-dev/javo/internal/gateway/gatewaytest"
 	"github.com/nebari-dev/javo/internal/mcp"
 	"github.com/nebari-dev/javo/internal/model"
@@ -993,6 +994,12 @@ func TestPiSetupAppToolsAreTheServersReadTools(t *testing.T) {
 	names := regexp.MustCompile(`'([a-z_]+)'`).FindAllSubmatch(m[1], -1)
 	if len(names) == 0 {
 		t.Fatal("APP_TOOLS is empty")
+	}
+	// The chat tells a call of one of them (chat.Watch.Uses).
+	for i, n := range names {
+		if len(names) != len(chat.AppTools) || string(n[1]) != chat.AppTools[i] {
+			t.Fatalf("chat.AppTools is %q, APP_TOOLS %s", chat.AppTools, m[1])
+		}
 	}
 	f := newMCPFixture(t)
 	cs := f.connect(t, f.NewToken(f.alice, `{"name":"agent","scope":"read-write"}`).Token)

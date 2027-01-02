@@ -326,10 +326,13 @@ function ownAppendSystem(dir, managed) {
 const MCP_SERVER = 'tapas'
 const MCP_URL = new URL('mcp', HELPER_URL).href
 
-// MCP_ENTRY declares the connectors' tools to the model directly, so a
-// connector call is a tool call of its own that the chat can draw (its
-// service, an approval, a denial). Pi's default exposure, codemode, reaches
-// them only from scripts, as one codemode call. The broker names a
+// MCP_ENTRY defers the connectors' tools: the model is told of the accounts
+// (connector-list.mjs) and loads the tools it needs with pi's tool_search,
+// which declares them from its next call on. Declared from the start, 200
+// tools were nearly all of every conversation's first request (150,000
+// tokens). A loaded tool is called as a tool of its own, which the chat can
+// draw (its service, an approval, a denial). Pi's default exposure, codemode,
+// reaches them only from scripts, as one codemode call. The broker names a
 // connector's tool <connector>__<tool>; Tapas's own tools have no __ and
 // stay hidden, but for two kinds. propose_plan (internal/mcp,
 // ProposePlanTool) is direct, so a change the agent proposes is a Tapas
@@ -338,15 +341,18 @@ const MCP_URL = new URL('mcp', HELPER_URL).href
 // chat's /report asks for it). APP_TOOLS, the read tools
 // of the person's apps and jobs, take the admin's ai.agent.appTools
 // (JAVO_AGENT_APP_TOOLS): hidden (also with no or another value), deferred
-// (pi's tool_search finds them, and the server is described in the system
-// prompt, DEFERRED_DESCRIPTION) or direct (declared on every request).
-const MCP_ENTRY = { url: MCP_URL, exposure: 'hidden', toolExposure: { '*__*': 'direct', propose_plan: 'direct', report_gap: 'direct' } }
+// or direct (declared on every request).
+//
+// DESCRIPTION is the server's line in pi's system prompt, which has its first
+// 250 characters; APPS_DESCRIPTION follows it with deferred APP_TOOLS.
+export const DESCRIPTION = "Tapas, where this agent runs, as the person: the tools of their connected accounts."
+const APPS_DESCRIPTION = " Also their apps and jobs: list apps, read one app, its diagnosis, events and logs, list jobs."
+const MCP_ENTRY = { url: MCP_URL, exposure: 'hidden', description: DESCRIPTION, toolExposure: { '*__*': 'deferred', propose_plan: 'direct', report_gap: 'direct' } }
 
 // APP_TOOLS are internal/mcp's read tools (the API's GET operations, in
 // snake case) of the person's apps and jobs.
 export const APP_TOOLS = ['list_workspaces', 'get_workspace', 'get_diagnosis', 'list_workspace_events', 'get_workspace_logs', 'list_shared', 'list_jobs', 'get_job']
 const APP_EXPOSURES = new Set(['hidden', 'deferred', 'direct'])
-const DEFERRED_DESCRIPTION = "Tapas, where this agent runs: the person's apps and jobs, already signed in as the person. Find a tool with tool_search: list apps, read one app, its diagnosis, events and logs, list jobs."
 
 // mcpEntry is the tapas server's entry for appTools (JAVO_AGENT_APP_TOOLS)
 // and hold.
@@ -354,7 +360,7 @@ function mcpEntry(appTools, hold) {
   const mode = APP_EXPOSURES.has(appTools) ? appTools : 'hidden'
   const entry = { ...MCP_ENTRY, toolExposure: { ...MCP_ENTRY.toolExposure } }
   if (mode !== 'hidden') for (const t of APP_TOOLS) entry.toolExposure[t] = mode
-  if (mode === 'deferred') entry.description = DEFERRED_DESCRIPTION
+  if (mode === 'deferred') entry.description += APPS_DESCRIPTION
   if (hold) entry.headers = HOLD_HEADERS
   return entry
 }

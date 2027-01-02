@@ -8,7 +8,9 @@ import (
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // The two installs the chart can render. The Postgres one needs the Secret
@@ -157,6 +159,134 @@ func TestSQLiteRefusesMoreThanOneReplica(t *testing.T) {
 		}
 		if !strings.Contains(out, "database.engine=sqlite runs one pod") || !strings.Contains(out, "database.engine=postgres") {
 			t.Errorf("%s: the message does not say what to change:\n%s", arg, out)
+		}
+	}
+}
+
+// A gateway that stops goes on answering until every node has stopped sending
+// it requests, so an upgrade fails none.
+func TestPostgresGatewayAnswersWhileItIsTakenOutOfTheService(t *testing.T) {
+	t.Parallel()
+	out, err := render(t, postgresArgs...)
+	if err != nil {
+		t.Fatalf("render: %v\n%s", err, out)
+	}
+	d := deploymentOf(t, out, "postgres", "gateway")
+	l := d.Spec.Template.Spec.Containers[0].Lifecycle
+	if l == nil || l.PreStop == nil || l.PreStop.Sleep == nil || l.PreStop.Sleep.Seconds < 5 {
+		t.Errorf("lifecycle %+v: want a sleep of 5 s or more before the gateway is told to stop", l)
+	}
+}
+
+// cnpgArgs is a Postgres install whose database the chart makes too.
+var cnpgArgs = []string{"--set", "database.engine=postgres", "--set", "database.postgres.cnpg.enabled=true"}
+
+// dbCluster is what is read of a CloudNativePG Cluster.
+type dbCluster struct {
+	metav1.ObjectMeta `json:"metadata"`
+	Spec              struct {
+		Instances int    `json:"instances"`
+		ImageName string `json:"imageName"`
+		EnablePDB *bool  `json:"enablePDB"`
+		Storage   struct {
+			Size         string `json:"size"`
+			StorageClass string `json:"storageClass"`
+		} `json:"storage"`
+		Bootstrap struct {
+			InitDB struct {
+				Database string `json:"database"`
+				Owner    string `json:"owner"`
+			} `json:"initdb"`
+		} `json:"bootstrap"`
+		Affinity struct {
+			NodeSelector map[string]string `json:"nodeSelector"`
+		} `json:"affinity"`
+	} `json:"spec"`
+}
+
+// With cnpg the chart asks CloudNativePG for the database, and everything
+// that opens it reads the Secret the operator makes for it.
+func TestCNPGMakesTheDatabaseTheComponentsUse(t *testing.T) {
+	t.Parallel()
+	out, err := render(t, append(slices.Clone(cnpgArgs), "--set", "database.postgres.cnpg.storage.storageClass=fast", "--set", "nodeSelector.disk=ssd")...)
+	if err != nil {
+		t.Fatalf("render: %v\n%s", err, out)
+	}
+	var c dbCluster
+	if !object(t, out, "Cluster", "javo-db", &c) {
+		t.Fatal("no Cluster javo-db")
+	}
+	if c.Spec.Bootstrap.InitDB.Database != "javo" || c.Spec.Bootstrap.InitDB.Owner != "javo" || c.Spec.Storage.Size == "" ||
+		c.Spec.Storage.StorageClass != "fast" || c.Spec.Affinity.NodeSelector["disk"] != "ssd" {
+		t.Errorf("cluster %+v", c.Spec)
+	}
+	if !strings.Contains(c.Spec.ImageName, ":18") || !strings.Contains(c.Spec.ImageName, "@sha256:") {
+		t.Errorf("image %q is not pinned to a version and digest", c.Spec.ImageName)
+	}
+	// The data goes with the Cluster, so neither Helm nor Argo CD deletes it.
+	if c.Annotations["helm.sh/resource-policy"] != "keep" || !strings.Contains(c.Annotations["argocd.argoproj.io/sync-options"], "Delete=false") {
+		t.Errorf("the database is not kept on uninstall: %v", c.Annotations)
+	}
+	for _, component := range []string{"gateway", "controller"} {
+		d := deploymentOf(t, out, "postgres", component)
+		i := slices.IndexFunc(d.Spec.Template.Spec.Volumes, func(v corev1.Volume) bool { return v.Name == "database" })
+		if i < 0 {
+			t.Fatalf("%s has no database volume", component)
+		}
+		s := d.Spec.Template.Spec.Volumes[i].Secret
+		if s.SecretName != "javo-db-app" || len(s.Items) != 1 || s.Items[0].Key != "uri" || s.Items[0].Path != "dsn" {
+			t.Errorf("%s mounts %+v", component, s)
+		}
+	}
+	// pg_dump refuses a server newer than itself: it comes from the server's
+	// own image.
+	var job batchv1.CronJob
+	if !object(t, out, "CronJob", "javo-db-backup", &job) {
+		t.Fatal("no backup CronJob")
+	}
+	dump := job.Spec.JobTemplate.Spec.Template.Spec.Containers[0]
+	if ref := dump.Env[0].ValueFrom.SecretKeyRef; dump.Image != c.Spec.ImageName || ref.Name != "javo-db-app" || ref.Key != "uri" {
+		t.Errorf("the backup runs %s with %+v", dump.Image, ref)
+	}
+}
+
+// One instance has no other to switch to, so its disruption budget would
+// keep its node from ever being drained.
+func TestCNPGDisruptionBudgetNeedsASecondInstance(t *testing.T) {
+	t.Parallel()
+	for instances, want := range map[string]bool{"1": false, "2": true} {
+		out, err := render(t, append(slices.Clone(cnpgArgs), "--set", "database.postgres.cnpg.instances="+instances)...)
+		if err != nil {
+			t.Fatalf("render: %v\n%s", err, out)
+		}
+		var c dbCluster
+		object(t, out, "Cluster", "javo-db", &c)
+		if c.Spec.EnablePDB == nil || *c.Spec.EnablePDB != want {
+			t.Errorf("%s instances: enablePDB %v, want %v", instances, c.Spec.EnablePDB, want)
+		}
+	}
+}
+
+// An install with its own database gets no Cluster, and a setting that
+// contradicts another is refused with what to change.
+func TestCNPGIsAskedForAndAlone(t *testing.T) {
+	t.Parallel()
+	for _, engine := range engines {
+		out, err := render(t, engineArgs(engine)...)
+		if err != nil || len(kindsOf(t, out)["Cluster"]) != 0 {
+			t.Errorf("%s: a Cluster nobody asked for (%v)", engine, err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		args []string
+		want string
+	}{
+		"two databases": {append(slices.Clone(postgresArgs), "--set", "database.postgres.cnpg.enabled=true"), "not both"},
+		"sqlite":        {[]string{"--set", "database.engine=sqlite", "--set", "database.postgres.cnpg.enabled=true"}, "database.engine=postgres"},
+		"no instance":   {append(slices.Clone(cnpgArgs), "--set", "database.postgres.cnpg.instances=0"), "at least 1"},
+	} {
+		if out, err := render(t, tc.args...); err == nil || !strings.Contains(out, tc.want) {
+			t.Errorf("%s: render = %v\n%s; want a message with %q", name, err, out, tc.want)
 		}
 	}
 }

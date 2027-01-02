@@ -56,7 +56,7 @@ func New(openStore dbflag.Opener) *cobra.Command {
 		return nil
 	}
 	storage.AddCommand(newProbeStepCmd())
-	storage.AddCommand(newPrepareCmd())
+	storage.AddCommand(newPrepareCmd(), newChannelCmd())
 	storage.AddCommand(newCopyCmd())
 	storage.AddCommand(newVerifyCmd(openStore))
 	storage.AddCommand(newMigrateCmd(openStore))
@@ -146,6 +146,42 @@ func newPrepareCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&noMkdir, "no-mkdir", false, "fail when the directory does not exist instead of creating it")
 	_ = cmd.MarkFlagRequired("dir")
 	_ = cmd.MarkFlagRequired("gid")
+	return cmd
+}
+
+// newChannelCmd is what the Job of a channel's volumes runs inside the cluster.
+func newChannelCmd() *cobra.Command {
+	var (
+		work, private, mode string
+		uid, gid            int
+		folders             []string
+	)
+	cmd := &cobra.Command{
+		Use:   "prepare-channel",
+		Short: "Ready the two volumes of a Slack channel: leave only the folders of its apps on the first and move the rest to the second (used by their Job)",
+		Args:  cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			m, err := prepare.ParseMode(mode)
+			if err != nil {
+				return err
+			}
+			for _, dir := range []string{work, private} {
+				if err := prepare.Run(dir, uid, gid, m, false); err != nil {
+					return err
+				}
+			}
+			return prepare.Split(work, private, folders)
+		},
+	}
+	cmd.Flags().StringVar(&work, "work", "", "where the volume with the apps' folders is mounted")
+	cmd.Flags().StringVar(&private, "private", "", "where the volume for everything else is mounted")
+	cmd.Flags().StringArrayVar(&folders, "folder", nil, "a folder that holds apps (repeatable)")
+	cmd.Flags().IntVar(&uid, "uid", os.Getuid(), "user who must be able to write both")
+	cmd.Flags().IntVar(&gid, "gid", 0, "group of that user")
+	cmd.Flags().StringVar(&mode, "mode", "0775", "octal mode of the volume roots")
+	for _, name := range []string{"work", "private", "folder", "gid"} {
+		_ = cmd.MarkFlagRequired(name)
+	}
 	return cmd
 }
 

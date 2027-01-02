@@ -36,6 +36,26 @@ database:
     # Name of a Secret in the release namespace whose key dsn holds the
     # connection string (postgres://user:password@host:5432/javo?sslmode=require).
     dsnSecret: ""
+    # Instead of a database of your own: the chart makes one with the
+    # CloudNativePG operator (1.30 or later), which must be installed in the
+    # cluster. It is the Cluster javo-db in the release namespace; its
+    # connection string is in the Secret the operator makes, so dsnSecret
+    # stays empty. The Cluster and its data are kept on uninstall.
+    cnpg:
+      enabled: false
+      # 2 or more: one takes over when the other's node goes away. 1 is down
+      # while its pod moves.
+      instances: 2
+      storage:
+        size: 5Gi
+        storageClass: ""
+      # The tag starts with the Postgres version, which the operator reads
+      # from it. The nightly backup runs pg_dump from the same image, so
+      # database.backup.image is not used.
+      image: ghcr.io/cloudnative-pg/postgresql:18.7-202612280809-standard-trixie@sha256:2c01920338218c98ca3187ab7a7af35e2398dce8cfda934c37defffbb602843c
+      resources:
+        requests: {cpu: 100m, memory: 256Mi}
+        limits: {memory: 1Gi}
   # Scheduled backups, nightly at 02:00 by default; an empty schedule turns
   # them off (site/src/content/docs/admin/backups.mdx).
   # sqlite: the server copies its database (VACUUM INTO) on the schedule.
@@ -397,6 +417,7 @@ workspaceTemplates:
   claude-code: {enabled: true, image: ""}
   pi: {enabled: true, image: ""}
   chat: {enabled: true, image: ""}
+  channel: {enabled: true, image: ""}
   herdr: {enabled: true, image: ""}
   harf: {enabled: true, image: ""}
   terminal: {enabled: true, image: ""}
@@ -404,6 +425,7 @@ workspaceTemplates:
   jobs-python: {enabled: true, image: ""}
   jobs-r: {enabled: true, image: ""}
   jobs-julia: {enabled: true, image: ""}
+  jobs-render: {enabled: true, image: ""}
 
 # The Container image template: people run an image of their choice
 # (reference, port and optional command), served with the URL prefix
@@ -835,12 +857,26 @@ config:
       # How the coding agents (the chat, pi) reach Tapas's own read tools of
       # the person's apps and jobs on its MCP server (list apps, an app, its
       # diagnosis, events and logs, list jobs, a job): deferred finds them
-      # through pi's tool_search when needed (a short line in the system
-      # prompt and the tool_search tool, about 250 tokens); direct declares
+      # through pi's tool_search when needed (a line in the system prompt,
+      # about 25 tokens), as it does the connectors' tools; direct declares
       # all eight on every request (about 800 tokens more); hidden leaves
       # them to javo-api in the shell. Changes take effect when an agent app
       # restarts.
       appTools: deferred
+      # Skills for everyone's coding agents (the chat, pi, Claude Code),
+      # beside the ones the platform ships (demo-video): the text of a
+      # SKILL.md by skill name, 48 KiB together. It must start with front
+      # matter that has the same name and a description. A shipped skill's
+      # name replaces its instructions, and "" turns it off. A person's own
+      # skill of the same name wins. For example:
+      #   skills:
+      #     house-style: |
+      #       ---
+      #       name: house-style
+      #       description: How we write. Use for any text other people read.
+      #       ---
+      #       Write short sentences.
+      skills: {}
       # The template "Build with pi" in the search bar starts.
       template: pi
       # Let regular apps call the same endpoint with their own token, as
@@ -967,8 +1003,8 @@ config:
   # connector people connected (connector, below), chat on,
   # gateway.slackSecret (named here first, the Secret created later is
   # fine), and the Slack app set up as the Slack connector's
-  # setup text says (its bot scopes, Event Subscriptions for message.im and
-  # app_mention at https://<ui host>/slack/events, Interactivity at
+  # setup text says (its bot scopes, Event Subscriptions for message.im,
+  # app_mention, message.channels and message.groups at https://<ui host>/slack/events, Interactivity at
   # https://<ui host>/slack/interactions, App Home messages tab on).
   slack:
     enabled: false

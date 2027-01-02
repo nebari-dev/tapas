@@ -30,4 +30,7 @@ type Actor struct {
 	// token, for the owner's approval of an app such an agent proposed
 	// (create-app), so that app is marked the same way.
 	Agent string
+	// Channel is the id of the Channel whose agent's token acted; empty
+	// otherwise. What such a token makes is part of it (App.Channel).
+	Channel string
 }

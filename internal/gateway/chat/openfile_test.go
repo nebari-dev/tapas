@@ -138,3 +138,15 @@ func TestOpenFileReadsTheCallersOwnHome(t *testing.T) {
 		t.Errorf("audited %+v, %v", events, err)
 	}
 }
+
+// An install with nothing that runs a channel's app says so.
+func TestAChannelNothingCanRunIsRefused(t *testing.T) {
+	t.Parallel()
+	a, as := withHomes(t, homes{})
+	ctx, _ := as("alice")
+	_, err := a.Channel(ctx, "T1/C1", func() { t.Error("said that it starts") })
+	var d *problem.Details
+	if !errors.As(err, &d) || d.Reason != "ChannelUnavailable" {
+		t.Errorf("%v", err)
+	}
+}

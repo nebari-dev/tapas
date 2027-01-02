@@ -106,13 +106,25 @@ func (p Provisioner) Home(ctx context.Context, ns, owner string) (model.Home, er
 // Input returns the Input for owner's pods in namespace ns, without the ids
 // (UID, GID) and ReadOnly, which the caller knows.
 func (r Resolver) Input(ctx context.Context, ns, owner string) (Input, error) {
-	in := Input{}
-	switch home, err := r.Homes.ByOwner(ctx, ns, owner); {
+	var home *model.Home
+	switch h, err := r.Homes.ByOwner(ctx, ns, owner); {
 	case err == nil:
-		in.Home = &home
+		home = &h
 	case !errors.Is(err, store.ErrNotFound):
+		return Input{}, err
+	}
+	in, err := r.InputOn(ctx, home)
+	if err != nil {
 		return in, err
 	}
+	in.Folders, err = r.folders(ctx, ns, owner)
+	return in, err
+}
+
+// InputOn is Input for pods with home where a person's home is and no group
+// folders: those of a channel (model.Channel.Home).
+func (r Resolver) InputOn(ctx context.Context, home *model.Home) (Input, error) {
+	in := Input{Home: home}
 	var cs *model.ClusterStorage
 	if r.Cluster != nil {
 		c, err := r.Cluster.Cluster(ctx)
@@ -138,9 +150,7 @@ func (r Resolver) Input(ctx context.Context, ns, owner string) (Input, error) {
 	if in.Home != nil {
 		in.CoLocate = CoLocate(r.Backends, in.Home, cs)
 	}
-	folders, err := r.folders(ctx, ns, owner)
-	in.Folders = folders
-	return in, err
+	return in, nil
 }
 
 // CoLocate is true when home's backend needs all of the owner's pods on one

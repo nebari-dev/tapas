@@ -47,7 +47,7 @@ func (g *giving) end() bool {
 func (h *Handler) giveWay(pctx context.Context, m Message, id string) *giving {
 	ctx, cancel := context.WithCancel(pctx)
 	g := &giving{stop: cancel, ended: make(chan struct{})}
-	go func() {
+	go guarded("watch over an answer", func() {
 		defer close(g.ended)
 		if h.c.Plans == nil {
 			return
@@ -60,7 +60,7 @@ func (h *Handler) giveWay(pctx context.Context, m Message, id string) *giving {
 				return
 			case <-t.C:
 			}
-			if !g.waiting.Load() || !h.line.queued(m.Channel+"/"+m.ThreadTS) || !h.withdraw(ctx, g) {
+			if !g.waiting.Load() || !h.written(ctx, m) || !h.withdraw(ctx, g) {
 				continue
 			}
 			// The agent hears first that the change was not made, so that it
@@ -76,8 +76,18 @@ func (h *Handler) giveWay(pctx context.Context, m Message, id string) *giving {
 			g.gave = true
 			return
 		}
-	}()
+	}, nil)
 	return g
+}
+
+// written reports whether the person wrote in m's thread since: their
+// message waits, on this gateway or another.
+func (h *Handler) written(ctx context.Context, m Message) bool {
+	ok, err := h.c.DB.SlackEvents().Waits(ctx, m.thread())
+	if err != nil && ctx.Err() == nil {
+		slog.Warn("slack.event_record", "err", err)
+	}
+	return ok
 }
 
 // withdraw withdraws the changes g's answer waits on; false when none

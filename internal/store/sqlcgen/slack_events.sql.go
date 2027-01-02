@@ -29,6 +29,51 @@ func (q *Queries) AskSlackEvent(ctx context.Context, arg AskSlackEventParams) (i
 	return result.RowsAffected()
 }
 
+const beginSlackEvent = `-- name: BeginSlackEvent :execrows
+UPDATE slack_events SET turn = 1 WHERE slack_events.event_id = $1 AND slack_events.holder = $2 AND slack_events.done_at IS NULL AND (slack_events.turn = 1 OR (
+    NOT EXISTS (SELECT 1 FROM slack_events o WHERE o.conversation = slack_events.conversation AND o.conversation <> ''
+        AND o.done_at IS NULL AND o.event_id <> slack_events.event_id
+        AND (o.turn = 1 OR o.taken_at < slack_events.taken_at OR (o.taken_at = slack_events.taken_at AND o.event_id < slack_events.event_id)))
+    AND (SELECT COUNT(*) FROM slack_events p WHERE p.sender = slack_events.sender AND p.sender <> '' AND p.turn = 1 AND p.done_at IS NULL) < CAST($3 AS BIGINT)))
+`
+
+type BeginSlackEventParams struct {
+	EventID string
+	Holder  string
+	Column3 int64
+}
+
+// An event's turn, which it keeps once it has it: no message of its
+// conversation has it, or came before it and is not done, and fewer than
+// the limit of its sender's have it. Two that try at once are kept apart by
+// the index slack_events_turn.
+func (q *Queries) BeginSlackEvent(ctx context.Context, arg BeginSlackEventParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, beginSlackEvent, arg.EventID, arg.Holder, arg.Column3)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const cardSlackPlan = `-- name: CardSlackPlan :execrows
+INSERT INTO slack_plan_cards (plan_id, event_id, carded_at) VALUES ($1, $2, $3)
+ON CONFLICT (plan_id) DO UPDATE SET carded_at = excluded.carded_at WHERE slack_plan_cards.event_id = excluded.event_id
+`
+
+type CardSlackPlanParams struct {
+	PlanID   string
+	EventID  string
+	CardedAt dbtime.Time
+}
+
+func (q *Queries) CardSlackPlan(ctx context.Context, arg CardSlackPlanParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, cardSlackPlan, arg.PlanID, arg.EventID, arg.CardedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const claimSlackEvent = `-- name: ClaimSlackEvent :execrows
 UPDATE slack_events SET held_until = $1, holder = $2, tries = tries + 1
 WHERE event_id = $3 AND held_until = $4 AND holder = $5 AND done_at IS NULL
@@ -56,8 +101,19 @@ func (q *Queries) ClaimSlackEvent(ctx context.Context, arg ClaimSlackEventParams
 	return result.RowsAffected()
 }
 
+const countWaitingSlackEvents = `-- name: CountWaitingSlackEvents :one
+SELECT COUNT(*) FROM slack_events WHERE conversation = $1 AND turn = 0 AND done_at IS NULL
+`
+
+func (q *Queries) CountWaitingSlackEvents(ctx context.Context, conversation string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countWaitingSlackEvents, conversation)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const finishSlackEvent = `-- name: FinishSlackEvent :execrows
-UPDATE slack_events SET done_at = $1, payload = '', progress = '' WHERE event_id = $2 AND holder = $3 AND done_at IS NULL
+UPDATE slack_events SET done_at = $1, payload = '', progress = '', conversation = '', sender = '' WHERE event_id = $2 AND holder = $3 AND done_at IS NULL
 `
 
 type FinishSlackEventParams struct {
@@ -93,15 +149,18 @@ func (q *Queries) HoldSlackEvent(ctx context.Context, arg HoldSlackEventParams) 
 }
 
 const insertSlackEvent = `-- name: InsertSlackEvent :execrows
-INSERT INTO slack_events (event_id, taken_at, payload, held_until, holder) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (event_id) DO NOTHING
+INSERT INTO slack_events (event_id, taken_at, payload, held_until, holder, conversation, sender, message) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING
 `
 
 type InsertSlackEventParams struct {
-	EventID   string
-	TakenAt   dbtime.Time
-	Payload   string
-	HeldUntil dbtime.Time
-	Holder    string
+	EventID      string
+	TakenAt      dbtime.Time
+	Payload      string
+	HeldUntil    dbtime.Time
+	Holder       string
+	Conversation string
+	Sender       string
+	Message      string
 }
 
 func (q *Queries) InsertSlackEvent(ctx context.Context, arg InsertSlackEventParams) (int64, error) {
@@ -111,6 +170,9 @@ func (q *Queries) InsertSlackEvent(ctx context.Context, arg InsertSlackEventPara
 		arg.Payload,
 		arg.HeldUntil,
 		arg.Holder,
+		arg.Conversation,
+		arg.Sender,
+		arg.Message,
 	)
 	if err != nil {
 		return 0, err
@@ -130,6 +192,24 @@ type KeepSlackEventParams struct {
 
 func (q *Queries) KeepSlackEvent(ctx context.Context, arg KeepSlackEventParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, keepSlackEvent, arg.Progress, arg.EventID, arg.Holder)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const moveSlackEvent = `-- name: MoveSlackEvent :execrows
+UPDATE slack_events SET conversation = $1 WHERE event_id = $2 AND holder = $3 AND done_at IS NULL AND conversation <> $1
+`
+
+type MoveSlackEventParams struct {
+	Conversation string
+	EventID      string
+	Holder       string
+}
+
+func (q *Queries) MoveSlackEvent(ctx context.Context, arg MoveSlackEventParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, moveSlackEvent, arg.Conversation, arg.EventID, arg.Holder)
 	if err != nil {
 		return 0, err
 	}
@@ -160,6 +240,18 @@ DELETE FROM slack_events WHERE taken_at < $1
 
 func (q *Queries) SweepSlackEvents(ctx context.Context, takenAt dbtime.Time) (int64, error) {
 	result, err := q.db.ExecContext(ctx, sweepSlackEvents, takenAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const sweepSlackPlanCards = `-- name: SweepSlackPlanCards :execrows
+DELETE FROM slack_plan_cards WHERE carded_at < $1
+`
+
+func (q *Queries) SweepSlackPlanCards(ctx context.Context, cardedAt dbtime.Time) (int64, error) {
+	result, err := q.db.ExecContext(ctx, sweepSlackPlanCards, cardedAt)
 	if err != nil {
 		return 0, err
 	}
