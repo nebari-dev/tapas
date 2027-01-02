@@ -72,6 +72,14 @@ func TestEveryUIOperationAcceptsToken(t *testing.T) {
 					t.Fatalf("%s with a %s token: %d %s, want %d %q", op, scope, got.Code, got.Body, http.StatusForbidden, reasons.Msg(code))
 				}
 			}
+			// Tokens read first, so that none relies on what a session's
+			// read left behind.
+			reads := map[string]*httptest.ResponseRecorder{}
+			if op.method == http.MethodGet {
+				for _, scope := range allowed {
+					reads[scope] = withToken(asAdmin, adminCookie, scope)
+				}
+			}
 			wantAdmin := call(asAdmin, op, adminCookie, "")
 			if wantAdmin.Code == http.StatusUnauthorized {
 				t.Fatalf("%s: a session gets 401: %s", op, wantAdmin.Body)
@@ -82,15 +90,16 @@ func TestEveryUIOperationAcceptsToken(t *testing.T) {
 			asMember, c := parityFixture(t, false)
 			wantMember := call(asMember, op, c, "")
 			for _, scope := range allowed {
-				f, c := asAdmin, adminCookie
-				if op.method != http.MethodGet {
-					f, c = parityFixture(t, true)
+				got := reads[scope]
+				if got == nil {
+					f, c := parityFixture(t, true)
+					got = withToken(f, c, scope)
 				}
 				want := wantMember
 				if scope == "admin" {
 					want = wantAdmin
 				}
-				if got := withToken(f, c, scope); got.Code != want.Code {
+				if got.Code != want.Code {
 					t.Fatalf("%s with a %s token: %d %s, want the session's %d %s", op, scope, got.Code, got.Body, want.Code, want.Body)
 				}
 			}
