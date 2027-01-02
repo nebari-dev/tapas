@@ -344,14 +344,16 @@ func TestAnAppThatKeepsThePrefixGetsNoRootRequests(t *testing.T) {
 	}
 }
 
-// The ticket address of an app is the gateway's: a root request for it is
-// never redeemed as the app's.
-func TestTheRootTicketPathIsNotAnApps(t *testing.T) {
+// The ticket and start addresses of an app are the gateway's: a root request
+// for one is never taken as the app's.
+func TestTheGatewaysRootPathsAreNotAnApps(t *testing.T) {
 	t.Parallel()
 	f := appsHostRoot(t)
 	cookies := dropNamed(f.navigate(rootAlice, "web", f.appSession(rootAlice, rootAlice, "web")), model.CookieName(model.AppCookieName, false))
-	if w := f.asset("/"+ticketPath+"?t=x", f.page(rootAlice, "web"), cookies); w.Code != http.StatusNotFound || f.reached() != "" {
-		t.Fatalf("%d %s", w.Code, w.Body)
+	for _, path := range []string{ticketPath, startPath} {
+		if w := f.asset("/"+path+"?t=x", f.page(rootAlice, "web"), cookies); w.Code != http.StatusNotFound || f.reached() != "" {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
 	}
 }
 

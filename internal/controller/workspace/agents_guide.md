@@ -454,7 +454,9 @@ the app's settings, secrets or files outside its code.
 
 `PUT /api/workspaces/NAME/idle-stop` with `{"idleStopMinutes":60}` stops an
 unused app after that long, within `GET /api/idle-stop` (0 is off where
-`canTurnOff` is true).
+`canTurnOff` is true). A shared app stopped this way starts again
+when a signed-in person it is shared with opens its address in a browser (over
+plain http, when they press Start there); a private one does not.
 
 Sharing is the person's to do in the app's sharing settings in the browser:
 Private (only them), Restricted (named people and groups), SignedIn (everyone
@@ -477,7 +479,11 @@ in the home folder without a shell; a notebook job names its `source` (a path
 in the home) with an engine such as `papermill`. Change a job with
 `PUT /api/jobs/NAME` (the whole job), its size with `PUT /api/jobs/NAME/size`
 and its plain environment with `PUT /api/jobs/NAME/env`. Tapas can notify
-about failed runs where the admin set that up; it does not send email.
+about failed runs where the admin set that up, and tells the job's owner in
+Slack or by email when it starts to fail, rarely while it goes on, and when it
+works again (`"notify": {"onFailure": false}` stops that) and, with
+`"notify": {"onSuccess": true}`, when a run succeeds.
+A job cannot send email itself.
 
 Every step of a run gets the run folder as `JAVO_RUN_DIR`. A step that runs
 pi keeps its session there with `pi --session-dir "$JAVO_RUN_DIR/agent"`, and
@@ -499,8 +505,9 @@ every run, call list or not. Through its MCP at `http://127.0.0.1:7690/mcp`
 
 - `ask_person {person, question, context?, choices?, due?, key?}`: asks one
   person on this platform, by username or `owner`, who answers on their
-  Activity page or declines. `due` is `YYYY-MM-DD`; after it the question is
-  `overdue`. Keep `key` to find the answer again. The answer has `personName`,
+  Activity page or declines; Slack or email also brings it to them where
+  the admin set those up. `due` is `YYYY-MM-DD`; they are reminded once a day
+  before it, and after it the question is `overdue`. Keep `key` to find the answer again. The answer has `personName`,
   the asked person's display name, to address them by.
 - `tell_person {person, text, link?}`: tells one person something they read
   among their recent activity, with nothing to answer (an end notice, say).

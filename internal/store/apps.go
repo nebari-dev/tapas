@@ -40,8 +40,9 @@ type appSpec struct {
 	// MadeBy: see model.App.
 	MadeBy string `json:"madeBy,omitempty"`
 	// StoppedIdleAfter: see model.App.
-	StoppedIdleAfter int32 `json:"stoppedIdleAfter,omitempty"`
-	StoppedByAdmin   bool  `json:"stoppedByAdmin,omitempty"`
+	StoppedIdleAfter int32     `json:"stoppedIdleAfter,omitempty"`
+	StoppedByAdmin   bool      `json:"stoppedByAdmin,omitempty"`
+	StartedOnOpenAt  time.Time `json:"startedOnOpenAt,omitzero"`
 	// Source is the Git repository the app runs from; nil for a home folder app.
 	Source *model.Source `json:"source,omitempty"`
 	// Environment: see model.App; its files are in app_environments.
@@ -330,7 +331,7 @@ func rowTemplate(a *model.App) string {
 
 func specOf(a model.App) appSpec {
 	return appSpec{DisplayName: a.DisplayName, File: a.File, Sample: a.Sample, Command: a.Command, Image: a.Image, Port: a.Port, APIAccess: a.APIAccess, AgentPrompt: a.AgentPrompt, Env: a.Env, Folders: a.Folders, MadeBy: a.MadeBy,
-		StoppedIdleAfter: a.StoppedIdleAfter, Source: a.Source, StoppedByAdmin: a.StoppedByAdmin, Environment: a.Environment, ModelAccess: a.ModelAccess,
+		StoppedIdleAfter: a.StoppedIdleAfter, StartedOnOpenAt: a.StartedOnOpenAt, Source: a.Source, StoppedByAdmin: a.StoppedByAdmin, Environment: a.Environment, ModelAccess: a.ModelAccess,
 		EditorsPublish: a.EditorsPublish, Channel: a.Channel, FixedFiles: a.FixedFiles}
 }
 
@@ -504,7 +505,10 @@ func (a *Apps) ListShared(ctx context.Context, person string, groups []string, p
 // ErrConflict), raising the version by one. An app marked deleted is
 // ErrNotFound. Status columns are not touched.
 func (a *Apps) UpdateSpec(ctx context.Context, actor model.Actor, id string, version int64, fn func(*model.App) error) (model.App, error) {
-	return appKind.update(ctx, a.s, actor, id, version, fn)
+	return appKind.update(ctx, a.s, actor, id, version, func(app *model.App) error {
+		app.StartedOnOpenAt = time.Time{} // a change after a start on open is not that start
+		return fn(app)
+	})
 }
 
 // NoteTokenRevoked records that the app's API token id was revoked and wakes
@@ -536,6 +540,23 @@ func (a *Apps) StopIdle(ctx context.Context, id string, version int64) (model.Ap
 	actor := model.Actor{System: model.SystemController}
 	return appKind.updateAs(ctx, a.s, actor, "app.stop_idle", id, version, func(app *model.App) error {
 		app.Paused, app.StoppedIdleAfter = true, app.IdleStopMinutes
+		return nil
+	})
+}
+
+// StartOnOpen starts an app the idle check stopped, for actor, a person who
+// opened it, through the same versioned write as the owner's Start, so the
+// owner's caps hold the same. It records actor in the audit log
+// (app.start_on_open) and when it started (StartedOnOpenAt). An app changed
+// since version, stopped by a person, running or held is ErrConflict, so of
+// two people opening it at once one starts it.
+func (a *Apps) StartOnOpen(ctx context.Context, actor model.Actor, id string, version int64) (model.App, error) {
+	at := now()
+	return appKind.updateAs(ctx, a.s, actor, "app.start_on_open", id, version, func(app *model.App) error {
+		if !app.Paused || app.StoppedIdleAfter == 0 || app.Held(at) {
+			return ErrConflict
+		}
+		app.Paused, app.StartedOnOpenAt = false, at
 		return nil
 	})
 }
@@ -619,7 +640,7 @@ func appOf(r sqlcgen.App, shares []sqlcgen.AppShare) (model.App, error) {
 		Template: r.Template, File: spec.File, Sample: spec.Sample, Size: r.Size, Resources: resourcesOf(r.CpuMillis, r.MemoryBytes), Command: spec.Command,
 		Image: spec.Image, Port: spec.Port, APIAccess: spec.APIAccess, AgentPrompt: spec.AgentPrompt, Env: spec.Env, Folders: spec.Folders, MadeBy: spec.MadeBy, Source: spec.Source, Environment: spec.Environment, ParentID: r.ParentID.String, PullNumber: int32(r.PullNumber), Paused: r.Paused, Sharing: model.Sharing{Access: r.Access},
 		RestartRequestedAt: timeOf(r.RestartRequestedAt), TokenRevoked: r.TokenRevoked, TrustedUntil: timeOf(r.TrustedUntil), Version: r.Version, CreatedAt: r.CreatedAt.Time(),
-		DeletedAt: timeOf(r.DeletedAt), IdleStopMinutes: r.IdleStopMinutes, StoppedIdleAfter: spec.StoppedIdleAfter, StoppedByAdmin: spec.StoppedByAdmin,
+		DeletedAt: timeOf(r.DeletedAt), IdleStopMinutes: r.IdleStopMinutes, StoppedIdleAfter: spec.StoppedIdleAfter, StartedOnOpenAt: spec.StartedOnOpenAt, StoppedByAdmin: spec.StoppedByAdmin,
 		LastActiveAt: timeOf(r.LastActiveAt), RestoreHold: r.RestoreHold, ReleaseAt: timeOf(r.RestoreReleaseAt),
 		ModelAccess: spec.ModelAccess, EditorsPublish: spec.EditorsPublish, Channel: spec.Channel, FixedFiles: spec.FixedFiles,
 	}
