@@ -12,11 +12,14 @@ run=${1:?CI run id}
 repo=${JAVO_REPO:-nebari-dev/javo}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+# Newer versions of gh refuse a log's colours without this; older ones do not know it.
+raw=$(gh api --help | grep -o -- '--allow-escape-sequences' | head -n 1)
 
 gh run view "$run" -R "$repo" --json jobs \
   --jq '.jobs[] | select(.name | startswith("Go tests")) | "\(.databaseId) \(if (.name | test("postgres")) then "postgres" else "sqlite" end)"' |
   while read -r id db; do
-    gh api --allow-escape-sequences "repos/$repo/actions/jobs/$id/logs" |
+    # shellcheck disable=SC2086
+    gh api $raw "repos/$repo/actions/jobs/$id/logs" |
       awk '/##\[group\]test times/ { f = 1; next } /##\[endgroup\]/ { f = 0 } f { $1 = ""; print substr($0, 2) }' >> "$tmp/$db.txt"
   done
 
