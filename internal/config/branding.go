@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 )
@@ -48,6 +49,21 @@ func (i BrandImage) Set() bool { return i.URL != "" || i.File != "" }
 var hexColour = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$`)
 
 func (c *BrandingCfg) applyDefaults() { setStr(&c.Name, DefaultBrandName) }
+
+// ShortName is the name where there is room for one word, such as a
+// vendor's consent screen or Git's sign-in prompt: the part before " | ", as
+// the UI's sidebar shows it ("PowerShift | Intelligence Hub" is
+// "PowerShift"), of Name or, unset, of DefaultBrandName.
+func (c BrandingCfg) ShortName() string {
+	name := c.Name
+	if name == "" {
+		name = DefaultBrandName
+	}
+	if s := strings.TrimSpace(strings.SplitN(name, " | ", 2)[0]); s != "" {
+		return s
+	}
+	return name
+}
 
 func (c BrandingCfg) validate(bad func(key, format string, a ...any)) {
 	if n := utf8.RuneCountInString(c.Name); n > MaxBrandNameRunes {

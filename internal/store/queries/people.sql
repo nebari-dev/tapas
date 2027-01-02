@@ -55,3 +55,6 @@ SELECT * FROM people WHERE username_lower = $1 OR email_lower = $1 ORDER BY name
 -- last sign-in to the epoch, so their tokens pause until they sign in again.
 -- name: RevokePersonLogin :execrows
 UPDATE people SET groups = $1, provider_roles = $2, last_login_at = $3 WHERE name = $4;
+
+-- name: SetPersonNotices :execrows
+UPDATE people SET mail_off = $1, slack_runs_off = $2 WHERE name = $3;
