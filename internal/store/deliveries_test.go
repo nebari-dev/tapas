@@ -395,18 +395,18 @@ func TestNobodyIsMailedWhoSwitchedItOff(t *testing.T) {
 	bob := personWith(t, db, "bob", "bob@example.com")
 	q := ask(t, db, questionJob(t, db, false), bob.Name, time.Time{})
 	people := db.People(store.IDRange{})
-	if on, err := people.Mail(ctx, bob.Name); err != nil || !on {
-		t.Fatalf("starts as %v, %v", on, err)
+	if got, err := people.NoticeSettings(ctx, bob.Name); err != nil || got != (store.NoticeSettings{Mail: true, SlackRuns: true}) {
+		t.Fatalf("starts as %+v, %v", got, err)
 	}
-	set := func(on bool) {
-		if err := people.SetMail(ctx, model.Actor{Person: bob.Name}, bob.Name, on); err != nil {
+	set := func(mail bool) {
+		if err := people.SetNoticeSettings(ctx, model.Actor{Person: bob.Name}, bob.Name, store.NoticeSettings{Mail: mail, SlackRuns: true}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	set(false)
 	personWith(t, db, "bob", "bob@example.com") // signing in again keeps it off
-	if on, err := people.Mail(ctx, bob.Name); err != nil || on {
-		t.Fatalf("switched off, then %v, %v", on, err)
+	if got, err := people.NoticeSettings(ctx, bob.Name); err != nil || got.Mail || !got.SlackRuns {
+		t.Fatalf("switched off, then %+v, %v", got, err)
 	}
 	if got := take(t, mailbox(db), q.CreatedAt.Add(mailGrace)); len(got) != 0 {
 		t.Fatalf("offered %+v", got)
@@ -473,5 +473,108 @@ func TestNoNoticeOnceTheVersionBeforeEndedTheQuestion(t *testing.T) {
 	storetest.Exec(t, db, "UPDATE workflow_questions SET state = 'answered' WHERE id = ?", q.ID)
 	if got := take(t, mailbox(db), q.CreatedAt.Add(71*time.Hour)); len(got) != 0 {
 		t.Fatalf("offered %+v", got)
+	}
+}
+
+// runsOf records a run of j every gap from start, one per outcome, each told
+// of as it ends, and answers the notices that waited for alice by mail, in
+// order, as if it were looked for after every run.
+func runsOf(t *testing.T, db *store.Store, j model.Job, start time.Time, gap time.Duration, outcomes ...string) []string {
+	t.Helper()
+	box := db.Deliveries().ByEmail(0, 365*24*time.Hour)
+	var told []string
+	for i, outcome := range outcomes {
+		at := start.Add(time.Duration(i) * gap)
+		if _, err := db.Jobs().RecordRun(context.Background(), model.Run{JobID: j.ID, Trigger: "schedule", Handle: fmt.Sprintf("%s-%d", j.Name, at.UnixMilli()), Outcome: outcome, FinishTime: at}); err != nil {
+			t.Fatal(err)
+		}
+		// What a job keeps of its runs must not matter.
+		storetest.Exec(t, db, "DELETE FROM job_runs WHERE job_id = ?", j.ID)
+		for _, n := range take(t, box, at) {
+			sent(t, box, n)
+			told = append(told, n.Words)
+		}
+	}
+	return told
+}
+
+// reportJob is a new person's job Report.
+func reportJob(t *testing.T, db *store.Store, notify model.JobNotify) model.Job {
+	t.Helper()
+	alice := personWith(t, db, "alice", "alice@example.com")
+	j, err := db.Jobs().Create(context.Background(), model.Actor{Person: alice.Name}, &model.Job{
+		Namespace: "javo-apps", Name: "report", Owner: alice.Name,
+		Spec: model.JobSpec{DisplayName: "Report", Template: "lab", Engine: "command", Command: []string{"run"}, Notify: notify},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return j
+}
+
+// An owner is told when their job starts to fail, then rarely while it goes
+// on, with how many runs failed since, and once when it works again.
+func TestAFailingJobTellsWhenItStartsThenRarely(t *testing.T) {
+	t.Parallel()
+	db := storetest.New(t)
+	j := reportJob(t, db, model.JobNotify{})
+	var outcomes []string
+	for range 49 { // every 10 minutes for 8 hours
+		outcomes = append(outcomes, model.RunOutcomeFailed)
+	}
+	outcomes = append(outcomes, model.RunOutcomeSucceeded, model.RunOutcomeSucceeded)
+	got := runsOf(t, db, j, time.Now().Add(-9*time.Hour), 10*time.Minute, outcomes...)
+	want := []string{
+		"Report failed.",
+		"Report keeps failing: 24 runs failed since the last notice.",
+		"Report keeps failing: 24 runs failed since the last notice.",
+		"Report works again.",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("told %q, want %q", got, want)
+	}
+}
+
+// A job that fails and works in turns is not told of each time: a failure
+// soon after the last one told waits, and is dropped if the job works again
+// meanwhile; one that lasts is told then, without another run.
+func TestAJobThatFailsInTurnsIsToldRarely(t *testing.T) {
+	t.Parallel()
+	db := storetest.New(t)
+	j := reportJob(t, db, model.JobNotify{})
+	var outcomes []string
+	for range 60 { // a minute each, for 2 hours
+		outcomes = append(outcomes, model.RunOutcomeFailed, model.RunOutcomeSucceeded)
+	}
+	start := time.Now().Add(-10 * time.Hour).Truncate(time.Millisecond)
+	got := runsOf(t, db, j, start, time.Minute, append(outcomes, model.RunOutcomeFailed)...)
+	if want := []string{"Report failed.", "Report works again."}; !slices.Equal(got, want) {
+		t.Fatalf("told %q, want %q", got, want)
+	}
+	box := db.Deliveries().ByEmail(0, 365*24*time.Hour)
+	if early := take(t, box, start.Add(deliver.RepeatEvery-time.Minute)); len(early) != 0 {
+		t.Fatalf("told early: %+v", early)
+	}
+	late := take(t, box, start.Add(deliver.RepeatEvery))
+	if len(late) != 1 || late[0].Words != "Report keeps failing: 60 runs failed since the last notice." {
+		t.Fatalf("told %+v of the failure that lasts", late)
+	}
+}
+
+// A notice about a run that reached nobody is dropped: whoever connects a
+// channel later hears of what is so now, not of every run since.
+func TestANoticeAboutARunGoesStale(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := storetest.New(t)
+	j := reportJob(t, db, model.JobNotify{OnSuccess: true})
+	start := time.Now().Add(-24 * time.Hour)
+	for i := range 48 {
+		if _, err := db.Jobs().RecordRun(ctx, model.Run{JobID: j.ID, Trigger: "schedule", Handle: fmt.Sprintf("r-%d", i), Outcome: model.RunOutcomeFailed, FinishTime: start.Add(time.Duration(i) * 30 * time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := take(t, mailbox(db), start.Add(23*time.Hour+45*time.Minute)); len(got) != 1 {
+		t.Fatalf("offered %d notices, want the latest: %+v", len(got), got)
 	}
 }

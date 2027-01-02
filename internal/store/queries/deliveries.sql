@@ -5,9 +5,10 @@ ON CONFLICT (item, kind) DO NOTHING;
 
 -- The pending notices due to go, held by nobody, not waiting to be tried by
 -- channel $5 again, not past their due date and whose question, if they are
--- about one, is open (whatever version of the platform ended it), for people
--- with an active connection to a connector made with a Slack account of a
--- team; the oldest first.
+-- about one, is open (whatever version of the platform ended it); one about
+-- a run only when it was due after $10 and its person did not switch those
+-- off in Slack. For people with an active connection to a connector made with
+-- a Slack account of a team; the oldest first.
 -- name: ListDeliveriesForSlack :many
 SELECT d.kind, d.item, d.person, d.origin, d.words, d.link, d.due_at, COALESCE(t.tries, 0) AS tries, c.account_user AS address FROM deliveries d
 JOIN connector_connections c ON c.subject = d.person AND c.connector_id = $1 AND c.account_team = $2
@@ -15,8 +16,9 @@ JOIN connector_connections c ON c.subject = d.person AND c.connector_id = $1 AND
 LEFT JOIN delivery_tries t ON t.item = d.item AND t.kind = d.kind AND t.channel = $5
 WHERE d.state = 'pending' AND d.send_at <= $6 AND d.held_until < $7 AND (t.held_until IS NULL OR t.held_until < $8)
     AND (d.due_at IS NULL OR d.due_at > $9)
-    AND (d.item NOT LIKE 'question/%' OR EXISTS (SELECT 1 FROM workflow_questions q WHERE q.id = substr(d.item, 10) AND q.state = 'open'))
-ORDER BY d.send_at, d.item LIMIT $10;
+    AND ((d.item NOT LIKE 'question/%' AND d.send_at > $10
+        AND NOT EXISTS (SELECT 1 FROM people p WHERE p.name = d.person AND p.slack_runs_off = 1)) OR EXISTS (SELECT 1 FROM workflow_questions q WHERE q.id = substr(d.item, 10) AND q.state = 'open'))
+ORDER BY d.send_at, d.item LIMIT $11;
 
 -- The same, for people with a verified email address whose last sign-in
 -- is after $1 (a sign-in their provider revoked is at the epoch) and who did
@@ -28,8 +30,8 @@ JOIN people p ON p.name = d.person AND p.email <> '' AND p.last_login_at > $1 AN
 LEFT JOIN delivery_tries t ON t.item = d.item AND t.kind = d.kind AND t.channel = $2
 WHERE d.state = 'pending' AND d.slack_only = 0 AND d.send_at <= $3 AND d.held_until < $4 AND (t.held_until IS NULL OR t.held_until < $5)
     AND (d.due_at IS NULL OR d.due_at > $6)
-    AND (d.item NOT LIKE 'question/%' OR EXISTS (SELECT 1 FROM workflow_questions q WHERE q.id = substr(d.item, 10) AND q.state = 'open'))
-ORDER BY d.person, d.send_at, d.item LIMIT $7;
+    AND ((d.item NOT LIKE 'question/%' AND d.send_at > $7) OR EXISTS (SELECT 1 FROM workflow_questions q WHERE q.id = substr(d.item, 10) AND q.state = 'open'))
+ORDER BY d.person, d.send_at, d.item LIMIT $8;
 
 -- name: ClaimDelivery :execrows
 UPDATE deliveries SET held_until = $1 WHERE item = $2 AND kind = $3 AND state = 'pending' AND held_until < $4;
@@ -58,8 +60,16 @@ ORDER BY q.created_at, q.id LIMIT $5;
 DELETE FROM deliveries WHERE send_at < $1
     AND (item NOT LIKE 'question/%' OR NOT EXISTS (SELECT 1 FROM workflow_questions q WHERE q.id = substr(item, 10) AND q.state = 'open'));
 
--- How many notices of kind $2 about a job's runs were due to go between $3
--- and $4.
--- name: CountRunDeliveriesBetween :one
-SELECT COUNT(*) FROM deliveries d JOIN job_runs r ON d.item = 'run/' || r.id
-WHERE r.job_id = $1 AND d.kind = $2 AND d.send_at > $3 AND d.send_at < $4;
+-- Takes back a notice that no channel has sent or is sending at $3.
+-- name: CancelDelivery :execrows
+DELETE FROM deliveries WHERE item = $1 AND kind = $2 AND state = 'pending' AND held_until < $3;
+
+-- What a job's owner was told of its runs; the row is the caller's until its
+-- transaction ends.
+-- name: LockJobNotices :one
+INSERT INTO job_notices (job_id, failing, told_item, told_runs, missed) VALUES ($1, 0, '', 0, 0)
+ON CONFLICT (job_id) DO UPDATE SET job_id = excluded.job_id
+RETURNING *;
+
+-- name: SetJobNotices :exec
+UPDATE job_notices SET failing = $1, told_at = $2, told_item = $3, told_runs = $4, missed = $5, succeeded_at = $6 WHERE job_id = $7;

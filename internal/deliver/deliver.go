@@ -136,10 +136,15 @@ func Asker(owner, workflow string, ownerIsYou bool) string {
 // so the person knows whose it is.
 func AskedBy(asker string) string { return asker + " asks:" }
 
-// MinGap is the least time between two notices of one kind about one job's
-// runs; the runs in between tell nobody, so a job that runs every minute does not
-// flood its owner.
+// MinGap is the least time between two notices that a job's runs succeeded,
+// and between two failure notices to the recipients an operator configured.
 const MinGap = 5 * time.Minute
+
+// RepeatEvery is the least time between two notices to an owner that their
+// job fails: they are told when it starts to, then this rarely. A notice
+// about a run that reached nobody for as long is dropped, so at most one of a
+// job's failures waits for a person.
+const RepeatEvery = 4 * time.Hour
 
 // remindBefore is how long before its due date a question is reminded, at
 // most; remindMin is the least time from asking to the due date for which

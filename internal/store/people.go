@@ -197,31 +197,42 @@ func (p *People) Revoked(ctx context.Context, name string) error {
 	return err
 }
 
-// Mail says whether the person is mailed what waits for them (deliver) when
-// nothing else brings it to them: true until they switch it off.
-func (p *People) Mail(ctx context.Context, name string) (bool, error) {
+// NoticeSettings are what a person lets reach them (deliver). Both are on
+// until they switch them off.
+type NoticeSettings struct {
+	// Mail: they are mailed what nothing else brought to them.
+	Mail bool
+	// SlackRuns: Slack tells them how their job runs ended. A question
+	// that waits for their answer comes either way.
+	SlackRuns bool
+}
+
+// NoticeSettings returns name's settings, or ErrNotFound.
+func (p *People) NoticeSettings(ctx context.Context, name string) (NoticeSettings, error) {
 	row, err := p.s.q.GetPersonByName(ctx, name)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
-	return row.MailOff == 0, err
+	return NoticeSettings{Mail: row.MailOff == 0, SlackRuns: row.SlackRunsOff == 0}, err
 }
 
-// SetMail switches those mails on or off.
-func (p *People) SetMail(ctx context.Context, actor model.Actor, name string, on bool) error {
-	off := int64(1)
-	if on {
-		off = 0
+// SetNoticeSettings replaces name's settings.
+func (p *People) SetNoticeSettings(ctx context.Context, actor model.Actor, name string, to NoticeSettings) error {
+	off := func(on bool) int64 {
+		if on {
+			return 0
+		}
+		return 1
 	}
 	return p.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
-		n, err := q.SetPersonMailOff(ctx, sqlcgen.SetPersonMailOffParams{MailOff: off, Name: name})
+		n, err := q.SetPersonNotices(ctx, sqlcgen.SetPersonNoticesParams{MailOff: off(to.Mail), SlackRunsOff: off(to.SlackRuns), Name: name})
 		if err == nil && n == 0 {
 			err = ErrNotFound
 		}
 		if err != nil {
 			return effect{}, err
 		}
-		return effect{audit: &auditRow{action: "person.mail.set", kind: "person", name: name, owner: name, detail: map[string]bool{"on": on}}}, nil
+		return effect{audit: &auditRow{action: "person.notices.set", kind: "person", name: name, owner: name, detail: map[string]bool{"mail": to.Mail, "slack_runs": to.SlackRuns}}}, nil
 	})
 }
 

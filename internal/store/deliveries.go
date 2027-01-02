@@ -17,7 +17,14 @@ func QuestionItem(id string) string { return questionItemPrefix + id }
 // ItemQuestion is the question an item names, if it names one.
 func ItemQuestion(item string) (string, bool) { return strings.CutPrefix(item, questionItemPrefix) }
 
-const questionItemPrefix = "question/"
+const (
+	questionItemPrefix = "question/"
+	runItemPrefix      = "run/"
+)
+
+// slackTogether is the most notices about runs in one Slack message, which
+// holds at most 50 blocks (two for each).
+const slackTogether = 20
 
 // deliveriesListed bounds what one look at the outbox reads: more than the
 // most questions that can wait for one person (MaxOpenQuestionsOfPerson).
@@ -35,31 +42,32 @@ type Deliveries struct{ s *Store }
 func (s *Store) Deliveries() *Deliveries { return &Deliveries{s} }
 
 // BySlack is the outbox of the people with an active connection to the
-// connector c made with a Slack account of team: To is that account. Each
-// notice is a message of its own.
+// connector c made with a Slack account of team: To is that account. What
+// is about a question is a message of its own; what is about runs goes
+// together, for those who did not switch it off (People.SetNoticeSettings).
 func (x *Deliveries) BySlack(c Connector, team string) deliver.Outbox {
-	return outbox{s: x.s, list: func(ctx context.Context, channel string, now time.Time) ([]sqlcgen.ListDeliveriesForSlackRow, error) {
+	return outbox{s: x.s, together: func(first, r sqlcgen.ListDeliveriesForSlackRow) bool { return aboutRun(first.Item) && aboutRun(r.Item) }, most: slackTogether, list: func(ctx context.Context, channel string, now time.Time) ([]sqlcgen.ListDeliveriesForSlackRow, error) {
 		at := dbtime.From(now)
 		return x.s.q.ListDeliveriesForSlack(ctx, sqlcgen.ListDeliveriesForSlackParams{
 			ConnectorID: c.ID, AccountTeam: team, Status: ConnectionActive, Resource: c.URL, Channel: channel,
-			SendAt: at, HeldUntil: at, HeldUntil_2: at, DueAt: nullTime(now), Limit: deliveriesListed,
+			SendAt: at, HeldUntil: at, HeldUntil_2: at, DueAt: nullTime(now), SendAt_2: staleBefore(now), Limit: deliveriesListed,
 		})
 	}}
 }
 
 // ByEmail is the outbox of the people with a verified email address who did
-// not switch these mails off (People.SetMail) and whose last sign-in is at
+// not switch these mails off (People.SetNoticeSettings) and whose last sign-in is at
 // most signInAge old, so still let in without a live sign-in (as
 // identity.GroupsStale says; a sign-in their provider revoked, or a removal,
 // moves it to the epoch): To is that address. A notice is offered grace
 // after it is due to go, so that a channel that reaches its person at once
 // delivers it first. All that wait for one person go together.
 func (x *Deliveries) ByEmail(grace, signInAge time.Duration) deliver.Outbox {
-	return outbox{s: x.s, together: true, list: func(ctx context.Context, channel string, now time.Time) ([]sqlcgen.ListDeliveriesForSlackRow, error) {
+	return outbox{s: x.s, together: func(_, _ sqlcgen.ListDeliveriesForSlackRow) bool { return true }, most: deliveriesListed, list: func(ctx context.Context, channel string, now time.Time) ([]sqlcgen.ListDeliveriesForSlackRow, error) {
 		at := dbtime.From(now)
 		rows, err := x.s.q.ListDeliveriesForEmail(ctx, sqlcgen.ListDeliveriesForEmailParams{
 			LastLoginAt: dbtime.From(now.Add(-signInAge)), Channel: channel,
-			SendAt: dbtime.From(now.Add(-grace)), HeldUntil: at, HeldUntil_2: at, DueAt: nullTime(now), Limit: deliveriesListed,
+			SendAt: dbtime.From(now.Add(-grace)), HeldUntil: at, HeldUntil_2: at, DueAt: nullTime(now), SendAt_2: staleBefore(now), Limit: deliveriesListed,
 		})
 		out := make([]sqlcgen.ListDeliveriesForSlackRow, len(rows))
 		for i, r := range rows {
@@ -107,14 +115,22 @@ func (x *Deliveries) Prune(ctx context.Context, before time.Time) (int64, error)
 	return x.s.q.PruneDeliveries(ctx, dbtime.From(before))
 }
 
+// staleBefore is when what is about a run had to be due for it to be told at
+// now: older news of a job is dropped.
+func staleBefore(now time.Time) dbtime.Time { return dbtime.From(now.Add(-deliver.RepeatEvery)) }
+
+// aboutRun says whether item is a run.
+func aboutRun(item string) bool { return strings.HasPrefix(item, runItemPrefix) }
+
 // outbox offers the notices list finds, claiming each: together says whether
-// all of one person's go in one message, and list then has each person's in
-// a row. One not Sent is offered to the same channel again after a minute,
+// r goes in one message with first, which is for the same person, at most
+// most of them. One not Sent is offered to the same channel again after a minute,
 // then twice as long each time up to an hour (retryHold), for as long as it
 // is pending.
 type outbox struct {
 	s        *Store
-	together bool
+	together func(first, r sqlcgen.ListDeliveriesForSlackRow) bool
+	most     int
 	list     func(ctx context.Context, channel string, now time.Time) ([]sqlcgen.ListDeliveriesForSlackRow, error)
 }
 
@@ -123,10 +139,14 @@ func (o outbox) Next(ctx context.Context, channel string, now time.Time) ([]deli
 	if err != nil {
 		return nil, err
 	}
+	var first sqlcgen.ListDeliveriesForSlackRow
 	var out []deliver.Notice
 	for _, r := range rows {
-		if len(out) > 0 && (!o.together || r.Person != out[0].Person) {
+		if len(out) == o.most {
 			break
+		}
+		if len(out) > 0 && (r.Person != first.Person || !o.together(first, r)) {
+			continue
 		}
 		n, err := o.s.q.ClaimDelivery(ctx, sqlcgen.ClaimDeliveryParams{HeldUntil: dbtime.From(now.Add(deliveryHold)), Item: r.Item, Kind: r.Kind, HeldUntil_2: dbtime.From(now)})
 		if err != nil {
@@ -137,6 +157,9 @@ func (o outbox) Next(ctx context.Context, channel string, now time.Time) ([]deli
 		}
 		if err := o.s.q.TriedDelivery(ctx, sqlcgen.TriedDeliveryParams{Item: r.Item, Kind: r.Kind, Channel: channel, HeldUntil: dbtime.From(now.Add(retryHold(r.Tries)))}); err != nil {
 			return nil, err
+		}
+		if len(out) == 0 {
+			first = r
 		}
 		out = append(out, deliver.Notice{Kind: deliver.Kind(r.Kind), Item: r.Item, Person: r.Person, To: r.Address, From: r.Origin, Words: r.Words, Link: r.Link, DueAt: timeOf(r.DueAt)})
 	}

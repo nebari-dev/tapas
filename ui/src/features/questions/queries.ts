@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { answerQuestion, declineQuestion, getNoticeMail, getQuestion, listJobState, listNotices, listQuestions, setNoticeMail, type PersonQuestion } from '../../api'
+import { answerQuestion, declineQuestion, getNoticeSettings, getQuestion, listJobState, listNotices, listQuestions, setNoticeSettings, type NoticeSettings, type PersonQuestion } from '../../api'
 
 /** The query key of the questions waiting on the person; answering one reads them again. */
 export const QUESTIONS = ['questions'] as const
@@ -48,22 +48,22 @@ export function useNotices() {
   })
 }
 
-const NOTICE_MAIL = ['notices', 'mail'] as const
+const NOTICE_SETTINGS = ['notices', 'settings'] as const
 
-/** Whether the person is mailed what waits for them. */
-export function useNoticeMail() {
+/** What the person lets the platform tell them, and where. */
+export function useNoticeSettings() {
   return useQuery({
-    queryKey: NOTICE_MAIL,
-    queryFn: async () => (await getNoticeMail({ throwOnError: true })).data,
+    queryKey: NOTICE_SETTINGS,
+    queryFn: async () => (await getNoticeSettings({ throwOnError: true })).data,
   })
 }
 
-/** Switches those mails on or off. */
-export function useSetNoticeMail() {
+/** Saves those settings, all of them. */
+export function useSetNoticeSettings() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (on: boolean) => (await setNoticeMail({ body: { on }, throwOnError: true })).data,
-    onSuccess: (now) => qc.setQueryData(NOTICE_MAIL, now),
+    mutationFn: async (to: NoticeSettings) => (await setNoticeSettings({ body: { mail: to.mail, slackRuns: to.slackRuns }, throwOnError: true })).data,
+    onSuccess: (now) => qc.setQueryData(NOTICE_SETTINGS, now),
   })
 }
 

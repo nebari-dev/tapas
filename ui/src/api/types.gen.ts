@@ -2838,11 +2838,15 @@ export type NoticeListOutputBody = {
     items: Array<PersonNotice>;
 };
 
-export type NoticeMail = {
+export type NoticeSettings = {
     /**
-     * Whether the platform mails you what waits for you, and how your job runs ended, when nothing else brings it to you. On until you switch it off
+     * Whether you are mailed what waits for you, and how your job runs ended, when nothing else brings it to you. On until you switch it off
      */
-    on: boolean;
+    mail: boolean;
+    /**
+     * Whether Slack tells you how your job runs ended. Questions that wait for your answer come either way. On until you switch it off
+     */
+    slackRuns: boolean;
 };
 
 export type OAuthInput = {
@@ -11229,14 +11233,14 @@ export type ListNoticesResponses = {
 
 export type ListNoticesResponse = ListNoticesResponses[keyof ListNoticesResponses];
 
-export type GetNoticeMailData = {
+export type GetNoticeSettingsData = {
     body?: never;
     path?: never;
     query?: never;
-    url: '/api/notices/mail';
+    url: '/api/notices/settings';
 };
 
-export type GetNoticeMailErrors = {
+export type GetNoticeSettingsErrors = {
     /**
      * Unauthorized
      */
@@ -11251,25 +11255,25 @@ export type GetNoticeMailErrors = {
     500: ErrorModel;
 };
 
-export type GetNoticeMailError = GetNoticeMailErrors[keyof GetNoticeMailErrors];
+export type GetNoticeSettingsError = GetNoticeSettingsErrors[keyof GetNoticeSettingsErrors];
 
-export type GetNoticeMailResponses = {
+export type GetNoticeSettingsResponses = {
     /**
      * OK
      */
-    200: NoticeMail;
+    200: NoticeSettings;
 };
 
-export type GetNoticeMailResponse = GetNoticeMailResponses[keyof GetNoticeMailResponses];
+export type GetNoticeSettingsResponse = GetNoticeSettingsResponses[keyof GetNoticeSettingsResponses];
 
-export type SetNoticeMailData = {
-    body: NoticeMail;
+export type SetNoticeSettingsData = {
+    body: NoticeSettings;
     path?: never;
     query?: never;
-    url: '/api/notices/mail';
+    url: '/api/notices/settings';
 };
 
-export type SetNoticeMailErrors = {
+export type SetNoticeSettingsErrors = {
     /**
      * Unauthorized
      */
@@ -11288,16 +11292,16 @@ export type SetNoticeMailErrors = {
     500: ErrorModel;
 };
 
-export type SetNoticeMailError = SetNoticeMailErrors[keyof SetNoticeMailErrors];
+export type SetNoticeSettingsError = SetNoticeSettingsErrors[keyof SetNoticeSettingsErrors];
 
-export type SetNoticeMailResponses = {
+export type SetNoticeSettingsResponses = {
     /**
      * OK
      */
-    200: NoticeMail;
+    200: NoticeSettings;
 };
 
-export type SetNoticeMailResponse = SetNoticeMailResponses[keyof SetNoticeMailResponses];
+export type SetNoticeSettingsResponse = SetNoticeSettingsResponses[keyof SetNoticeSettingsResponses];
 
 export type ListPlansData = {
     body?: never;

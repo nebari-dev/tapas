@@ -105,20 +105,12 @@ type notices struct {
 
 func (notices) Name() string { return "slack" }
 
-// Send brings each of ns to its person, in their direct messages with the
-// app and nowhere else: a notice may say what is private to them.
+// Send brings ns to their person as one message, in their direct messages
+// with the app and nowhere else: a notice may say what is private to them.
+// They must be the one person the Slack account To stands for, still let in,
+// and allowed the connector. What is about a question comes alone.
 func (c notices) Send(ctx context.Context, ns []deliver.Notice) error {
-	for _, n := range ns {
-		if err := c.send(ctx, n); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// send brings n to its person, who must be the one person the Slack account
-// n.To stands for, still let in, and allowed the connector.
-func (c notices) send(ctx context.Context, n deliver.Notice) error {
+	n := ns[0]
 	// Once posted it is recorded, also when the gateway stops now.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyTimeout)
 	defer cancel()
@@ -151,7 +143,7 @@ func (c notices) send(ctx context.Context, n deliver.Notice) error {
 		return err
 	}
 	if !question || n.Kind != deliver.Waiting {
-		_, _, err = h.api.post(ctx, c.keys.token, channel, "", h.noticeMessage(n))
+		_, _, err = h.api.post(ctx, c.keys.token, channel, "", h.noticeMessage(ns))
 		return err
 	}
 	// A card posted already, by a gateway that could not record the notice
@@ -166,9 +158,23 @@ func (c notices) send(ctx context.Context, n deliver.Notice) error {
 	return h.c.DB.SlackQuestions().Posted(ctx, store.SlackCard{Question: id, Channel: channel, TS: ts})
 }
 
-// noticeMessage is n as a message: what kind of notice and who it comes
-// from, its words as plain text, its due date and a link to it.
-func (h *Handler) noticeMessage(n deliver.Notice) message {
+// noticeMessage is ns as one message, one under the other.
+func (h *Handler) noticeMessage(ns []deliver.Notice) message {
+	var m message
+	for i, n := range ns {
+		text, blocks := h.noticeBlocks(n)
+		if i > 0 {
+			m.text += "\n"
+		}
+		m.text += text
+		m.blocks = append(m.blocks, blocks...)
+	}
+	return m
+}
+
+// noticeBlocks are what kind of notice n is and who it comes from, its words
+// as plain text, its due date and a link to it; and the same in one line.
+func (h *Handler) noticeBlocks(n deliver.Notice) (string, []any) {
 	var head []string
 	if lead := deliver.Lead(n.Kind); lead != "" {
 		head = append(head, lead+":")
@@ -185,7 +191,7 @@ func (h *Handler) noticeMessage(n deliver.Notice) message {
 		small = slackDate("Due", n.DueAt) + " · " + small
 	}
 	blocks = append(blocks, section(n.Words), footnote(mrkdwn(small)))
-	return message{text: escape(strings.Join(append(head, n.Words), " ")), blocks: blocks}
+	return escape(strings.Join(append(head, n.Words), " ")), blocks
 }
 
 // slackDate is what, then t as Slack shows a date in the reader's own time

@@ -321,3 +321,39 @@ func TestANoticeGoesToDirectMessagesOnly(t *testing.T) {
 		t.Fatalf("posted %+v", posts)
 	}
 }
+
+// How alice's runs ended comes as one message, and not at all once she
+// switched it off; a question that waits for her answer still comes.
+func TestRunNoticesComeTogetherAndCanBeSwitchedOff(t *testing.T) {
+	t.Parallel()
+	a := workflowAsks(t)
+	fail := func(names ...string) {
+		for _, name := range names {
+			job, err := a.db.Jobs().Create(ctx, model.Actor{Person: a.alice}, &model.Job{
+				Namespace: "javo-apps", Name: name, Owner: a.alice,
+				Spec: model.JobSpec{Template: "lab", Engine: "command", Command: []string{"run"}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := a.db.Jobs().RecordRun(ctx, model.Run{JobID: job.ID, Trigger: "manual", Handle: name + "-1", Outcome: model.RunOutcomeFailed, FinishTime: a.now}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	fail("one", "two", "three")
+	a.h.ShowQuestions(ctx)
+	posts, _ := a.got()
+	if len(posts) != 1 || posts[0].Channel != "D0001" || strings.Count(posts[0].Text, " failed.") != 3 || strings.Count(a.raw[0], "/runs/") != 3 {
+		t.Fatalf("posted %+v, want one message of three", posts)
+	}
+	if err := a.db.People(store.IDRange{}).SetNoticeSettings(ctx, model.Actor{Person: a.alice}, a.alice, store.NoticeSettings{Mail: true}); err != nil {
+		t.Fatal(err)
+	}
+	fail("four")
+	a.ask(model.Question{Person: a.alice, Text: "Approve?"})
+	a.h.ShowQuestions(ctx)
+	if posts, _ := a.got(); len(posts) != 2 || !strings.Contains(posts[1].Text, "Approve?") {
+		t.Fatalf("posted %+v, want the question only", posts)
+	}
+}

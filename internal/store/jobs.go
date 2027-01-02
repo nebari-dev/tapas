@@ -11,7 +11,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/nebari-dev/javo/internal/deliver"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 	"github.com/nebari-dev/javo/internal/store/sqlcgen"
@@ -558,49 +557,6 @@ func (j *Jobs) RecordRun(ctx context.Context, run model.Run) (model.Run, error) 
 		return tellEnded(ctx, q, out, before)
 	})
 	return out, err
-}
-
-// failedRun says whether outcome is a run's failure.
-func failedRun(outcome string) bool {
-	return outcome == model.RunOutcomeFailed || outcome == model.RunOutcomeTimedOut || outcome == model.RunOutcomeLost
-}
-
-// tellEnded tells the owner of run's job that it failed, unless the job asks
-// not to (spec.notify.onFailure), or succeeded, when the job asks for that
-// (spec.notify.onSuccess); not when the job told them the same of another
-// run within deliver.MinGap of this one. before is its outcome until now.
-func tellEnded(ctx context.Context, q *sqlcgen.Queries, run model.Run, before string) error {
-	failed := failedRun(run.Outcome)
-	if !failed && run.Outcome != model.RunOutcomeSucceeded || failed && failedRun(before) {
-		return nil
-	}
-	job, err := readJob(ctx, q, run.JobID)
-	if err != nil {
-		return err
-	}
-	kind, said, asked := deliver.Info, " succeeded.", job.Spec.Notify.OnSuccess
-	if failed {
-		on := job.Spec.Notify.OnFailure
-		kind, said, asked = deliver.Failed, " failed.", on == nil || *on
-	}
-	if !asked {
-		return nil
-	}
-	name := job.Spec.DisplayName
-	if name == "" {
-		name = job.Name
-	}
-	at := run.FinishTime
-	if at.IsZero() {
-		at = now()
-	}
-	near, err := q.CountRunDeliveriesBetween(ctx, sqlcgen.CountRunDeliveriesBetweenParams{
-		JobID: job.ID, Kind: string(kind), SendAt: dbtime.From(at.Add(-deliver.MinGap)), SendAt_2: dbtime.From(at.Add(deliver.MinGap)),
-	})
-	if err != nil || near > 0 {
-		return err
-	}
-	return addDelivery(ctx, q, deliver.Notice{Kind: kind, Item: "run/" + run.ID, Person: job.Owner, Words: name + said, Link: "/jobs/" + job.Name + "/runs/" + run.ID}, at, false)
 }
 
 // mergeRun fills what a report leaves empty (handle, times, output

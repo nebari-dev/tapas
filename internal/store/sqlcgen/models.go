@@ -464,6 +464,16 @@ type JobEnvironment struct {
 	Lock     string
 }
 
+type JobNotice struct {
+	JobID       string
+	Failing     int64
+	ToldAt      dbtime.NullTime
+	ToldItem    string
+	ToldRuns    int64
+	Missed      int64
+	SucceededAt dbtime.NullTime
+}
+
 type JobRun struct {
 	ID              string
 	JobID           string
@@ -556,6 +566,7 @@ type Person struct {
 	CreatedAt     dbtime.Time
 	ProviderRoles string
 	MailOff       int64
+	SlackRunsOff  int64
 }
 
 type PersonAgentBlock struct {

@@ -360,25 +360,25 @@ func TestARunSetsItsResult(t *testing.T) {
 	}
 }
 
-// A person switches the mails about what waits for them off and on again, in
-// the browser only, and only their own.
-func TestAPersonSwitchesTheirMailsOff(t *testing.T) {
+// A person chooses what they are told and where, in the browser only, and
+// only for themselves.
+func TestAPersonChoosesWhatTheyAreTold(t *testing.T) {
 	t.Parallel()
 	a := newAsking(t)
-	on := func(want bool, c *http.Cookie) {
+	is := func(want workflowrun.NoticeSettings, c *http.Cookie) {
 		t.Helper()
-		if got := apitest.Decode[struct{ On bool }](t, a.Do("GET", "/api/notices/mail", "", c)); got.On != want {
-			t.Errorf("on: %v, want %v", got.On, want)
+		if got := apitest.Decode[workflowrun.NoticeSettings](t, a.Do("GET", "/api/notices/settings", "", c)); got != want {
+			t.Errorf("settings %+v, want %+v", got, want)
 		}
 	}
-	on(true, a.bobC)
-	if w := a.Do("PUT", "/api/notices/mail", `{"on":false}`, a.bobC); w.Code != http.StatusOK {
+	is(workflowrun.NoticeSettings{Mail: true, SlackRuns: true}, a.bobC)
+	if w := a.Do("PUT", "/api/notices/settings", `{"mail":true,"slackRuns":false}`, a.bobC); w.Code != http.StatusOK {
 		t.Fatalf("switch off: %d %s", w.Code, w.Body)
 	}
-	on(false, a.bobC)
-	on(true, a.carolC)
+	is(workflowrun.NoticeSettings{Mail: true}, a.bobC)
+	is(workflowrun.NoticeSettings{Mail: true, SlackRuns: true}, a.carolC)
 	for _, method := range []string{"GET", "PUT"} {
-		if w := a.Bearer(method, "/api/notices/mail", `{"on":false}`, a.aliceToken, nil); w.Code != http.StatusForbidden {
+		if w := a.Bearer(method, "/api/notices/settings", `{"mail":false,"slackRuns":false}`, a.aliceToken, nil); w.Code != http.StatusForbidden {
 			t.Errorf("a token may %s it: %d", method, w.Code)
 		}
 	}

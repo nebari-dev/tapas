@@ -56,5 +56,5 @@ SELECT * FROM people WHERE username_lower = $1 OR email_lower = $1 ORDER BY name
 -- name: RevokePersonLogin :execrows
 UPDATE people SET groups = $1, provider_roles = $2, last_login_at = $3 WHERE name = $4;
 
--- name: SetPersonMailOff :execrows
-UPDATE people SET mail_off = $1 WHERE name = $2;
+-- name: SetPersonNotices :execrows
+UPDATE people SET mail_off = $1, slack_runs_off = $2 WHERE name = $3;

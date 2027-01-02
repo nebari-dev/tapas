@@ -61,14 +61,15 @@ type noticeListOutput struct {
 	}
 }
 
-// NoticeMail is whether a person is mailed what waits for them.
-type NoticeMail struct {
-	On bool `json:"on" doc:"Whether the platform mails you what waits for you, and how your job runs ended, when nothing else brings it to you. On until you switch it off"`
+// NoticeSettings are what a person lets the platform tell them, and where.
+type NoticeSettings struct {
+	Mail      bool `json:"mail" doc:"Whether you are mailed what waits for you, and how your job runs ended, when nothing else brings it to you. On until you switch it off"`
+	SlackRuns bool `json:"slackRuns" doc:"Whether Slack tells you how your job runs ended. Questions that wait for your answer come either way. On until you switch it off"`
 }
 
-type noticeMailOutput struct{ Body NoticeMail }
+type noticeSettingsOutput struct{ Body NoticeSettings }
 
-type noticeMailInput struct{ Body NoticeMail }
+type noticeSettingsInput struct{ Body NoticeSettings }
 
 func (a *API) registerNotices(api huma.API, run, mine func(huma.Operation) huma.Operation) {
 	huma.Register(api, run(huma.Operation{
@@ -82,13 +83,13 @@ func (a *API) registerNotices(api huma.API, run, mine func(huma.Operation) huma.
 		Summary: "What workflows told you in the last 30 days (browser only)",
 	}), a.listNotices)
 	huma.Register(api, mine(huma.Operation{
-		OperationID: "getNoticeMail", Method: http.MethodGet, Path: authn.NoticesRoute + "/mail",
-		Summary: "Whether you are mailed what waits for you (browser only)",
-	}), a.noticeMail)
+		OperationID: "getNoticeSettings", Method: http.MethodGet, Path: authn.NoticesRoute + "/settings",
+		Summary: "What you let the platform tell you, and where (browser only)",
+	}), a.noticeSettings)
 	huma.Register(api, mine(huma.Operation{
-		OperationID: "setNoticeMail", Method: http.MethodPut, Path: authn.NoticesRoute + "/mail",
-		Summary: "Switch the mails about what waits for you on or off (browser only)",
-	}), a.setNoticeMail)
+		OperationID: "setNoticeSettings", Method: http.MethodPut, Path: authn.NoticesRoute + "/settings",
+		Summary: "Choose what the platform tells you, and where (browser only)",
+	}), a.setNoticeSettings)
 }
 
 func (a *API) tell(ctx context.Context, in *tellInput) (*runNoticeOutput, error) {
@@ -129,22 +130,21 @@ func (a *API) tell(ctx context.Context, in *tellInput) (*runNoticeOutput, error)
 	}}, nil
 }
 
-func (a *API) noticeMail(ctx context.Context, _ *struct{}) (*noticeMailOutput, error) {
-	on, err := a.DB.People(store.IDRange{}).Mail(ctx, authn.User(ctx).ID)
-	// Nobody mails someone with no row, such as a local account; the switch
-	// is as it starts.
+func (a *API) noticeSettings(ctx context.Context, _ *struct{}) (*noticeSettingsOutput, error) {
+	got, err := a.DB.People(store.IDRange{}).NoticeSettings(ctx, authn.User(ctx).ID)
+	// Nobody is told anything without a row; the switches are as they start.
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return nil, problem.Internal("read whether the person is mailed", err)
+		return nil, problem.Internal("read a person's notice settings", err)
 	}
-	return &noticeMailOutput{Body: NoticeMail{On: on}}, nil
+	return &noticeSettingsOutput{Body: NoticeSettings(got)}, nil
 }
 
-func (a *API) setNoticeMail(ctx context.Context, in *noticeMailInput) (*noticeMailOutput, error) {
-	err := a.DB.People(store.IDRange{}).SetMail(ctx, authn.Actor(ctx), authn.User(ctx).ID, in.Body.On)
+func (a *API) setNoticeSettings(ctx context.Context, in *noticeSettingsInput) (*noticeSettingsOutput, error) {
+	err := a.DB.People(store.IDRange{}).SetNoticeSettings(ctx, authn.Actor(ctx), authn.User(ctx).ID, store.NoticeSettings(in.Body))
 	if err != nil {
-		return nil, problem.Internal("switch a person's mails", err)
+		return nil, problem.Internal("save a person's notice settings", err)
 	}
-	return &noticeMailOutput{Body: in.Body}, nil
+	return &noticeSettingsOutput{Body: in.Body}, nil
 }
 
 func (a *API) listNotices(ctx context.Context, _ *struct{}) (*noticeListOutput, error) {

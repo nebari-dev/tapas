@@ -6886,16 +6886,21 @@
         ],
         "type": "object"
       },
-      "NoticeMail": {
+      "NoticeSettings": {
         "additionalProperties": false,
         "properties": {
-          "on": {
-            "description": "Whether the platform mails you what waits for you, and how your job runs ended, when nothing else brings it to you. On until you switch it off",
+          "mail": {
+            "description": "Whether you are mailed what waits for you, and how your job runs ended, when nothing else brings it to you. On until you switch it off",
+            "type": "boolean"
+          },
+          "slackRuns": {
+            "description": "Whether Slack tells you how your job runs ended. Questions that wait for your answer come either way. On until you switch it off",
             "type": "boolean"
           }
         },
         "required": [
-          "on"
+          "mail",
+          "slackRuns"
         ],
         "type": "object"
       },
@@ -23361,15 +23366,15 @@
         ]
       }
     },
-    "/api/notices/mail": {
+    "/api/notices/settings": {
       "get": {
-        "operationId": "getNoticeMail",
+        "operationId": "getNoticeSettings",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NoticeMail"
+                  "$ref": "#/components/schemas/NoticeSettings"
                 }
               }
             },
@@ -23411,18 +23416,18 @@
             "session": []
           }
         ],
-        "summary": "Whether you are mailed what waits for you (browser only)",
+        "summary": "What you let the platform tell you, and where (browser only)",
         "tags": [
           "questions"
         ]
       },
       "put": {
-        "operationId": "setNoticeMail",
+        "operationId": "setNoticeSettings",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NoticeMail"
+                "$ref": "#/components/schemas/NoticeSettings"
               }
             }
           },
@@ -23433,7 +23438,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NoticeMail"
+                  "$ref": "#/components/schemas/NoticeSettings"
                 }
               }
             },
@@ -23485,7 +23490,7 @@
             "session": []
           }
         ],
-        "summary": "Switch the mails about what waits for you on or off (browser only)",
+        "summary": "Choose what the platform tells you, and where (browser only)",
         "tags": [
           "questions"
         ]

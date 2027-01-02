@@ -128,7 +128,8 @@ func jobOf(t *testing.T, db *store.Store, name string, onFailure *bool) model.Jo
 	return j
 }
 
-var recorded = time.Date(2026, 10, 30, 8, 0, 0, 0, time.UTC)
+// recorded is when the tests' runs finished: lately, so still worth telling.
+var recorded = time.Now()
 
 // finish records a finished run of the job and returns it.
 func finish(t *testing.T, db *store.Store, j model.Job, k8sJob, outcome, reason string) model.Run {
