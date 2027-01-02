@@ -44,9 +44,10 @@ die() { say "stopped: $*" >&2; exit 1; }
 
 # job runs javo as a job, with the install's own image and user and both of its
 # volumes; $1 is "beside" while Tapas runs (the volumes are then on its node) or
-# "alone", the rest are the arguments. Its log is printed.
+# "alone", the rest are the arguments. Its log is printed. A cluster that does
+# not answer is asked again until WAIT is over: the job goes on without it.
 job() {
-  local where=$1 image pull user args state end
+  local where=$1 image pull user args state end log error
   shift
   image=${JAVO_IMAGE:-$(of_javo '{.spec.template.spec.containers[0].image}')}
   pull=$(of_javo '{.spec.template.spec.imagePullSecrets}' | grep . || echo '[]')
@@ -94,14 +95,17 @@ AFFINITY
         - {name: tmp, emptyDir: {}}
 YAML
   end=$((SECONDS + ${WAIT%m} * 60))
+  error=$(mktemp)
   while :; do
-    state=$(k get job "$JOB" -o jsonpath='{.status.succeeded}/{.status.failed}')
+    state=$(k get job "$JOB" -o jsonpath='{.status.succeeded}/{.status.failed}' 2>"$error") || state=
     case $state in
-      1/*) k logs "job/$JOB"; return 0 ;;
-      /?*) k logs "job/$JOB" >&2 || true; return 1 ;;
+      1/*) if log=$(k logs "job/$JOB" 2>"$error"); then rm -f "$error"; printf '%s\n' "$log"; return 0; fi ;;
+      /?*) rm -f "$error"; k logs "job/$JOB" >&2 || true; return 1 ;;
     esac
     if ((SECONDS >= end)); then
-      k describe pod -l "app=$JOB" | tail -20 >&2
+      cat "$error" >&2
+      rm -f "$error"
+      k describe pod -l "app=$JOB" | tail -20 >&2 || true
       return 1
     fi
     sleep 0.5
