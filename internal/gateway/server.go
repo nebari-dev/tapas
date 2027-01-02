@@ -550,7 +550,7 @@ func NewServer(cfg Config) *Server {
 	chatAPI := &chat.API{
 		DB: cfg.Store, Off: cfg.ChatOff, StartOnHome: cfg.ChatStartOnHome, Roles: cfg.Roles, Addr: chatAddr, Activity: cfg.Activity, Streams: logStreams, Models: cfg.Agent.Models,
 		Homes: chatHomes, Usage: cfg.Usage, Namespaces: nss, UploadLimit: cfg.ChatUploadBytes, UploadReadTimeout: limits.UploadReadTimeout.Duration,
-		RequestCap: requestCap(cfg.AgentModel), Frames: framesOn(cfg),
+		RequestCap: requestCap(cfg.AgentModel), Frames: framesOn(cfg), OwnSignInOnly: ws.OwnSignInOnly,
 	}
 	if runsOnKubernetes(cfg.Runs) {
 		// Elsewhere no network policy holds what a channel's app reaches.

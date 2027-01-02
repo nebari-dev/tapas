@@ -704,6 +704,11 @@ p.sub.con-setup{margin:0 0 16px}
   .con-row.app-consent{grid-template-columns:minmax(0,1fr)}
   .con-row.app-consent .con-row-act{grid-column:1}
 }
+.con-accts{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.con-acct{display:flex;align-items:flex-start;gap:8px;font-size:var(--fs-sm);cursor:pointer;overflow-wrap:anywhere}
+.con-acct input{flex:none;margin:3px 0 0}
+.shared-acct{display:flex;flex-direction:column;gap:12px;padding:14px;margin:8px 0;border:1px solid var(--border);border-radius:var(--radius-lg)}
+.shared-acct .field{margin:0}
 
 /* The chat: the main column fills the window, with no page padding. A conversation reads at 800px; a new chat's composer stays at the design's 672px. */
 .main-chat{--chat-width:800px}

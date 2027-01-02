@@ -46,13 +46,15 @@ UPDATE connector_connections SET access_sealed = $1, refresh_sealed = $2, expire
     refreshing_until = 0, rev = $5, updated_at = $6, problem = '', problem_at = NULL
 WHERE id = $7 AND rev = $8;
 
+-- Guarded by rev too: what an old refresh learned says nothing of a newer
+-- connection.
 -- name: SetConnectorConnectionStatus :execrows
-UPDATE connector_connections SET status = $1, refreshing_until = 0, updated_at = $2 WHERE id = $3;
+UPDATE connector_connections SET status = $1, refreshing_until = 0, updated_at = $2 WHERE id = $3 AND rev = $4;
 
 -- What went wrong with the vendor, and when; releases the refresh claim.
 -- name: SetConnectorConnectionProblem :execrows
 UPDATE connector_connections SET status = $1, problem = $2, problem_at = $3, refreshing_until = 0, updated_at = $4
-WHERE id = $5;
+WHERE id = $5 AND rev = $6;
 
 -- One check at a time per connection, across replicas: it wins when the
 -- last one was before $3.

@@ -373,7 +373,7 @@ func (q *Queries) LockConnector(ctx context.Context, id string) (int64, error) {
 
 const setConnectorConnectionProblem = `-- name: SetConnectorConnectionProblem :execrows
 UPDATE connector_connections SET status = $1, problem = $2, problem_at = $3, refreshing_until = 0, updated_at = $4
-WHERE id = $5
+WHERE id = $5 AND rev = $6
 `
 
 type SetConnectorConnectionProblemParams struct {
@@ -382,6 +382,7 @@ type SetConnectorConnectionProblemParams struct {
 	ProblemAt dbtime.NullTime
 	UpdatedAt dbtime.Time
 	ID        string
+	Rev       string
 }
 
 // What went wrong with the vendor, and when; releases the refresh claim.
@@ -392,6 +393,7 @@ func (q *Queries) SetConnectorConnectionProblem(ctx context.Context, arg SetConn
 		arg.ProblemAt,
 		arg.UpdatedAt,
 		arg.ID,
+		arg.Rev,
 	)
 	if err != nil {
 		return 0, err
@@ -400,17 +402,25 @@ func (q *Queries) SetConnectorConnectionProblem(ctx context.Context, arg SetConn
 }
 
 const setConnectorConnectionStatus = `-- name: SetConnectorConnectionStatus :execrows
-UPDATE connector_connections SET status = $1, refreshing_until = 0, updated_at = $2 WHERE id = $3
+UPDATE connector_connections SET status = $1, refreshing_until = 0, updated_at = $2 WHERE id = $3 AND rev = $4
 `
 
 type SetConnectorConnectionStatusParams struct {
 	Status    string
 	UpdatedAt dbtime.Time
 	ID        string
+	Rev       string
 }
 
+// Guarded by rev too: what an old refresh learned says nothing of a newer
+// connection.
 func (q *Queries) SetConnectorConnectionStatus(ctx context.Context, arg SetConnectorConnectionStatusParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setConnectorConnectionStatus, arg.Status, arg.UpdatedAt, arg.ID)
+	result, err := q.db.ExecContext(ctx, setConnectorConnectionStatus,
+		arg.Status,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.Rev,
+	)
 	if err != nil {
 		return 0, err
 	}

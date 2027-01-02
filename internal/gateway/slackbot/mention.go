@@ -93,12 +93,17 @@ const (
 	maxNames       = 50
 )
 
-// emptyMention is what a mention with no words of its own asks in a thread.
-const emptyMention = "Read this thread and help with what it asks."
+// What a mention with no words of its own asks: emptyMention in a thread,
+// bareMention where it starts one.
+const (
+	emptyMention = "Read this thread and help with what it asks."
+	bareMention  = "I mentioned you without any words. Tell me in a sentence or two what you can help with in this channel, and ask what I need."
+)
 
 // toDirect moves m, a mention in a channel by the Slack user user, to their
-// direct messages with the app, as a thread of its own: the answer is made
-// with their access, so only they see it. The channel's thread says so, for
+// direct messages with the app, as a thread of its own, for the reason
+// m.at.Why has (own): the answer is made with their access, so only they see
+// it. The channel's thread says so, for
 // the others there would else think the app broken. False when no direct
 // message can be opened.
 func (h *Handler) toDirect(ctx context.Context, m Message, user string) (Message, bool) {
@@ -109,21 +114,8 @@ func (h *Handler) toDirect(ctx context.Context, m Message, user string) (Message
 		slog.Warn("slack.mention_skipped", "channel", m.from.channel, "reason", "no bot token")
 		return m, false
 	}
-	who, there := "<@"+user+">", m.open()
-	tell := func(text string) string {
-		if ts := h.reply(ctx, there, text); ts != "" {
-			return ts
-		}
-		// Not in the channel, or not allowed to post there.
-		args := map[string]any{"channel": m.from.channel, "user": user, "text": text}
-		if m.from.thread != "" {
-			args["thread_ts"] = m.from.thread
-		}
-		if err := h.api.call(ctx, keys.token, "chat.postEphemeral", args, nil); err != nil {
-			slog.Warn("slack.mention_notice_failed", "channel", m.from.channel, "err", err)
-		}
-		return ""
-	}
+	who := "<@" + user + ">"
+	tell := func(text string) string { return h.tellThere(ctx, m, user, text) }
 	m.Channel, err = h.api.open(ctx, keys.token, user)
 	if err != nil || !channelPattern.MatchString(m.Channel) {
 		slog.Warn("slack.mention_failed", "channel", m.from.channel, "err", err)
@@ -135,17 +127,13 @@ func (h *Handler) toDirect(ctx context.Context, m Message, user string) (Message
 		where = link(url, "your message")
 	}
 	m.ThreadTS = ""
-	m.ThreadTS = h.post(ctx, m, aboutMessage(keys.signing, m, strings.TrimSpace("About "+where+" in <#"+m.from.channel+">: "+escape(m.at.Detail))))
+	m.ThreadTS = h.post(ctx, m, aboutMessage(keys.signing, m, "About "+where+" in <#"+m.from.channel+">:"))
 	if m.ThreadTS == "" {
 		tell("I could not write to " + who + " in a direct message to answer this in private. Send me a direct message instead.")
 		return m, false
 	}
-	why := m.at.Why
-	if why == "" {
-		why = whyOwn
-	}
-	notice := tell(h.inDirect(ctx, m, why))
-	if why == whyOwn {
+	notice := tell(h.inDirect(ctx, m, m.at.Why))
+	if m.at.Why == whyOwn {
 		m.at.Notice = notice
 	}
 	return m, true

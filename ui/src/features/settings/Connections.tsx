@@ -1,7 +1,7 @@
 import { Link2, RefreshCw, Unlink } from 'lucide-react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import type { MyConnector } from '../../api'
+import type { AccessEnded, MyConnector, MyShared } from '../../api'
 import { Banner } from '../../components/Banner'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
@@ -9,7 +9,10 @@ import { EmptyState } from '../../components/EmptyState'
 import { InlineConfirm, useAsking } from '../../components/InlineConfirm'
 import { ConnectorLogo } from '../../components/KindLogo'
 import { ApiError, problemText } from '../../lib/http'
-import { useCheckConnection, useConnectAccount, useDisconnectAccount, useMyConnectors } from '../../lib/queries'
+import { useCheckConnection, useChooseConnection, useConnectAccount, useDisconnectAccount, useMyConnectors } from '../../lib/queries'
+import { sharedInUse, UNNAMED_ACCOUNT } from '../../lib/sharedAccount'
+import { visibleText } from '../../lib/visibleText'
+import { AccessEndedNote } from './AccessEndedNote'
 import { AppAsk, AppConsents } from './AppAccess'
 import { SettingsPage } from './SettingsPage'
 import { brand, shortName } from '../../lib/brand'
@@ -60,11 +63,55 @@ function toolsLine(c: MyConnector): string {
   return `Tools: ${parts.join('; ')}`
 }
 
+const sharedStates: Record<MyShared['state'], string> = {
+  connected: '',
+  needs_reconnect: 'An admin must connect it again.',
+  settings_changed: 'An admin must connect it again.',
+  unavailable: 'The service did not answer the last try.',
+}
+
+/**
+ * Which account the person's calls to c use: their own, or one shared with
+ * them, each with the account it is. Nothing is chosen for them: without an
+ * own account and without a choice, calls use none.
+ */
+function AccountChoice({ c, busy, onChoose }: { c: MyConnector; busy: boolean; onChoose: (shared: string) => void }) {
+  const group = useId()
+  const shared = c.shared ?? []
+  const inUse = sharedInUse(c)
+  if (shared.length === 0 && !inUse) return null
+  return (
+    <div role="radiogroup" aria-label={`Account your agents use for ${c.name}`} className="con-accts">
+      <span className="small">Your agents use</span>
+      <label className="con-acct">
+        <input type="radio" name={group} checked={!c.using} disabled={busy} onChange={() => onChoose('')} />
+        <span>
+          Your own account{' '}
+          <span className="faint small block">{c.connected ? 'The one you connected.' : 'Not connected, so calls do not work.'}</span>
+        </span>
+      </label>
+      {shared.map((s) => (
+        <label key={s.id} className="con-acct">
+          <input type="radio" name={group} checked={c.using === s.id} disabled={busy} onChange={() => onChoose(s.id)} />
+          <span>
+            {visibleText(s.name)} (shared){' '}
+            <span className="faint small block">{[s.account ? visibleText(s.account) : UNNAMED_ACCOUNT, sharedStates[s.state]].filter(Boolean).join(' ')}</span>
+          </span>
+        </label>
+      ))}
+      {inUse === 'gone' && <span className="small con-status warn">The shared account you chose is no longer open to you, so calls do not work. Choose another.</span>}
+      {shared.length > 0 && <span className="faint small">A shared account is not yours: everyone it is shared with sees what it can see.</span>}
+    </div>
+  )
+}
+
 function ConnectionRow({ c, onError }: { c: MyConnector; onError: (msg: string) => void }) {
   const connect = useConnectAccount()
   const disconnect = useDisconnectAccount()
   const check = useCheckConnection()
+  const choose = useChooseConnection()
   const { asking, trigger, ask, cancel, close } = useAsking()
+  const [ended, setEnded] = useState<AccessEnded>()
   const st = statusOf(c)
   const tools = toolsLine(c)
   const go = () => {
@@ -77,7 +124,16 @@ function ConnectionRow({ c, onError }: { c: MyConnector; onError: (msg: string) 
       <div className="con-main">
         <h3 className="con-name">{c.name}</h3>
         <span className={`con-status ${st.tone}`}>{st.text}</span>
+        {ended && !c.connected && <AccessEndedNote ended={ended} service={c.name} />}
         {tools && <span className="faint small con-tools-line">{tools}</span>}
+        <AccountChoice
+          c={c}
+          busy={choose.isPending}
+          onChoose={(shared) => {
+            onError('')
+            choose.mutate({ id: c.id, shared }, { onError: (err) => onError(problemText(err)) })
+          }}
+        />
       </div>
       <div className="con-row-act row">
         {c.connected && (
@@ -116,13 +172,20 @@ function ConnectionRow({ c, onError }: { c: MyConnector; onError: (msg: string) 
       {asking && (
         <InlineConfirm
           title={`Disconnect ${c.name}?`}
-          body={`Your agents stop using ${c.name} as you at once. ${shortName(brand().name)} asks ${c.name} to forget the sign-in and deletes it here. You can connect again any time.`}
+          body={`Your agents stop using ${c.name} as you at once. ${shortName(brand().name)} deletes the sign-in here and asks ${c.name} to forget it, unless another connected account would stop too. You can connect again any time.`}
           confirm="Disconnect"
           icon={Unlink}
           danger
           busy={disconnect.isPending}
           error={disconnect.isError ? disconnect.error : undefined}
-          onConfirm={() => disconnect.mutate(c.id, { onSuccess: close })}
+          onConfirm={() => 
+            disconnect.mutate(c.id, {
+              onSuccess: (how) => {
+                setEnded(how)
+                close()
+              },
+            })
+          }
           onCancel={() => {
             disconnect.reset()
             cancel()

@@ -1,6 +1,7 @@
 // Package connectors is the HTTP API of connectors: the platform admins'
 // routes that add, change and remove them, and the routes people connect
-// their own accounts with: every connection is one person's own. The routes are
+// their own accounts with. A connection is one person's own, or the
+// connector's shared connections an admin connected for some groups. The routes are
 // registered in every build; without connectors (always so in a binary
 // built with the tag local) they answer 409.
 package connectors
@@ -102,7 +103,8 @@ type AdminConnector struct {
 	ToolModes     map[string]string `json:"toolModes"`
 	Tools         []ToolView        `json:"tools" doc:"The last snapshot of the server's tool list"`
 	RedirectURI   string            `json:"redirectUri,omitempty" doc:"This connector's own OAuth redirect address: paste it at the vendor"`
-	Connections   int               `json:"connections" doc:"How many accounts are connected"`
+	Connections   int               `json:"connections" doc:"How many people connected their own account"`
+	Shared        []AdminShared     `json:"shared" doc:"Its shared accounts, by name"`
 	UpdatedAt     time.Time         `json:"updatedAt"`
 }
 
@@ -291,7 +293,9 @@ func (a *API) Register(api huma.API) {
 	})
 
 	a.registerRefresh(api, base)
+	a.registerShared(api, base)
 	a.registerMember(api)
+	a.registerUse(api)
 }
 
 func off() error { return problem.New(http.StatusConflict, reasons.Msg(reasons.MsgConnectorsOff)) }
@@ -341,6 +345,13 @@ func (a *API) adminView(ctx context.Context, c connectors.Connector) (AdminConne
 		return v, problem.Internal("list connections", err)
 	}
 	v.Connections = len(all)
+	shared, err := a.Vault.Shared(ctx, c)
+	if err != nil {
+		return v, problem.Internal("read the shared accounts", err)
+	}
+	for _, s := range shared {
+		v.Shared = append(v.Shared, sharedView(s))
+	}
 	return v, nil
 }
 
@@ -353,7 +364,7 @@ func (a *API) view(c connectors.Connector) AdminConnector {
 			ClientStatus: c.OAuth.ClientStatus,
 		},
 		Scopes: nonNil(c.Scopes), AllowedGroups: nonNil(c.AllowedGroups), ToolModes: modes(c.ToolModes),
-		Tools: make([]ToolView, 0, len(c.Tools)), RedirectURI: connectors.RedirectURI(a.PublicURL, c.Slug), UpdatedAt: c.UpdatedAt,
+		Tools: make([]ToolView, 0, len(c.Tools)), RedirectURI: connectors.RedirectURI(a.PublicURL, c.Slug), UpdatedAt: c.UpdatedAt, Shared: []AdminShared{},
 	}
 	if p := c.OAuth.Server; p != nil {
 		v.OAuth.Issuer, v.OAuth.ServerMoved = p.Issuer, p.Moved

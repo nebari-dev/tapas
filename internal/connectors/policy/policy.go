@@ -44,6 +44,10 @@ type Input struct {
 	// Findings are what detectors spotted in What. No detector runs yet, so
 	// it is always empty; rules may already match on it.
 	Findings []Finding `json:"findings"`
+	// Connection is set only for a call through an account an admin
+	// connected for others. A call through the person's own has none, so its
+	// input is what it was before there were shared ones.
+	Connection *Connection `json:"connection,omitempty"`
 	// Approval is the approved plan being applied: set in PhaseApply only.
 	// A job's call never has it.
 	Approval *Approval `json:"approval,omitempty"`
@@ -85,6 +89,14 @@ type Where struct {
 	Connector string `json:"connector"`
 	Tool      string `json:"tool"`
 	Mode      string `json:"mode"`
+}
+
+// Connection is the shared account a call is made with: its id, the admin's
+// name for it, and the account as the service named it, "" when it did not.
+type Connection struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Account string `json:"account"`
 }
 
 // What is the content of the call: its arguments, a JSON object.

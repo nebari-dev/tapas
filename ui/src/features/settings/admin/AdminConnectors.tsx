@@ -9,6 +9,7 @@ import { CopyButton } from '../../../components/CopyButton'
 import { Segmented } from '../../../components/Segmented'
 import { Switch } from '../../../components/Switch'
 import { ApiError, fieldErrors, problemText } from '../../../lib/http'
+import { visibleText } from '../../../lib/visibleText'
 import { ConnectorLogo } from '../../../components/KindLogo'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import {
@@ -21,6 +22,7 @@ import {
   useReloadConnectors,
   useUpdateConnector,
 } from './queries'
+import { groupsText, SharedAccounts } from './SharedAccounts'
 import { SettingsPage } from '../SettingsPage'
 
 const TOOL_MODES = [
@@ -245,7 +247,7 @@ function RefreshTools({ id, onFresh }: { id: string; onFresh: (c: AdminConnector
           {refresh.isPending ? 'Refreshing tools' : 'Refresh tools'}
         </Button>
         <span className="hint">
-          {refresh.isSuccess ? 'Read just now. New tools are listed below; save to keep the modes.' : 'Reads the list again from the server, signed in as you. Connect your own account first.'}
+          {refresh.isSuccess ? 'Read just now. New tools are listed below; save to keep the modes.' : 'Reads the list again from the server, signed in as you, or with the shared account when you have none of your own.'}
         </span>
       </div>
       {refresh.isError && <span className="hint err">{problemText(refresh.error)}</span>}
@@ -482,6 +484,7 @@ function ConnectorForm({
             </span>
             {err('allowedGroups')}
           </div>
+          {existing && <SharedAccounts c={existing} />}
           <ToolModes
             tools={cur?.tools}
             modes={d.modes}
@@ -570,6 +573,11 @@ function ConnectorRow({ c, onEdit, onError }: { c: AdminConnector; onEdit: () =>
             <b>{c.name}</b>
             <span className="mono faint small">{c.slug}</span>
             <span className={`small con-status ${conn.tone}`}>{conn.text}</span>
+            {(c.shared ?? []).map((a) => (
+              <span key={a.id} className={`small con-status ${a.confirmed && a.state === 'connected' ? 'ok' : 'warn'}`}>
+                {a.confirmed ? `Shared account ${visibleText(a.name)} for ${groupsText(a.groups)}` : `Shared account ${visibleText(a.name)} waits for you to confirm it`}
+              </span>
+            ))}
           </div>
         </div>
       </th>
@@ -613,7 +621,8 @@ const INTRO = 'Connectors let agents use other services, such as Slack or GitHub
 
 /**
  * Admin, Connectors (platform admins): the MCP servers agents may reach
- * through Tapas (each person connects their own account), and which of their
+ * through Tapas (each person connects their own account, or uses a shared
+ * one an admin connected for their group), and which of their
  * tools only read.
  */
 export function AdminConnectors() {

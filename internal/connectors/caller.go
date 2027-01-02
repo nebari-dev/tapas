@@ -3,6 +3,7 @@ package connectors
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/nebari-dev/javo/internal/actions"
 	"github.com/nebari-dev/javo/internal/auth/token"
@@ -108,6 +109,15 @@ type TokenSource interface {
 
 // ErrNotConnected is a connector with no usable connection for the subject.
 var ErrNotConnected = errors.New("connectors: not connected")
+
+// Why there is no usable connection (ErrNotConnected) when the one to use is
+// a shared one. Another is never used in its place.
+var (
+	// ErrSharedGone: it was removed, or is not open to the person.
+	ErrSharedGone = fmt.Errorf("%w: the shared connection is gone", ErrNotConnected)
+	// ErrSharedLapsed: an admin must connect it again.
+	ErrSharedLapsed = fmt.Errorf("%w: the shared connection needs an admin", ErrNotConnected)
+)
 
 // ErrNotForCaller is a connector this caller may never use, whatever the
 // person does: a built-in connector for certain agents only (Frames). The

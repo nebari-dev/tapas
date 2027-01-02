@@ -56,7 +56,7 @@ Events come from the places in Tapas that change something or use a right. The m
 | Apps | `app.create`, `app.delete`, `app.admin_open` (an admin opening another person's app), `app.agent_use` (the chat sending a request to an app of its person's: one event when it is sent, one when the app answered or did not) |
 | Jobs | `job.create`, `job.update`, `job.run`, `job.cancel`, `job.delete` |
 | Templates | `template.put` |
-| Connectors | `connector.call`, `connector.disconnect`, `connector.refresh_failed` |
+| Connectors | `connector.call`, `connector.disconnect`, `connector.refresh_failed`, `connector.share`, `connector.share_confirm`, `connector.share_places`, `connector.share_renew`, `connector.unshare`, `connector.use` |
 | API tokens and agent access | `token.create`, `token.revoke`, `agent_access.revoke` |
 | Secrets | `secret.create`, `secret.set_value`, `secret.delete` |
 | AI settings | `ai.settings.update`, `ai.models.update` |

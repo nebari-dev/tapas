@@ -74,7 +74,7 @@ func callTitle(pl actions.Planned) string {
 	if pl.Action != actions.ConnectorCall || !ok {
 		return ""
 	}
-	return callNames(nil).connector(actions.JobPlanCall{Connector: slug, ConnectorName: pl.TargetName}) + ": " + tool
+	return callNames(nil).connector(actions.JobPlanCall{Connector: slug, ConnectorName: pl.TargetName, Account: pl.Account}) + ": " + tool
 }
 
 // titleOf is pl in a line or so, from what the platform knows and never from
@@ -358,7 +358,7 @@ func effects(pl actions.Planned) string {
 	case actions.Delete:
 		s = "The app and its link are removed. Its home folder is kept."
 	case actions.JobConnectors:
-		s = jobEffects
+		s = jobEffects(pl.Job)
 	}
 	if pl.Destructive {
 		s = strings.TrimSpace(s + " This cannot be undone.")

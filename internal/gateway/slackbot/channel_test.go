@@ -2,14 +2,12 @@ package slackbot_test
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/nebari-dev/javo/internal/gateway/chat"
-	"github.com/nebari-dev/javo/internal/gateway/problem"
 	"github.com/nebari-dev/javo/internal/gateway/slackbot"
 )
 
@@ -17,8 +15,10 @@ import (
 // its agent was asked to work for, noStart why it cannot, asked and ids what
 // it was asked and where, and answers or lates what it gives.
 type here struct {
-	places   []string
-	noStart  error
+	places  []string
+	noStart error
+	// noStarts are why it cannot the first times.
+	noStarts []error
 	asked    []chat.Question
 	ids      []string
 	answer   chat.Answer
@@ -39,6 +39,10 @@ func (c fakeChat) Channel(ctx context.Context, place string, starting func()) (c
 	c.f.mu.Lock()
 	defer c.f.mu.Unlock()
 	c.f.here.places = append(c.f.here.places, place)
+	if first := c.f.here.noStarts; len(first) > 0 {
+		c.f.here.noStarts = first[1:]
+		return nil, first[0]
+	}
 	return context.WithValue(ctx, hereKey{}, true), c.f.here.noStart
 }
 
@@ -128,21 +132,17 @@ func TestAPlainQuestionStartsNoPod(t *testing.T) {
 	}
 }
 
-// What the channel's agent cannot answer there goes to the person's direct
-// messages, from the start, and the channel is told why in the app's words.
-func TestWhatTheChannelsAgentCannotDoIsAnsweredInPrivate(t *testing.T) {
+// What takes the person's own access goes from the channel's agent to their
+// direct messages, from the start, and the channel is told why in the app's
+// words.
+func TestWhatTheChannelsAgentHandsOverIsAnsweredInPrivate(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		set func(*fixture)
 		why string
-		// direct is said to the person.
-		direct string
 	}{
-		"cannot start":    {func(f *fixture) { f.here.noStart = problem.New(409, "No machine has room") }, "could not start here", "No machine has room"},
-		"fails to start":  {func(f *fixture) { f.here.noStart = errors.New("dial 10.0.0.1") }, "could not start here", ""},
-		"needs their own": {func(f *fixture) { f.here.answer = chat.Answer{Private: true, Text: "Dana earns 10"} }, "uses your own access", ""},
-		"closed":          {func(f *fixture) { f.here.err = errors.New("closed") }, "could not answer here", ""},
-		"a change":        {func(f *fixture) { f.here.answer.Plans = []string{"p-1"} }, "changes are made with your account", ""},
+		"needs their own": {func(f *fixture) { f.here.answer = chat.Answer{Private: true, Text: "Dana earns 10"} }, "uses your own access"},
+		"a change":        {func(f *fixture) { f.here.answer.Plans = []string{"p-1"} }, "changes are made with your account"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -155,14 +155,6 @@ func TestWhatTheChannelsAgentCannotDoIsAnsweredInPrivate(t *testing.T) {
 			}
 			if got, want := f.left(), []string{inDM("ts-2") + tc.why + "."}; !slices.Equal(got, want) {
 				t.Errorf("left %q in the channel, want %q", got, want)
-			}
-			for _, p := range f.posts {
-				if strings.Contains(p.Text, "10.0.0.1") {
-					t.Errorf("said %q", p.Text)
-				}
-				if strings.HasPrefix(p.Text, "About ") && !strings.HasSuffix(p.Text, tc.direct) {
-					t.Errorf("told the person %q", p.Text)
-				}
 			}
 		})
 	}

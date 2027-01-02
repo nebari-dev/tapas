@@ -16,6 +16,7 @@ import (
 	"github.com/nebari-dev/javo/internal/connectors/client"
 	"github.com/nebari-dev/javo/internal/consent"
 	"github.com/nebari-dev/javo/internal/model"
+	"github.com/nebari-dev/javo/internal/reasons"
 )
 
 // proposeNote ends a write tool's description, as on Tapas's own propose
@@ -142,14 +143,23 @@ func (b *Broker) Tools(ctx context.Context, caller connectors.Caller) []*sdk.Too
 	each := make([][]*sdk.Tool, len(conns))
 	var wg sync.WaitGroup
 	for i, conn := range conns {
-		if !allowed(caller, conn) || keep != nil && !slices.ContainsFunc(g.Connectors.Calls, func(l model.JobConnectorCall) bool { return pinned(l, conn) }) {
+		if !allowed(caller, conn) {
 			continue
+		}
+		var pick connectors.Pick
+		if keep != nil {
+			i := slices.IndexFunc(g.Connectors.Calls, func(l model.JobConnectorCall) bool { return pinned(l, conn) })
+			if i < 0 {
+				continue
+			}
+			// One plan approves a connector's calls through one connection.
+			pick = pickOf(g.Connectors.Calls[i])
 		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			defer caught("list a connector's tools", nil)
-			each[i] = b.toolsOf(ctx, caller, conn, keep)
+			each[i] = b.toolsOf(ctx, caller, conn, pick, keep)
 		}()
 	}
 	wg.Wait()
@@ -175,19 +185,19 @@ func listedOnly(g connectors.JobGrant) keepFunc {
 
 // toolsOf are conn's tools as Tapas offers them to caller, those keep keeps
 // when it is set; none when caller is not connected or the list fails.
-func (b *Broker) toolsOf(ctx context.Context, caller connectors.Caller, conn connectors.Connector, keep keepFunc) []*sdk.Tool {
-	bearer, err := b.bearer(ctx, caller, conn)
-	if err != nil {
+func (b *Broker) toolsOf(ctx context.Context, caller connectors.Caller, conn connectors.Connector, pick connectors.Pick, keep keepFunc) []*sdk.Tool {
+	bearer, used, err := b.bearer(ctx, caller, conn, pick)
+	if err != nil || caller.OwnOnly && used.Shared() {
 		return nil
 	}
-	tools, _, err := b.upstream(ctx, caller, conn, bearer)
+	tools, _, err := b.upstream(ctx, caller, conn, bearer, used)
 	if err != nil {
 		slog.Warn("a connector's tools could not be listed", "connector", conn.Slug, "err", err)
 		return nil
 	}
 	var out []*sdk.Tool
 	for _, t := range tools {
-		if tl := offered(conn, t, keep); tl != nil {
+		if tl := offered(conn, used, t, keep); tl != nil {
 			out = append(out, tl)
 		}
 	}
@@ -197,8 +207,9 @@ func (b *Broker) toolsOf(ctx context.Context, caller connectors.Caller, conn con
 // offered is t as Tapas offers it, or nil when it is off, its joined name
 // is too long, or keep is set and does not keep it. An agent (keep nil) is
 // offered t in the mode its call resolves to (connectors.AgentModeOf). A job's write (keep
-// set) runs under the job's approved plan, so it is not said to propose.
-func offered(conn connectors.Connector, t *sdk.Tool, keep keepFunc) *sdk.Tool {
+// set) runs under the job's approved plan, so it is not said to propose. A
+// tool of a shared connection (used) says first whose account it acts on.
+func offered(conn connectors.Connector, used connectors.Connection, t *sdk.Tool, keep keepFunc) *sdk.Tool {
 	mode := connectors.ModeOf(conn.ToolModes, t.Name)
 	if keep == nil {
 		mode = connectors.AgentModeOf(conn.ToolModes, t.Name, readOnly(t))
@@ -214,7 +225,11 @@ func offered(conn connectors.Connector, t *sdk.Tool, keep keepFunc) *sdk.Tool {
 	if keep != nil && !keep(conn, name, mode) {
 		return nil
 	}
-	desc := conn.Name + ": " + t.Description + toolNotes[conn.CatalogID][t.Name]
+	from := conn.Name
+	if used.Shared() {
+		from = reasons.Msg(reasons.MsgConnectorToolShared, conn.Name, used.Label())
+	}
+	desc := from + ": " + t.Description + toolNotes[conn.CatalogID][t.Name]
 	if mode == connectors.ToolWrite && keep == nil {
 		desc += proposeNote
 		if consent.MayStayWithin(conn.CatalogID, t.Name) {
@@ -234,21 +249,24 @@ func offered(conn connectors.Connector, t *sdk.Tool, keep keepFunc) *sdk.Tool {
 	}
 }
 
-// upstream is conn's own tool list, from the cache when fresh, and the
-// bearer to use from now on: a refused one is replaced once (withToken).
+// upstream is conn's own tool list as the connection used lists it,
+// from the cache when fresh, and the bearer to use from now on: a refused
+// one is replaced once (withToken). The cache is kept per person and per
+// connection, so a list is never given to anyone but the person whose call
+// listed it.
 // A list that failed is answered with its error for failedTTL, so a
 // connector that does not answer is not waited for on every request. A
 // refused token is not remembered (a 401 comes fast, and the person may
 // connect again at once), nor is a list the caller gave up on.
-func (b *Broker) upstream(ctx context.Context, caller connectors.Caller, conn connectors.Connector, bearer string) ([]*sdk.Tool, string, error) {
-	key := cacheKey{id: conn.ID, rev: conn.Rev, subject: caller.Principal.ID}
+func (b *Broker) upstream(ctx context.Context, caller connectors.Caller, conn connectors.Connector, bearer string, used connectors.Connection) ([]*sdk.Tool, string, error) {
+	key := cacheKey{id: conn.ID, rev: conn.Rev, subject: caller.Principal.ID, shared: used.ID}
 	if e, ok := b.cache.get(key); ok {
 		return e.tools, bearer, e.err
 	}
 	var tools []*sdk.Tool
-	bearer, err := b.withToken(ctx, caller, conn, bearer, func(bearer string) error {
+	bearer, err := b.withToken(ctx, caller, conn, bearer, used, func(bearer string) error {
 		var err error
-		tools, err = b.c.Forwarder.ListTools(ctx, client.Target{URL: conn.URL}, bearer)
+		tools, err = b.c.Forwarder.ListTools(ctx, client.Target{URL: conn.URL, Header: used.Header}, bearer)
 		return err
 	})
 	if err != nil {
@@ -271,7 +289,11 @@ const (
 	cacheBytes   = 32 << 20
 )
 
-type cacheKey struct{ id, rev, subject string }
+// cacheKey is a list's connector and revision, the person it was listed
+// for, and the shared connection it was listed with ("" for their own).
+type cacheKey struct {
+	id, rev, subject, shared string
+}
 
 type cacheEntry struct {
 	tools []*sdk.Tool
@@ -289,9 +311,9 @@ func (e cacheEntry) fresh(now time.Time) bool {
 	return now.Sub(e.at) < ttl
 }
 
-// cache keeps upstream tool lists per connector revision and subject for
-// cacheTTL, and failed lists for failedTTL, at most cacheEntries of them
-// and maxBytes in all (the oldest dropped first).
+// cache keeps upstream tool lists per connector revision, subject and
+// connection for cacheTTL, and failed lists for failedTTL, at most
+// cacheEntries of them and maxBytes in all (the oldest dropped first).
 type cache struct {
 	now      func() time.Time
 	mu       sync.Mutex

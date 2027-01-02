@@ -162,5 +162,12 @@ func listedCall(g connectors.JobGrant, tool string) (model.JobConnectorCall, boo
 // pinned reports whether conn is the connector listed was approved for, by
 // id and address.
 func pinned(listed model.JobConnectorCall, conn connectors.Connector) bool {
-	return listed.ConnectorID == conn.ID && listed.ConnectorURL == conn.URL
+	id, _ := connectors.SplitPin(listed.ConnectorID)
+	return id == conn.ID && listed.ConnectorURL == conn.URL
+}
+
+// pickOf is the connection listed was approved for.
+func pickOf(listed model.JobConnectorCall) connectors.Pick {
+	_, shared := connectors.SplitPin(listed.ConnectorID)
+	return connectors.PickPinned(shared)
 }

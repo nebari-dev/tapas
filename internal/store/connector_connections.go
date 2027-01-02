@@ -59,8 +59,9 @@ const (
 
 // ConnectorOAuthState is an OAuth sign-in in progress. StateHash is the
 // SHA-256 of the state only the browser holds; VerifierSealed the sealed
-// PKCE verifier. Person started it, for their own connection, and is the
-// only one who may finish it. ConnectorBinding is the connector's
+// PKCE verifier. Person started it, for their own connection or, when Shared
+// is set, as an admin for a shared one, and is the only one who may finish
+// it. ConnectorBinding is the connector's
 // SignInBinding when it started. Issuer is the
 // authorization server that must name itself in the answer (RFC 9207), ""
 // when it does not say it will.
@@ -70,6 +71,7 @@ type ConnectorOAuthState struct {
 	VerifierSealed                        []byte
 	RedirectURI, Issuer                   string
 	CreatedAt, ExpiresAt                  time.Time
+	Shared                                *SharedSignIn
 }
 
 // ConnectorConnections is the token vault's tables. Connecting and
@@ -205,26 +207,26 @@ func (x *ConnectorConnections) SetTokens(ctx context.Context, id, rev string, ac
 	return out, err
 }
 
-// SetStatus sets the status of the connection with id and releases its
-// refresh claim; ErrNotFound when there is no such row.
-func (x *ConnectorConnections) SetStatus(ctx context.Context, id, status string) error {
-	n, err := x.s.q.SetConnectorConnectionStatus(ctx, sqlcgen.SetConnectorConnectionStatusParams{Status: status, UpdatedAt: dbtime.From(now()), ID: id})
+// SetStatus sets the status of the connection with id when its rev is still
+// rev (ErrConflict otherwise) and releases its refresh claim.
+func (x *ConnectorConnections) SetStatus(ctx context.Context, id, rev, status string) error {
+	n, err := x.s.q.SetConnectorConnectionStatus(ctx, sqlcgen.SetConnectorConnectionStatusParams{Status: status, UpdatedAt: dbtime.From(now()), ID: id, Rev: rev})
 	if err == nil && n == 0 {
-		err = ErrNotFound
+		err = ErrConflict
 	}
 	return err
 }
 
-// SetProblem records on the connection with id that the vendor refused or
-// failed (problem, one of the Problem constants, at at), leaves it in
-// status, and releases its refresh claim; ErrNotFound when there is no such
-// row.
-func (x *ConnectorConnections) SetProblem(ctx context.Context, id, status, problem string, at time.Time) error {
+// SetProblem records on the connection with id, when its rev is still rev
+// (ErrConflict otherwise), that the vendor refused or failed (problem, one of
+// the Problem constants, at at), leaves it in status, and releases its
+// refresh claim.
+func (x *ConnectorConnections) SetProblem(ctx context.Context, id, rev, status, problem string, at time.Time) error {
 	n, err := x.s.q.SetConnectorConnectionProblem(ctx, sqlcgen.SetConnectorConnectionProblemParams{
-		Status: status, Problem: problem, ProblemAt: nullTime(at), UpdatedAt: dbtime.From(now()), ID: id,
+		Status: status, Problem: problem, ProblemAt: nullTime(at), UpdatedAt: dbtime.From(now()), ID: id, Rev: rev,
 	})
 	if err == nil && n == 0 {
-		err = ErrNotFound
+		err = ErrConflict
 	}
 	return err
 }
@@ -259,12 +261,15 @@ func (x *ConnectorConnections) Delete(ctx context.Context, actor model.Actor, co
 }
 
 // DeleteForSubject removes every connection of the person subject, without
-// revoking them, and records how many on the audit log: for a person who is
+// revoking them, with their choices of a shared one, and records how many on the audit log: for a person who is
 // removed.
 func (x *ConnectorConnections) DeleteForSubject(ctx context.Context, actor model.Actor, subject string) (int64, error) {
 	var n int64
 	err := x.s.mutate(ctx, actor, func(q *sqlcgen.Queries) (effect, error) {
-		var err error
+		err := q.DeleteConnectionChoicesForSubject(ctx, subject)
+		if err != nil {
+			return effect{}, err
+		}
 		if n, err = q.DeleteConnectorConnectionsForSubject(ctx, subject); err != nil || n == 0 {
 			return effect{}, err
 		}
@@ -275,6 +280,18 @@ func (x *ConnectorConnections) DeleteForSubject(ctx context.Context, actor model
 
 // StartOAuth stores a sign-in in progress.
 func (x *ConnectorConnections) StartOAuth(ctx context.Context, st ConnectorOAuthState) error {
+	if sh := st.Shared; sh != nil {
+		places, err := marshal(nonNil(sh.Places), "[]")
+		if err != nil {
+			return err
+		}
+		return x.s.q.InsertSharedConnectionSignIn(ctx, sqlcgen.InsertSharedConnectionSignInParams{
+			StateHash: st.StateHash, ConnectorID: st.ConnectorID, ConnectorBinding: st.ConnectorBinding, Person: st.Person,
+			VerifierSealed: st.VerifierSealed, RedirectUri: st.RedirectURI, Issuer: st.Issuer,
+			CreatedAt: dbtime.From(st.CreatedAt), ExpiresAt: dbtime.From(st.ExpiresAt),
+			Name: sh.Name, Places: places, ConnectionID: sh.Connection,
+		})
+	}
 	return x.s.q.InsertConnectorOAuthState(ctx, sqlcgen.InsertConnectorOAuthStateParams{
 		StateHash: st.StateHash, ConnectorID: st.ConnectorID, ConnectorBinding: st.ConnectorBinding, Person: st.Person,
 		VerifierSealed: st.VerifierSealed, RedirectUri: st.RedirectURI, Issuer: st.Issuer,
@@ -288,7 +305,7 @@ func (x *ConnectorConnections) StartOAuth(ctx context.Context, st ConnectorOAuth
 func (x *ConnectorConnections) TakeOAuthState(ctx context.Context, hash []byte) (ConnectorOAuthState, error) {
 	r, err := x.s.q.TakeConnectorOAuthState(ctx, hash)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ConnectorOAuthState{}, ErrNotFound
+		return x.takeSharedSignIn(ctx, hash)
 	}
 	if err != nil {
 		return ConnectorOAuthState{}, err
@@ -300,9 +317,33 @@ func (x *ConnectorConnections) TakeOAuthState(ctx context.Context, hash []byte) 
 	}, nil
 }
 
+func (x *ConnectorConnections) takeSharedSignIn(ctx context.Context, hash []byte) (ConnectorOAuthState, error) {
+	r, err := x.s.q.TakeSharedConnectionSignIn(ctx, hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ConnectorOAuthState{}, ErrNotFound
+	}
+	if err != nil {
+		return ConnectorOAuthState{}, err
+	}
+	sh := &SharedSignIn{Name: r.Name, Places: []SharedPlace{}, Connection: r.ConnectionID}
+	if err := unmarshal(r.Places, &sh.Places); err != nil {
+		return ConnectorOAuthState{}, err
+	}
+	return ConnectorOAuthState{
+		StateHash: r.StateHash, ConnectorID: r.ConnectorID, ConnectorBinding: r.ConnectorBinding, Person: r.Person,
+		VerifierSealed: r.VerifierSealed, RedirectURI: r.RedirectUri, Issuer: r.Issuer,
+		CreatedAt: r.CreatedAt.Time(), ExpiresAt: r.ExpiresAt.Time(), Shared: sh,
+	}, nil
+}
+
 // SweepOAuthStates removes the sign-ins that expired before t.
 func (x *ConnectorConnections) SweepOAuthStates(ctx context.Context, t time.Time) (int64, error) {
-	return x.s.q.SweepConnectorOAuthStates(ctx, dbtime.From(t))
+	n, err := x.s.q.SweepConnectorOAuthStates(ctx, dbtime.From(t))
+	if err != nil {
+		return n, err
+	}
+	shared, err := x.s.q.SweepSharedConnectionSignIns(ctx, dbtime.From(t))
+	return n + shared, err
 }
 
 func readConnection(r sqlcgen.ConnectorConnection, err error) (ConnectorConnection, error) {

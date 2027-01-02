@@ -124,15 +124,28 @@ var actions = map[string]mapping{
 	"connector.delete":  {},
 	// How revoking the person's tokens at the connector went (vault.revoke);
 	// the connection is gone either way, so the words say what they are
-	// about. none is a server that cannot revoke, skipped one that was not
-	// asked. Only a removed person's row has a number of connections.
+	// about. kept is an access left because revoking it would have ended
+	// another connection of the same account, none a server that cannot
+	// revoke, skipped one that was not asked. Only a removed person's row has a number of connections.
 	"connector.disconnect": {outcome: "revoke", outcomes: map[string]string{
-		"ok": "revoked", "failed": "revoke_failed", "none": "revoke_unsupported", "skipped": "revoke_skipped",
+		"ok": "revoked", "kept": "revoke_kept", "failed": "revoke_failed", "none": "revoke_unsupported", "skipped": "revoke_skipped",
 	}, count: "connections"},
 	// Why the refresh failed and the person must connect again
 	// (vault.needsReauth). Tests there keep both lists the same.
 	"connector.refresh_failed": {outcome: "reason", outcomes: same("invalid_grant", "no_refresh_token", "client_rejected")},
-	"connector.update":         {},
+	// A connector's shared connection made, confirmed, given another
+	// credential or other places, and removed (store.SharedConnections), with
+	// how revoking it went as for a disconnect; a person's choice of one for
+	// their calls.
+	"connector.share":         {},
+	"connector.share_confirm": {},
+	"connector.share_places":  {},
+	"connector.share_renew":   {},
+	"connector.unshare": {outcome: "revoke", outcomes: map[string]string{
+		"ok": "revoked", "kept": "revoke_kept", "failed": "revoke_failed", "none": "revoke_unsupported", "skipped": "revoke_skipped",
+	}},
+	"connector.update": {},
+	"connector.use":    {},
 
 	"device.approve": {},
 	"device.deny":    {},

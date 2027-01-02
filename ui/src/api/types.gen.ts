@@ -127,6 +127,17 @@ export type AiStatus = {
     selfTest?: SelfTestResult;
 };
 
+export type AccessEnded = {
+    /**
+     * The service's page where the account's owner ends the access themselves, when it is known
+     */
+    accessUrl?: string;
+    /**
+     * ok: the service ended it; kept: left, since another connected account can be the same one and would have ended too; failed: the service did not end it; none: the service has no way to end it from here; skipped: it was not asked, as for a key
+     */
+    revoke: 'ok' | 'kept' | 'failed' | 'none' | 'skipped';
+};
+
 export type AccessLevel = {
     label: string;
     value: 'Restricted' | 'SignedIn' | 'Public';
@@ -171,7 +182,7 @@ export type AdminConnector = {
     allowedGroups: Array<string> | null;
     catalogId: string;
     /**
-     * How many accounts are connected
+     * How many people connected their own account
      */
     connections: number;
     enabled: boolean;
@@ -184,6 +195,10 @@ export type AdminConnector = {
     redirectUri?: string;
     rev: string;
     scopes: Array<string> | null;
+    /**
+     * Its shared accounts, by name
+     */
+    shared: Array<AdminShared> | null;
     slug: string;
     toolModes: {
         [key: string]: string;
@@ -221,6 +236,47 @@ export type AdminOAuth = {
      */
     serverMoved?: boolean;
     tokenUrl?: string;
+};
+
+export type AdminShared = {
+    /**
+     * Which account it is, as the service named it; empty when the service did not say
+     */
+    account: string;
+    /**
+     * An admin confirmed that it is the right account; nobody can use it before
+     */
+    confirmed: boolean;
+    connectedAt: string;
+    /**
+     * The admin who connected the account or gave the key
+     */
+    connectedBy: string;
+    /**
+     * oauth: an account an admin signed in with; key: a key the service gave
+     */
+    credential: 'oauth' | 'key';
+    /**
+     * Groups whose members may choose it, among those the connector is open to; * is everyone it is open to
+     */
+    groups: Array<string> | null;
+    /**
+     * The header the key is sent in; empty: Authorization: Bearer
+     */
+    header?: string;
+    /**
+     * Names this account for as long as it is shared: approvals and the audit log hold it
+     */
+    id: string;
+    /**
+     * What an admin called it
+     */
+    name: string;
+    /**
+     * As a person's connection: needs_reconnect: the service refused it; connect again or give a new key
+     */
+    state: 'connected' | 'needs_reconnect' | 'settings_changed' | 'unavailable';
+    stateSince?: string;
 };
 
 export type AdminStorageOutputBody = {
@@ -1197,6 +1253,10 @@ export type CompleteInput = {
 
 export type CompleteOutputBody = {
     connector: MyConnector;
+    /**
+     * The sign-in was an admin's, for a shared account
+     */
+    shared?: boolean;
 };
 
 export type ConfigStruct = {
@@ -1552,7 +1612,9 @@ export type EditorsView = {
 };
 
 export type Endpoints = {
+    accessUrl?: string;
     authorizeUrl?: string;
+    revokeEndsAccount?: boolean;
     revokeUrl?: string;
     tokenUrl?: string;
 };
@@ -2495,6 +2557,10 @@ export type JobPlan = {
 
 export type JobPlanCall = {
     /**
+     * The shared account the call is made with; absent for the owner's own
+     */
+    account?: string;
+    /**
      * Where the connector is
      */
     address?: string;
@@ -2790,6 +2856,10 @@ export type MyConnector = {
     connectedAt?: string;
     id: string;
     name: string;
+    /**
+     * The shared accounts open to you: accounts an admin connected, which are not yours. Everyone one is open to sees what it can see
+     */
+    shared: Array<MyShared> | null;
     slug: string;
     /**
      * What the vendor last answered. connected: the last use or refresh worked. needs_reconnect: the vendor refused your grant; connect again. settings_changed: the connection was made with client settings the vendor no longer takes; connect again. unavailable: the vendor did not answer the last refresh; it may pass
@@ -2807,10 +2877,30 @@ export type MyConnector = {
      * Its tools, from the last snapshot an admin took
      */
     tools: Array<MyTool> | null;
+    /**
+     * The id of the shared account your agents' calls use, as you chose; empty: your own. One that is not in shared is gone or no longer open to you, and calls stop until you choose again
+     */
+    using: string;
 };
 
 export type MyListOutputBody = {
     items: Array<MyConnector> | null;
+};
+
+export type MyShared = {
+    /**
+     * Which account it is, as the service named it; empty when the service did not say
+     */
+    account: string;
+    id: string;
+    /**
+     * What an admin called it
+     */
+    name: string;
+    /**
+     * needs_reconnect: an admin must connect it again
+     */
+    state: 'connected' | 'needs_reconnect' | 'settings_changed' | 'unavailable';
 };
 
 export type MyTool = {
@@ -3052,6 +3142,10 @@ export type PlanCreateInputBody = {
 };
 
 export type Planned = {
+    /**
+     * The shared account a connector call is made with; absent for the person's own
+     */
+    account?: string;
     action: string;
     /**
      * The app and the connector calls it may make as the people using it, for an app-connectors plan only
@@ -3245,6 +3339,10 @@ export type PolicyTry = {
      * A rule's id: the answer also says how each of its checks went
      */
     rule?: string;
+    /**
+     * The name of the shared account the call goes through; empty: the person's own
+     */
+    shared?: string;
     /**
      * The tool's name, without the connector's prefix
      */
@@ -3976,7 +4074,7 @@ export type SavedConnector = {
      */
     clientChecked: boolean;
     /**
-     * How many accounts are connected
+     * How many people connected their own account
      */
     connections: number;
     enabled: boolean;
@@ -3989,6 +4087,10 @@ export type SavedConnector = {
     redirectUri?: string;
     rev: string;
     scopes: Array<string> | null;
+    /**
+     * Its shared accounts, by name
+     */
+    shared: Array<AdminShared> | null;
     slug: string;
     toolModes: {
         [key: string]: string;
@@ -4134,6 +4236,58 @@ export type SharedApp = {
     thumbnail?: Thumbnail;
     url: string;
     via: string;
+};
+
+export type SharedConnectInput = {
+    /**
+     * The id of a shared account to sign in to again. Only the same account is taken; another one is added as new
+     */
+    connection?: string;
+    /**
+     * For a new one: groups whose members may choose it, among those the connector is open to; * is everyone it is open to; empty is nobody
+     */
+    groups?: Array<string> | null;
+    /**
+     * What people see it as, one of its own per connector; needed for a new one
+     */
+    name?: string;
+};
+
+export type SharedGroupsInput = {
+    /**
+     * Groups whose members may choose it, among those the connector is open to; * is everyone it is open to; empty is nobody
+     */
+    groups: Array<string> | null;
+};
+
+export type SharedKeyInput = {
+    /**
+     * Groups whose members may choose it, among those the connector is open to; * is everyone it is open to; empty is nobody
+     */
+    groups: Array<string> | null;
+    /**
+     * The header to send the key in, such as X-Api-Key; empty: Authorization: Bearer. Headers that carry sign-in, the host or the connection itself are refused
+     */
+    header?: string;
+    /**
+     * Write-only: the key the service gave
+     */
+    key: string;
+    /**
+     * What people see it as, one of its own per connector
+     */
+    name: string;
+};
+
+export type SharedKeyRenewal = {
+    /**
+     * Write-only: the new key
+     */
+    key: string;
+    /**
+     * You say that the key is of the same account: a key does not say whose it is, and what people chose and approved stays on it, once an admin confirms it again. For another account, add a new one (422 when false)
+     */
+    sameAccount: boolean;
 };
 
 export type SharedOutputBody = {
@@ -4647,6 +4801,13 @@ export type UsageRow = {
     key: string;
     people: number;
     runningNow: number;
+};
+
+export type UseInput = {
+    /**
+     * The id of a shared account; empty: your own
+     */
+    shared: string;
 };
 
 export type VersionDetail = {
@@ -6739,6 +6900,296 @@ export type AdminUpdateConnectorResponses = {
 };
 
 export type AdminUpdateConnectorResponse = AdminUpdateConnectorResponses[keyof AdminUpdateConnectorResponses];
+
+export type AdminAddSharedKeyData = {
+    body: SharedKeyInput;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/connectors/{id}/shared';
+};
+
+export type AdminAddSharedKeyErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type AdminAddSharedKeyError = AdminAddSharedKeyErrors[keyof AdminAddSharedKeyErrors];
+
+export type AdminAddSharedKeyResponses = {
+    /**
+     * OK
+     */
+    200: AdminConnector;
+};
+
+export type AdminAddSharedKeyResponse = AdminAddSharedKeyResponses[keyof AdminAddSharedKeyResponses];
+
+export type AdminConnectSharedConnectionData = {
+    body: SharedConnectInput;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/connectors/{id}/shared/connect';
+};
+
+export type AdminConnectSharedConnectionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Bad Gateway
+     */
+    502: ErrorModel;
+};
+
+export type AdminConnectSharedConnectionError = AdminConnectSharedConnectionErrors[keyof AdminConnectSharedConnectionErrors];
+
+export type AdminConnectSharedConnectionResponses = {
+    /**
+     * OK
+     */
+    200: AuthorizeUrl;
+};
+
+export type AdminConnectSharedConnectionResponse = AdminConnectSharedConnectionResponses[keyof AdminConnectSharedConnectionResponses];
+
+export type AdminDeleteSharedConnectionData = {
+    body?: never;
+    path: {
+        id: string;
+        shared: string;
+    };
+    query?: never;
+    url: '/api/admin/connectors/{id}/shared/{shared}';
+};
+
+export type AdminDeleteSharedConnectionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type AdminDeleteSharedConnectionError = AdminDeleteSharedConnectionErrors[keyof AdminDeleteSharedConnectionErrors];
+
+export type AdminDeleteSharedConnectionResponses = {
+    /**
+     * OK
+     */
+    200: AccessEnded;
+};
+
+export type AdminDeleteSharedConnectionResponse = AdminDeleteSharedConnectionResponses[keyof AdminDeleteSharedConnectionResponses];
+
+export type AdminSetSharedGroupsData = {
+    body: SharedGroupsInput;
+    path: {
+        id: string;
+        shared: string;
+    };
+    query?: never;
+    url: '/api/admin/connectors/{id}/shared/{shared}';
+};
+
+export type AdminSetSharedGroupsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type AdminSetSharedGroupsError = AdminSetSharedGroupsErrors[keyof AdminSetSharedGroupsErrors];
+
+export type AdminSetSharedGroupsResponses = {
+    /**
+     * OK
+     */
+    200: AdminConnector;
+};
+
+export type AdminSetSharedGroupsResponse = AdminSetSharedGroupsResponses[keyof AdminSetSharedGroupsResponses];
+
+export type AdminConfirmSharedConnectionData = {
+    body?: never;
+    path: {
+        id: string;
+        shared: string;
+    };
+    query?: never;
+    url: '/api/admin/connectors/{id}/shared/{shared}/confirm';
+};
+
+export type AdminConfirmSharedConnectionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type AdminConfirmSharedConnectionError = AdminConfirmSharedConnectionErrors[keyof AdminConfirmSharedConnectionErrors];
+
+export type AdminConfirmSharedConnectionResponses = {
+    /**
+     * OK
+     */
+    200: AdminConnector;
+};
+
+export type AdminConfirmSharedConnectionResponse = AdminConfirmSharedConnectionResponses[keyof AdminConfirmSharedConnectionResponses];
+
+export type AdminRenewSharedKeyData = {
+    body: SharedKeyRenewal;
+    path: {
+        id: string;
+        shared: string;
+    };
+    query?: never;
+    url: '/api/admin/connectors/{id}/shared/{shared}/key';
+};
+
+export type AdminRenewSharedKeyErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type AdminRenewSharedKeyError = AdminRenewSharedKeyErrors[keyof AdminRenewSharedKeyErrors];
+
+export type AdminRenewSharedKeyResponses = {
+    /**
+     * OK
+     */
+    200: AdminConnector;
+};
+
+export type AdminRenewSharedKeyResponse = AdminRenewSharedKeyResponses[keyof AdminRenewSharedKeyResponses];
 
 export type AdminRefreshConnectorToolsData = {
     body?: never;
@@ -9101,12 +9552,59 @@ export type DisconnectConnectorError = DisconnectConnectorErrors[keyof Disconnec
 
 export type DisconnectConnectorResponses = {
     /**
-     * No Content
+     * OK
      */
-    204: void;
+    200: AccessEnded;
 };
 
 export type DisconnectConnectorResponse = DisconnectConnectorResponses[keyof DisconnectConnectorResponses];
+
+export type ChooseConnectionData = {
+    body: UseInput;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/connectors/{id}/use';
+};
+
+export type ChooseConnectionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type ChooseConnectionError = ChooseConnectionErrors[keyof ChooseConnectionErrors];
+
+export type ChooseConnectionResponses = {
+    /**
+     * OK
+     */
+    200: CompleteOutputBody;
+};
+
+export type ChooseConnectionResponse = ChooseConnectionResponses[keyof ChooseConnectionResponses];
 
 export type SearchDirectoryData = {
     body?: never;

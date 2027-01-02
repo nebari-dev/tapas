@@ -212,6 +212,13 @@ describe('Approvals inbox', () => {
     expect(screen.getByRole('article', { name: ATTACH_Q })).toBeTruthy()
   })
 
+  it('names the shared account a call is made with', async () => {
+    mockApi({ 'GET /api/me': { body: me }, 'GET /api/plans': { body: [{ ...post, planned: { ...post.planned, account: 'Sales (sales@example.com)' } }] } })
+    renderApp('/approvals')
+    const card = await screen.findByRole('article', { name: 'Post message in Chat with the shared account Sales (sales@example.com)?' })
+    expect(card.textContent).not.toContain('the account connected to it')
+  })
+
   it('approves routine requests together after listing them, and leaves the rest one by one', async () => {
     const send = (id: string, text: string) =>
       plan({

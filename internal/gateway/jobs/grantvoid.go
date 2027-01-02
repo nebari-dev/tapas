@@ -64,12 +64,13 @@ func ToolModeChanged(ctx context.Context, db *store.Store, call model.JobConnect
 	if !ok {
 		return true, nil
 	}
-	conn, err := db.Connectors().Get(ctx, call.ConnectorID)
+	id, _ := connectors.SplitPin(call.ConnectorID)
+	conn, err := db.Connectors().Get(ctx, id)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return true, nil
 	case err != nil:
-		return false, fmt.Errorf("grant: read connector %s: %w", call.ConnectorID, err)
+		return false, fmt.Errorf("grant: read connector %s: %w", id, err)
 	case conn.URL != call.ConnectorURL:
 		return true, nil
 	}

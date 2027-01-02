@@ -67,6 +67,12 @@ type callDetail struct {
 	Policy         string   `json:"policy"`
 	PolicyRules    []string `json:"policyRules,omitempty"`
 	PolicyRevision string   `json:"policyRevision,omitempty"`
+	// Connection is "shared" when the call went through a shared connection
+	// of the connector (as the caller, who is still Actor and ObjectOwner),
+	// and ConnectionID which one; both are absent for the caller's own, so
+	// such a call writes the detail it always did.
+	Connection   string `json:"connection,omitempty"`
+	ConnectionID string `json:"connectionId,omitempty"`
 	// UpstreamCalls is how many calls a narrowed call made to the
 	// connector; absent when it was not narrowed.
 	UpstreamCalls int   `json:"upstreamCalls,omitempty"`
@@ -202,7 +208,10 @@ func auditRow(c *call, now time.Time) store.AuditEvent {
 	d := callDetail{
 		Tool: c.tool, ToolOffered: c.listed != nil, Mode: string(c.mode), Outcome: c.outcome, Client: c.caller.Client, AtOnce: c.atOnce != nil,
 		Plan: c.plan, Policy: string(c.decision.Effect), PolicyRules: c.decision.Rules, PolicyRevision: c.decision.Revision,
-		UpstreamCalls: c.upstreamCalls, Ms: now.Sub(c.started).Milliseconds(),
+		UpstreamCalls: c.upstreamCalls, Ms: now.Sub(c.started).Milliseconds(), ConnectionID: c.used.ID,
+	}
+	if c.used.Shared() {
+		d.Connection = "shared"
 	}
 	if j := c.job; j != nil {
 		d.Job, d.Run = j.grant.Job.ID, j.grant.Run.ID

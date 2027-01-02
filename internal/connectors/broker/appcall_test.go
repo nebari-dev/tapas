@@ -15,6 +15,7 @@ import (
 	"github.com/nebari-dev/javo/internal/connectors/broker"
 	"github.com/nebari-dev/javo/internal/connectors/client"
 	"github.com/nebari-dev/javo/internal/connectors/policy"
+	"github.com/nebari-dev/javo/internal/connectors/vault"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/reasons"
 )
@@ -261,59 +262,99 @@ func TestAnAppsCallIsAuditedWithTheAppAndItsOwner(t *testing.T) {
 	}
 }
 
-// ownOrShared is a token source with a shared account beside people's own:
-// a caller without an own account gets the shared one's token, unless the
-// caller takes the person's own alone (Caller.OwnOnly). The connector takes
-// the shared one's token, so a call made with it counts as made.
-type ownOrShared struct {
-	own map[string]string
-}
-
-func (s ownOrShared) Token(context.Context, connectors.Connector, string) (string, error) {
-	return bearer, nil
-}
-
-func (s ownOrShared) TokenFor(_ context.Context, _ connectors.Connector, caller connectors.Caller) (string, error) {
-	switch tok := s.own[caller.Principal.ID]; {
-	case tok != "":
-		return tok, nil
-	case caller.OwnOnly:
-		return "", connectors.ErrNotConnected
-	}
-	return bearer, nil
-}
-
-// An app calls with the visitor's own account or none: a visitor without
-// one is told to connect, and is never served from an account shared with
-// them. That holds for the app's read, its write when it is asked for, and
-// that write when the visitor approves it in their browser.
+// An app calls with the visitor's own account or none, whatever shared
+// account they may use and chose for their agents. That holds for the app's
+// read, for its write when it is asked for, and for a write they approve in
+// their browser, also one recorded with the shared account. The connections
+// are the vault's own, as on a running platform.
 func TestAnAppNeverCallsWithASharedAccount(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, options{})
-	bob := connectors.Caller{Principal: authz.Principal{ID: "bob", Groups: []string{"sales"}}, Roles: []authz.Role{authz.RoleMember}}
-	with := func(own map[string]string) (*broker.Broker, *broker.CallAction) {
-		b := appBrokerWith(t, f, &orgRules{}, ownOrShared{own: own})
-		return b, b.Action(func(context.Context) connectors.Caller { return bob })
-	}
-	write := actions.Proposal{Action: actions.ConnectorCall, Target: "fake__post", Params: map[string]string{"arguments": `{"text":"bye"}`}}
-	_, connected := with(map[string]string{"bob": bearer})
-	planned, err := connected.PlanFor(ctx, bobUsing(boardOf(f.conn), nil), write)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	b, act := with(nil)
-	if _, answer := b.AppCall(ctx, bobUsing(boardOf(f.conn), nil), "fake__echo", json.RawMessage(`{}`)); answer != broker.AppNotConnected {
-		t.Errorf("a read without an own account: %v, want not connected", answer)
-	}
-	if _, err := act.PlanFor(ctx, bobUsing(boardOf(f.conn), nil), write); err == nil {
-		t.Error("a write without an own account was planned")
-	}
-	if err := act.Apply(ctx, planned.Proposal); err == nil {
-		t.Error("an approved write was made without an own account")
-	}
-	if got := f.fake.Calls(); len(got) != 0 {
-		t.Errorf("forwarded %+v", got)
+	for _, tc := range []struct {
+		name            string
+		chose, ownToken bool
+	}{
+		{name: "no own account"},
+		{name: "chose the shared account", chose: true},
+		{name: "chose the shared account beside their own", chose: true, ownToken: true},
+	} {
+		// setup is bob's caller through the app and in his browser.
+		setup := func(t *testing.T) (*fixture, *broker.Broker, connectors.Caller, *broker.CallAction, actions.Proposal) {
+			t.Helper()
+			f := sharedFixture(t)
+			b := appBrokerWith(t, f, &orgRules{}, f.vault)
+			agent := chooses(t, f, person("bob", "sales", "team"), "Team")
+			viaTeam, err := b.Action(func(context.Context) connectors.Caller { return agent }).Plan(ctx, proposal(`{"text":"bye"}`))
+			if err != nil || viaTeam.Account == "" {
+				t.Fatalf("his agent's plan by the shared account = %+v, %v", viaTeam, err)
+			}
+			if !tc.chose {
+				chooses(t, f, agent, "")
+			}
+			if tc.ownToken {
+				if err := f.vault.Put(ctx, admin, f.conn, "bob", vault.Tokens{Access: bearer}); err != nil {
+					t.Fatal(err)
+				}
+				chooses(t, f, agent, "Team")
+			}
+			visitor := bobUsing(boardOf(f.conn), nil)
+			visitor.Principal = agent.Principal
+			browser := visitor
+			browser.App = nil
+			return f, b, visitor, b.Action(func(context.Context) connectors.Caller { return browser }), viaTeam.Proposal
+		}
+		// madeWith fails unless the calls made are n, all by bob's own account.
+		madeWith := func(t *testing.T, f *fixture, n int) {
+			t.Helper()
+			calls := f.fake.Calls()
+			if len(calls) != n {
+				t.Fatalf("calls %+v, want %d", calls, n)
+			}
+			for _, c := range calls {
+				if c.Bearer != bearer || c.Key != "" {
+					t.Fatalf("call %+v, want his own account", c)
+				}
+			}
+		}
+		own := 0
+		if tc.ownToken {
+			own = 1
+		}
+		t.Run(tc.name+"/read", func(t *testing.T) {
+			t.Parallel()
+			f, b, visitor, _, _ := setup(t)
+			_, answer := b.AppCall(ctx, visitor, "fake__echo", json.RawMessage(`{}`))
+			if !tc.ownToken && answer != broker.AppNotConnected {
+				t.Errorf("answer %v, want not connected", answer)
+			}
+			madeWith(t, f, own)
+		})
+		t.Run(tc.name+"/planned write", func(t *testing.T) {
+			t.Parallel()
+			f, _, visitor, act, _ := setup(t)
+			pl, err := act.PlanFor(ctx, visitor, proposal(`{"text":"bye"}`))
+			if !tc.ownToken {
+				if err == nil {
+					t.Fatalf("planned %+v", pl)
+				}
+				return
+			}
+			if err != nil || pl.Account != "" {
+				t.Fatalf("plan = %+v, %v, want his own account", pl, err)
+			}
+			if err := act.Apply(ctx, pl.Proposal); err != nil {
+				t.Fatal(err)
+			}
+			madeWith(t, f, 1)
+		})
+		t.Run(tc.name+"/approved write", func(t *testing.T) {
+			t.Parallel()
+			f, _, _, act, viaTeam := setup(t)
+			viaTeam.Params["via"] = `{"id":"a-1","name":"board","owner":"alice","plan":"plan-7"}`
+			if err := act.Apply(ctx, viaTeam); err == nil {
+				t.Error("made")
+			}
+			madeWith(t, f, 0)
+		})
 	}
 }
 
