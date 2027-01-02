@@ -1100,12 +1100,21 @@ func (r *Reconciler) Setup(d loop.Driver, feed *dbsource.Feed) error {
 // trigger: a question goes overdue at most this long after its due time.
 const OverdueEvery = time.Minute
 
-// markOverdue ends the open questions whose due date has passed.
+// NoticesKept is how long a notice (internal/deliver) is kept after it was
+// due to go, delivered or not.
+const NoticesKept = 30 * 24 * time.Hour
+
+// markOverdue ends the open questions whose due date has passed, and drops
+// the notices kept long enough.
 func (r *Reconciler) markOverdue(ctx context.Context) error {
 	n, err := r.Store.Questions().MarkOverdue(ctx, r.Now())
 	if n > 0 {
 		log.FromContext(ctx).Info("questions passed their due date", "count", n)
 	}
+	if err != nil {
+		return err
+	}
+	_, err = r.Store.Deliveries().Prune(ctx, r.Now().Add(-NoticesKept))
 	return err
 }
 

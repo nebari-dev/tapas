@@ -13,7 +13,7 @@ import (
 )
 
 const getPerson = `-- name: GetPerson :one
-SELECT id, name, issuer, subject, username, email, display_name, username_lower, email_lower, uid, groups, last_login_at, created_at, provider_roles FROM people WHERE id = $1
+SELECT id, name, issuer, subject, username, email, display_name, username_lower, email_lower, uid, groups, last_login_at, created_at, provider_roles, mail_off, slack_runs_off FROM people WHERE id = $1
 `
 
 func (q *Queries) GetPerson(ctx context.Context, id string) (Person, error) {
@@ -34,12 +34,14 @@ func (q *Queries) GetPerson(ctx context.Context, id string) (Person, error) {
 		&i.LastLoginAt,
 		&i.CreatedAt,
 		&i.ProviderRoles,
+		&i.MailOff,
+		&i.SlackRunsOff,
 	)
 	return i, err
 }
 
 const getPersonByLinkedSubject = `-- name: GetPersonByLinkedSubject :one
-SELECT p.id, p.name, p.issuer, p.subject, p.username, p.email, p.display_name, p.username_lower, p.email_lower, p.uid, p.groups, p.last_login_at, p.created_at, p.provider_roles FROM people p
+SELECT p.id, p.name, p.issuer, p.subject, p.username, p.email, p.display_name, p.username_lower, p.email_lower, p.uid, p.groups, p.last_login_at, p.created_at, p.provider_roles, p.mail_off, p.slack_runs_off FROM people p
 JOIN person_subjects s ON s.person_id = p.id
 WHERE s.issuer = $1 AND s.subject = $2
 `
@@ -67,12 +69,14 @@ func (q *Queries) GetPersonByLinkedSubject(ctx context.Context, arg GetPersonByL
 		&i.LastLoginAt,
 		&i.CreatedAt,
 		&i.ProviderRoles,
+		&i.MailOff,
+		&i.SlackRunsOff,
 	)
 	return i, err
 }
 
 const getPersonByName = `-- name: GetPersonByName :one
-SELECT id, name, issuer, subject, username, email, display_name, username_lower, email_lower, uid, groups, last_login_at, created_at, provider_roles FROM people WHERE name = $1
+SELECT id, name, issuer, subject, username, email, display_name, username_lower, email_lower, uid, groups, last_login_at, created_at, provider_roles, mail_off, slack_runs_off FROM people WHERE name = $1
 `
 
 func (q *Queries) GetPersonByName(ctx context.Context, name string) (Person, error) {
@@ -93,12 +97,14 @@ func (q *Queries) GetPersonByName(ctx context.Context, name string) (Person, err
 		&i.LastLoginAt,
 		&i.CreatedAt,
 		&i.ProviderRoles,
+		&i.MailOff,
+		&i.SlackRunsOff,
 	)
 	return i, err
 }
 
 const getPersonBySubject = `-- name: GetPersonBySubject :one
-SELECT id, name, issuer, subject, username, email, display_name, username_lower, email_lower, uid, groups, last_login_at, created_at, provider_roles FROM people WHERE issuer = $1 AND subject = $2
+SELECT id, name, issuer, subject, username, email, display_name, username_lower, email_lower, uid, groups, last_login_at, created_at, provider_roles, mail_off, slack_runs_off FROM people WHERE issuer = $1 AND subject = $2
 `
 
 type GetPersonBySubjectParams struct {
@@ -124,6 +130,8 @@ func (q *Queries) GetPersonBySubject(ctx context.Context, arg GetPersonBySubject
 		&i.LastLoginAt,
 		&i.CreatedAt,
 		&i.ProviderRoles,
+		&i.MailOff,
+		&i.SlackRunsOff,
 	)
 	return i, err
 }
@@ -134,7 +142,7 @@ INSERT INTO people (id, name, issuer, subject, username, email, display_name,
                     provider_roles)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 ON CONFLICT DO NOTHING
-RETURNING id, name, issuer, subject, username, email, display_name, username_lower, email_lower, uid, groups, last_login_at, created_at, provider_roles
+RETURNING id, name, issuer, subject, username, email, display_name, username_lower, email_lower, uid, groups, last_login_at, created_at, provider_roles, mail_off, slack_runs_off
 `
 
 type InsertPersonParams struct {
@@ -189,6 +197,8 @@ func (q *Queries) InsertPerson(ctx context.Context, arg InsertPersonParams) (Per
 		&i.LastLoginAt,
 		&i.CreatedAt,
 		&i.ProviderRoles,
+		&i.MailOff,
+		&i.SlackRunsOff,
 	)
 	return i, err
 }
@@ -241,7 +251,7 @@ func (q *Queries) ListLinkedSubjects(ctx context.Context, personID string) ([]Li
 }
 
 const listPeopleByLogin = `-- name: ListPeopleByLogin :many
-SELECT id, name, issuer, subject, username, email, display_name, username_lower, email_lower, uid, groups, last_login_at, created_at, provider_roles FROM people WHERE username_lower = $1 OR email_lower = $1 ORDER BY name
+SELECT id, name, issuer, subject, username, email, display_name, username_lower, email_lower, uid, groups, last_login_at, created_at, provider_roles, mail_off, slack_runs_off FROM people WHERE username_lower = $1 OR email_lower = $1 ORDER BY name
 `
 
 // $1 is lower-cased: everyone whose username or email is exactly it.
@@ -269,6 +279,8 @@ func (q *Queries) ListPeopleByLogin(ctx context.Context, usernameLower string) (
 			&i.LastLoginAt,
 			&i.CreatedAt,
 			&i.ProviderRoles,
+			&i.MailOff,
+			&i.SlackRunsOff,
 		); err != nil {
 			return nil, err
 		}
@@ -337,7 +349,7 @@ func (q *Queries) RevokePersonLogin(ctx context.Context, arg RevokePersonLoginPa
 }
 
 const searchPeople = `-- name: SearchPeople :many
-SELECT id, name, issuer, subject, username, email, display_name, username_lower, email_lower, uid, groups, last_login_at, created_at, provider_roles FROM people
+SELECT id, name, issuer, subject, username, email, display_name, username_lower, email_lower, uid, groups, last_login_at, created_at, provider_roles, mail_off, slack_runs_off FROM people
 WHERE $1 = substr(username_lower, 1, $2) OR $1 = substr(email_lower, 1, $2)
 ORDER BY name
 LIMIT $3
@@ -374,6 +386,8 @@ func (q *Queries) SearchPeople(ctx context.Context, arg SearchPeopleParams) ([]P
 			&i.LastLoginAt,
 			&i.CreatedAt,
 			&i.ProviderRoles,
+			&i.MailOff,
+			&i.SlackRunsOff,
 		); err != nil {
 			return nil, err
 		}
@@ -386,6 +400,24 @@ func (q *Queries) SearchPeople(ctx context.Context, arg SearchPeopleParams) ([]P
 		return nil, err
 	}
 	return items, nil
+}
+
+const setPersonNotices = `-- name: SetPersonNotices :execrows
+UPDATE people SET mail_off = $1, slack_runs_off = $2 WHERE name = $3
+`
+
+type SetPersonNoticesParams struct {
+	MailOff      int64
+	SlackRunsOff int64
+	Name         string
+}
+
+func (q *Queries) SetPersonNotices(ctx context.Context, arg SetPersonNoticesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setPersonNotices, arg.MailOff, arg.SlackRunsOff, arg.Name)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const uIDTaken = `-- name: UIDTaken :one

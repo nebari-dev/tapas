@@ -2909,6 +2909,17 @@ export type NoticeListOutputBody = {
     items: Array<PersonNotice>;
 };
 
+export type NoticeSettings = {
+    /**
+     * Whether you are mailed what waits for you, and how your job runs ended, when nothing else brings it to you. On until you switch it off
+     */
+    mail: boolean;
+    /**
+     * Whether Slack tells you how your job runs ended. Questions that wait for your answer come either way. On until you switch it off
+     */
+    slackRuns: boolean;
+};
+
 export type OAuthInput = {
     /**
      * Static authorize endpoint; empty: discovered from the MCP server
@@ -11551,6 +11562,76 @@ export type ListNoticesResponses = {
 };
 
 export type ListNoticesResponse = ListNoticesResponses[keyof ListNoticesResponses];
+
+export type GetNoticeSettingsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/notices/settings';
+};
+
+export type GetNoticeSettingsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type GetNoticeSettingsError = GetNoticeSettingsErrors[keyof GetNoticeSettingsErrors];
+
+export type GetNoticeSettingsResponses = {
+    /**
+     * OK
+     */
+    200: NoticeSettings;
+};
+
+export type GetNoticeSettingsResponse = GetNoticeSettingsResponses[keyof GetNoticeSettingsResponses];
+
+export type SetNoticeSettingsData = {
+    body: NoticeSettings;
+    path?: never;
+    query?: never;
+    url: '/api/notices/settings';
+};
+
+export type SetNoticeSettingsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+};
+
+export type SetNoticeSettingsError = SetNoticeSettingsErrors[keyof SetNoticeSettingsErrors];
+
+export type SetNoticeSettingsResponses = {
+    /**
+     * OK
+     */
+    200: NoticeSettings;
+};
+
+export type SetNoticeSettingsResponse = SetNoticeSettingsResponses[keyof SetNoticeSettingsResponses];
 
 export type ListPlansData = {
     body?: never;

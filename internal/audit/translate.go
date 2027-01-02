@@ -180,7 +180,8 @@ var actions = map[string]mapping{
 	"job.update":           {},
 	"job.workflow_version": {}, // nothing is exported from its detail until decided safe
 
-	"person.create": {},
+	"person.create":      {},
+	"person.notices.set": {}, // nothing is exported from its detail until decided safe
 
 	"restore.hold":    {count: "apps"},
 	"restore.release": {count: "apps"},

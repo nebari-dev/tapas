@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/nebari-dev/javo/internal/deliver"
 	"github.com/nebari-dev/javo/internal/gateway/workflowrun"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store"
@@ -58,10 +59,10 @@ func (h *Handler) showQuestions(ctx context.Context) {
 	}
 }
 
-// ShowQuestions sends each open question a workflow asked to the person it
-// asks, as a card in their direct messages with the app, once they have
-// connected their Slack account, and has the cards of questions that ended,
-// wherever and however, say so.
+// ShowQuestions has the cards of questions that ended, wherever and however,
+// say so, and sends the notices that wait for people who connected their
+// Slack account (internal/deliver) to their direct messages with the app:
+// an open question a workflow asks them as its card.
 func (h *Handler) ShowQuestions(ctx context.Context) {
 	keys, err := h.keys.load()
 	if err != nil {
@@ -84,57 +85,131 @@ func (h *Handler) ShowQuestions(ctx context.Context) {
 	if err != nil || !conn.Enabled || !slackSignIn(conn) {
 		return
 	}
-	asked, err := cards.ToPost(ctx, conn, h.c.TeamID, h.c.Now(), questionsAtOnce)
-	if err != nil && ctx.Err() == nil {
+	box := h.c.DB.Deliveries()
+	if err := box.QueueOld(ctx, conn, h.c.TeamID, questionsAtOnce); err != nil && ctx.Err() == nil {
 		slog.Error("slack.questions", "err", err)
 	}
-	for _, q := range asked {
-		if ctx.Err() != nil {
-			return
-		}
-		if err := h.sendCard(ctx, keys, conn, q); err != nil {
-			slog.Warn("slack.question_not_sent", "question", q.ID, "err", err)
-		}
+	if _, err := deliver.Pass(ctx, box.BySlack(conn, h.c.TeamID), notices{h, keys, conn}, h.c.Now, questionsAtOnce); err != nil && ctx.Err() == nil {
+		slog.Error("slack.notices", "err", err)
 	}
 }
 
-// sendCard posts q's card to its person, who must be able to answer it: the
-// one person the Slack account stands for, still let in, and allowed the
-// connector.
-func (h *Handler) sendCard(ctx context.Context, keys secrets, conn store.Connector, q store.SlackQuestion) error {
+// notices is the Slack channel of internal/deliver: a notice goes to its
+// person's direct messages with the app, a question that waits for them as
+// its card.
+type notices struct {
+	h    *Handler
+	keys secrets
+	conn store.Connector
+}
+
+func (notices) Name() string { return "slack" }
+
+// Send brings ns to their person as one message, in their direct messages
+// with the app and nowhere else: a notice may say what is private to them.
+// They must be the one person the Slack account To stands for, still let in,
+// and allowed the connector. What is about a question comes alone.
+func (c notices) Send(ctx context.Context, ns []deliver.Notice) error {
+	n := ns[0]
 	// Once posted it is recorded, also when the gateway stops now.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyTimeout)
 	defer cancel()
-	_, person, err := h.sender(ctx, q.User)
+	h := c.h
+	_, person, err := h.sender(ctx, n.To)
 	if err != nil {
 		return err
 	}
-	if person != q.Person {
+	if person != n.Person {
 		return errAmbiguous
 	}
 	pctx, err := h.c.Persons.PersonContext(ctx, person)
 	if err != nil {
 		return err
 	}
-	if !h.mayUse(pctx, conn) {
+	if !h.mayUse(pctx, c.conn) {
 		return errors.New("slackbot: the person may not use the connector")
 	}
-	view, err := h.c.Questions.Question(pctx, q.ID)
-	if err != nil || view.State != model.QuestionOpen {
-		return err
+	// A question is shown only to its person and only while it is open,
+	// whatever ended it since the notice was taken.
+	id, question := store.ItemQuestion(n.Item)
+	var view workflowrun.PersonQuestion
+	if question {
+		if view, err = h.c.Questions.Question(pctx, id); err != nil || view.State != model.QuestionOpen {
+			return err
+		}
 	}
-	channel, err := h.api.open(ctx, keys.token, q.User)
+	channel, err := h.directMessages(ctx, c.keys.token, n.To)
 	if err != nil {
 		return err
+	}
+	if !question || n.Kind != deliver.Waiting {
+		_, _, err = h.api.post(ctx, c.keys.token, channel, "", h.noticeMessage(ns))
+		return err
+	}
+	// A card posted already, by a gateway that could not record the notice
+	// or by one of an earlier version, is not posted again.
+	if first, err := h.c.DB.SlackQuestions().ToPost(ctx, id, h.c.Now(), replyTimeout); err != nil || !first {
+		return err
+	}
+	ts, _, err := h.api.post(ctx, c.keys.token, channel, "", h.workflowCard(view, channel, c.keys.signing))
+	if err != nil {
+		return err
+	}
+	return h.c.DB.SlackQuestions().Posted(ctx, store.SlackCard{Question: id, Channel: channel, TS: ts})
+}
+
+// noticeMessage is ns as one message, one under the other.
+func (h *Handler) noticeMessage(ns []deliver.Notice) message {
+	var m message
+	for i, n := range ns {
+		text, blocks := h.noticeBlocks(n)
+		if i > 0 {
+			m.text += "\n"
+		}
+		m.text += text
+		m.blocks = append(m.blocks, blocks...)
+	}
+	return m
+}
+
+// noticeBlocks are what kind of notice n is and who it comes from, its words
+// as plain text, its due date and a link to it; and the same in one line.
+func (h *Handler) noticeBlocks(n deliver.Notice) (string, []any) {
+	var head []string
+	if lead := deliver.Lead(n.Kind); lead != "" {
+		head = append(head, lead+":")
+	}
+	if n.From != "" {
+		head = append(head, deliver.AskedBy(n.From))
+	}
+	var blocks []any
+	if len(head) > 0 {
+		blocks = append(blocks, footnote(plain(strings.Join(head, " "))))
+	}
+	small := link(strings.TrimRight(h.c.PublicURL, "/")+n.Link, "Open it in "+h.c.Product)
+	if !n.DueAt.IsZero() {
+		small = slackDate("Due", n.DueAt) + " · " + small
+	}
+	blocks = append(blocks, section(n.Words), footnote(mrkdwn(small)))
+	return escape(strings.Join(append(head, n.Words), " ")), blocks
+}
+
+// slackDate is what, then t as Slack shows a date in the reader's own time
+// zone, falling back to UTC.
+func slackDate(what string, t time.Time) string {
+	return fmt.Sprintf("%s <!date^%d^{date_long} {time}|%s>", what, t.Unix(), t.UTC().Format("2 Jan 2006 15:04 UTC"))
+}
+
+// directMessages is the channel of user's direct messages with the app.
+func (h *Handler) directMessages(ctx context.Context, token, user string) (string, error) {
+	channel, err := h.api.open(ctx, token, user)
+	if err != nil {
+		return "", err
 	}
 	if !channelPattern.MatchString(channel) {
-		return errors.New("slackbot: no direct message channel")
+		return "", errors.New("slackbot: no direct message channel")
 	}
-	ts, _, err := h.api.post(ctx, keys.token, channel, "", h.workflowCard(view, channel, keys.signing))
-	if err != nil {
-		return err
-	}
-	return h.c.DB.SlackQuestions().Posted(ctx, store.SlackCard{Question: q.ID, Channel: channel, TS: ts})
+	return channel, nil
 }
 
 // endCard has c say how its question ended, without buttons.
@@ -154,10 +229,7 @@ func (h *Handler) endCard(ctx context.Context, token string, c store.SlackCard) 
 // workflowCard asks q of the person whose direct messages are channel, with
 // buttons stamped with key.
 func (h *Handler) workflowCard(q workflowrun.PersonQuestion, channel string, key []byte) message {
-	head := q.Owner + "'s workflow " + q.Workflow + " asks:"
-	if q.OwnerIsYou {
-		head = "Your workflow " + q.Workflow + " asks:"
-	}
+	head := deliver.AskedBy(deliver.Asker(q.Owner, q.Workflow, q.OwnerIsYou))
 	blocks := []any{footnote(plain(head)), section(q.Question)}
 	if q.Context != "" {
 		blocks = append(blocks, section(q.Context))
@@ -191,7 +263,7 @@ func (h *Handler) workflowCard(q workflowrun.PersonQuestion, channel string, key
 	}
 	small := link(h.questionURL(q.ID), more)
 	if q.DueAt != nil {
-		small = fmt.Sprintf("Answer by <!date^%d^{date_long} {time}|%s> · ", q.DueAt.Unix(), q.DueAt.UTC().Format("2 Jan 2006 15:04 UTC")) + small
+		small = slackDate("Answer by", *q.DueAt) + " · " + small
 	}
 	return message{text: escape(head + " " + q.Question), blocks: append(blocks, footnote(mrkdwn(small)))}
 }

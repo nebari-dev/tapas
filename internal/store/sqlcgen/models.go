@@ -325,6 +325,30 @@ type ConnectorOauthState struct {
 	ExpiresAt        dbtime.Time
 }
 
+type Delivery struct {
+	Kind      string
+	Item      string
+	Person    string
+	Origin    string
+	Words     string
+	Link      string
+	DueAt     dbtime.NullTime
+	SendAt    dbtime.Time
+	HeldUntil dbtime.Time
+	SlackOnly int64
+	State     string
+	Channel   string
+	JobID     string
+}
+
+type DeliveryTry struct {
+	Item      string
+	Kind      string
+	Channel   string
+	HeldUntil dbtime.Time
+	Tries     int64
+}
+
 type DeviceLogin struct {
 	ID         string
 	UserCode   string
@@ -441,6 +465,16 @@ type JobEnvironment struct {
 	Lock     string
 }
 
+type JobNotice struct {
+	JobID       string
+	Failing     int64
+	ToldAt      dbtime.NullTime
+	ToldItem    string
+	ToldRuns    int64
+	Missed      int64
+	SucceededAt dbtime.NullTime
+}
+
 type JobRun struct {
 	ID              string
 	JobID           string
@@ -536,6 +570,8 @@ type Person struct {
 	LastLoginAt   dbtime.Time
 	CreatedAt     dbtime.Time
 	ProviderRoles string
+	MailOff       int64
+	SlackRunsOff  int64
 }
 
 type PersonAgentBlock struct {

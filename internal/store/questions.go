@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
+	"github.com/nebari-dev/javo/internal/deliver"
 	"github.com/nebari-dev/javo/internal/model"
 	"github.com/nebari-dev/javo/internal/store/dbtime"
 	"github.com/nebari-dev/javo/internal/store/sqlcgen"
@@ -77,6 +79,9 @@ func (qs *Questions) Ask(ctx context.Context, actor model.Actor, q model.Questio
 		if err != nil {
 			return effect{}, err
 		}
+		if err := addQuestionDeliveries(ctx, tx, q, job); err != nil {
+			return effect{}, err
+		}
 		eff := jobKind.effect("job.question.ask", job, Change{"workflow_questions", q.ID})
 		eff.audit.detail = map[string]any{"question": q.ID, "person": q.Person, "owner_asked": q.Person == job.Owner, "run": q.RunID}
 		return eff, nil
@@ -85,6 +90,49 @@ func (qs *Questions) Ask(ctx context.Context, actor model.Actor, q model.Questio
 		return model.Question{}, err
 	}
 	return qs.Get(ctx, q.ID)
+}
+
+// addQuestionDeliveries tells q's person that it, asked by job, waits for
+// them, and, when it has a due date, reminds them once before it
+// (deliver.RemindAt).
+func addQuestionDeliveries(ctx context.Context, tx *sqlcgen.Queries, q model.Question, job model.Job) error {
+	n, err := questionNotice(ctx, tx, q, job)
+	if err != nil {
+		return err
+	}
+	if err := addDelivery(ctx, tx, n, q.JobID, q.CreatedAt, false); err != nil {
+		return err
+	}
+	at, ok := deliver.RemindAt(q.CreatedAt, q.DueAt)
+	if !ok {
+		return nil
+	}
+	n.Kind = deliver.Reminder
+	return addDelivery(ctx, tx, n, q.JobID, at, false)
+}
+
+// questionNotice is the notice that q, asked by job, waits for its person. It
+// says who asks as the person's question page does: the owner's display
+// name, else username, and the job's display name, else its name.
+func questionNotice(ctx context.Context, tx *sqlcgen.Queries, q model.Question, job model.Job) (deliver.Notice, error) {
+	owner := q.Owner
+	if p, err := tx.GetPersonByName(ctx, q.Owner); err == nil {
+		owner = cmpOr(p.DisplayName, p.Username, owner)
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return deliver.Notice{}, err
+	}
+	from := deliver.Asker(owner, cmpOr(job.Spec.DisplayName, job.Name), q.Owner == q.Person)
+	return deliver.Notice{Kind: deliver.Waiting, Item: QuestionItem(q.ID), Person: q.Person, From: from, Words: q.Text, Link: "/questions/" + q.ID, DueAt: q.DueAt}, nil
+}
+
+// cmpOr is the first of vs that is not blank.
+func cmpOr(vs ...string) string {
+	for _, v := range vs {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // orLimit is err, or ErrLimit when there is none: a count at its cap.
