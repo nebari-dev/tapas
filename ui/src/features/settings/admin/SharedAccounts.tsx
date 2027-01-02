@@ -78,6 +78,8 @@ function Account({ c, s, onRemoved }: { c: AdminConnector; s: AdminShared; onRem
   const renew = useRenewSharedKey()
   const remove = useDeleteShared()
   const confirming = useAsking()
+  // What the admin looks at while asked: a credential replaced meanwhile is not confirmed.
+  const [seen, setSeen] = useState(s.rev)
   const renewing = useAsking()
   const removing = useAsking()
   const [groups, setDraft] = useState((s.groups ?? []).join(', '))
@@ -114,7 +116,7 @@ function Account({ c, s, onRemoved }: { c: AdminConnector; s: AdminShared; onRem
           icon={Check}
           busy={confirm.isPending}
           error={confirm.isError ? confirm.error : undefined}
-          onConfirm={() => confirm.mutate(at, { onSuccess: confirming.close })}
+          onConfirm={() => confirm.mutate({ ...at, rev: seen }, { onSuccess: confirming.close })}
           onCancel={() => {
             confirm.reset()
             confirming.cancel()
@@ -172,7 +174,16 @@ function Account({ c, s, onRemoved }: { c: AdminConnector; s: AdminShared; onRem
       ) : (
         <div className="row con-refresh-row">
           {!s.confirmed && (
-            <Button ref={confirming.trigger} variant="primary" icon={Check} onClick={confirming.ask} aria-label={`Confirm ${s.name}`}>
+            <Button
+              ref={confirming.trigger}
+              variant="primary"
+              icon={Check}
+              onClick={() => {
+                setSeen(s.rev)
+                confirming.ask()
+              }}
+              aria-label={`Confirm ${s.name}`}
+            >
               Confirm
             </Button>
           )}

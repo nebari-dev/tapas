@@ -273,6 +273,10 @@ export type AdminShared = {
      */
     name: string;
     /**
+     * Another one once the sign-in or the key is replaced; send it to confirm what you saw
+     */
+    rev: string;
+    /**
      * As a person's connection: needs_reconnect: the service refused it; connect again or give a new key
      */
     state: 'connected' | 'needs_reconnect' | 'settings_changed' | 'unavailable';
@@ -4173,6 +4177,13 @@ export type SharedApp = {
     via: string;
 };
 
+export type SharedConfirmInput = {
+    /**
+     * The shared account's rev as you saw it (409 when its sign-in or key was replaced since)
+     */
+    rev: string;
+};
+
 export type SharedConnectInput = {
     /**
      * The id of a shared account to sign in to again. Only the same account is taken; another one is added as new
@@ -7031,7 +7042,7 @@ export type AdminSetSharedGroupsResponses = {
 export type AdminSetSharedGroupsResponse = AdminSetSharedGroupsResponses[keyof AdminSetSharedGroupsResponses];
 
 export type AdminConfirmSharedConnectionData = {
-    body?: never;
+    body: SharedConfirmInput;
     path: {
         id: string;
         shared: string;

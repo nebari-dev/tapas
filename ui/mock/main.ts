@@ -967,21 +967,21 @@ function saveConnections() {
 }
 // Each connector's shared accounts, by connector id (never a key), and the one the person chose
 // instead of their own. ?shared=none starts with none.
-type MockShared = { id: string; name: string; account: string; confirmed: boolean; credential: 'oauth' | 'key'; header?: string; groups: string[]; connectedBy: string; connectedAt: string; state: string }
+type MockShared = { id: string; rev: string; name: string; account: string; confirmed: boolean; credential: 'oauth' | 'key'; header?: string; groups: string[]; connectedBy: string; connectedAt: string; state: string }
 const mockShared: Record<string, MockShared[]> =
   params.get('shared') === 'none'
     ? {}
     : {
         'c-1': [
-          { id: 's-1', name: 'Alerts bot', account: '', confirmed: true, credential: 'key', header: 'X-Api-Key', groups: ['*'], connectedBy: 'alice', connectedAt: at(-86400 * 3), state: 'connected' },
-          { id: 's-2', name: 'Sales', account: 'sales@example.com', confirmed: true, credential: 'oauth', groups: ['sales'], connectedBy: 'alice', connectedAt: at(-86400 * 2), state: 'connected' },
-          { id: 's-3', name: 'Support', account: 'support@example.com', confirmed: false, credential: 'oauth', groups: ['support'], connectedBy: 'alice', connectedAt: at(-3600), state: 'connected' },
+          { id: 's-1', rev: 'r-1', name: 'Alerts bot', account: '', confirmed: true, credential: 'key', header: 'X-Api-Key', groups: ['*'], connectedBy: 'alice', connectedAt: at(-86400 * 3), state: 'connected' },
+          { id: 's-2', rev: 'r-1', name: 'Sales', account: 'sales@example.com', confirmed: true, credential: 'oauth', groups: ['sales'], connectedBy: 'alice', connectedAt: at(-86400 * 2), state: 'connected' },
+          { id: 's-3', rev: 'r-1', name: 'Support', account: 'support@example.com', confirmed: false, credential: 'oauth', groups: ['support'], connectedBy: 'alice', connectedAt: at(-3600), state: 'connected' },
         ],
       }
 const mockUsing: Record<string, string> = {}
 const sharedOf = (c: MockConnector) => mockShared[c.id] ?? []
-function addShared(c: MockConnector, s: Omit<MockShared, 'id' | 'confirmed' | 'connectedBy' | 'connectedAt' | 'state'>) {
-  mockShared[c.id] = [...sharedOf(c), { ...s, id: `s-${hex(4)}`, confirmed: false, connectedBy: me.id, connectedAt: new Date().toISOString(), state: 'connected' }]
+function addShared(c: MockConnector, s: Omit<MockShared, 'id' | 'rev' | 'confirmed' | 'connectedBy' | 'connectedAt' | 'state'>) {
+  mockShared[c.id] = [...sharedOf(c), { ...s, id: `s-${hex(4)}`, rev: 'r-1', confirmed: false, connectedBy: me.id, connectedAt: new Date().toISOString(), state: 'connected' }]
 }
 // The admin view of c with how many people connected it, as the gateway answers it.
 function withConnections(c: MockConnector): MockConnector {

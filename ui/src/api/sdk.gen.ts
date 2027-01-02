@@ -662,7 +662,11 @@ export const adminConfirmSharedConnection = <ThrowOnError extends boolean = fals
             type: 'apiKey'
         }],
     url: '/api/admin/connectors/{id}/shared/{shared}/confirm',
-    ...options
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**

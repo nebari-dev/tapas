@@ -613,6 +613,10 @@
             "description": "What an admin called it",
             "type": "string"
           },
+          "rev": {
+            "description": "Another one once the sign-in or the key is replaced; send it to confirm what you saw",
+            "type": "string"
+          },
           "state": {
             "description": "As a person's connection: needs_reconnect: the service refused it; connect again or give a new key",
             "enum": [
@@ -630,6 +634,7 @@
         },
         "required": [
           "id",
+          "rev",
           "name",
           "account",
           "confirmed",
@@ -9857,6 +9862,20 @@
         ],
         "type": "object"
       },
+      "SharedConfirmInput": {
+        "additionalProperties": false,
+        "properties": {
+          "rev": {
+            "description": "The shared account's rev as you saw it (409 when its sign-in or key was replaced since)",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "rev"
+        ],
+        "type": "object"
+      },
       "SharedConnectInput": {
         "additionalProperties": false,
         "properties": {
@@ -15339,6 +15358,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedConfirmInput"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

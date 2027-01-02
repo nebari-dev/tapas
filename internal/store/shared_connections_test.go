@@ -50,7 +50,7 @@ func TestSharedConnectionsAreKeptByIDAndApartFromPeoplesOwn(t *testing.T) {
 		t.Fatalf("people's own connections = %+v, %v", all, err)
 	}
 
-	confirmed, err := conns.Confirm(ctx, alice, c.ID, support.ID)
+	confirmed, err := conns.Confirm(ctx, alice, c.ID, support.ID, support.Rev)
 	if err != nil || confirmed.ConfirmedAt.IsZero() || confirmed.ConfirmedBy != "alice" {
 		t.Fatalf("Confirm = %+v, %v", confirmed, err)
 	}
@@ -64,13 +64,20 @@ func TestSharedConnectionsAreKeptByIDAndApartFromPeoplesOwn(t *testing.T) {
 		t.Fatalf("Renew = %+v, %v", renewed, err)
 	}
 	// A key does not say whose it is: it is confirmed again.
-	if _, err := conns.Confirm(ctx, alice, c.ID, sales.ID); err != nil {
+	if _, err := conns.Confirm(ctx, alice, c.ID, sales.ID, sales.Rev); err != nil {
 		t.Fatal(err)
 	}
 	again := sharedKey(c, "Sales")
 	again.ID = sales.ID
 	if got, err := conns.Renew(ctx, alice, again, sealedTokens("k2", "")); err != nil || !got.ConfirmedAt.IsZero() || got.ConfirmedBy != "" {
 		t.Fatalf("Renew of a key = %+v, %v; want it waiting to be confirmed", got, err)
+	}
+	// An admin who looked at the key before does not confirm the new one.
+	if _, err := conns.Confirm(ctx, alice, c.ID, sales.ID, sales.Rev); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("Confirm of a replaced key = %v, want ErrConflict", err)
+	}
+	if got, err := conns.Get(ctx, c.ID, sales.ID); err != nil || !got.ConfirmedAt.IsZero() {
+		t.Fatalf("after confirming the old key: %+v, %v", got, err)
 	}
 	in.AccountID = "iss#2"
 	if _, err := conns.Renew(ctx, alice, in, sealedTokens("other", "")); !errors.Is(err, store.ErrConflict) {

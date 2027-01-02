@@ -535,7 +535,7 @@ describe('Connectors (admin)', () => {
 
   describe('shared accounts', () => {
     const sales = {
-      id: 's-1', name: 'Sales', account: 'sales@example.com', confirmed: false, credential: 'oauth', groups: ['team'],
+      id: 's-1', rev: 'r-1', name: 'Sales', account: 'sales@example.com', confirmed: false, credential: 'oauth', groups: ['team'],
       connectedBy: 'bob', connectedAt: '2026-12-01T10:00:00Z', state: 'connected',
     }
     const bot = { ...sales, id: 's-2', name: 'Alerts bot', account: '', confirmed: true, credential: 'key', header: 'X-Api-Key', groups: ['*'] }
@@ -573,6 +573,7 @@ describe('Connectors (admin)', () => {
       expect(m.count('POST', `${at}/s-1/confirm`)).toBe(0)
       await userEvent.click(within(ask).getByRole('button', { name: 'Confirm' }))
       await vi.waitFor(() => expect(m.count('POST', `${at}/s-1/confirm`)).toBe(1))
+      expect(body(m, 'POST')).toEqual({ rev: 'r-1' })
       await vi.waitFor(() => expect(within(item).queryByRole('button', { name: 'Confirm Sales' })).toBeNull())
     })
 

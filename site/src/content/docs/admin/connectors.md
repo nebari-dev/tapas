@@ -46,6 +46,8 @@ When a token refresh is refused for the client, that person's row says **Needs r
 
 A connector can have shared accounts next to people's own: accounts you connect once, such as a team mailbox, that people in groups you choose may use. Everyone in those groups sees what the account can see, so share it only with the groups that may.
 
+When you update to the first version with shared accounts, add shared Google accounts only once the update is through and no gateway of the earlier version runs any more. That version ends everything Google gave for an account when someone disconnects, so it could stop a shared one too.
+
 In **Admin, Connectors**, click **Edit** on the connector, then **Add shared account**:
 
 1. In **What people see it as**, give it a name, such as `Sales mailbox`.

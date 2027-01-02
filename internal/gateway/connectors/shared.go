@@ -21,6 +21,7 @@ import (
 // its credential.
 type AdminShared struct {
 	ID          string     `json:"id" doc:"Names this account for as long as it is shared: approvals and the audit log hold it"`
+	Rev         string     `json:"rev" doc:"Another one once the sign-in or the key is replaced; send it to confirm what you saw"`
 	Name        string     `json:"name" doc:"What an admin called it"`
 	Account     string     `json:"account" doc:"Which account it is, as the service named it; empty when the service did not say"`
 	Confirmed   bool       `json:"confirmed" doc:"An admin confirmed that it is the right account; nobody can use it before"`
@@ -71,6 +72,17 @@ type sharedKeyInput struct {
 type oneShared struct {
 	ID     string `path:"id" maxLength:"64"`
 	Shared string `path:"shared" maxLength:"64"`
+}
+
+// SharedConfirmInput is what an admin looked at.
+type SharedConfirmInput struct {
+	Rev string `json:"rev" maxLength:"64" doc:"The shared account's rev as you saw it (409 when its sign-in or key was replaced since)"`
+}
+
+type sharedConfirmInput struct {
+	ID     string `path:"id" maxLength:"64"`
+	Shared string `path:"shared" maxLength:"64"`
+	Body   SharedConfirmInput
 }
 
 // SharedGroupsInput is who may use a shared account.
@@ -154,9 +166,9 @@ func (a *API) registerShared(api huma.API, base string) {
 		Description: "Look at its account first: everyone in its groups can then read and do what that account can.",
 		Errors:      []int{http.StatusNotFound, http.StatusConflict},
 		Security:    authn.SessionOnly,
-	}, func(ctx context.Context, in *oneShared) (*connectorOutput, error) {
+	}, func(ctx context.Context, in *sharedConfirmInput) (*connectorOutput, error) {
 		return a.changeShared(ctx, in.ID, func(c connectors.Connector) error {
-			return a.Vault.ConfirmShared(ctx, authn.Actor(ctx), c, in.Shared)
+			return a.Vault.ConfirmShared(ctx, authn.Actor(ctx), c, in.Shared, in.Body.Rev)
 		})
 	})
 
@@ -326,7 +338,7 @@ func (a *API) completeShared(ctx context.Context, u authz.Principal, g vault.Gra
 // sharedView is s as an admin sees it.
 func sharedView(s vault.SharedConnection) AdminShared {
 	v := AdminShared{
-		ID: s.ID, Name: s.Name, Account: s.Account, Confirmed: !s.Confirmed.IsZero(), Credential: s.Credential, Header: s.Header,
+		ID: s.ID, Rev: s.Rev, Name: s.Name, Account: s.Account, Confirmed: !s.Confirmed.IsZero(), Credential: s.Credential, Header: s.Header,
 		Groups: nonNil(s.Groups), ConnectedBy: s.ConnectedBy, ConnectedAt: s.ConnectedAt,
 	}
 	var since time.Time

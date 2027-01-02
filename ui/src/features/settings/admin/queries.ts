@@ -475,7 +475,7 @@ export function useConnectShared() {
 /** A change to a connector's shared accounts. They have no rev: the list is asked again. */
 function useSharedChange<T, R>(fn: (v: T) => Promise<R>) {
   const qc = useQueryClient()
-  return useMutation({ mutationFn: fn, onSuccess: () => void qc.invalidateQueries({ queryKey: keys.connectors }) })
+  return useMutation({ mutationFn: fn, onSettled: () => void qc.invalidateQueries({ queryKey: keys.connectors }) })
 }
 
 /** Names one shared account of a connector. */
@@ -484,8 +484,9 @@ type OneShared = { id: string; shared: string }
 /** Add a shared account by its key. */
 export const useAddSharedKey = () => useSharedChange(({ id, body }: { id: string; body: SharedKeyInput }) => adminAddSharedKey({ path: { id }, body, throwOnError: true }))
 
-/** Confirm that a shared account is the right one, so people can use it. */
-export const useConfirmShared = () => useSharedChange((path: OneShared) => adminConfirmSharedConnection({ path, throwOnError: true }))
+/** Confirm that a shared account, as the admin saw it at rev, is the right one, so people can use it. */
+export const useConfirmShared = () => 
+  useSharedChange(({ rev, ...path }: OneShared & { rev: string }) => adminConfirmSharedConnection({ path, body: { rev }, throwOnError: true }))
 
 /** Change who may use a shared account. */
 export const useSetSharedGroups = () =>
