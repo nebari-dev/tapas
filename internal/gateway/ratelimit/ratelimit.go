@@ -37,20 +37,12 @@ const (
 	loginSlots    = 1 << 16
 )
 
-const (
-	limiterIdle  = 15 * time.Minute // an entry idle this long is full again
-	limiterSweep = time.Minute
-)
+const limiterSweep = time.Minute
 
 // Spec is a bucket's refill interval and size.
 type Spec struct {
 	Every time.Duration
 	Burst int
-}
-
-type limitEntry struct {
-	lim  *rate.Limiter
-	seen time.Time
 }
 
 // Bucket is one limit applied to one key.
@@ -59,57 +51,72 @@ type Bucket struct {
 	Spec Spec
 }
 
-// Buckets is a set of token buckets by key; entries idle for limiterIdle are
-// dropped. Every limiter of the gateway is one of these.
+// Buckets is a set of token buckets by key. One that is full again is
+// dropped: a key with no bucket gets a full one. Every limiter of the gateway
+// is one of these.
 type Buckets struct {
 	mu        sync.Mutex
-	entries   map[string]*limitEntry
+	entries   map[string]*rate.Limiter
 	lastSweep time.Time
 	now       func() time.Time
 }
 
 // NewBuckets returns an empty set on the real clock.
 func NewBuckets() *Buckets {
-	return &Buckets{entries: map[string]*limitEntry{}, now: time.Now}
+	return &Buckets{entries: map[string]*rate.Limiter{}, now: time.Now}
 }
 
 // Take takes one token from each bucket. If any is empty it takes nothing
 // and returns how long to wait.
 func (b *Buckets) Take(wanted ...Bucket) (time.Duration, bool) {
+	_, wait, ok := b.TakeBack(wanted...)
+	return wait, ok
+}
+
+// TakeBack is Take for something that may not happen after all: giveBack
+// returns the tokens; only its first call counts.
+func (b *Buckets) TakeBack(wanted ...Bucket) (giveBack func(), wait time.Duration, ok bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	now := b.now()
 	if now.Sub(b.lastSweep) >= limiterSweep {
 		for k, e := range b.entries {
-			if now.Sub(e.seen) >= limiterIdle {
+			if e.TokensAt(now) >= float64(e.Burst()) {
 				delete(b.entries, k)
 			}
 		}
 		b.lastSweep = now
 	}
 	rs := make([]*rate.Reservation, len(wanted))
-	var wait time.Duration
 	for i, w := range wanted {
-		rs[i] = b.reserve(w.Key, w.Spec, now)
+		rs[i] = b.reserve(w.Key, w.Spec, now, 1)
 		wait = max(wait, rs[i].DelayFrom(now))
 	}
 	if wait > 0 {
 		for _, r := range rs {
 			r.CancelAt(now)
 		}
-		return wait, false
+		return nil, wait, false
 	}
-	return 0, true
+	return sync.OnceFunc(func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		for _, w := range wanted {
+			// Not Cancel, which does nothing once a reservation's time has
+			// come. Taking -1 adds a token; a bucket never holds more than
+			// its burst.
+			b.reserve(w.Key, w.Spec, b.now(), -1)
+		}
+	}), 0, true
 }
 
-func (b *Buckets) reserve(key string, spec Spec, now time.Time) *rate.Reservation {
+func (b *Buckets) reserve(key string, spec Spec, now time.Time, n int) *rate.Reservation {
 	e, ok := b.entries[key]
 	if !ok {
-		e = &limitEntry{lim: rate.NewLimiter(rate.Every(spec.Every), spec.Burst)}
+		e = rate.NewLimiter(rate.Every(spec.Every), spec.Burst)
 		b.entries[key] = e
 	}
-	e.seen = now
-	return e.lim.ReserveN(now, 1)
+	return e.ReserveN(now, n)
 }
 
 // Login limits sign-in attempts: token buckets per client address and per
