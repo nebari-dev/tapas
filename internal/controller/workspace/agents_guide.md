@@ -455,8 +455,8 @@ the app's settings, secrets or files outside its code.
 `PUT /api/workspaces/NAME/idle-stop` with `{"idleStopMinutes":60}` stops an
 unused app after that long, within `GET /api/idle-stop` (0 is off where
 `canTurnOff` is true). A shared app stopped this way starts again
-when a signed-in person it is shared with opens its address in a browser; a
-private one does not.
+when a signed-in person it is shared with opens its address in a browser (over
+plain http, when they press Start there); a private one does not.
 
 Sharing is the person's to do in the app's sharing settings in the browser:
 Private (only them), Restricted (named people and groups), SignedIn (everyone

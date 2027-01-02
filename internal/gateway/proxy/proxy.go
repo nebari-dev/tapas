@@ -292,7 +292,12 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if signedIn {
 		p.cfg.NebiTokens.Touch(r.Context(), app, tpl, who.ID, p.idToken(a.uiID))
 	}
-	if p.wake(w, r, a) {
+	base := p.cfg.Exposure.BasePath(t.Owner, t.Name)
+	if t.Rest == startPath {
+		p.pressStart(w, r, a, base)
+		return
+	}
+	if p.wake(w, r, a, base) {
 		return
 	}
 	backend, err := p.cfg.Resolve(r.Context(), app, tpl)

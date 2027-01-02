@@ -103,7 +103,7 @@ func (p *proxy) atApp(r *http.Request) (*http.Request, exposure.Target, bool) {
 		in.URL.RawPath = base + r.URL.RawPath
 	}
 	t, ok := p.cfg.Exposure.Match(in)
-	if !ok || t.Rest == ticketPath {
+	if !ok || t.Rest == ticketPath || t.Rest == startPath {
 		return r, exposure.Target{}, false
 	}
 	return in, t, true

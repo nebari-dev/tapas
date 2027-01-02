@@ -31,6 +31,7 @@ const (
 	// A shared app that is stopped, or that opening it started: page only.
 	MsgAppStarting        MessageCode = "AppStarting"
 	MsgAppAsleep          MessageCode = "AppAsleep"
+	MsgAppAsleepStart     MessageCode = "AppAsleepStart"
 	MsgAppStoppedByPerson MessageCode = "AppStoppedByPerson"
 	MsgAppStartsLimited   MessageCode = "AppStartsLimited"
 	MsgAppCannotStart     MessageCode = "AppCannotStart"

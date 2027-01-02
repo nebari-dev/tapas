@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -452,5 +453,136 @@ func TestAnAppItsTemplateKeepsPrivateStartsNothing(t *testing.T) {
 	w := open(t, f, app, &bob, pageLoad)
 	if !now(t, f, app).Paused || w.Code != http.StatusBadGateway {
 		t.Fatalf("got %d, paused %v", w.Code, now(t, f, app).Paused)
+	}
+}
+
+// form marks r as the Start button's form, sent from a page of host as a
+// browser sends it over plain http: an Origin and no fetch metadata.
+func form(path, to, origin string) func(*http.Request) {
+	return func(r *http.Request) {
+		r.Method, r.URL.Path = http.MethodPost, path
+		r.Body = io.NopCloser(strings.NewReader(url.Values{"to": {to}}.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+	}
+}
+
+// Over plain http a browser sends no fetch metadata, so opening an idle app
+// starts nothing: a signed-in person gets a Start button, which starts it
+// and leads back to the address they opened, where the page follows the
+// start until the app answers.
+func TestAPersonOverPlainHTTPStartsAnIdleAppWithAButton(t *testing.T) {
+	t.Parallel()
+	f := subdomainSetup(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "the app") }), nil)
+	app := sleepingApp(t, f, model.AccessSignedIn)
+	plain := func(r *http.Request) {
+		r.URL.Path, r.URL.RawQuery = "/reports/3", `q="x"&y=1`
+		r.Header.Set("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
+	}
+	w := open(t, f, app, &alice, plain)
+	hasPage(t, w, reasons.MsgAppAsleepStart)
+	const to = `/reports/3?q="x"&y=1`
+	body := w.Body.String()
+	if !strings.Contains(body, `<form method="post" action="/_javo/start">`) || !strings.Contains(html.UnescapeString(body), `name="to" value="`+to+`"`) ||
+		!strings.Contains(w.Header().Get("Content-Security-Policy"), "form-action 'self'") || strings.Contains(visibleText(body), "Sign in") {
+		t.Fatalf("no Start button:\n%v\n%s", w.Header(), body)
+	}
+	if !now(t, f, app).Paused {
+		t.Fatal("showing the button started the app")
+	}
+
+	w = open(t, f, app, &alice, form("/_javo/start", to, "http://"+app.ObjectName()+".apps.example.com"))
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != to || now(t, f, app).Paused {
+		t.Fatalf("pressing Start: %d to %q, paused %v", w.Code, w.Header().Get("Location"), now(t, f, app).Paused)
+	}
+	hasPage(t, open(t, f, app, &alice, plain), reasons.MsgAppStarting)
+
+	app = now(t, f, app)
+	if err := f.db.Apps().SetStatus(context.Background(), app.ID, app.Version, model.AppStatus{Phase: "Running"}); err != nil {
+		t.Fatal(err)
+	}
+	if w := open(t, f, app, &alice, plain); w.Body.String() != "the app" {
+		t.Fatalf("got %d %s", w.Code, w.Body)
+	}
+}
+
+// The Start button's address starts an app only for a page of the app's own
+// host, never for another site, a sibling app or a request that does not say
+// where it comes from, and only for someone signed in.
+func TestOnlyTheAppsOwnPageMayPressStart(t *testing.T) {
+	t.Parallel()
+	for name, edit := range map[string]func(r *http.Request){
+		"another site":  func(r *http.Request) { form("/_javo/start", "/", "https://evil.example.net")(r) },
+		"a sibling app": func(r *http.Request) { form("/_javo/start", "/", "http://other.apps.example.com")(r) },
+		"no origin":     func(r *http.Request) { form("/_javo/start", "/", "")(r) },
+		"an opaque one": func(r *http.Request) { form("/_javo/start", "/", "null")(r) },
+		"another site, by metadata": func(r *http.Request) {
+			form("/_javo/start", "/", "http://"+r.Host)(r)
+			r.Header.Set("Sec-Fetch-Site", "cross-site")
+		},
+		"a link": func(r *http.Request) { r.URL.Path = "/_javo/start" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := subdomainSetup(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("backend reached") }), nil)
+			app := sleepingApp(t, f, model.AccessSignedIn)
+			open(t, f, app, &alice, edit)
+			if !now(t, f, app).Paused {
+				t.Fatal("started the app")
+			}
+		})
+	}
+	f := subdomainSetup(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("backend reached") }), nil)
+	app := sleepingApp(t, f, model.AccessPublic)
+	hasPage(t, open(t, f, app, nil, func(r *http.Request) { form("/_javo/start", "/", "http://"+r.Host)(r) }), reasons.MsgAppAsleep)
+	if !now(t, f, app).Paused {
+		t.Fatal("an anonymous visitor started the app")
+	}
+}
+
+// Start never leads off the app's host, and never reaches the app: pressed
+// when the app already runs, it only leads back.
+func TestStartLeadsBackToTheAppOnly(t *testing.T) {
+	t.Parallel()
+	f := subdomainSetup(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("backend reached") }), nil)
+	app := sleepingApp(t, f, model.AccessSignedIn)
+	for _, to := range []string{"//evil.example.net/", "https://evil.example.net/", "/x"} {
+		want := "/"
+		if to == "/x" {
+			want = to
+		}
+		w := open(t, f, app, &alice, func(r *http.Request) { form("/_javo/start", to, "http://"+r.Host)(r) })
+		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != want {
+			t.Errorf("to %q: %d to %q", to, w.Code, w.Header().Get("Location"))
+		}
+	}
+}
+
+// A start that did not happen costs nobody theirs: once the owner has room
+// again, the app starts, however often people tried before.
+func TestAStartThatDidNotHappenIsGivenBack(t *testing.T) {
+	t.Parallel()
+	f := subdomainSetup(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("backend reached") }), nil)
+	app := sleepingApp(t, f, model.AccessSignedIn)
+	gatewaytest.Seed(t, f.db, []any{gatewaytest.App("bob-bbbbbbbb", "other")})
+	f.db.SetLimits(store.Limits{RunningApps: 1})
+	for range startsPerApp.Burst + startsPerPerson.Burst {
+		hasPage(t, open(t, f, app, &alice, pageLoad), reasons.MsgAppCannotStart)
+	}
+	f.db.SetLimits(store.Limits{})
+	hasPage(t, open(t, f, app, &alice, pageLoad), reasons.MsgAppStarting)
+}
+
+// With apps under /u/ the button posts below the app's own address, and the
+// same path asked for outside it is no app's.
+func TestTheStartButtonStaysBelowTheAppsPath(t *testing.T) {
+	t.Parallel()
+	f := appsHostRoot(t)
+	app := sleepingApp(t, &fixture{db: f.p.(*proxy).cfg.Store}, model.AccessSignedIn)
+	w := f.send("/u/"+rootBob+"/board/", []*http.Cookie{f.appSession(rootAlice, rootBob, app.Name)})
+	if want := `action="/u/` + rootBob + `/board/_javo/start"`; !strings.Contains(w.Body.String(), want) {
+		t.Fatalf("got %d without %s:\n%s", w.Code, want, w.Body)
 	}
 }

@@ -12,11 +12,13 @@ import (
 
 // page is one of the proxy's pages: its copy, and the button that leads on.
 // Refresh, when set, is the seconds after which the page loads its address
-// again.
+// again. Start, when set, is where a Start button, in place of the link,
+// posts a form with StartTo in it (see proxy.pressStart).
 type page struct {
 	reasons.Page
 	Link, LinkText string
 	Refresh        string
+	Start, StartTo string
 }
 
 // pages writes the pages the proxy shows a browser in place of an app, as
@@ -72,13 +74,17 @@ func (ps pages) write(w http.ResponseWriter, status int, p page) {
 	if p.Link != "" {
 		p.Link = ps.ui(p.Link)
 	}
+	csp := ps.csp
+	if p.Start != "" {
+		csp = strings.Replace(csp, "form-action 'none'", "form-action 'self'", 1)
+	}
 	v := pageData{page: p, FullName: ps.brand.Name, Name: shortName(ps.brand.Name),
 		LogoLight: template.URL(ps.brand.LogoLight), LogoDark: template.URL(ps.brand.LogoDark), Favicon: template.URL(ps.brand.Favicon)}
 	if hexColour.MatchString(ps.brand.Accent) {
 		v.Accent = template.CSS(ps.brand.Accent)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", ps.csp)
+	w.Header().Set("Content-Security-Policy", csp)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
 	_ = pageTmpl.Execute(w, v)
@@ -133,6 +139,7 @@ h1{font-family:var(--font-display);font-weight:500;font-size:24px;line-height:32
 a{color:var(--accent-text);text-decoration:none}
 a:hover{text-decoration:underline}
 .btn{display:inline-flex;align-items:center;justify-content:center;height:36px;min-width:64px;padding:0 12px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:var(--on-ink);font-weight:500;font-size:13px;line-height:20px;white-space:nowrap;text-decoration:none}
+button.btn{font-family:inherit;cursor:pointer}
 .btn:hover{text-decoration:none;background-image:linear-gradient(var(--hover-ink),var(--hover-ink))}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style></head>
@@ -143,6 +150,7 @@ a:hover{text-decoration:underline}
 <p>{{.What}}</p>
 <p>{{.Todo}}</p>
 {{with .Admin}}<p class="admin">{{.}} <a href="{{$.AdminDoc}}">How to give apps their own addresses</a></p>
-{{end}}{{if .Link}}<div class="bar"><a class="btn primary" href="{{.Link}}">{{.LinkText}}</a></div>
+{{end}}{{if .Start}}<form method="post" action="{{.Start}}"><input type="hidden" name="to" value="{{.StartTo}}"><button class="btn primary" type="submit">Start</button></form>
+{{else if .Link}}<div class="bar"><a class="btn primary" href="{{.Link}}">{{.LinkText}}</a></div>
 {{end}}</div>
 </main></body></html>`))
